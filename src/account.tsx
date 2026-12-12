@@ -1,7 +1,7 @@
 import type { Session } from './auth'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { X } from 'lucide-preact'
-import { connect, directoryFrame } from './auth'
+import { connect, directoryFrame, nativeClient } from './auth'
 
 const flag = 'tally.reconnect'
 const remember = (enabled: boolean) => {
@@ -13,8 +13,7 @@ const remember = (enabled: boolean) => {
   }
 }
 
-const load = async () => (await import('./platform')).default
-const warm = () => { void load().catch(() => {}) }
+const warm = () => { void import('./platform').catch(() => {}) }
 const intent = { onPointerEnter: warm, onFocus: warm, onPointerDown: warm }
 
 /** One connection for the header and chat. Disconnect clears Tally's state and leaves Twitch signed in. */
@@ -53,14 +52,9 @@ export const useAccount = (clearLists: () => void) => {
     setError(false)
     setBusy(true)
     try {
-      const client = await load()
+      const client = await nativeClient(!reconnect)
+      if (!client) return
       signal.throwIfAborted()
-      if (!client.isExtensionExposed()) {
-        if (reconnect) return
-        // FKN shows its own install prompt. Declining it returns to guest mode.
-        try { await client.waitForExtensionExposure() } catch { return }
-        signal.throwIfAborted()
-      }
       const check = directoryFrame('Check Twitch session')
       const remove = () => check.remove()
       signal.addEventListener('abort', remove, { once: true })

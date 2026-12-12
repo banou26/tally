@@ -8,7 +8,7 @@ import { Broadcasts, Directory } from './browse'
 import { Chat } from './chat/panel'
 import { defaults } from './chat/preferences'
 import type { Recording, Channel } from './twitch'
-import { ClipOptions, recordingPosition } from './media'
+import { ClipOptions, LiveRewind, recordingPosition } from './media'
 import { Together } from './together'
 import { Rail } from './rail'
 import { Featured } from './featured'
@@ -30,6 +30,7 @@ const Privacy = () => <main class="privacy">
   </div>)}</dl>
   <p>The FKN extension opens Twitch in your browser. Twitch handles sign-in and keeps your session. Tally checks whether you’re signed in and asks permission to read the channel and video cards you open.</p>
   <p>This tab remembers whether to reconnect after a reload. Disconnect clears that choice and your lists in Tally. You stay signed in to Twitch.</p>
+  <p>Live rewind uses the FKN extension to control the video already buffered in your player. Tally doesn’t record the stream.</p>
   <p>Copy and open Twitch chat puts your draft on the clipboard. Only Twitch sends the message when you choose Send. Chat history, including any removed text you choose to keep, closes with the channel.</p>
   <p>Watch Together shares your selected Twitch link with the room through FKN. Social shares a link only when you choose to share. Anyone with a room invite can join.</p>
   <a href="#/">Back to Tally</a>
@@ -51,7 +52,7 @@ const WatchLink = ({ target, small = false }: { target: Target, small?: boolean 
   </>
 }
 
-const Player = ({ target }: { target: Target }) => {
+const Player = ({ target, mount }: { target: Target, mount: (element: HTMLIFrameElement | null) => void }) => {
   const box = useRef<HTMLDivElement>(null)
   const [wide, setWide] = useState<boolean>()
   useEffect(() => {
@@ -61,13 +62,14 @@ const Player = ({ target }: { target: Target }) => {
   }, [])
   return <div class="player" ref={box}>
     {/* Reusing a frame across sources adds a second history entry for each selection. */}
-    {wide ? <iframe key={route(target)} title="Twitch player" allow="autoplay; fullscreen; picture-in-picture" allowFullScreen
+    {wide ? <iframe ref={mount} key={route(target)} title="Twitch player" allow="autoplay; fullscreen; picture-in-picture" allowFullScreen
       src={embed(target, parents())} /> : wide === false &&
       <WatchLink target={target} small />}
   </div>
 }
 
 const App = () => {
+  const [player, setPlayer] = useState<HTMLIFrameElement | null>(null)
   const [recording, setRecording] = useState<Recording>()
   const archive = recording?.target
   const [showChat, setShowChat] = useState(true)
@@ -123,11 +125,12 @@ const App = () => {
           remember={(list, rows) => setLists(old => ({ ...old, [list]: rows }))} /> : <Featured />)}
         {target && <main class={watchClass}>
           <article>
-            <Player target={archive ?? target} />
+            <Player target={archive ?? target} mount={setPlayer} />
             <div class="toolbar">
               <span class="channel-icon"><TvMinimal size={23} /></span>
               <h1>{target.kind === 'video' ? 'Video ' : target.kind === 'clip' ? 'Clip ' : ''}{target.id}</h1>
               {archive && <button class="primary" onClick={() => setRecording(undefined)}>Return to live</button>}
+              {player && target.kind === 'live' && !archive && <LiveRewind key={target.id} iframe={player} />}
               {session && target.kind === 'clip' && <ClipOptions key={target.id} id={target.id} session={session} />}
               {target.kind === 'live' && <button class="chat-visibility" title={showChat ? 'Hide chat' : 'Show chat'}
                 aria-label={showChat ? 'Hide chat' : 'Show chat'} onClick={() => setShowChat(!showChat)}>

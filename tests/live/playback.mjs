@@ -47,7 +47,7 @@ const extension = process.env.TALLY_TEST_EXTENSION
 const launch = async () => {
   const options = { headless: true, args: ['--mute-audio'], chromiumSandbox: true, timeout: 12_000 }
   if (!extension) return chromium.launch(options)
-  if (targets.length !== 1 || targets[0] !== 'sign-in') throw Error('Check sign-in separately with the extension')
+  if (targets.length !== 1) throw Error('Pass one target at a time when testing the FKN extension')
   // The full Chromium build can load the official unpacked FKN extension in a fresh temporary profile.
   const context = await chromium.launchPersistentContext('', {
     ...options,
@@ -94,6 +94,21 @@ const checkLogin = async (app, page) => {
   console.log(extension ? 'Opened Twitch and cancelled sign-in' : 'Dismissed FKN setup and returned to guest mode')
 }
 
+// Read the embedded player directly so optimistic writes to the FKN handle cannot pass this test.
+const checkRewind = async (app, measure) => {
+  await expect.poll(async () => (await measure()).seconds, { timeout: 22_000 }).toBeGreaterThan(12)
+  const before = await measure()
+  await app.getByRole('button', { name: 'Rewind up to 10 seconds' }).click()
+  await expect.poll(async () => (await measure()).seconds, { timeout: 6500 }).toBeLessThan(before.seconds - 5)
+  const earlier = await measure()
+  await expect.poll(async () => (await measure()).frames, { timeout: 6000 }).toBeGreaterThan(earlier.frames + 12)
+  await app.getByRole('button', { name: 'Go live', exact: true }).click()
+  await expect.poll(async () => (await measure()).seconds, { timeout: 4500 }).toBeGreaterThan(earlier.seconds + 6)
+  const back = await measure()
+  await expect.poll(async () => (await measure()).frames, { timeout: 6000 }).toBeGreaterThan(back.frames + 12)
+  console.log('Playback seconds before rewind, after rewind and back near live', before.seconds, earlier.seconds, back.seconds)
+}
+
 const browser = await launch()
 try {
   for (const path of targets) {
@@ -125,6 +140,7 @@ try {
         return sample.width > 0 && sample.seconds > start.seconds + 1 && sample.frames > start.frames + 12
       }, { timeout: 20_000 }).toBe(true)
       console.log(kind, await measure())
+      if (extension && kind === 'live') await checkRewind(app, measure)
     } catch (error) {
       console.error(kind, error.name, kind === 'sign-in' ? 'Sign-in check failed' : 'Playback did not advance')
       process.exitCode = 1

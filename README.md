@@ -19,6 +19,7 @@ The tab remembers a single reconnect flag and checks Twitch again on reload. **D
 ## What works
 
 - Live, VOD and clip playback using Twitch's own frames. Under 400 pixels wide, use the Twitch watch link. Inside a restricted frame you can copy the link.
+- On a playing live stream, use **10s** to rewind within the video already buffered in your browser. Repeat to go further back while earlier video remains. **Go live** jumps near the newest buffered segment. This needs the FKN extension and works without signing in.
 - Read public chat in Tally. Switch sides, reverse the feed, color alternate rows, filter words, highlight first messages, pin highlights, enable optional sounds and choose whether to retain locally removed text. Chat keeps at most 300 rows.
 - After connecting, switch to **Twitch chat** to write and send. To use Tally’s emote picker, draft a message, select **Copy and open Twitch chat**, then paste and send in Twitch.
 - Native Twitch emotes and a searchable picker for BetterTTV, 7TV and FrankerFaceZ. Tab completes emotes before names.
@@ -46,11 +47,12 @@ node tests/live/playback.mjs clip/IncredulousAbstemiousFennelImGlitch
 
 Use `--site` before the targets to check the hosted site. To test FKN before a release, run `npm run build:npm` and pass `--fkn`. That check opens the real FKN shell in an empty browser profile, serves `dist/` inside that browser as `tally.test`, and allows the declared Twitch and emote connections for that test. It does not publish or install a package.
 
-Use `sign-in` as the target to test dismissing FKN setup. For a check with an unpacked FKN extension, set `TALLY_TEST_EXTENSION` to its build directory. This uses full Chromium in a temporary profile and stops at Twitch’s login form. Set `CHROMIUM_BIN` to select a local full Chromium build. Automated account checks use simulated Twitch pages and never enter credentials or send messages.
+Use `sign-in` as the target to test dismissing FKN setup. For a check with an unpacked FKN extension, set `TALLY_TEST_EXTENSION` to its build directory. This uses full Chromium in a temporary profile. Set `CHROMIUM_BIN` to select a local full Chromium build. With the extension, `sign-in` stops at Twitch’s login form and a live channel target tests rewind and return against decoded video. Automated account checks use simulated Twitch pages and never enter credentials or send messages.
 
 ```sh
 node tests/live/playback.mjs --local sign-in
 TALLY_TEST_EXTENSION=/path/to/extension/build node tests/live/playback.mjs --fkn sign-in
+TALLY_TEST_EXTENSION=/path/to/extension/build node tests/live/playback.mjs --site live/turtlesandchill
 ```
 
 ## Distribution

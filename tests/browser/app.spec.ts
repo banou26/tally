@@ -119,6 +119,7 @@ test('narrow viewports offer the working watch page without an undersized frame'
   await page.goto('/#/live/twitchdev')
   await expect(page.getByText('Open on Twitch')).toHaveAttribute('href', 'https://www.twitch.tv/twitchdev')
   await expect(page.getByTitle('Twitch player')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Rewind up to 10 seconds' })).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(390)
 })
 
@@ -134,6 +135,75 @@ const signIn = async (page: Page, name = 'Sign in') => {
 }
 
 const visits = (page: Page) => page.evaluate(() => Reflect.get(window, 'twitchVisits'))
+
+test('rewind uses the current buffer without replacing the Twitch player or signing in', async ({ page }) => {
+  await serve(page)
+  await fakeTwitch(page)
+  await page.goto('/#/live/twitchdev')
+  const original = await page.getByTitle('Twitch player').elementHandle()
+  const back = page.getByRole('button', { name: 'Rewind up to 10 seconds' })
+  const live = page.getByRole('button', { name: 'Go live', exact: true })
+  const time = () => page.evaluate(() => Reflect.get(window, 'liveVideo')?.currentTime)
+  await expect(live).toHaveCount(0)
+  expect(await time()).toBeUndefined()
+  await back.click()
+  await expect.poll(time).toBe(41)
+  await expect(live).toBeEnabled()
+  await page.evaluate(() => {
+    const video = Reflect.get(window, 'liveVideo')
+    video.oldest = 36
+    video.newest = 63
+    video.dispatchEvent(new Event('timeupdate'))
+  })
+  await back.click()
+  await expect.poll(time).toBeCloseTo(36.1)
+  await expect(back).toBeDisabled()
+  await live.click()
+  await expect.poll(time).toBe(60.5)
+  await expect(live).toHaveCount(0)
+  await expect(back).toBeEnabled()
+  expect(await original?.evaluate(node => node.isConnected)).toBe(true)
+  expect(await page.evaluate(() => Reflect.get(window, 'playerAttachments'))).toBe(1)
+  expect(await visits(page)).toBeUndefined()
+  await page.getByLabel('Channel or Twitch link').fill('twitch.tv/videos/400')
+  await page.getByLabel('Channel or Twitch link').press('Enter')
+  await expect(back).toHaveCount(0)
+  await expect(page.getByTitle('Twitch player')).toHaveAttribute('src', /video=v400/)
+})
+
+test('rewind can retry after denial and leaves playback untouched when no history is available', async ({ page }) => {
+  await serve(page, 'dist')
+  await fakeTwitch(page)
+  await page.goto('/#/live/twitchdev')
+  const back = page.getByRole('button', { name: 'Rewind up to 10 seconds' })
+  const original = await page.getByTitle('Twitch player').elementHandle()
+  await page.evaluate(() => Reflect.set(window, 'fixtureDenied', true))
+  await back.click()
+  await expect(back).toContainText('Retry rewind')
+  await expect(page.getByRole('button', { name: 'Go live', exact: true })).toHaveCount(0)
+  await page.evaluate(() => {
+    Reflect.set(window, 'fixtureDenied', false)
+    Reflect.set(window, 'unbuffered', true)
+  })
+  await back.click()
+  await expect(back).toHaveAttribute('title', 'No earlier video buffered')
+  await expect(back).toBeDisabled()
+  await page.evaluate(() => {
+    const video = Reflect.get(window, 'liveVideo')
+    video.oldest = 20
+    video.dispatchEvent(new Event('progress'))
+  })
+  await expect(back).toBeEnabled()
+  expect(await page.evaluate(() => Reflect.get(window, 'liveVideo').currentTime)).toBe(51)
+  expect(await original?.evaluate(node => node.isConnected)).toBe(true)
+  await back.click()
+  await expect(page.getByRole('button', { name: 'Go live', exact: true })).toBeEnabled()
+  await page.getByLabel('Channel or Twitch link').fill('another_channel')
+  await page.getByLabel('Channel or Twitch link').press('Enter')
+  await expect(page.getByTitle('Twitch player')).toHaveAttribute('src', /channel=another_channel/)
+  await expect(page.getByRole('button', { name: 'Go live', exact: true })).toHaveCount(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'playerAttachments'))).toBe(1)
+})
 
 test('sign in reuses a Twitch account already active in the browser without asking to log in again', async ({ page }) => {
   await serve(page)

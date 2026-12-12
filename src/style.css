@@ -74,6 +74,7 @@ aside.chat { position: sticky; top: var(--header); width: 340px; height: calc(10
 .channel-icon { border-radius: 50%; width: 46px; height: 46px; display: grid; place-items: center; background: #37304f; color: #e4d4ff }
 .toolbar h1 { font-size: 19px; margin-right: auto; overflow-wrap: anywhere }
 .chat-visibility { display: flex; padding: 7px; border: none; background: transparent }
+.rewind { display: inline-flex; align-items: center; gap: 5px; padding: 7px 9px }
 [role=alert] { background: #3b2820; color: #ffdac0; padding: 10px 16px; margin: 12px auto; max-width: 560px }
 #app > [role=alert] { position: fixed; top: var(--header); left: 50%; transform: translateX(-50%); z-index: 4 }
 dialog { background: var(--panel); color: inherit; border: 1px solid #3b3b40; border-radius: 10px; padding: 22px; width: min(390px, 94vw) }

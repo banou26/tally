@@ -38,6 +38,20 @@ const locator = (scope, selector) => {
 const attachFrame = async ({ iframe, cookies, domains }) => {
   if (window.fixtureDenied) throw Object.assign(Error(), { name: 'PermissionDeniedError' })
   if (!iframe || cookies !== 'native') throw Error('Use an inline native attachment')
+  if (domains.join(',') === 'player.twitch.tv') {
+    if (!iframe.isConnected || new URL(iframe.src).hostname !== 'player.twitch.tv') throw Error('Missing live player')
+    window.playerAttachments = (window.playerAttachments ?? 0) + 1
+    const video = Object.assign(new EventTarget(), {
+      currentTime: 51, readyState: 4, duration: Infinity, oldest: window.unbuffered ? 51 : 22, newest: 56,
+      seekable: { length: 1, start: () => 0, end: () => 1073741824 },
+      buffered: { length: 1, start: () => video.oldest, end: () => video.newest },
+    })
+    window.liveVideo = video
+    return { locator: selector => {
+      if (selector !== 'video') throw Error('Expected the video')
+      return { videoElement: async () => video }
+    } }
+  }
   if (domains.join(',') !== 'www.twitch.tv') throw Error('Unexpected host')
   const doc = iframe.contentDocument
   let current = ''

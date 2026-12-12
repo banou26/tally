@@ -8,6 +8,20 @@ const login = twitch + '/login'
 const domains = ['www.twitch.tv']
 const signedOut = '[data-a-target="login-button"], [data-a-target="signup-button"], [data-a-target="passport-login-button"]'
 const avatar = '[data-a-target="user-menu-toggle"] img'
+
+/** Only explicit viewer actions may show FKN's extension setup. Dismissing it leaves playback alone. */
+export const nativeClient = async (prompt: boolean) => {
+  const client = (await import('./platform')).default
+  if (client.isExtensionExposed()) return client
+  if (!prompt) return
+  try {
+    await client.waitForExtensionExposure()
+    return client
+  } catch {
+    return
+  }
+}
+
 const visible = async (frame: Frame, selector: string) => {
   const match = frame.locator(selector)
   return await match.count({ timeout: 1000 }) > 0 && match.first().isVisible({ timeout: 1000 })

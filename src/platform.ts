@@ -1,4 +1,4 @@
 import { attachFrame, isExtensionExposed, waitForExtensionExposure, isLocatorInvalid, isLocatorUnsupported, isPermissionDenied } from '@fkn/lib'
 
-// Keep FKN's frame implementation out of guest playback and load it on sign-in intent.
+// Sign-in and live rewind load FKN's frame implementation on demand.
 export default { attachFrame, isExtensionExposed, waitForExtensionExposure, isLocatorInvalid, isLocatorUnsupported, isPermissionDenied }
