@@ -58,25 +58,47 @@ for (const dir of ['build', 'dist']) {
   })
 }
 
-test('autoplay denied with sound retries muted once and leaves the player usable', async ({ page }) => {
+const autoplay = async (page: Page, policy: 'muted' | 'gesture') => {
   await serve(page)
-  await page.addInitScript(() => {
+  await page.addInitScript(rule => {
     Reflect.set(window, 'channelPage', true)
     const attempts: boolean[] = []
     Reflect.set(window, 'playAttempts', attempts)
+    let starts = 0
+    document.addEventListener('play', event => {
+      if (event.target instanceof HTMLVideoElement) Reflect.set(window, 'playStarts', ++starts)
+    }, true)
     const play = HTMLMediaElement.prototype.play
     HTMLMediaElement.prototype.play = function () {
+      // A late MediaSource attachment can make hls.js call play() on an already playing video.
+      if (!this.paused || Reflect.get(window, 'allowPlayback')) return play.call(this)
       attempts.push(this.muted)
-      if (!this.muted) return Promise.reject(new DOMException('Sound needs a gesture', 'NotAllowedError'))
-      return play.call(this)
+      if (this.muted && rule === 'muted') return play.call(this)
+      return Promise.reject(new DOMException('Playback needs a gesture', 'NotAllowedError'))
     }
-  })
+  }, policy)
   await page.goto('/#/live/twitchdev')
+}
+
+test('autoplay denied with sound retries muted once and leaves the player usable', async ({ page }) => {
+  await autoplay(page, 'muted')
   await expect.poll(() => frames(page)).toBeGreaterThan(5)
   expect(await page.evaluate(() => Reflect.get(window, 'playAttempts'))).toEqual([false, true])
+  expect(await page.evaluate(() => Reflect.get(window, 'playStarts'))).toBe(1)
   await page.getByRole('button', { name: 'Unmute', exact: true }).click()
   await expect(video(page)).toHaveJSProperty('muted', false)
   await expect(video(page)).toHaveJSProperty('paused', false)
+})
+
+test('a browser that denies both autoplay attempts can still start with a gesture', async ({ page }) => {
+  await autoplay(page, 'gesture')
+  const resume = page.getByRole('button', { name: 'Resume playback' })
+  await expect(resume).toBeVisible()
+  expect(await page.evaluate(() => Reflect.get(window, 'playAttempts'))).toEqual([false, true])
+  await page.evaluate(() => Reflect.set(window, 'allowPlayback', true))
+  await resume.click()
+  await expect.poll(() => frames(page)).toBeGreaterThan(5)
+  expect(await lookups(page)).toEqual(['twitchdev'])
 })
 
 test('switching channels while Twitch is responding cancels the old public lookup', async ({ page }) => {
