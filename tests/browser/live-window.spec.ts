@@ -58,3 +58,32 @@ test('rewind stops after an HLS gap even when the browser advertises a continuou
   await page.getByRole('button', { name: 'Rewind up to 10 seconds' }).click()
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState >= 2 && v.currentTime > 10 && v.currentTime < 11)).toBe(true)
 })
+
+test('Play after a long pause rejoins the earliest continuous part instead of stalling in a gap', async ({ page }) => {
+  await serve(page)
+  let list = playlist(0)
+  await page.route('**/fixture/tiles.m3u8', route => route.fulfill({ body: list }))
+  await page.goto('/#/live/twitchdev')
+  const video = page.locator('.player video')
+  const sample = () => video.evaluate((v: HTMLVideoElement) => ({
+    time: v.currentTime, frames: v.getVideoPlaybackQuality().totalVideoFrames, ready: v.readyState,
+    end: v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0,
+  }))
+  const play = page.getByRole('button', { name: 'Play', exact: true })
+  await play.click()
+  await expect.poll(async () => (await sample()).frames).toBeGreaterThan(4)
+  await page.getByRole('button', { name: 'Pause', exact: true }).click()
+  const held = await sample()
+  const min = async () => Number(await page.getByLabel('Playback position').getAttribute('min'))
+  list = playlist(5)
+  await expect.poll(min).toBeGreaterThanOrEqual(10)
+  list = playlist(8)
+  await expect.poll(min).toBeGreaterThanOrEqual(16)
+  expect((await sample()).end).toBeLessThan(await min())
+  expect((await sample()).time).toBeCloseTo(held.time, 1)
+  await play.click()
+  await expect.poll(async () => {
+    const current = await sample()
+    return current.ready >= 2 && current.time > 16 && current.time < 18 && current.frames > held.frames + 3
+  }, { timeout: 1900 }).toBe(true)
+})

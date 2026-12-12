@@ -3,6 +3,7 @@ import workerPath from 'hls.js/dist/hls.worker.js?url'
 import type { StreamControls, TrackSetting } from './engine'
 import type { mediaRequest } from './request'
 import { streamLoader } from './loader'
+import { resumeTarget } from '../replay'
 
 // Audio and subtitle groups can change when switching rendition.
 const settings = (hls: Hls) => {
@@ -70,7 +71,7 @@ export const startHls = (
     // MediaSource's seekable range can include EXT-X-GAP. Keep the final contiguous run only.
     const lastGap = () => startedLive ? hls.latestLevelDetails?.fragments.findLast(fragment => fragment?.gap) : undefined
     let gap = lastGap()
-    ready({
+    const stream: StreamControls = {
       get live() { return hls.latestLevelDetails?.live ?? startedLive },
       window: () => {
         const level = hls.latestLevelDetails
@@ -96,7 +97,13 @@ export const startHls = (
         }
       },
       settings: () => settings(hls),
-    })
+    }
+    if (startedLive) video.addEventListener('play', () => {
+      if (!hls.hasEnoughToStart) return
+      const position = resumeTarget(video, stream.window())
+      if (position !== undefined) video.currentTime = position
+    }, { signal })
+    ready(stream)
   })
   hls.attachMedia(video)
   hls.loadSource(url)

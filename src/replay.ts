@@ -18,13 +18,23 @@ export const seekWindow = (video: Playback, live: boolean, playlist?: SeekWindow
   if (video.readyState < 1 || video.error) return
   const bounds = playlist ?? (live ? spanAt(video.buffered, video.currentTime) : { start: 0, end: video.duration })
   if (!bounds) return
-  // A paused playhead may outlive its seekable span. Only rejoin a new span at the actual sync point.
+  // A paused playhead may outlive its seekable span. Use the span that contains the sync point.
   const anchor = playlist && video.currentTime < playlist.start ? playlist.end : video.currentTime
   const span = live ? spanAt(video.seekable, anchor) : { start: 0, end: video.duration }
   if (!span) return
   const start = Math.max(span.start, bounds.start, 0)
   const end = Math.min(span.end, bounds.end)
   return Number.isFinite(start) && Number.isFinite(end) && end > start ? { start, end } : undefined
+}
+
+/** Keep a paused frame if its buffer reaches the live playlist. Otherwise skip only the missing interval. */
+export const resumeTarget = (video: Playback, playlist?: SeekWindow) => {
+  if (!playlist || video.seeking || video.ended || video.currentTime >= playlist.start) return
+  const range = seekWindow(video, true, playlist)
+  if (!range) return
+  const buffered = spanAt(video.buffered, video.currentTime)
+  if (buffered && buffered.end + 0.1 >= range.start) return
+  return Math.min(range.start + 0.1, range.end)
 }
 
 /** Recheck both bounds on each click. Use the live sync point and never seek across a missing span. */

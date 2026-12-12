@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { clock, replayTargets, seekWindow } from '../../src/replay'
+import { clock, replayTargets, resumeTarget, seekWindow } from '../../src/replay'
 
 const ranges = (...spans: [number, number][]): TimeRanges => ({
   length: spans.length,
@@ -64,4 +64,16 @@ it('keeps the last playlist bounds when a live stream ends on a nonzero segment'
   expect(seekWindow({ ...live, duration: 56 }, false, last)).toEqual(last)
   expect(seekWindow({ ...live, duration: 56 }, false)).toEqual({ start: 0, end: 56 })
   expect(clock(24.166666 - 12.166666666666666)).toBe('0:12')
+})
+
+it('skips a retired interval on Play only when the current buffer cannot bridge it', () => {
+  const list = { start: 72, end: 120 }
+  expect(resumeTarget(live, list)).toBe(72.1)
+  expect(resumeTarget({ ...live, buffered: ranges([20, 58], [65, 84]) }, list)).toBe(72.1)
+  expect(resumeTarget({ ...live, buffered: ranges([20, 72]) }, list)).toBeUndefined()
+  expect(resumeTarget({ ...live, seekable: ranges([82, 125]) }, list)).toBe(82.1)
+  expect(resumeTarget({ ...live, seekable: ranges([20, 65]) }, list)).toBeUndefined()
+  expect(resumeTarget({ ...live, currentTime: 80 }, list)).toBeUndefined()
+  expect(resumeTarget({ ...live, seeking: true }, list)).toBeUndefined()
+  expect(resumeTarget(live)).toBeUndefined()
 })
