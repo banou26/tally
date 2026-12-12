@@ -81,13 +81,19 @@ export const Controls = ({ video, stream, theater, toggleTheater }: Props) => {
     setTracks(available)
   }
   const [hidden, setHidden] = useState(false)
+  const audible = useRef(video.volume || 0.5)
   const toggle = () => {
     if (video.paused) void video.play().catch(() => setState(snapshot(video, stream)))
     else video.pause()
   }
   const volume = (value: number) => {
+    if (video.volume) audible.current = video.volume
     video.volume = clamp(value, 0, 1)
     video.muted = !video.volume
+  }
+  const mute = () => {
+    if (!video.volume) volume(audible.current)
+    else video.muted = !video.muted
   }
   const fullscreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
@@ -136,7 +142,7 @@ export const Controls = ({ video, stream, theater, toggleTheater }: Props) => {
       if (e.altKey || e.ctrlKey || e.metaKey || (e.target as Element).closest('button,input,select')) return
       switch (e.key.toLowerCase()) {
         case 'k': case ' ': toggle(); break
-        case 'm': video.muted = !video.muted; break
+        case 'm': mute(); break
         case 'f': fullscreen(); break
         case 'arrowleft': rewind(); break
         case 'arrowright': seek(video.currentTime + 10); break
@@ -254,13 +260,12 @@ export const Controls = ({ video, stream, theater, toggleTheater }: Props) => {
         <button aria-label="Rewind up to 10 seconds" title="Rewind up to 10 seconds" disabled={state.back === undefined} onClick={rewind}>
           <RotateCcw />
         </button>
-        <button aria-label={silent ? 'Unmute' : 'Mute'} title={silent ? 'Unmute' : 'Mute'} onClick={() => {
-          if (!video.volume) video.volume = 0.5
-          video.muted = !silent
-        }}>{silent ? <VolumeX /> : state.volume < 0.5 ? <Volume1 /> : <Volume2 />}</button>
+        <button aria-label={silent ? 'Unmute' : 'Mute'} title={silent ? 'Unmute' : 'Mute'} onClick={mute}>
+          {silent ? <VolumeX /> : state.volume < 0.5 ? <Volume1 /> : <Volume2 />}
+        </button>
         <input type="range" aria-label="Volume" min="0" max="1" step="0.01" value={silent ? 0 : state.volume}
           onInput={event => volume(event.currentTarget.valueAsNumber)} />
-        {stream.live ? <button class="edge" data-live={!state.behind || undefined} disabled={state.live === undefined}
+        {stream.live && preview === undefined ? <button class="edge" data-live={!state.behind || undefined} disabled={state.live === undefined}
           onClick={goLive} aria-label={state.behind ? 'Go live' : 'Live'}>
           {state.behind ? time + ' · Go live' : 'LIVE'}
         </button> : <span class="playtime">{time}</span>}

@@ -67,3 +67,22 @@ test('a drag can be cancelled or released beyond the edge of the timeline', asyn
   await page.mouse.up()
   await expect.poll(time).toBeLessThan(0.2)
 })
+
+test('dragging at the live edge shows the proposed delay before seeking', async ({ page }) => {
+  await serve(page)
+  await page.addInitScript(() => Reflect.set(window, 'livePlaylist', true))
+  await page.goto('/#/live/twitchdev')
+  await page.getByRole('button', { name: 'Play', exact: true }).click()
+  const time = () => page.locator('video').evaluate((v: HTMLVideoElement) => v.currentTime)
+  await expect.poll(time).toBeGreaterThan(13)
+  await page.getByRole('button', { name: 'Pause', exact: true }).click()
+  const paused = await time()
+  const box = (await page.getByLabel('Playback position').boundingBox())!
+  await page.mouse.move(box.x + box.width / 3, box.y + box.height / 2)
+  await page.mouse.down()
+  await expect(page.locator('.playtime')).toHaveText(/^-0:1\d$/, { timeout: 1100 })
+  expect(await time()).toBeCloseTo(paused, 1)
+  await page.mouse.up()
+  await expect(page.locator('.edge')).toContainText('Go live')
+  await expect.poll(time).toBeLessThan(10)
+})
