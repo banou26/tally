@@ -22,14 +22,21 @@ test('a pause across playlist updates allows going live, then the final window b
   await page.getByRole('button', { name: 'Play', exact: true }).click()
   await expect.poll(async () => (await sample()).frames).toBeGreaterThan(4)
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
+  // Put the playhead on a segment that the next playlist will retire.
+  await page.getByRole('button', { name: 'Rewind up to 10 seconds' }).click()
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.seeking && v.readyState >= 2 && v.currentTime < 8)).toBe(true)
   const paused = await sample()
   expect(paused.paused).toBe(true)
-  expect(paused.time).toBeLessThan(8)
+  await video.evaluate(v => {
+    Reflect.set(window, 'movedWhilePaused', false)
+    v.addEventListener('seeking', () => Reflect.set(window, 'movedWhilePaused', true), { once: true })
+  })
 
   list = playlist(4)
   await expect.poll(async () => Number(await position.getAttribute('min'))).toBeGreaterThanOrEqual(8)
   await expect(page.getByRole('button', { name: 'Rewind up to 10 seconds' })).toBeDisabled()
-  expect((await sample()).paused).toBe(true)
+  expect(await sample()).toMatchObject({ paused: true, time: expect.closeTo(paused.time, 1) })
+  expect(await page.evaluate(() => Reflect.get(window, 'movedWhilePaused'))).toBe(false)
   await page.getByRole('button', { name: 'Go live', exact: true }).click()
   await expect.poll(async () => {
     const current = await sample()

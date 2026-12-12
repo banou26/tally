@@ -5,6 +5,15 @@ import type { mediaRequest } from './request'
 import { streamLoader } from './loader'
 import { resumeTarget } from '../replay'
 
+// hls.js can move a paused, short buffer on each playlist update. Keep the sync point available
+// to Go live while suspending automatic jumps with the rest of media buffering.
+class PausableHls extends Hls {
+  get liveTarget() { return super.liveSyncPosition }
+  override get liveSyncPosition() {
+    return this.media?.paused && !this.bufferingEnabled ? null : this.liveTarget
+  }
+}
+
 // Audio and subtitle groups can change when switching rendition.
 const settings = (hls: Hls) => {
   const tracks: TrackSetting[] = []
@@ -32,7 +41,7 @@ export const startHls = (
   ready: (stream: StreamControls) => void, fail: () => void,
 ) => {
   if (!Hls.isSupported()) throw Error('MediaSource unavailable.')
-  const hls = new Hls({
+  const hls = new PausableHls({
     loader: streamLoader(request),
     workerPath,
     enableWorker: true,
@@ -46,21 +55,23 @@ export const startHls = (
     backBufferLength: 60,
   })
   signal.addEventListener('abort', () => hls.destroy(), { once: true })
-  // Keep live playlists current while paused. Only a seek or Play needs more media.
+  const buffered = (time: number) => {
+    const spans = video.buffered
+    for (let i = 0; i < spans.length; i++) {
+      if (spans.start(i) <= time && spans.end(i) >= time + 0.2) return true
+    }
+    return false
+  }
+  // hls.js schedules the next segment before seeked. Stop reads as soon as the paused target is buffered.
   const buffer = () => {
-    if (video.paused && !video.seeking && video.readyState >= 2) hls.pauseBuffering()
+    if (video.paused && ((!video.seeking && video.readyState >= 2) || buffered(video.currentTime))) hls.pauseBuffering()
     else hls.resumeBuffering()
   }
   for (const event of ['play', 'pause', 'seeking', 'seeked', 'loadeddata']) {
     video.addEventListener(event, buffer, { signal })
   }
-  // hls.js schedules the next segment before the browser emits seeked.
   hls.on(Hls.Events.BUFFER_APPENDED, () => {
-    if (!video.paused || !video.seeking) return
-    const spans = video.buffered
-    for (let i = 0; i < spans.length; i++) {
-      if (spans.start(i) <= video.currentTime && spans.end(i) >= video.currentTime + 0.2) hls.pauseBuffering()
-    }
+    if (video.paused && video.seeking) buffer()
   })
   hls.on(Hls.Events.ERROR, (_, data) => {
     if (data.fatal && !signal.aborted) fail()
@@ -79,7 +90,7 @@ export const startHls = (
         const start = Math.max(level.fragmentStart, gap?.end ?? 0)
         // A rolling broadcast's final playlist can still start well past zero.
         if (!level.live) return startedLive ? { start, end: level.edge } : undefined
-        const end = hls.liveSyncPosition ?? level.edge - level.targetduration
+        const end = hls.liveTarget ?? level.edge - level.targetduration
         return { start, end: Math.min(end, level.edge) }
       },
       onChange: refresh => {
