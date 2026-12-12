@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import type { Session } from './auth'
 import { channel, clips, followed, search, streams, videos } from './twitch'
+import { rewindTarget } from './media'
 import { route } from './routes'
 import type { Target } from './routes'
 
@@ -62,7 +63,7 @@ export const Directory = (access: Access) => {
 }
 
 /** Keep archive and clip failures independent from playback. */
-export const Broadcasts = (access: Access & { login: string }) => {
+export const Broadcasts = (access: Access & { login: string, rewind: (target: Target) => void }) => {
   const { session, login } = access
   const { value, state } = useRequest(login, access, async signal => {
     const info = await channel(session, login, signal)
@@ -81,6 +82,12 @@ export const Broadcasts = (access: Access & { login: string }) => {
   return <section class="library">
     <h2>{owner.title}</h2>
     <p>{stream ? stream.viewers + ' watching' : 'Offline'}{owner.game && ' · ' + owner.game}</p>
+    {stream && past && rewindTarget(stream, past, 0) && <div class="tabs">
+      {[30, 300].map(back => <button key={back} onClick={() => {
+        const video = rewindTarget(stream, past, back)
+        if (video) access.rewind(video)
+      }}>{back === 30 ? 'Rewind 30 seconds' : 'Rewind 5 minutes'}</button>)}
+    </div>}
     <h2>Recent broadcasts</h2>
     {!past ? <p>Broadcasts unavailable.</p> : !past.length ? <p>No broadcasts.</p> :
       <div class="tiles">{past.map(v => <Tile key={v.id} image={v.thumbnail} title={v.title} detail={v.duration}

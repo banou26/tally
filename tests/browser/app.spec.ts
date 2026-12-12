@@ -151,3 +151,34 @@ test('chat renders emotes, honors moderation, and switches to anonymous mode', a
   await expect(input).toHaveCount(0)
   await expect(page.locator('aside > p')).toHaveText('Anonymous chat')
 })
+
+test('rewind keeps live chat and eligible clips download without account headers', async ({ page }) => {
+  await serve(page)
+  const cdn = 'https://production.assets.clips.twitchcdn.net/local.mp4'
+  await page.route('https://api.twitch.tv/helix/**', route => {
+    const path = new URL(route.request().url()).pathname
+    const row = path.endsWith('/users') ? { id: '1' }
+      : path.endsWith('/streams') ? { id: '45', started_at: new Date(Date.now() - 120_000).toISOString() }
+      : path.endsWith('/videos') ? { id: '400', stream_id: '45' }
+      : path.endsWith('/downloads') ? { clip_id: 'Demo', landscape_download_url: cdn }
+      : { id: 'Demo', broadcaster_id: '1' }
+    return route.fulfill({ json: { data: [row] }, headers: { 'Access-Control-Allow-Origin': '*' } })
+  })
+  await page.route(cdn, r => {
+    expect(r.request().headers().authorization).toBeUndefined()
+    return r.fulfill({ body: 'fixture', contentType: 'video/mp4', headers: { 'Access-Control-Allow-Origin': '*' } })
+  })
+  await page.goto('/#/live/twitchdev')
+  await signIn(page)
+  await page.getByText('Rewind 30 seconds').click()
+  await expect(page.getByTitle('Twitch player')).toHaveAttribute('src', /video=v400&time=9\ds/)
+  await expect(page.getByRole('log')).toBeVisible()
+  await page.getByText('Return to live').click()
+  await expect(page.getByTitle('Twitch player')).toHaveAttribute('src', /channel=twitchdev/)
+  await page.locator('a[href="#/clip/Demo"]').click()
+  const file = page.waitForEvent('download', { timeout: 6_000 })
+  await page.getByText('Download clip').click()
+  const download = await file
+  expect(download.suggestedFilename()).toBe('Demo.mp4')
+  expect(await download.failure()).toBeNull()
+})

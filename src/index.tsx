@@ -8,6 +8,7 @@ import type { Session } from './auth'
 import { Broadcasts, Directory } from './browse'
 import { Chat } from './chat/panel'
 import { defaults } from './chat/preferences'
+import { SaveClip } from './media'
 import './style.css'
 
 const Logo = () => <a class="brand" href="#/" aria-label="Tally home">
@@ -44,6 +45,7 @@ const Player = ({ target }: { target: Target }) => {
 }
 
 const App = () => {
+  const [archive, setArchive] = useState<Target>()
   const [prefs, setPrefs] = useState(defaults)
   const [session, setSession] = useState<Session>()
   const expire = () => setSession(undefined)
@@ -54,6 +56,7 @@ const App = () => {
   const home = !hash || hash === '#/'
   useEffect(() => {
     const change = () => {
+      setArchive(undefined)
       setHash(location.hash)
       setInput('')
       setError('')
@@ -88,12 +91,14 @@ const App = () => {
       {!session && <p>Try <a href="#/live/twitchdev">TwitchDev</a></p>}
     </main>{session && <Directory session={session} expire={expire} />}</> : target ? <main class={'watch' + (prefs.left ? ' left' : '') + (prefs.theater ? ' theater' : '')}>
       <article>
-        <Player target={target} />
+        <Player target={archive ?? target} />
         <div class="toolbar">
           <h1>{target.kind === 'video' ? 'Video ' : target.kind === 'clip' ? 'Clip ' : ''}{target.id}</h1>
-          <a href={twitchLink(target)} rel="noreferrer" target="_blank">Twitch ↗</a>
+          {archive && <button class="primary" onClick={() => setArchive(undefined)}>Return to live</button>}
+          {session && target.kind === 'clip' && <SaveClip key={target.id} id={target.id} session={session} expire={expire} />}
+          <a href={twitchLink(archive ?? target)} rel="noreferrer" target="_blank">Twitch ↗</a>
         </div>
-        {session && target.kind === 'live' && <Broadcasts session={session} expire={expire} login={target.id} />}
+        {session && target.kind === 'live' && <Broadcasts rewind={setArchive} session={session} expire={expire} login={target.id} />}
       </article>
       {target.kind === 'live' && <Chat key={target.id} login={target.id} session={session} prefs={prefs} change={setPrefs} />}
     </main> : hash === '#/privacy' ? <Privacy /> : <main class="home"><h1>Link unavailable</h1><a href="#/">Open a channel</a></main>}
