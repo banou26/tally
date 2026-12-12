@@ -19,7 +19,8 @@ const pages = {
   '/directory/following/live': tile('/studio', 'Our show', 'Following Dev', '12 viewers'),
   '/search': '<div data-test-selector="search-result-live-channel__name"><a href="/twitchdev">Found</a></div>',
   '/twitchdev/videos': '<div data-a-target="video-tower-card-0">' + tile('/videos/400', 'Last broadcast', 'Studio', '1:42:05') + '</div>',
-  '/twitchdev/clips': '<div data-a-target="clips-card-0">' + tile('/twitchdev/clip/Demo', 'A moment', 'Studio', '0:20') + '</div>',
+  '/twitchdev/clips': '<div><a href="/twitchdev/clip/Demo"><h4 title="A moment">A moment</h4></a>' +
+    '<a href="/twitchdev/clip/Demo"><img alt="A moment"><span class="tw-media-card-stat">0:20</span></a></div>',
   '/popout/twitchdev/chat': '<label>Chat on Twitch<input></label><button>Send</button>',
   '/Demo': '<button>Share clip</button>',
 }

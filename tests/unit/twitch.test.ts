@@ -1,6 +1,12 @@
 import type { Frame } from '@fkn/lib'
-import { expect, it, vi } from 'vite-plus/test'
-import { address, readCards } from '../../src/twitch'
+import { afterEach, expect, it, vi } from 'vite-plus/test'
+import * as auth from '../../src/auth'
+import { address, readCards, recordings } from '../../src/twitch'
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
 
 it('only builds known Twitch views', () => {
   expect(address({ kind: 'live' })).toBe('https://www.twitch.tv/directory/all')
@@ -53,4 +59,46 @@ it('stops on disconnect, before requesting more card data', async () => {
   controller.abort()
   await expect(readCards(frame, { kind: 'live' }, controller.signal)).rejects.toThrow()
   expect(nth).not.toHaveBeenCalled()
+})
+
+const clipView = (mode: 'empty' | 'delayed' | 'missing' | 'placeholder') => {
+  vi.useFakeTimers()
+  const remove = vi.fn()
+  vi.spyOn(auth, 'directoryFrame').mockReturnValue({ remove } as unknown as HTMLIFrameElement)
+  vi.spyOn(auth, 'accountStatus').mockResolvedValue('connected')
+  const start = Date.now()
+  const frame = {
+    requestPermissions: async () => [{ allow: true }],
+    goto: async () => {},
+    locator: (selector: string) => {
+      if (selector === 'main') return { count: async () => 1 }
+      if (selector.includes('clip.svg')) return { count: async () => Number(mode === 'empty') }
+      const ready = Date.now() - start >= 6200 && (mode === 'delayed' || mode === 'placeholder')
+      const hrefs = ready ? ['/studio/clip/Demo'] : mode === 'placeholder' ? [''] : []
+      return directory(hrefs).frame.locator(selector)
+    },
+  } as unknown as Frame
+  const controller = new AbortController()
+  const session = { signal: controller.signal, attach: async () => frame, disconnect: () => controller.abort() }
+  return { result: recordings(session, { kind: 'clips', login: 'studio' }, controller.signal), remove }
+}
+
+it.each(['delayed', 'placeholder'] as const)('waits for usable clips when Twitch initially shows a %s list', async mode => {
+  const { result, remove } = clipView(mode)
+  await vi.advanceTimersByTimeAsync(7000)
+  expect(await result).toMatchObject([{ target: { kind: 'clip', id: 'Demo' } }])
+  expect(remove).toHaveBeenCalledOnce()
+})
+
+it('only reports no clips when Twitch presents an empty list', async () => {
+  const { result, remove } = clipView('empty')
+  await vi.advanceTimersByTimeAsync(500)
+  expect(remove).toHaveBeenCalledOnce()
+  expect(await result).toEqual([])
+})
+
+it('reports a load error for missing Twitch markup so the viewer can retry', async () => {
+  const { result, remove } = clipView('missing')
+  await Promise.all([expect(result).rejects.toThrow(), vi.advanceTimersByTimeAsync(16_000)])
+  expect(remove).toHaveBeenCalledOnce()
 })

@@ -34,6 +34,12 @@ const site = 'https://www.twitch.tv'
 const mediaHosts = origins['Thumbnails, clips and Twitch emotes']
 const readOptions = { reason: 'Show Twitch channels and videos in Tally', timeout: 1800 }
 const preview = 'a[data-a-target="preview-card-image-link"]'
+const emptyList = {
+  // The same graphic offers an all-time link when the chosen period alone is empty.
+  clips: 'main img[src*="/pinned-clips/clip.svg"] + div:not(:has(a[href*="range=all"])) strong',
+  videos: 'main [data-test-selector="no-videos"]',
+  search: 'main .no-search-results',
+}
 const channelName = '[data-a-target="preview-card-channel-link"]'
 const liveResult = '[data-test-selector="search-result-live-channel__name"] a[href]'
 const offlineResult = '[data-test-selector="search-result-offline-channel__name"] a[href]'
@@ -64,7 +70,8 @@ const image = (src: string | null) => {
 const cardSelector = (view: Listing | Library) => {
   if (view.kind === 'search') return 'main :is(' + liveResult + ', ' + offlineResult + ')'
   if (view.kind === 'videos') return 'main [data-a-target^="video-tower-card-"] article'
-  if (view.kind === 'clips') return 'main [data-a-target^="clips-card-"] article'
+  // The preview link carries the duration and its image alt carries the title, even without a card wrapper.
+  if (view.kind === 'clips') return 'main a:is([href*="/clip/"], [href^="https://clips.twitch.tv/"]):has(img)'
   return 'main article:has(' + preview + ')'
 }
 
@@ -76,7 +83,7 @@ const text = async (card: Card, selector: string) => {
 }
 
 const readCard = async (card: Card, view: Listing | Library): Promise<Channel | Recording | undefined> => {
-  const anchor = view.kind === 'search' ? card : card.locator(preview).first()
+  const anchor = view.kind === 'search' || view.kind === 'clips' ? card : card.locator(preview).first()
   const destination = target(await anchor.getAttribute('href', readOptions))
   if (!destination) return
   if (view.kind === 'search') {
@@ -85,10 +92,10 @@ const readCard = async (card: Card, view: Listing | Library): Promise<Channel | 
     return { login: destination.id, name: name || destination.id, thumbnail: '', live: false, game: '', title: '', viewers: '' }
   }
   const picture = anchor.locator('img')
-  const heading = card.locator('h4')
+  const heading = view.kind === 'clips' ? picture : card.locator('h4')
   const [src, title, stat] = await Promise.all([
     await picture.count() ? picture.first().getAttribute('src', readOptions) : null,
-    await heading.count() ? heading.first().getAttribute('title', readOptions) : null,
+    await heading.count() ? heading.first().getAttribute(view.kind === 'clips' ? 'alt' : 'title', readOptions) : null,
     text(anchor, '.tw-media-card-stat'),
   ])
   const base = { title: title || '', thumbnail: image(src) }
@@ -132,8 +139,14 @@ const snapshot = async (frame: Frame, view: Listing | Library, signal: AbortSign
     const state = await accountStatus(frame)
     if (state === 'guest') throw Object.assign(Error('Twitch session ended.'), { status: 401 })
     if (state === 'connected') {
-      if (await frame.locator(cardSelector(view)).count()) return readCards(frame, view, signal)
-      if (await frame.locator('main').count() && ++ready >= 12) return []
+      const rows = await readCards(frame, view, signal)
+      if (rows.length) return rows
+      if (view.kind === 'live' || view.kind === 'following') {
+        if (await frame.locator('main').count() && ++ready >= 12) return []
+      } else {
+        if (await frame.locator(emptyList[view.kind]).count()) return []
+        if (++ready >= 30) throw Error('Twitch did not finish loading the list.')
+      }
     }
     await delay(400, signal)
   }
