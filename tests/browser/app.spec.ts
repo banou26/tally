@@ -53,3 +53,49 @@ test('narrow viewports offer the working watch page without an undersized frame'
   await expect(page.getByTitle('Twitch player')).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(390)
 })
+
+const signIn = async (page: Page) => {
+  await page.route('https://id.twitch.tv/oauth2/*', route => {
+    const path = new URL(route.request().url()).pathname
+    const data = path.endsWith('/device') ? {
+      device_code: 'example', user_code: 'LOCAL', verification_uri: 'https://www.twitch.tv/activate',
+      expires_in: 30, interval: 1,
+    } : path.endsWith('/validate') ? {
+      client_id: 'demo', user_id: '1', login: 'viewer',
+      scopes: ['chat:read', 'chat:edit', 'user:read:follows', 'channel:manage:clips'],
+    } : { access_token: 'fixture' }
+    return route.fulfill({ json: data, headers: { 'Access-Control-Allow-Origin': '*' } })
+  })
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByLabel('Twitch client ID').fill('demo')
+  await page.getByLabel('Clip downloads').selectOption('channel:manage:clips')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.locator('output')).toHaveText('LOCAL')
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
+}
+
+test('sign in, follow, find and open a channel, then clear the session', async ({ page }) => {
+  await serve(page)
+  await page.route('https://api.twitch.tv/helix/**', route => {
+    const path = new URL(route.request().url()).pathname
+    const common = { id: '42', user_id: '1', user_login: 'twitchdev', user_name: 'TwitchDev' }
+    const row = path.endsWith('/search/channels') ? { display_name: 'Found', broadcaster_login: 'twitchdev' }
+      : path.endsWith('/followed') ? { ...common, user_name: 'Following Dev' }
+      : path.endsWith('/users') ? { id: '1', login: 'twitchdev' }
+      : path.endsWith('/videos') ? { id: '100', title: 'Last broadcast' } : common
+    return route.fulfill({ json: { data: [row] }, headers: { 'Access-Control-Allow-Origin': '*' } })
+  })
+  await page.goto('/')
+  await signIn(page)
+  await expect(page.locator('.tiles')).toContainText('TwitchDev')
+  await page.getByRole('button', { name: 'Following' }).click()
+  await expect(page.locator('.tiles')).toContainText('Following Dev')
+  await page.getByLabel('Find channels').fill('dev')
+  await page.getByRole('button', { name: 'Search' }).click()
+  await page.getByText('Found', { exact: true }).click()
+  await expect(page.getByText('Last broadcast')).toBeVisible()
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page.getByText('Last broadcast')).toHaveCount(0)
+  await expect(page.getByTitle('Twitch player')).toBeVisible()
+  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
+})

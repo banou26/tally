@@ -3,6 +3,9 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { embed, fromRoute, parents, route, targetOf, twitchLink } from './routes'
 import type { Target } from './routes'
 import origins from './origins.json'
+import { Account } from './account'
+import type { Session } from './auth'
+import { Broadcasts, Directory } from './browse'
 import './style.css'
 
 const Logo = () => <a class="brand" href="#/" aria-label="Tally home">
@@ -39,6 +42,8 @@ const Player = ({ target }: { target: Target }) => {
 }
 
 const App = () => {
+  const [session, setSession] = useState<Session>()
+  const expire = () => setSession(undefined)
   const [hash, setHash] = useState(location.hash)
   const [input, setInput] = useState('')
   const [error, setError] = useState('')
@@ -72,19 +77,20 @@ const App = () => {
     <header>
       <Logo />
       {!home && form}
-      <nav><a href="#/privacy">Privacy</a></nav>
+      <nav><a href="#/privacy">Privacy</a><Account session={session} onChange={setSession} /></nav>
     </header>
-    {home ? <main class="home">
-      <h1>What’s on Twitch?</h1>
+    {home ? <><main class={session ? "quick" : "home"}>
+      {!session && <h1>What’s on Twitch?</h1>}
       {form}
-      <p>Try <a href="#/live/twitchdev">TwitchDev</a></p>
-    </main> : target ? <main class="watch">
+      {!session && <p>Try <a href="#/live/twitchdev">TwitchDev</a></p>}
+    </main>{session && <Directory session={session} expire={expire} />}</> : target ? <main class="watch">
       <article>
         <Player target={target} />
         <div class="toolbar">
           <h1>{target.kind === 'video' ? 'Video ' : target.kind === 'clip' ? 'Clip ' : ''}{target.id}</h1>
           <a href={twitchLink(target)} rel="noreferrer" target="_blank">Twitch ↗</a>
         </div>
+        {session && target.kind === 'live' && <Broadcasts session={session} expire={expire} login={target.id} />}
       </article>
       {target.kind === 'live' && <aside><iframe title="Twitch chat" src={embed(target, parents(), true)} /></aside>}
     </main> : hash === '#/privacy' ? <Privacy /> : <main class="home"><h1>Link unavailable</h1><a href="#/">Open a channel</a></main>}

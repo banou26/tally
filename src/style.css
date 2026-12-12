@@ -64,3 +64,19 @@ dialog form, dialog label { display: grid; gap: 10px }
 @media (max-width: 399px) {
   .player { min-height: 110px }
 }
+.quick, .directory { padding: 20px 22px 0 }
+.quick .open { margin: auto }
+.library { padding: 0 22px 36px }
+.library h2 { font-size: 17px; margin: 18px 0 8px }
+.library p, .tile span { color: var(--muted) }
+.tabs, .tabs form { display: flex; gap: 8px; flex-wrap: wrap }
+.tabs form { margin-left: auto }
+.tabs input { flex: 1; width: min(180px, 45vw) }
+button[aria-pressed=true] { border-color: var(--accent); color: var(--accent) }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 215px), 1fr)); gap: 18px; padding: 16px 0 }
+.tile { color: inherit; text-decoration: none; overflow-wrap: anywhere }
+.tile img { width: 100%; aspect-ratio: 16/9; object-fit: cover; border-radius: 5px; background: var(--panel) }
+.tile strong, .tile span { display: block }
+.tile:hover strong, output { color: var(--accent) }
+.tile span { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+output { font-size: 24px; letter-spacing: 2px }
