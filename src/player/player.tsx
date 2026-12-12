@@ -40,7 +40,7 @@ export const Player = ({ target, party, theater, toggleTheater, watchLink }: Pro
   const position = target.kind === 'video' ? target.seconds : 0
   const appliedPosition = useRef(position)
 
-  const resolve = () => {
+  const resolve = (retry = false) => {
     if (target.kind === 'direct') {
       void play(target.source)
       return
@@ -54,6 +54,7 @@ export const Player = ({ target, party, theater, toggleTheater, watchLink }: Pro
       const item = await watchSource(target, send, signal)
       if (signal.aborted) return
       published.current = item.source
+      if (retry && item.source) return play(item.source)
       setSource(item.source)
       setPhase(item.source ? 'ready' : 'unavailable')
       if (item.poster) {
@@ -164,7 +165,10 @@ export const Player = ({ target, party, theater, toggleTheater, watchLink }: Pro
         <button type="button" onClick={() => { setChoosing(false); setInvalid(false) }}>Cancel</button>
         {invalid && <span role="alert">Enter an HTTPS .m3u8 or .mp4 link.</span>}
       </form> : <div class="player-actions">
-        {phase === 'failed' && <button onClick={() => source ? void play(source) : resolve()}>Retry</button>}
+        {phase === 'failed' && <button onClick={() => {
+          if (source && source !== published.current) void play(source)
+          else resolve(true)
+        }}>Retry</button>}
         <button class="primary" onClick={() => setChoosing(true)}>Open video link</button>
         {watchLink}
       </div>}

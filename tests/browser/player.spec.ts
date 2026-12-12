@@ -143,17 +143,38 @@ test('a watch page without video never embeds its HTML and accepts an explicit m
   expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(365)
 })
 
-test('a failed playlist releases the failed engine and retries on an explicit click', async ({ page }) => {
+test('Retry refreshes an expired published address and uses the new media without another click', async ({ page }) => {
   await serve(page)
   await page.addInitScript(() => Reflect.set(window, 'refuseVideo', true))
-  await page.goto('/#/video/123')
+  await page.goto('/#/video/123?t=6s')
   await page.getByRole('button', { name: 'Play', exact: true }).click()
   await expect(page.getByText('Couldn’t load video')).toBeVisible()
   await expect(page.locator('iframe')).toHaveCount(0)
+  const failed = await requests(page)
+  expect(failed.filter(entry => entry.pathname === '/videos/123')).toHaveLength(1)
+  await page.evaluate(() => {
+    Reflect.set(window, 'refuseVideo', false)
+    Reflect.set(window, 'published', { markup: '<video src="https://vod-secure.twitch.tv/replacement/tiles.mp4"></video>' })
+  })
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect.poll(async () => (await sample(page)).frames).toBeGreaterThan(4)
+  expect((await sample(page)).seconds).toBeGreaterThanOrEqual(6)
+  expect((await requests(page)).slice(failed.length).map(row => row.pathname)).toEqual(['/videos/123', '/replacement/tiles.mp4'])
+  await expect(page.locator('.player video')).toHaveCount(1)
+})
+
+test('Retry for a supplied video uses that link alone and never calls a public watch page', async ({ page }) => {
+  await serve(page)
+  await page.addInitScript(() => Reflect.set(window, 'refuseVideo', true))
+  await page.goto('/')
+  const input = page.getByLabel('Channel or Twitch link')
+  await input.fill('https://media.test/tiles.mp4')
+  await input.press('Enter')
+  await expect(page.getByText('Couldn’t load video')).toBeVisible()
   await page.evaluate(() => Reflect.set(window, 'refuseVideo', false))
   await page.getByRole('button', { name: 'Retry', exact: true }).click()
   await expect.poll(async () => (await sample(page)).frames).toBeGreaterThan(4)
-  await expect(page.locator('.player video')).toHaveCount(1)
+  expect((await requests(page)).map(row => row.pathname)).toEqual(['/tiles.mp4', '/tiles.mp4'])
 })
 
 test('leaving an HLS stream cancels an unfinished segment, without interrupting the next target', async ({ page }) => {
