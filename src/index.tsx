@@ -30,6 +30,22 @@ const Privacy = () => <main class="privacy">
   <a href="#/">Back to Tally</a>
 </main>
 
+const WatchLink = ({ target, small = false }: { target: Target, small?: boolean }) => {
+  const dialog = useRef<HTMLDialogElement>(null)
+  if (window === window.top) return <a href={twitchLink(target)} target="_blank" rel="noreferrer">
+    {small ? 'Open on Twitch' : 'Twitch ↗'}
+  </a>
+  return <>
+    <button onClick={() => dialog.current?.showModal()}>Twitch link</button>
+    <dialog ref={dialog}>
+      <form method="dialog">
+        <label>Watch URL<input readOnly value={twitchLink(target)} onFocus={event => event.currentTarget.select()} /></label>
+        <button>Close</button>
+      </form>
+    </dialog>
+  </>
+}
+
 const Player = ({ target }: { target: Target }) => {
   const box = useRef<HTMLDivElement>(null)
   const [wide, setWide] = useState<boolean>()
@@ -41,7 +57,7 @@ const Player = ({ target }: { target: Target }) => {
   return <div class="player" ref={box}>
     {wide ? <iframe title="Twitch player" allow="autoplay; fullscreen; picture-in-picture" allowFullScreen
       src={embed(target, parents())} /> : wide === false &&
-      <a href={twitchLink(target)} target="_blank" rel="noreferrer">Open on Twitch</a>}
+      <WatchLink target={target} small />}
   </div>
 }
 
@@ -97,7 +113,7 @@ const App = () => {
           <h1>{target.kind === 'video' ? 'Video ' : target.kind === 'clip' ? 'Clip ' : ''}{target.id}</h1>
           {archive && <button class="primary" onClick={() => setArchive(undefined)}>Return to live</button>}
           {session && target.kind === 'clip' && <SaveClip key={target.id} id={target.id} session={session} expire={expire} />}
-          <a href={twitchLink(archive ?? target)} rel="noreferrer" target="_blank">Twitch ↗</a>
+          <div class="external"><WatchLink target={archive ?? target} /></div>
         </div>
         {session && target.kind === 'live' && <Broadcasts rewind={setArchive} session={session} expire={expire} login={target.id} />}
       </article>

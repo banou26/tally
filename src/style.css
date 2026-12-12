@@ -62,7 +62,8 @@ dialog form, dialog label { display: grid; gap: 10px }
   .toolbar { padding: 12px 14px }
 }
 @media (max-width: 399px) {
-  .player { min-height: 110px }
+  .player { min-height: 110px; aspect-ratio: auto }
+  .external { display: none }
 }
 .quick, .directory { padding: 20px 22px 0 }
 .quick .open { margin: auto }

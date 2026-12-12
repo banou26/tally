@@ -90,7 +90,9 @@ export const Account = ({ session, onChange }: Props) => {
           <h2 id="twitch-sign-in">Sign in to Twitch</h2>
           {activation ? (
             <>
-              <a href={activation.url} target="_blank" rel="noopener noreferrer">twitch.tv/activate</a>
+              {window === window.top
+                ? <a href={activation.url} target="_blank" rel="noopener noreferrer">twitch.tv/activate</a>
+                : <p>Enter this code at twitch.tv/activate</p>}
               <output>{activation.code}</output>
             </>
           ) : (

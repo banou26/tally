@@ -199,3 +199,14 @@ test('Watch Together is opt-in, rejects a malformed invite and keeps the current
   await expect(page.getByTitle('Twitch player')).toHaveAttribute('src', /video=v123/)
   expect(errors).toEqual([])
 })
+
+test('a framed package includes the outer parent and offers a usable link without popups', async ({ page }) => {
+  await serve(page, 'dist')
+  await page.route('https://fkn.app/local-test', r => r.fulfill({ contentType: 'text/html',
+    body: '<iframe width="920" height="680" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads" src="https://tally.test/#/video/123"></iframe>' }))
+  await page.goto('https://fkn.app/local-test')
+  const tenant = page.frameLocator('iframe').first()
+  await expect(tenant.getByTitle('Twitch player')).toHaveAttribute('src', /parent=tally.test&parent=fkn.app/)
+  await tenant.getByRole('button', { name: 'Twitch link' }).click()
+  await expect(tenant.getByLabel('Watch URL')).toHaveValue('https://www.twitch.tv/videos/123')
+})
