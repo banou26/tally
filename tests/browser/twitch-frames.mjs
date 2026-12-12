@@ -21,7 +21,7 @@ const pages = {
   '/twitchdev/videos': '<div data-a-target="video-tower-card-0">' + tile('/videos/400', 'Last broadcast', 'Studio', '1:42:05') + '</div>',
   '/twitchdev/clips': '<div data-a-target="portrait-clips-card-0"><div><div><a href="/twitchdev/clip/Demo">' +
     '<img width="150" height="200" loading="lazy" alt="A moment"></a></div></div><p title="A moment">A moment</p></div>',
-  '/popout/twitchdev/chat': '<label>Chat on Twitch<input></label><button>Send</button>',
+  '/popout/twitchdev/chat': '<label>Chat on Twitch<input data-a-target="chat-input"></label><button>Send</button><output></output>',
 }
 
 const locator = (scope, selector) => {
@@ -74,6 +74,19 @@ const attachFrame = async ({ iframe, cookies, domains }) => {
       }
       if (window.stalled) return new Promise(() => {})
       if (!Object.hasOwn(pages, pathname)) throw Error('Unexpected Twitch page')
+      if (pathname === '/popout/twitchdev/chat') {
+        const mount = () => {
+          if (!iframe.isConnected) return
+          doc.body.innerHTML = pages[pathname]
+          doc.querySelector('button').onclick = () => {
+            window.testSends = (window.testSends ?? 0) + 1
+            doc.querySelector('output').textContent = 'Message rejected'
+          }
+        }
+        if (window.delayChat) window.mountChat = mount
+        else mount()
+        return
+      }
       doc.body.innerHTML = loggedIn + '<main>' + pages[pathname] + '</main>'
       if (pathname === '/twitchdev/clips') {
         const image = doc.querySelector('main img')

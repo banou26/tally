@@ -12,7 +12,7 @@ Use Node 24 with npm. Run `npm ci`, then `npm run dev`. Open http://localhost:45
 
 Choose **Sign in** or **Sign in to chat**. FKN offers its extension when needed. Tally uses [`attachFrame`](https://docs.fkn.dev/guides/frames/) with `cookies: 'native'` to check for an existing Twitch session and open Twitch login only for a guest.
 
-Twitch handles account requests inside its own pages. Tally never reads or stores your password, browser cookies or account tokens. The directory asks permission to read visible channel and video cards. The tab remembers a reconnect flag and checks Twitch again on reload. **Disconnect** clears that flag and Tally’s lists. To sign out of Twitch itself, use Twitch.
+Twitch handles account requests inside its own pages. Tally never reads or stores your password, browser cookies or account tokens. The directory asks permission to read visible channel and video cards. The tab remembers a reconnect flag and checks Twitch again on reload. A reload waits briefly for the extension without opening setup. **Disconnect** clears that flag and Tally’s lists. To sign out of Twitch itself, use Twitch.
 
 ## Playback
 
@@ -43,9 +43,9 @@ Serve all variants and segments from the same origin. The player also recognizes
 ## Browsing, chat and sharing
 
 - Browse live and followed channels, search, and open broadcasts and clips after connecting Twitch. **Watch with live chat** keeps the selected channel’s chat beside a recording.
-- Public chat uses the browser’s WebSocket. Chat can switch sides, reverse order, alternate row colors, highlight first messages, pin highlights, filter words, and optionally retain removed text. Chat is limited to 300 rows.
+- Public chat uses the browser’s WebSocket. **Retry chat** reconnects without reloading the video. Chat can switch sides, reverse order, alternate row colors, highlight first messages, pin highlights, filter words, and optionally retain removed text. Chat is limited to 300 rows.
 - Tally’s emote picker loads BetterTTV, 7TV and FrankerFaceZ independently and includes Twitch emotes seen in visible chat. Tab and Shift+Tab move through available matches, with emotes before names. Type `@` to complete names only or `:` for emotes. Escape restores the original text.
-- Switch to **Twitch chat** to write and send. To bring a Tally draft into Twitch, choose **Copy and open Twitch chat**, paste it and send there.
+- Switch to **Twitch chat** to write and send. To bring a Tally draft into Twitch, choose **Copy and open Twitch chat**, paste it and send there. If the browser declines clipboard access, copy the selected text yourself and choose **Open Twitch chat**. Your draft stays in the Tally tab for the current channel.
 - Watch Together shares the leader’s public selection. The leader can pass control to another member, and the owner can take it back. Each viewer resolves their own media. Recordings and clips follow the leader’s position, pause state and speed. Live streams synchronize only where both playlists carry matching broadcast timestamps. Manually entered media stays independent.
 - Social sharing is opt-in for the selected Twitch link and ends on navigation, playback ending or permission withdrawal. Tally does not provide general downloads or change Twitch access rules.
 

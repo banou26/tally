@@ -1,4 +1,5 @@
 import type { Session } from './auth'
+import { delay, frameTask } from './auth'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
 /** The viewer composes and sends inside Twitch chat on the selected FKN session. */
@@ -7,18 +8,19 @@ export const AttachedChat = ({ session, login }: { session: Session, login: stri
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
   useEffect(() => {
-    let current = true
+    const closed = new AbortController()
+    const { signal } = closed
     const iframe = document.createElement('iframe')
     iframe.title = 'Twitch chat'
     iframe.referrerPolicy = 'no-referrer'
     const stop = () => {
-      current = false
+      closed.abort()
       clearTimeout(timeout)
       iframe.remove()
       session.signal.removeEventListener('abort', stop)
     }
     const fail = () => {
-      if (!current) return
+      if (signal.aborted) return
       stop()
       setState('failed')
     }
@@ -26,11 +28,20 @@ export const AttachedChat = ({ session, login }: { session: Session, login: stri
     session.signal.addEventListener('abort', stop, { once: true })
     setState('loading')
     host.current!.append(iframe)
-    void session.attach(iframe, fail).then(async frame => {
-      if (!current) return
+    void frameTask(signal, async () => {
+      const frame = await session.attach(iframe, fail)
+      signal.throwIfAborted()
       const url = 'https://www.twitch.tv/popout/' + encodeURIComponent(login) + '/chat?popout='
       await frame.goto(url, { waitUntil: 'commit', timeout: 30_000 })
-      if (!current) return
+      // Twitch mounts the editor after navigation. A read-only room may have only the feed.
+      const editor = frame.locator('[data-a-target="chat-input"], [data-a-target="passport-login-button"]')
+      const feed = frame.locator('[role="log"]')
+      for (let i = 0; ; i++) {
+        signal.throwIfAborted()
+        if (await editor.count({ timeout: 1500 }) || (i >= 8 && await feed.count({ timeout: 1500 }))) break
+        await delay(250, signal)
+      }
+      signal.throwIfAborted()
       clearTimeout(timeout)
       setState('ready')
     }).catch(fail)

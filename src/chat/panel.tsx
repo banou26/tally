@@ -85,8 +85,14 @@ const Composer = ({ emotes, rows, open }: { emotes: EmoteMap, rows: Row[], open:
   const input = useRef<HTMLInputElement>(null)
   const box = useRef<HTMLDivElement>(null)
   const cycle = useRef<{ start: number, end: number, prefix: string, matches: string[], index: number } | undefined>(undefined)
+  const revision = useRef(0)
   const remaining = 500 - [...draft].length
   const hasEmotes = emotes.size > 0 || rows.some(row => !row.removed && row.emotes.length)
+  const edit = (text: string) => {
+    revision.current++
+    setDraft(text)
+    setCopyError(false)
+  }
 
   useEffect(() => {
     if (!choosing) return
@@ -109,7 +115,7 @@ const Composer = ({ emotes, rows, open }: { emotes: EmoteMap, rows: Row[], open:
     const end = field.selectionEnd ?? start
     const after = /^\s/.test(draft.slice(end)) ? '' : ' '
     field.setRangeText(before + code + after, start, end, 'end')
-    setDraft(field.value)
+    edit(field.value)
     close()
   }
 
@@ -134,7 +140,7 @@ const Composer = ({ emotes, rows, open }: { emotes: EmoteMap, rows: Row[], open:
     field.setRangeText(text, state.start, caret, 'end')
     state.end = state.start + text.length
     cycle.current = state
-    setDraft(field.value)
+    edit(field.value)
     return true
   }
 
@@ -144,23 +150,25 @@ const Composer = ({ emotes, rows, open }: { emotes: EmoteMap, rows: Row[], open:
     {choosing && <EmotePicker emotes={draftEmotes(emotes, rows)} select={select} close={close} />}
     <form class="compose" onSubmit={event => {
       event.preventDefault()
-      if (!draft.trim()) return open()
+      if (remaining < 0) return
+      if (!draft.trim() || copyError) return open()
       const field = input.current
+      const copying = ++revision.current
+      const current = () => copying === revision.current && field?.isConnected && field.getClientRects().length > 0
       const failed = () => {
+        if (!current()) return
+        field?.focus()
         field?.select()
         setCopyError(true)
       }
       if (!navigator.clipboard?.writeText) return failed()
       void navigator.clipboard.writeText(draft).then(() => {
-        if (field?.isConnected) {
-          setCopyError(false)
-          open()
-        }
+        if (current()) open()
       }, failed)
     }}>
       <div class="draft">
         <input ref={input} aria-label="Message" placeholder="Draft a message" autoComplete="off" value={draft}
-          onInput={event => { reset(); setDraft(event.currentTarget.value); setCopyError(false) }}
+          onInput={event => { reset(); edit(event.currentTarget.value) }}
           onBlur={reset} onPointerDown={reset}
           onKeyDown={event => {
             if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return
@@ -172,7 +180,7 @@ const Composer = ({ emotes, rows, open }: { emotes: EmoteMap, rows: Row[], open:
             if (event.key === 'Escape' && cycle.current) {
               const { start, end, prefix } = cycle.current
               field.setRangeText(prefix, start, end, 'end')
-              setDraft(field.value)
+              edit(field.value)
             }
             if (event.key !== 'Shift') reset()
           }} />
@@ -181,7 +189,7 @@ const Composer = ({ emotes, rows, open }: { emotes: EmoteMap, rows: Row[], open:
       </div>
       {remaining < 50 && <small aria-live="polite">{remaining}</small>}
       {copyError && <small role="status">Copy the draft, then open Twitch chat.</small>}
-      <button class="primary" disabled={remaining < 0}>{draft.trim() ? 'Copy and open Twitch chat' : 'Open Twitch chat'}</button>
+      <button class="primary" disabled={remaining < 0}>{draft.trim() && !copyError ? 'Copy and open Twitch chat' : 'Open Twitch chat'}</button>
     </form>
   </div>
 }
@@ -196,6 +204,7 @@ export const Chat = ({ login, session, signIn, prefs, change }: Options) => {
   const latest = useRef(prefs)
   latest.current = prefs
   const [rows, setRows] = useState<Row[]>([])
+  const [attempt, setAttempt] = useState(0)
   const [status, setStatus] = useState('connecting')
   const [room, setRoom] = useState('')
   const [notice, setNotice] = useState('')
@@ -215,8 +224,10 @@ export const Chat = ({ login, session, signIn, prefs, change }: Options) => {
 
   useEffect(() => {
     setRows([])
-    setNotice('')
     setFollow(true)
+  }, [login])
+  useEffect(() => {
+    setNotice('')
     const chat = joinChat(login, event => {
       if (event.type === 'status') return setStatus(event.status)
       if (event.type === 'room') return setRoom(event.id)
@@ -230,7 +241,7 @@ export const Chat = ({ login, session, signIn, prefs, change }: Options) => {
       setRows(old => updateRows(old, event, current.restore))
     })
     return () => chat.leave()
-  }, [login])
+  }, [login, attempt])
 
   useEffect(() => {
     if (!prefs.restore) setRows(old => old.filter(row => !row.removed))
@@ -297,7 +308,9 @@ export const Chat = ({ login, session, signIn, prefs, change }: Options) => {
         </button>}
       </div>
       {notice && <p role="status">{notice}</p>}
-      {status !== 'joined' && <p role="status">{status === 'unavailable' ? 'Guest chat unavailable.' : 'Connecting…'}</p>}
+      {status !== 'joined' && <p role="status">{status === 'unavailable' ? <>
+        Guest chat unavailable. <button onClick={() => setAttempt(n => n + 1)}>Retry chat</button>
+      </> : 'Connecting…'}</p>}
       {auth ? <Composer emotes={emotes} rows={visible} open={() => setWriting(true)} />
         : (status === 'joined' || status === 'unavailable') && (prefs.anonymous
           ? <p class="guest"><LockKeyhole size={15} />Anonymous chat</p>
