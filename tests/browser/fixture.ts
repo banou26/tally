@@ -8,7 +8,8 @@ import origins from '../../src/origins.json' with { type: 'json' }
 export const serve = async (page: Page, dir = 'build', realClient = false) => {
   const policy = ["default-src 'self' data: blob: " + Object.values(origins).flat().map(host => 'https://' + host).join(' ') + ' wss://irc-ws.chat.twitch.tv',
     "script-src 'self'", "style-src 'self' 'unsafe-inline'", "object-src 'none'"].join('; ')
-  await page.route('**/*', async route => {
+  // Only intercept network traffic. Local object URLs must reach the browser's media decoder.
+  await page.route(/^https?:\/\//, async route => {
     const url = new URL(route.request().url())
     if (url.host === 'tally.test') {
       if (!realClient && url.pathname.startsWith('/assets/platform-')) return route.fulfill({

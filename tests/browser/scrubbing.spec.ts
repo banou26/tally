@@ -31,6 +31,7 @@ test('a pointer drag previews the playhead and issues a single seek on release',
   await expect(control).toHaveAttribute('aria-valuetext', /0:5[12] \/ 1:10/)
   expect(await sample()).toMatchObject({ seeks: 0, time: initial.time, ranges: initial.ranges, paused: true })
   await page.mouse.up()
+  await expect(control).toBeFocused()
   await expect.poll(async () => {
     const state = await sample()
     return state.ready >= 2 && state.time > 51 && state.time < 54
@@ -39,6 +40,30 @@ test('a pointer drag previews the playhead and issues a single seek on release',
   expect(final.seeks).toBe(1)
   expect(final.ranges - initial.ranges).toBeLessThanOrEqual(4)
   expect(final.paused).toBe(true)
-  await control.press('ArrowLeft')
+  await page.keyboard.press('ArrowLeft')
   await expect.poll(async () => (await sample()).time).toBeLessThan(final.time)
+})
+
+test('a drag can be cancelled or released beyond the edge of the timeline', async ({ page }) => {
+  await serve(page)
+  await page.goto('/#/video/123')
+  await page.getByRole('button', { name: 'Play', exact: true }).click()
+  const control = page.getByLabel('Playback position')
+  const time = () => page.locator('.player video').evaluate((video: HTMLVideoElement) => video.currentTime)
+  await expect.poll(time).toBeGreaterThan(0.2)
+  await page.getByRole('button', { name: 'Pause', exact: true }).click()
+  const initial = await time()
+  const box = (await control.boundingBox())!
+  const y = box.y + box.height / 2
+  await page.mouse.move(box.x + box.width / 2, y)
+  await page.mouse.down()
+  await expect(control).toHaveAttribute('aria-valuetext', /^0:12/)
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect(control).toHaveAttribute('aria-valuetext', /^0:0/)
+  expect(await time()).toBeCloseTo(initial, 1)
+  await page.mouse.down()
+  await page.mouse.move(box.x - 5, y - 28, { steps: 4 })
+  await page.mouse.up()
+  await expect.poll(time).toBeLessThan(0.2)
 })

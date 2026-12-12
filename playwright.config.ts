@@ -8,7 +8,7 @@ export default defineConfig({
   use: {
     browserName: 'chromium',
     headless: true,
-    launchOptions: { args: ['--mute-audio'], chromiumSandbox: true },
+    launchOptions: { args: ['--mute-audio'], chromiumSandbox: true, firefoxUserPrefs: { 'media.volume_scale': '0.0' } },
     actionTimeout: 5_000,
     navigationTimeout: 10_000,
     baseURL: 'https://tally.test',

@@ -62,8 +62,12 @@ export const Controls = ({ video, stream, theater, toggleTheater }: Props) => {
   const button = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const [tracks, setTracks] = useState<TrackSetting[]>([])
-  const drag = useRef<{ id: number, start: number, end: number } | undefined>(undefined)
+  const drag = useRef<{ id: number, start: number, end: number, left: number, width: number } | undefined>(undefined)
   const [preview, setPreview] = useState<number>()
+  const pointerTime = (x: number) => {
+    const { left, width, start, end } = drag.current!
+    return start + clamp((x - left) / width, 0, 1) * (end - start)
+  }
   const finishDrag = (id: number, value?: number) => {
     if (drag.current?.id !== id) return
     drag.current = undefined
@@ -222,13 +226,27 @@ export const Controls = ({ video, stream, theater, toggleTheater }: Props) => {
         disabled={end <= start} value={pos}
         style={{ '--played': played + '%', '--loaded': state.loaded + '%' }}
         onPointerDown={event => {
-          if (!event.isPrimary || event.button !== 0) return
+          if (!event.isPrimary || event.button !== 0 || drag.current) return
+          const input = event.currentTarget
+          const { left, width } = input.getBoundingClientRect()
+          if (!width) return
+          event.preventDefault()
+          input.focus({ preventScroll: true })
           // Hold the scale still while the live playlist moves. Recheck its bounds on release.
-          drag.current = { id: event.pointerId, start, end }
-          event.currentTarget.setPointerCapture(event.pointerId)
+          drag.current = { id: event.pointerId, start, end, left, width }
+          input.setPointerCapture(event.pointerId)
+          setPreview(pointerTime(event.clientX))
         }}
-        onInput={event => (drag.current ? setPreview : seek)(event.currentTarget.valueAsNumber)}
-        onPointerUp={event => finishDrag(event.pointerId, event.currentTarget.valueAsNumber)}
+        onPointerMove={event => {
+          if (drag.current?.id === event.pointerId) setPreview(pointerTime(event.clientX))
+        }}
+        onPointerUp={event => {
+          if (drag.current?.id === event.pointerId) finishDrag(event.pointerId, pointerTime(event.clientX))
+        }}
+        onInput={event => { if (!drag.current) seek(event.currentTarget.valueAsNumber) }}
+        onKeyDown={event => {
+          if (event.key === 'Escape' && drag.current) finishDrag(drag.current.id)
+        }}
         onPointerCancel={event => finishDrag(event.pointerId)}
         onLostPointerCapture={event => finishDrag(event.pointerId)} />
       <div class="control-row">
