@@ -117,6 +117,22 @@ test('switching channels while Twitch is responding cancels the old public looku
   expect(masters.map(item => item.pathname)).toEqual(['/api/channel/hls/turtlesandchill.m3u8'])
 })
 
+test('one click recovers a temporary playback lookup failure and opens the playlist only once', async ({ page }) => {
+  await serve(page, 'dist')
+  await page.addInitScript(() => {
+    Reflect.set(window, 'channelPage', true)
+    Reflect.set(window, 'lookupFailures', [503])
+  })
+  await page.goto('/')
+  await channel(page, 'twitchdev').click()
+  await expect.poll(() => frames(page)).toBeGreaterThan(5)
+  expect(await lookups(page)).toEqual(['twitchdev', 'twitchdev'])
+  const sent = await requests(page)
+  expect(sent.filter(r => r.hostname === 'www.twitch.tv')).toHaveLength(1)
+  expect(sent.filter(r => r.hostname === 'usher.ttvnw.net')).toHaveLength(1)
+  await expect(page.locator('iframe, .player-message, .center-play')).toHaveCount(0)
+})
+
 for (const condition of ['offline', 'forbidden', 'failed']) {
   test('a channel that is ' + condition + ' keeps chat and offers a fresh retry without asking for a URL', async ({ page }) => {
     await serve(page)
@@ -132,6 +148,7 @@ for (const condition of ['offline', 'forbidden', 'failed']) {
     await expect(page.locator('iframe')).toHaveCount(0)
     const chat = await page.getByRole('log').elementHandle()
     expect((await requests(page)).filter(item => item.hostname === 'usher.ttvnw.net')).toHaveLength(condition === 'forbidden' ? 0 : 1)
+    expect(await lookups(page)).toEqual(['twitchdev'])
     await page.evaluate(() => {
       Reflect.set(window, 'forbidden', false)
       Reflect.set(window, 'playlistStatus', 0)

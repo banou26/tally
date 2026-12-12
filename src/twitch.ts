@@ -2,7 +2,8 @@ import type { Frame } from '@fkn/lib'
 import type { Session } from './auth'
 import type { Target } from './routes'
 
-import { accountStatus, delay, directoryFrame, frameTask } from './auth'
+import { accountStatus, directoryFrame, frameTask } from './auth'
+import { delay } from './delay'
 import origins from './origins.json'
 import { targetOf } from './routes'
 

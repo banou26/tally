@@ -6,6 +6,17 @@ export type ByteRange = { start: number, end: number, probe?: true }
 
 const discard = (response: Response) => { void response.body?.cancel().catch(() => {}) }
 
+/** Carry only the status and retry policy, never the request URL or response body. */
+export class MediaError extends Error {
+  readonly status: number
+  readonly temporary: boolean
+  constructor(response: Response) {
+    super('Media unavailable.')
+    this.status = response.status
+    this.temporary = [408, 500, 502, 503, 504].includes(this.status) && !response.headers.has('retry-after')
+  }
+}
+
 /** A broker still connecting can outlive the signal. Release a late response even when nobody is waiting. */
 export const responseHead = (request: Promise<Response>, signal: AbortSignal) => {
   const { promise, resolve, reject } = Promise.withResolvers<Response>()
@@ -47,7 +58,7 @@ export const mediaRequest = (send: MediaFetch, allows: (url: URL) => boolean) =>
           discard(response)
           continue
         }
-        if (!response.ok) throw Object.assign(Error('Media unavailable.'), { status: response.status })
+        if (!response.ok) throw new MediaError(response)
         if (!range && response.status === 206) throw Error('Unexpected media range.')
         const probe = range?.probe && range.start === 0
         if (range && !(probe && response.status === 200)) {

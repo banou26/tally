@@ -1,5 +1,6 @@
 import type { Session } from './auth'
-import { delay, frameTask } from './auth'
+import { frameTask } from './auth'
+import { delay } from './delay'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
 /** The viewer composes and sends inside Twitch chat on the selected FKN session. */

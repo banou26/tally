@@ -2,7 +2,7 @@ import type { MediaFetch } from './request'
 import type { Source } from './source'
 import type { Target } from '../routes'
 import origins from '../origins.json'
-import { readBytes, responseHead } from './request'
+import { MediaError, readBytes, responseHead } from './request'
 
 const endpoint = 'https://gql.twitch.tv/gql'
 
@@ -86,7 +86,8 @@ export const twitchSource = async (
   }), signal)
   if (response.status !== 200 || (response.url && response.url !== endpoint)) {
     void response.body?.cancel().catch(() => {})
-    throw Error('Playback request failed.')
+    if (response.url && response.url !== endpoint) throw Error('Unexpected playback location.')
+    throw new MediaError(response)
   }
   const bytes = await readBytes(response, signal, 64 * 1024)
   const reply = JSON.parse(new TextDecoder().decode(bytes))

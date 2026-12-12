@@ -133,6 +133,7 @@ const media = async (address, init) => {
     }
     if (!variables.isLive || variables.isVod) throw Error('Unexpected live request')
     window.playbackLookups.push(variables.login)
+    if (window.lookupFailures?.length) return new Response(null, { status: window.lookupFailures.shift() })
     if (window.waitingChannel === variables.login) return new Promise((resolve, reject) => {
       init.signal.addEventListener('abort', () => { window.lookupCancelled = true; reject(init.signal.reason) })
     })

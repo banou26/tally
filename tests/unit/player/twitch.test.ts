@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import type { MediaFetch } from '../../../src/player/request'
 import { twitchSource } from '../../../src/player/twitch'
-import { sourceRequest } from '../../../src/player/source'
+import { sourceRequest, watchSource } from '../../../src/player/source'
 import origins from '../../../src/origins.json'
 
 const signal = new AbortController().signal
@@ -57,6 +57,62 @@ it('refuses denied, missing, incomplete and redirected playback responses', asyn
     await expect(liveSource('studio', page, send, signal)).rejects.toThrow()
     expect(send).toHaveBeenCalledOnce()
   }
+})
+
+const channel = { kind: 'live', id: 'studio' } as const
+
+it('retries a temporary lookup once, refreshing the read and keeping the original deadline', async () => {
+  vi.useFakeTimers()
+  for (const step of ['document', 'playback']) {
+    const cancel = vi.fn(() => new Promise<void>(() => {}))
+    const temporary = new Response(new ReadableStream({ cancel }), { status: 502 })
+    const send = vi.fn<MediaFetch>().mockResolvedValueOnce(step === 'document' ? temporary : new Response(page))
+      .mockResolvedValueOnce(step === 'document' ? new Response(page) : temporary).mockResolvedValueOnce(reply(sample))
+    const result = watchSource(channel, send, signal)
+    await vi.advanceTimersByTimeAsync(999)
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(send).toHaveBeenCalledTimes(step === 'document' ? 1 : 2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect((await result).source?.type).toBe('hls')
+    expect(send).toHaveBeenCalledTimes(3)
+    expect(send.mock.calls.every(([, options]) => options.signal === send.mock.calls[0]![1].signal)).toBe(true)
+    if (step === 'playback') {
+      const seconds = send.mock.calls.slice(1).map(([, options]) => new Headers(options.headers).get('x-tally-live-second'))
+      expect(seconds[0]).not.toBe(seconds[1])
+    }
+  }
+})
+
+it('bounds temporary lookup retries across the page and playback request and respects Retry-After', async () => {
+  vi.useFakeTimers()
+  const send = vi.fn<MediaFetch>().mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(new Response(page)).mockResolvedValueOnce(new Response(null, { status: 504 }))
+  const failure = expect(watchSource(channel, send, signal)).rejects.toThrow()
+  await vi.advanceTimersByTimeAsync(3000)
+  await failure
+  expect(send).toHaveBeenCalledTimes(3)
+  for (const status of [403, 404, 429, 503]) {
+    const headers = new Headers()
+    if (status === 503) headers.set('Retry-After', '30')
+    const refused = vi.fn<MediaFetch>().mockResolvedValueOnce(new Response(null, { status, headers }))
+    const done = expect(watchSource(channel, refused, signal)).rejects.toThrow()
+    await vi.advanceTimersByTimeAsync(3000)
+    await done
+    expect(refused).toHaveBeenCalledOnce()
+  }
+})
+
+it('switching channels cancels a pending lookup retry', async () => {
+  vi.useFakeTimers()
+  const stop = new AbortController()
+  const send = vi.fn<MediaFetch>().mockResolvedValueOnce(new Response(page))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+  const failure = expect(watchSource(channel, send, stop.signal)).rejects.toMatchObject({ name: 'AbortError' })
+  await vi.advanceTimersByTimeAsync(400)
+  stop.abort()
+  await failure
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(send).toHaveBeenCalledTimes(2)
 })
 
 it('refreshes moving Twitch playlists over FKN without varying immutable fragment and range reads', async () => {

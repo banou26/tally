@@ -1,7 +1,8 @@
 import type { Target } from '../routes'
+import { delay } from '../delay'
 import { twitchLink } from '../routes'
 import type { MediaFetch } from './request'
-import { mediaRequest, readBytes } from './request'
+import { MediaError, mediaRequest, readBytes } from './request'
 import { liveRequest, liveRoot, recordingRoot, twitchSource } from './twitch'
 import origins from '../origins.json'
 
@@ -151,8 +152,18 @@ export const watchSource = async (target: Target, send: MediaFetch, signal: Abor
   if (configured) return { source: channelSource(target, configured), poster: undefined }
   const request = mediaRequest(send, url => watchHosts.has(url.hostname))
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(12_000)])
+  // One retry across both public reads, within the original deadline. HLS manages its own loads.
+  let retried = false
+  const lookup = async <T>(read: () => Promise<T>) => {
+    try { return await read() } catch (error) {
+      if (retried || !(error instanceof MediaError) || !error.temporary) throw error
+      retried = true
+      await delay(1000, deadline)
+      return read()
+    }
+  }
   const page = target.kind === 'clip' ? 'https://www.twitch.tv/clip/' + target.id : twitchLink(target)
-  const { response, url } = await request(page, deadline)
+  const { response, url } = await lookup(() => request(page, deadline))
   const source = alternate(response.headers.get('link'), url)
   if (source) {
     void response.body?.cancel().catch(() => {})
@@ -161,7 +172,7 @@ export const watchSource = async (target: Target, send: MediaFetch, signal: Abor
   const data = await readBytes(response, deadline, 1024 * 1024)
   const markup = new TextDecoder().decode(data)
   if (url === page) {
-    const media = await twitchSource(target, markup, send, deadline)
+    const media = await lookup(() => twitchSource(target, markup, send, deadline))
     if (media) return { source: media, poster: undefined, autoplay: true }
   }
   return publishedSource(markup, url)

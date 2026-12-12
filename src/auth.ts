@@ -1,5 +1,6 @@
 import type { Frame } from '@fkn/lib'
 import type platform from './platform'
+import { delay } from './delay'
 
 type Client = typeof platform
 
@@ -59,20 +60,6 @@ export const accountStatus = async (frame: Frame) => {
       ? 'connected' : 'pending'
   }
 }
-
-/** Wait without leaving timers behind when a viewer navigates, cancels or disconnects. */
-export const delay = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
-  signal.throwIfAborted()
-  const stop = () => {
-    clearTimeout(timer)
-    reject(signal.reason)
-  }
-  const timer = setTimeout(() => {
-    signal.removeEventListener('abort', stop)
-    resolve()
-  }, ms)
-  signal.addEventListener('abort', stop, { once: true })
-})
 
 // Twitch sign-in and account requests must stay on the same attached browser session.
 const attach = (client: Client, iframe: HTMLIFrameElement, onClose?: () => void) =>
