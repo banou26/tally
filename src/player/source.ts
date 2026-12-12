@@ -2,7 +2,8 @@ import type { Target } from '../routes'
 import { twitchLink } from '../routes'
 import type { MediaFetch } from './request'
 import { mediaRequest, readBytes } from './request'
-import { liveRequest, liveRoot, liveSource } from './live'
+import { liveRequest, liveRoot, recordingRoot, twitchSource } from './twitch'
+import origins from '../origins.json'
 
 /** A media resource to play in this tab. Keep the address out of navigation, parties and logs. */
 export type Source = { url: string, type: 'hls' | 'mp4' }
@@ -49,6 +50,7 @@ export const sourceRequest = (send: MediaFetch, source: Source) => {
   const transport = source.url.startsWith(liveRoot) ? liveRequest(send) : send
   return mediaRequest(transport, url => {
     if (url.origin === base.origin) return true
+    if (source.url.startsWith(recordingRoot) && origins['Recording playback'].includes(url.hostname)) return true
     // Mux places the master, variants and fragments on three different hosts.
     if (source.type === 'hls' && base.hostname === 'stream.mux.com') {
       return /^(?:manifest|chunk)-[a-z0-9.-]+\.mux\.com$/.test(url.hostname)
@@ -142,13 +144,15 @@ const publishedSource = (markup: string, base: string) => {
   return { source: undefined, poster }
 }
 
-/** Live pages usually declare a playback request. Recordings and clips require a published media address. */
-export const watchSource = async (target: Target, send: MediaFetch, signal: AbortSignal) => {
+/** Prefer the web playback request. Use tagged sources only for pages without a playback operation. */
+export const watchSource = async (target: Target, send: MediaFetch, signal: AbortSignal):
+  Promise<{ source?: Source, poster?: string, autoplay?: boolean }> => {
   const configured = import.meta.env.VITE_TALLY_MEDIA_ORIGIN
   if (configured) return { source: channelSource(target, configured), poster: undefined }
   const request = mediaRequest(send, url => watchHosts.has(url.hostname))
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(12_000)])
-  const { response, url } = await request(twitchLink(target), deadline)
+  const page = target.kind === 'clip' ? 'https://www.twitch.tv/clip/' + target.id : twitchLink(target)
+  const { response, url } = await request(page, deadline)
   const source = alternate(response.headers.get('link'), url)
   if (source) {
     void response.body?.cancel().catch(() => {})
@@ -156,9 +160,9 @@ export const watchSource = async (target: Target, send: MediaFetch, signal: Abor
   }
   const data = await readBytes(response, deadline, 1024 * 1024)
   const markup = new TextDecoder().decode(data)
-  if (target.kind === 'live' && url === twitchLink(target)) {
-    const live = await liveSource(target.id, markup, send, deadline)
-    if (live) return { source: live, poster: undefined }
+  if (url === page) {
+    const media = await twitchSource(target, markup, send, deadline)
+    if (media) return { source: media, poster: undefined, autoplay: true }
   }
   return publishedSource(markup, url)
 }

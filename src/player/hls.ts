@@ -4,7 +4,7 @@ import type { StreamControls, TrackSetting } from './engine'
 import type { mediaRequest } from './request'
 import { streamLoader } from './loader'
 import { resumeTarget } from '../replay'
-import { liveRoot } from './live'
+import { liveRoot } from './twitch'
 
 // hls.js can move a paused, short buffer on each playlist update. Keep the sync point available
 // to Go live while suspending automatic jumps with the rest of media buffering.

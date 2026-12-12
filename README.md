@@ -2,7 +2,7 @@
 
 [Tally](https://tally.fkn.app) is a Twitch client for the browser and FKN. It uses a native video element with its own controls.
 
-**Click a live channel to start watching.** Tally loads the public Twitch stream through FKN and plays it in the page. If the browser blocks autoplay with sound, Tally starts muted. Use the speaker button to unmute.
+**Click a live channel, recording or clip to start watching.** Tally loads public Twitch video through FKN and plays it in the page. If the browser blocks autoplay with sound, Tally starts muted. Use the speaker button to unmute.
 
 ## Run locally
 
@@ -20,15 +20,15 @@ Twitch handles account requests inside its own pages. Tally never reads or store
 - Tally uses [FKN fetch](https://docs.fkn.dev/guides/fetch/) for watch metadata, posters, playlists, segments and MP4 ranges. FKN uses the browser extension when available and otherwise its cloud transport. Media requests omit account credentials. The browser video element receives only a local object URL.
 - The HLS engine and its worker load on demand. Live controls follow the latest continuous playlist window. Click the rewind icon for up to ten seconds back or **Go live** to catch up and resume. Pause stops new segment reads once the frame is available. Live playlists keep updating. If a long pause leaves a gap, **Play** resumes at the earliest available segment.
 - Drag the progress bar to preview a time, then release to seek once or press **Escape** to cancel. The arrow keys seek immediately. Opening another timestamp in the same recording, including with Back and Forward, reuses the active player.
-- Recordings and clips still need an available media link. Those pages offer **Open on Twitch** and **Open video link** if there is no playable source. The header also accepts standalone HTTPS links ending in `.m3u8` or `.mp4`. Media addresses stay out of routes, history and room messages.
+- Public recordings use HLS and support Twitch timestamp links. Public clips play from the highest available supported MP4 rendition. On a playback refusal, use **Retry** or **Open on Twitch**. The header also accepts standalone HTTPS links ending in `.m3u8` or `.mp4`. Media addresses stay out of routes, history and room messages.
 - Tally requests progressive MP4 in 512 KiB ranges and loads the demuxer only for a longer file. A non-range response is limited to 16 MiB. The streaming paths need MediaSource and a browser-supported codec.
 - Click the video or press **K** or **Space** to toggle playback. With the player focused, **M** toggles mute and **F** toggles fullscreen. Use the wheel over the video for volume. **Player settings** offers quality, audio and captions when provided. Recordings and clips support 0.5× to 2× playback. Theater and picture-in-picture controls depend on the viewport and browser.
 
 ### Authorized media delivery
 
-For live channels Tally reads the public web playback operation and its public client identifier from the selected Twitch page as data. It runs no Twitch scripts or embedded player. The player requests guest playback for that channel only, checks the result and uses the temporary playback grant in memory to request HLS. A refusal stops playback. This depends on Twitch’s current web page format and covers public streams only.
+Tally reads the public web playback configuration from the selected Twitch page as data. It runs no Twitch scripts or embedded player. The player requests guest playback for that selection only. An explicit grant allows the player to request HLS or MP4 and lasts only in memory. A refusal stops playback. This depends on Twitch’s current web page format and covers public content only.
 
-The live operation and Twitch playlists use the current second in their request headers so a cached playlist cannot freeze the live window. Segment and byte-range requests stay unchanged. Recordings and clips use published media links in HTTP or HTML alternates, video elements, social metadata and structured video data.
+The playback operation and live playlists use the current second in their request headers so a cached playlist cannot freeze the live window. Segment and byte-range requests stay unchanged. On pages without a playback operation, Tally also understands media links in HTTP or HTML alternates, video elements, social metadata and structured video data.
 
 For a deployment with authorized delivery, set `VITE_TALLY_MEDIA_ORIGIN` at build time to the provider’s HTTPS origin. It is a public value and must contain only the scheme and host. The following paths are Tally’s provider contract.
 
@@ -44,7 +44,7 @@ Serve all variants and segments from the same origin. The player also recognizes
 
 - Browse live and followed channels, search, and open broadcasts and clips after connecting Twitch. **Watch with live chat** keeps the selected channel’s chat beside a recording.
 - Public chat uses the browser’s WebSocket. Chat can switch sides, reverse order, alternate row colors, highlight first messages, pin highlights, filter words, and optionally retain removed text. Chat is limited to 300 rows.
-- Tally’s emote picker supports BetterTTV, 7TV and FrankerFaceZ alongside native Twitch emotes. Tab completes emotes before names.
+- Tally’s emote picker loads BetterTTV, 7TV and FrankerFaceZ independently and includes Twitch emotes seen in visible chat. Tab and Shift+Tab move through available matches, with emotes before names. Type `@` to complete names only or `:` for emotes. Escape restores the original text.
 - Switch to **Twitch chat** to write and send. To bring a Tally draft into Twitch, choose **Copy and open Twitch chat**, paste it and send there.
 - Watch Together shares the leader’s public selection. Each viewer resolves and starts their own media. A published recording or clip follows the leader’s position, pause state and speed. Live windows and manually entered media stay independent. Social activity is opt-in. Tally does not provide general downloads or change Twitch access rules.
 
@@ -64,12 +64,13 @@ Use `tests/live/playback.mjs` after a build to check the local site, an existing
 ```sh
 node tests/live/playback.mjs --local click/turtlesandchill
 node tests/live/playback.mjs --site live/turtlesandchill
+node tests/live/playback.mjs --local video/335921245 clip/IncredulousAbstemiousFennelImGlitch
 node tests/live/playback.mjs --local sign-in
 TALLY_TEST_EXTENSION=/path/to/extension/build node tests/live/playback.mjs --fkn sign-in
 TALLY_TEST_MEDIA=https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8 node tests/live/playback.mjs --local direct
 ```
 
-Choose a currently live channel. The `click` check opens the sidebar link and verifies that video frames and the live window continue advancing without further interaction. The `live` check opens a channel directly and tests rewind when there is enough history. Neither accepts a supplied media URL. The last command plays a separate [public HLS example](https://github.com/video-dev/hls.js/#getting-started) from the header. Sign-in checks stop at Twitch’s form or dismiss extension setup. No credentials or chat messages are entered.
+Choose a currently live channel. The `click` check opens the sidebar link and verifies that video frames and the live window continue advancing without further interaction. The `live` check opens a channel directly and tests rewind when there is enough history. Twitch checks never accept a supplied media URL. The last command plays a separate [public HLS example](https://github.com/video-dev/hls.js/#getting-started) from the header. Sign-in checks stop at Twitch’s form or dismiss extension setup. No credentials or chat messages are entered.
 
 ## Distribution
 

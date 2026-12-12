@@ -14,9 +14,7 @@ if (!targets.length || targets.some(path => !['sign-in', 'direct'].includes(path
 const media = process.env.TALLY_TEST_MEDIA
 const host = process.env.TALLY_TEST_SITE ?? 'https://tally.fkn.app'
 if (!/^https:\/\/(?:tally\.fkn\.app|[a-z0-9-]+\.tally-mvb\.pages\.dev)$/.test(host)) throw Error('Choose a Tally deployment')
-if (media && (targets.length !== 1 || targets[0] === 'sign-in' || liveTarget(targets[0]))) {
-  throw Error('TALLY_TEST_MEDIA takes one direct, video or clip target. Live channels must start on their own.')
-}
+if (media && (targets.length !== 1 || targets[0] !== 'direct')) throw Error('Only direct playback accepts TALLY_TEST_MEDIA')
 if (!media && targets.includes('direct')) throw Error('Set TALLY_TEST_MEDIA for direct playback')
 
 const files = (page, origin, directory) => page.route(origin + '/**', request => {
@@ -157,12 +155,6 @@ const check = async (page, path) => {
   if (live) {
     await expect(app.getByRole('heading', { name: id, exact: true })).toBeVisible()
     await expect(app.getByText('Sign in to chat', { exact: true })).toBeVisible({ timeout: 14_000 })
-  } else if (kind !== 'direct') {
-    if (media) {
-      await player.getByRole('button', { name: 'Open video link' }).click({ timeout: 17_000 })
-      await player.getByLabel('Direct video URL').fill(media)
-    }
-    await player.getByRole('button', { name: 'Play', exact: true }).click({ timeout: 17_000 })
   }
   const measure = () => video.evaluate(element => {
     const quality = element.getVideoPlaybackQuality()

@@ -1,6 +1,8 @@
 {
   "Twitch sign-in, browsing, playback and chat": ["clips.twitch.tv", "www.twitch.tv", "twitch.tv"],
   "Live playback through FKN": ["gql.twitch.tv", "usher.ttvnw.net", "*.playlist.ttvnw.net", "*.hls.ttvnw.net"],
+  "Recording playback": ["d2nvs31859zcd8.cloudfront.net"],
+  "Clip playback": ["d1ndex63qxojbr.cloudfront.net"],
   "Live chat": ["irc-ws.chat.twitch.tv"],
   "Thumbnails, clips and Twitch emotes": ["static-cdn.jtvnw.net", "vod-secure.twitch.tv", "vod-metro.twitch.tv", "clips-media-assets.twitch.tv", "clips-media-assets2.twitch.tv", "production.assets.clips.twitchcdn.net"],
   "BetterTTV": ["api.betterttv.net", "cdn.betterttv.net"],

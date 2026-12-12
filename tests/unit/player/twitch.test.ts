@@ -1,7 +1,8 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import type { MediaFetch } from '../../../src/player/request'
-import { liveSource } from '../../../src/player/live'
+import { twitchSource } from '../../../src/player/twitch'
 import { sourceRequest } from '../../../src/player/source'
+import origins from '../../../src/origins.json'
 
 const signal = new AbortController().signal
 const client = 'b'.repeat(30)
@@ -9,6 +10,8 @@ const page = `<script>const service="https://gql.twitch.tv/gql",clientId="${clie
   var query='query PlaybackAccessToken_Template($login: String!) { streamPlaybackAccessToken(channelName: $login) { value signature authorization { isForbidden } } }'</script>`
 const sample = { value: 'example +%&=', signature: 'signature', authorization: { isForbidden: false } }
 const reply = (grant: unknown) => Response.json({ data: { streamPlaybackAccessToken: grant } })
+const liveSource = (id: string, markup: string, send: MediaFetch, signal: AbortSignal) =>
+  twitchSource({ kind: 'live', id }, markup, send, signal)
 afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
@@ -74,4 +77,59 @@ it('refreshes moving Twitch playlists over FKN without varying immutable fragmen
   expect(visits.map(h => h.get('x-tally-live-second'))).toEqual(['10', '10', '10', '12', null, null])
   expect(visits.at(-1)?.get('range')).toBe('bytes=0-3')
   expect(send.mock.calls[2]?.[0]).toBe(send.mock.calls[3]?.[0])
+})
+
+it('keeps the recording time local and accepts only its listed CloudFront distribution', async () => {
+  const send = vi.fn<MediaFetch>().mockResolvedValueOnce(Response.json({ data: { videoPlaybackAccessToken: sample } }))
+    .mockImplementation(async () => new Response('ok'))
+  const video = (await twitchSource({ kind: 'video', id: '123', seconds: 87 }, page, send, signal))!
+  const body = JSON.parse(String(send.mock.calls[0]?.[1].body))
+  expect(body.variables).toMatchObject({ login: '', isLive: false, isVod: true, vodID: '123' })
+  expect(body.query).toContain('authorization { isForbidden }')
+  expect(body.variables.seconds).toBeUndefined()
+  const url = new URL(video.url)
+  expect(url.pathname).toBe('/vod/123.m3u8')
+  expect(url.searchParams.get('nauth')).toBe(sample.value)
+  expect(url.searchParams.get('nauthsig')).toBe(sample.signature)
+  const delivery = 'https://' + origins['Recording playback'][0] + '/index.m3u8'
+  const read = sourceRequest(send, video)
+  await read(delivery, signal)
+  await expect(read('https://other.cloudfront.net/part.ts', signal)).rejects.toThrow()
+  const live = sourceRequest(send, { type: 'hls', url: 'https://usher.ttvnw.net/api/channel/hls/studio.m3u8' })
+  await expect(live(delivery, signal)).rejects.toThrow()
+  expect(send).toHaveBeenCalledTimes(2)
+})
+
+const clipReply = (qualities: unknown, permission: unknown = sample) => Response.json({
+  data: { clip: { playbackAccessToken: permission, videoQualities: qualities } },
+})
+const clip = { kind: 'clip', id: 'example' } as const
+const host = origins['Clip playback'][0]!
+const address = 'https://' + host + '/public.mp4?version=2'
+const available = { quality: '720', sourceURL: address }
+
+it('chooses the highest usable clip rendition, preserves its path and encodes only the current clip grant', async () => {
+  const send = vi.fn<MediaFetch>().mockResolvedValueOnce(clipReply([
+    { quality: '1080', sourceURL: 'https://unrelated.example/other.mp4' }, available,
+    { quality: '360', sourceURL: 'https://' + host + '/smaller.mp4' },
+  ]))
+  const file = await twitchSource(clip, page, send, signal)
+  expect(file?.type).toBe('mp4')
+  const link = new URL(file!.url)
+  expect(link.hostname).toBe(host)
+  expect(link.pathname).toBe('/public.mp4')
+  expect(Object.fromEntries(link.searchParams)).toEqual({ version: '2', token: sample.value, sig: sample.signature })
+  expect(JSON.parse(String(send.mock.calls[0]?.[1].body)).variables).toEqual({ slug: 'example' })
+})
+
+it('never sends a clip grant to an unlisted origin or accepts an implicit access decision', async () => {
+  const disallowed = [address.replace('https:', 'http:'), address.replace(host, host + '.example'),
+    address.replace(host, 'user@' + host), address.replace(host, host + ':8443'), address.replace('.mp4', '.html')]
+  for (const response of [clipReply(disallowed.map(sourceURL => ({ ...available, sourceURL }))), clipReply([]),
+    clipReply([available], { ...sample, authorization: undefined }), clipReply([available], null),
+    clipReply([available], { ...sample, authorization: { isForbidden: true } })]) {
+    const send = vi.fn<MediaFetch>().mockResolvedValueOnce(response)
+    await expect(twitchSource(clip, page, send, signal)).rejects.toThrow()
+    expect(send).toHaveBeenCalledOnce()
+  }
 })

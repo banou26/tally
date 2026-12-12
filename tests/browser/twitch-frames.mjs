@@ -99,20 +99,42 @@ const media = async (address, init) => {
   if (init.credentials !== 'omit' || init.redirect !== 'manual') throw Error('Unexpected fetch options')
   if (headers.has('authorization') || headers.has('cookie')) throw Error('Unexpected account data')
   if (hostname === 'gql.twitch.tv') {
-    const { operationName, variables } = JSON.parse(init.body)
-    if (init.method !== 'POST' || pathname !== '/gql' || operationName !== 'PlaybackAccessToken_Template' ||
-      !variables.isLive || variables.isVod || headers.get('client-id') !== 'a'.repeat(30)) throw Error('Unexpected playback request')
+    const { operationName, variables, query } = JSON.parse(init.body)
+    if (init.method !== 'POST' || pathname !== '/gql' || !query.includes('isForbidden') ||
+      headers.get('client-id') !== 'a'.repeat(30)) throw Error('Unexpected playback request')
     window.playbackLookups ??= []
+    const authorization = { isForbidden: !!window.forbidden }
+    if (operationName === 'VideoAccessToken_Clip') {
+      window.playbackLookups.push(variables.slug)
+      return Response.json({ data: { clip: {
+        playbackAccessToken: { value: 'clip+' + variables.slug, signature: 'clip-signature', authorization },
+        videoQualities: [{ quality: '720', sourceURL: 'https://d1ndex63qxojbr.cloudfront.net/tiles.mp4' }],
+      } } })
+    }
+    if (operationName !== 'PlaybackAccessToken_Template') throw Error('Unexpected operation')
+    if (variables.isVod && !variables.isLive) {
+      window.playbackLookups.push(variables.vodID)
+      return Response.json({ data: { videoPlaybackAccessToken: {
+        value: 'recording+' + variables.vodID, signature: 'recording-signature', authorization,
+      } } })
+    }
+    if (!variables.isLive || variables.isVod) throw Error('Unexpected live request')
     window.playbackLookups.push(variables.login)
     if (window.waitingChannel === variables.login) return new Promise((resolve, reject) => {
       init.signal.addEventListener('abort', () => { window.lookupCancelled = true; reject(init.signal.reason) })
     })
     return Response.json({ data: { streamPlaybackAccessToken: {
-      value: 'sample&=+' + variables.login, signature: 'signed-test', authorization: { isForbidden: !!window.forbidden },
+      value: 'sample&=+' + variables.login, signature: 'signed-test', authorization,
     } } })
   }
   if (hostname === 'usher.ttvnw.net') {
     const channel = window.playbackLookups.at(-1)
+    if (pathname === '/vod/' + channel + '.m3u8') {
+      if (searchParams.get('nauth') !== 'recording+' + channel || searchParams.get('nauthsig') !== 'recording-signature') {
+        throw Error('Missing recording grant')
+      }
+      return new Response('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=98000,RESOLUTION=192x108\nhttps://d2nvs31859zcd8.cloudfront.net/vod/tiles.m3u8\n')
+    }
     if (pathname !== '/api/channel/hls/' + channel + '.m3u8' || searchParams.get('token') !== 'sample&=+' + channel ||
       searchParams.get('sig') !== 'signed-test') throw Error('Wrong selected channel')
     if (window.playlistStatus) return new Response(null, { status: window.playlistStatus })
@@ -131,12 +153,12 @@ const media = async (address, init) => {
     if (window.slowSource) return new Promise((resolve, reject) => {
       init.signal.addEventListener('abort', () => { window.readCancelled = true; reject(init.signal.reason) })
     })
-    if (window.channelPage && /^\/[a-z0-9_]+$/.test(pathname) && hostname === 'www.twitch.tv') return new Response(
+    if ((window.channelPage || window.mediaPage) && hostname === 'www.twitch.tv') return new Response(
       '<meta property="og:image" content="https://static-cdn.jtvnw.net/cover.png">' +
       '<script>window.scriptRan = true;var endpoint="https://gql.twitch.tv/gql",clientId="' + 'a'.repeat(30) + '";' +
-      "var query='query PlaybackAccessToken_Template($login: String!) { streamPlaybackAccessToken(channelName: $login) { signature value } }'</script>",
+      "var query='query PlaybackAccessToken_Template($login: String!) { streamPlaybackAccessToken(channelName: $login) { signature value authorization { isForbidden } } }'</script>",
     )
-    const file = window.largeFile ? 'seek.mp4' : hostname === 'clips.twitch.tv' ? 'tiles.mp4' : 'master.m3u8'
+    const file = window.largeFile ? 'seek.mp4' : hostname === 'clips.twitch.tv' || pathname.startsWith('/clip/') ? 'tiles.mp4' : 'master.m3u8'
     return new Response('<meta property="og:video" content="https://vod-secure.twitch.tv/demo/' + file + '">')
   }
   if (pathname === '/cover.png') {
@@ -179,6 +201,10 @@ const media = async (address, init) => {
     return new Response(window.livePlaylist ? text.replace('#EXT-X-ENDLIST', '') : text)
   }
   if (pathname.endsWith('.mp4') || pathname.endsWith('/movie/clip42')) {
+    if (hostname === 'd1ndex63qxojbr.cloudfront.net' &&
+      (searchParams.get('token') !== 'clip+' + window.playbackLookups.at(-1) || searchParams.get('sig') !== 'clip-signature')) {
+      throw Error('Missing clip grant')
+    }
     if (window.slowPart) return new Promise((resolve, reject) => {
       init.signal.addEventListener('abort', () => { window.partCancelled = true; reject(init.signal.reason) })
     })

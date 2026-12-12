@@ -57,7 +57,7 @@ export const Player = ({ target, party, theater, toggleTheater, watchLink }: Pro
       const item = await watchSource(target, send, signal)
       if (signal.aborted) return
       published.current = item.source
-      if ((live || retry) && item.source) return play(item.source)
+      if (item.source && (live || retry || item.autoplay)) return play(item.source)
       setSource(item.source)
       setPhase(item.source ? 'ready' : 'unavailable')
       if (item.poster) {
@@ -135,7 +135,7 @@ export const Player = ({ target, party, theater, toggleTheater, watchLink }: Pro
         setStream(current)
         setPhase('active')
         void video.play().catch(error => {
-          if (!live || signal.aborted || error?.name !== 'NotAllowedError' || video.muted || !video.paused) return
+          if (signal.aborted || error?.name !== 'NotAllowedError' || video.muted || !video.paused) return
           video.muted = true
           void video.play().catch(() => {})
         })
@@ -146,6 +146,7 @@ export const Player = ({ target, party, theater, toggleTheater, watchLink }: Pro
   const message = live
     ? phase === 'offline' ? 'Channel is offline' : 'Stream unavailable'
     : phase === 'unavailable' ? 'No direct video available' : 'Couldn’t load video'
+  const manual = !live && (phase === 'unavailable' || (source && source !== published.current))
   return <section class="player" tabIndex={0} aria-label="Tally player">
     <video ref={element} aria-label="Video" playsInline poster={poster} preload="metadata" onClick={event => {
       if (phase !== 'active') return
@@ -161,7 +162,7 @@ export const Player = ({ target, party, theater, toggleTheater, watchLink }: Pro
     {(phase === 'unavailable' || phase === 'offline' || phase === 'failed') && <div class="player-message">
       {live ? <Radio size={34} /> : <Video size={34} />}
       <strong role="status">{message}</strong>
-      {!live && choosing ? <form onSubmit={event => {
+      {manual && choosing ? <form onSubmit={event => {
         event.preventDefault()
         const link = sourceLink(String(new FormData(event.currentTarget).get('media') ?? '').trim())
         if (!link) return setInvalid(true)
@@ -175,11 +176,11 @@ export const Player = ({ target, party, theater, toggleTheater, watchLink }: Pro
         <button type="button" onClick={() => { setChoosing(false); setInvalid(false) }}>Cancel</button>
         {invalid && <span role="alert">Enter an HTTPS .m3u8 or .mp4 link.</span>}
       </form> : <div class="player-actions">
-        {(live || phase === 'failed') && <button class={live ? 'primary' : undefined} onClick={() => {
+        {(live || phase === 'failed') && <button class={manual ? undefined : 'primary'} onClick={() => {
           if (source && source !== published.current) void play(source)
           else resolve(true)
         }}>Retry</button>}
-        {!live && <button class="primary" onClick={() => setChoosing(true)}>Open video link</button>}
+        {manual && <button class="primary" onClick={() => setChoosing(true)}>Open video link</button>}
         {watchLink}
       </div>}
     </div>}

@@ -1,0 +1,112 @@
+import type { MediaFetch } from './request'
+import type { Source } from './source'
+import type { Target } from '../routes'
+import origins from '../origins.json'
+import { readBytes, responseHead } from './request'
+
+const endpoint = 'https://gql.twitch.tv/gql'
+
+/** Only a missing master at this address means the selected channel is offline. */
+export const liveRoot = 'https://usher.ttvnw.net/api/channel/hls/'
+/** VOD HLS can use the specific recording distribution as well as Twitch delivery hosts. */
+export const recordingRoot = 'https://usher.ttvnw.net/vod/'
+
+/** FKN can reuse identical reads. Refresh the live window, keeping the same keys for media segments. */
+export const liveRequest = (send: MediaFetch): MediaFetch => (address, init) => {
+  if (address !== endpoint && !new URL(address).pathname.endsWith('.m3u8')) return send(address, init)
+  const headers = new Headers(init.headers)
+  headers.set('X-Tally-Live-Second', String(Math.floor(Date.now() / 1000)))
+  return send(address, { ...init, headers })
+}
+
+// The watch document publishes the public web player's request alongside its initial data.
+// Treat it as inert text. No page code, account headers or session data run in Tally.
+const playbackRequest = (markup: string) => {
+  for (const [, script] of markup.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
+    if (!script?.includes(endpoint) || !script.includes('streamPlaybackAccessToken(')) continue
+    const client = /\bclientId\s*=\s*"([a-z0-9]{30})"/.exec(script)?.[1]
+    const query = /\bquery\s*=\s*'(query PlaybackAccessToken_Template\([^']{1,2048})'/.exec(script)?.[1]
+    if (client && query && query.includes('streamPlaybackAccessToken(')) return { client, query }
+  }
+}
+
+// Ask for an explicit access decision on recordings and clips as well as live channels.
+const recording = `query PlaybackAccessToken_Template($vodID: ID!, $playerType: String!, $platform: String!) {
+  videoPlaybackAccessToken(id: $vodID, params: {platform: $platform, playerBackend: "mediaplayer", playerType: $playerType}) {
+    authorization { isForbidden } signature value
+  }
+}`
+const clip = `query VideoAccessToken_Clip($slug: ID!) {
+  clip(slug: $slug) {
+    playbackAccessToken(params: {platform: "web", playerBackend: "mediaplayer", playerType: "site"}) {
+      authorization { isForbidden } signature value
+    }
+    videoQualities { quality sourceURL }
+  }
+}`
+
+const clipAddress = (qualities: unknown) => {
+  let best: URL | undefined
+  let height = 0
+  for (const row of Array.isArray(qualities) ? qualities : []) {
+    const url = typeof row?.sourceURL === 'string' && URL.parse(row.sourceURL)
+    const size = Number(row?.quality)
+    if (!url || url.protocol !== 'https:' || url.username || url.password || url.port || !url.pathname.endsWith('.mp4')) continue
+    if (!origins['Clip playback'].includes(url.hostname) && !origins['Thumbnails, clips and Twitch emotes'].includes(url.hostname)) continue
+    if (!Number.isFinite(size) || size <= height) continue
+    best = url
+    height = size
+  }
+  if (!best) throw Error('No available clip.')
+  return best
+}
+
+/** Resolve one public selection. A missing or declined grant stops before any media request. */
+export const twitchSource = async (
+  target: Target, markup: string, send: MediaFetch, signal: AbortSignal,
+): Promise<Source | undefined> => {
+  const request = playbackRequest(markup)
+  if (!request) return
+  const { kind, id } = target
+  const valid = kind === 'live' ? /^[a-z0-9_]{1,25}$/ : kind === 'video' ? /^\d{1,24}$/ : /^[\w-]{1,128}$/
+  if (!valid.test(id)) return
+  const variables = kind === 'clip' ? { slug: id } : {
+    login: kind === 'live' ? id : '', isLive: kind === 'live', isVod: kind === 'video',
+    vodID: kind === 'video' ? id : '', playerType: 'site', platform: 'web',
+  }
+  signal.throwIfAborted()
+  const response = await responseHead(liveRequest(send)(endpoint, {
+    method: 'POST', signal, credentials: 'omit', redirect: 'manual',
+    headers: { 'Client-ID': request.client, 'Content-Type': 'text/plain;charset=UTF-8' },
+    body: JSON.stringify({
+      operationName: kind === 'clip' ? 'VideoAccessToken_Clip' : 'PlaybackAccessToken_Template',
+      query: kind === 'clip' ? clip : kind === 'video' ? recording : request.query,
+      variables,
+    }),
+  }), signal)
+  if (response.status !== 200 || (response.url && response.url !== endpoint)) {
+    void response.body?.cancel().catch(() => {})
+    throw Error('Playback request failed.')
+  }
+  const bytes = await readBytes(response, signal, 64 * 1024)
+  const reply = JSON.parse(new TextDecoder().decode(bytes))
+  const data = reply?.data
+  const playback = kind === 'clip' ? data?.clip?.playbackAccessToken
+    : kind === 'video' ? data?.videoPlaybackAccessToken : data?.streamPlaybackAccessToken
+  if (reply?.errors?.length || playback?.authorization?.isForbidden !== false) throw Error('Playback unavailable.')
+  const { value, signature } = playback
+  if (typeof value !== 'string' || !value || typeof signature !== 'string' || !signature) throw Error('Incomplete playback data.')
+
+  if (kind === 'clip') {
+    const url = clipAddress(data.clip.videoQualities)
+    url.searchParams.set('token', value)
+    url.searchParams.set('sig', signature)
+    return { type: 'mp4', url: url.href }
+  }
+  const url = new URL((kind === 'live' ? liveRoot : recordingRoot) + id + '.m3u8')
+  url.searchParams.set('allow_source', 'true')
+  if (kind === 'live') url.searchParams.set('allow_audio_only', 'true')
+  url.searchParams.set(kind === 'live' ? 'token' : 'nauth', value)
+  url.searchParams.set(kind === 'live' ? 'sig' : 'nauthsig', signature)
+  return { type: 'hls', url: url.href }
+}
