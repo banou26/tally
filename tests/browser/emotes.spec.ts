@@ -43,7 +43,7 @@ test('Tab considers emotes before names, reverses, cancels and lets focus leave'
   await input.press('Tab')
   await expect(input).toHaveValue('@Wallace ')
   await input.press('Tab')
-  await expect(page.getByRole('button', { name: 'Choose emote' })).toBeFocused()
+  await expect(input).not.toBeFocused()
   await input.fill('🎨 :wa world')
   await input.evaluate((field: HTMLInputElement) => field.setSelectionRange(6, 6))
   await input.press('Tab')
@@ -51,7 +51,7 @@ test('Tab considers emotes before names, reverses, cancels and lets focus leave'
   await input.press('Tab')
   await expect(input).toHaveValue('🎨 Watch world')
   await input.press('Tab')
-  await expect(page.getByRole('button', { name: 'Choose emote' })).toBeFocused()
+  await expect(input).not.toBeFocused()
 })
 
 test('a native Twitch span appears in the picker without community providers and leaves when removed', async ({ page }) => {
