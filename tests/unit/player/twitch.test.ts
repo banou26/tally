@@ -76,10 +76,11 @@ it('retries a temporary lookup once, refreshing the read and keeping the origina
     expect((await result).source?.type).toBe('hls')
     expect(send).toHaveBeenCalledTimes(3)
     expect(send.mock.calls.every(([, options]) => options.signal === send.mock.calls[0]![1].signal)).toBe(true)
-    if (step === 'playback') {
-      const seconds = send.mock.calls.slice(1).map(([, options]) => new Headers(options.headers).get('x-tally-live-second'))
-      expect(seconds[0]).not.toBe(seconds[1])
-    }
+    const start = step === 'playback' ? 1 : 0
+    const seconds = send.mock.calls.slice(start, start + 2).map(([, options]) => new Headers(options.headers).get('x-tally-live-second'))
+    if (step === 'document') expect(seconds[0]).toBeNull()
+    expect(seconds[1]).toBeTruthy()
+    expect(seconds[0]).not.toBe(seconds[1])
   }
 })
 

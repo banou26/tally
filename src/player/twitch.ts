@@ -11,12 +11,17 @@ export const liveRoot = 'https://usher.ttvnw.net/api/channel/hls/'
 /** VOD HLS can use the specific recording distribution as well as Twitch delivery hosts. */
 export const recordingRoot = 'https://usher.ttvnw.net/vod/'
 
-/** FKN can reuse identical reads. Refresh the live window, keeping the same keys for media segments. */
-export const liveRequest = (send: MediaFetch): MediaFetch => (address, init) => {
-  if (address !== endpoint && !new URL(address).pathname.endsWith('.m3u8')) return send(address, init)
+/** Give time-sensitive reads the same FKN cache key within one second. */
+export const currentRead = (init: RequestInit) => {
   const headers = new Headers(init.headers)
   headers.set('X-Tally-Live-Second', String(Math.floor(Date.now() / 1000)))
-  return send(address, { ...init, headers })
+  return { ...init, headers }
+}
+
+/** Refresh the live window, keeping the same keys for media segments. */
+export const liveRequest = (send: MediaFetch): MediaFetch => (address, init) => {
+  if (address !== endpoint && !new URL(address).pathname.endsWith('.m3u8')) return send(address, init)
+  return send(address, currentRead(init))
 }
 
 // The watch document publishes the public web player's request alongside its initial data.

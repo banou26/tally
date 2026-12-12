@@ -3,7 +3,7 @@ import { delay } from '../delay'
 import { twitchLink } from '../routes'
 import type { MediaFetch } from './request'
 import { MediaError, mediaRequest, readBytes } from './request'
-import { liveRequest, liveRoot, recordingRoot, twitchSource } from './twitch'
+import { currentRead, liveRequest, liveRoot, recordingRoot, twitchSource } from './twitch'
 import origins from '../origins.json'
 
 /** A media resource to play in this tab. Keep the address out of navigation, parties and logs. */
@@ -150,7 +150,6 @@ export const watchSource = async (target: Target, send: MediaFetch, signal: Abor
   Promise<{ source?: Source, poster?: string, autoplay?: boolean }> => {
   const configured = import.meta.env.VITE_TALLY_MEDIA_ORIGIN
   if (configured) return { source: channelSource(target, configured), poster: undefined }
-  const request = mediaRequest(send, url => watchHosts.has(url.hostname))
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(12_000)])
   // One retry across both public reads, within the original deadline. HLS manages its own loads.
   let retried = false
@@ -162,6 +161,8 @@ export const watchSource = async (target: Target, send: MediaFetch, signal: Abor
       return read()
     }
   }
+  // The first watch page is shared. Retrying the identical request can return the cached failure.
+  const request = mediaRequest((url, init) => send(url, retried ? currentRead(init) : init), url => watchHosts.has(url.hostname))
   const page = target.kind === 'clip' ? 'https://www.twitch.tv/clip/' + target.id : twitchLink(target)
   const { response, url } = await lookup(() => request(page, deadline))
   const source = alternate(response.headers.get('link'), url)
