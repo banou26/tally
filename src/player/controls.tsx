@@ -16,10 +16,12 @@ const snapshot = (video: HTMLVideoElement, stream: StreamControls) => {
   const start = range?.start ?? 0
   const end = range?.end ?? 0
   const fraction = (t: number) => end > start ? 100 * clamp((t - start) / (end - start), 0, 1) : 0
+  const jumps = stream.live ? replayTargets(video, playlist) : undefined
   return {
     start, end, pos, played: fraction(pos), loaded: fraction(buffered),
     paused: video.paused, muted: video.muted, volume: video.volume, waiting: video.readyState < 3 && !video.paused,
-    back: stream.live ? replayTargets(video, playlist)?.back : pos > 0 ? Math.max(0, pos - 10) : undefined,
+    back: stream.live ? jumps?.back : pos > start ? Math.max(start, pos - 10) : undefined,
+    live: jumps?.live,
     behind: stream.live && end - pos >= 1,
   }
 }
@@ -57,6 +59,12 @@ export const Controls = ({ video, stream, theater, toggleTheater }: Props) => {
     const destination = snapshot(video, stream).back
     if (destination !== undefined) seek(destination)
   }
+  const goLive = () => {
+    const destination = snapshot(video, stream).live
+    if (destination === undefined) return
+    video.currentTime = destination
+    if (video.paused) toggle()
+  }
 
   useEffect(() => {
     const surface = video.parentElement!
@@ -69,6 +77,7 @@ export const Controls = ({ video, stream, theater, toggleTheater }: Props) => {
       }, 2600)
     }
     const refresh = () => setState(snapshot(video, stream))
+    const unsubscribe = stream.onWindowChange?.(refresh)
     const changed = () => setFull(document.fullscreenElement === surface)
     const wheel = (e: WheelEvent) => {
       if (e.ctrlKey || !e.deltaY || e.target !== video) return
@@ -102,6 +111,7 @@ export const Controls = ({ video, stream, theater, toggleTheater }: Props) => {
     show()
     return () => {
       clearTimeout(timer)
+      unsubscribe?.()
       for (const name of events) video.removeEventListener(name, refresh)
       surface.removeEventListener('pointermove', show)
       surface.removeEventListener('focusin', show)
@@ -115,7 +125,7 @@ export const Controls = ({ video, stream, theater, toggleTheater }: Props) => {
   const icon = state.paused ? <Play fill="currentColor" /> : <Pause fill="currentColor" />
   const label = state.paused ? 'Play' : 'Pause'
   const time = stream.live ? state.behind ? '-' + clock(state.end - state.pos) : 'Live'
-    : clock(state.pos) + ' / ' + clock(state.end)
+    : clock(state.pos - state.start) + ' / ' + clock(state.end - state.start)
   return <>
     {state.waiting && <span class="buffering" role="status" aria-label="Buffering" />}
     {state.paused && <button class="center-play" onClick={toggle} aria-label="Resume playback"><Play fill="currentColor" /></button>}
@@ -135,8 +145,8 @@ export const Controls = ({ video, stream, theater, toggleTheater }: Props) => {
         }}>{silent ? <VolumeX /> : state.volume < 0.5 ? <Volume1 /> : <Volume2 />}</button>
         <input type="range" aria-label="Volume" min="0" max="1" step="0.01" value={silent ? 0 : state.volume}
           onInput={event => volume(event.currentTarget.valueAsNumber)} />
-        {stream.live ? <button class="edge" data-live={!state.behind || undefined} disabled={!state.behind}
-          onClick={() => seek(state.end)} aria-label={state.behind ? 'Go live' : 'Live'}>
+        {stream.live ? <button class="edge" data-live={!state.behind || undefined} disabled={state.live === undefined}
+          onClick={goLive} aria-label={state.behind ? 'Go live' : 'Live'}>
           {state.behind ? time + ' · Go live' : 'LIVE'}
         </button> : <span class="playtime">{time}</span>}
         <span class="spacer" />

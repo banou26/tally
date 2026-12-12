@@ -4,8 +4,9 @@ import { sourceRequest } from './source'
 
 /** Controls that require the media engine rather than the video element. */
 export type StreamControls = {
-  live: boolean
+  readonly live: boolean
   window: () => { start: number, end: number } | undefined
+  onWindowChange?: (refresh: () => void) => () => void
   levels: string[]
   quality: (index: number) => void
 }

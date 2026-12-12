@@ -16,11 +16,12 @@ const spanAt = (ranges: TimeRanges, current: number) => {
 /** Prefer the actual playlist window. Without it, seek only within contiguous buffered live media. */
 export const seekWindow = (video: Playback, live: boolean, playlist?: SeekWindow): SeekWindow | undefined => {
   if (video.readyState < 1 || video.error) return
-  if (!live) return video.duration > 0 && Number.isFinite(video.duration) ? { start: 0, end: video.duration } : undefined
-  const span = spanAt(video.seekable, video.currentTime)
-  if (!span) return
-  const bounds = playlist ?? spanAt(video.buffered, video.currentTime)
+  const bounds = playlist ?? (live ? spanAt(video.buffered, video.currentTime) : { start: 0, end: video.duration })
   if (!bounds) return
+  // A paused playhead may outlive its seekable span. Only rejoin a new span at the actual sync point.
+  const anchor = playlist && video.currentTime < playlist.start ? playlist.end : video.currentTime
+  const span = live ? spanAt(video.seekable, anchor) : { start: 0, end: video.duration }
+  if (!span) return
   const start = Math.max(span.start, bounds.start, 0)
   const end = Math.min(span.end, bounds.end)
   return Number.isFinite(start) && Number.isFinite(end) && end > start ? { start, end } : undefined
@@ -28,13 +29,14 @@ export const seekWindow = (video: Playback, live: boolean, playlist?: SeekWindow
 
 /** Recheck both bounds on each click. Use the live sync point and never seek across a missing span. */
 export const replayTargets = (video: Playback, playlist?: SeekWindow) => {
-  if ((!playlist && video.duration !== Infinity) || video.readyState < 2 || video.seeking || video.ended || video.error) return
+  if ((!playlist && video.duration !== Infinity) || video.seeking || video.ended || video.error) return
+  if (video.readyState < 2 && !(playlist && video.currentTime < playlist.start)) return
   const bounds = seekWindow(video, true, playlist)
   if (!bounds) return
   const time = video.currentTime
   const back = Math.max(time - 10, bounds.start + 0.1)
   const live = playlist ? bounds.end : bounds.end - 2.5
-  const latest = spanAt(video.seekable, time)?.last && (playlist || spanAt(video.buffered, time)?.last)
+  const latest = spanAt(video.seekable, bounds.end)?.last && (playlist || spanAt(video.buffered, time)?.last)
   return {
     back: time - back >= 1 ? back : undefined,
     live: latest && live - time >= 1 ? live : undefined,
@@ -43,7 +45,8 @@ export const replayTargets = (video: Playback, playlist?: SeekWindow) => {
 
 /** Show elapsed media time without using wall clock time for a live broadcast. */
 export const clock = (value: number) => {
-  const total = Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0
+  // MediaSource rounds to microseconds. Subtracting a segment timestamp can lose that last microsecond.
+  const total = Number.isFinite(value) ? Math.max(0, Math.floor(value + 1e-6)) : 0
   const parts = [Math.floor(total / 60) % 60, total % 60]
   if (total >= 3600) parts.unshift(Math.floor(total / 3600))
   return parts.map((n, i) => i ? String(n).padStart(2, '0') : String(n)).join(':')

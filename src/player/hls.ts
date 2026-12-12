@@ -27,15 +27,30 @@ export const startHls = (
   hls.on(Hls.Events.ERROR, (_, data) => {
     if (data.fatal && !signal.aborted) fail()
   })
-  hls.once(Hls.Events.LEVEL_LOADED, (_, { details }) => {
+  hls.once(Hls.Events.LEVEL_UPDATED, (_, { details }) => {
     if (signal.aborted) return
+    const startedLive = details.live
+    // MediaSource's seekable range can include EXT-X-GAP. Keep the final contiguous run only.
+    const lastGap = () => startedLive ? hls.latestLevelDetails?.fragments.findLast(fragment => fragment?.gap) : undefined
+    let gap = lastGap()
     ready({
-      live: details.live,
+      get live() { return hls.latestLevelDetails?.live ?? startedLive },
       window: () => {
         const level = hls.latestLevelDetails
-        if (!level?.live) return
+        if (!level) return
+        const start = Math.max(level.fragmentStart, gap?.end ?? 0)
+        // A rolling broadcast's final playlist can still start well past zero.
+        if (!level.live) return startedLive ? { start, end: level.edge } : undefined
         const end = hls.liveSyncPosition ?? level.edge - level.targetduration
-        return { start: level.fragmentStart, end: Math.min(end, level.edge) }
+        return { start, end: Math.min(end, level.edge) }
+      },
+      onWindowChange: refresh => {
+        const update = () => {
+          gap = lastGap()
+          refresh()
+        }
+        hls.on(Hls.Events.LEVEL_UPDATED, update)
+        return () => hls.off(Hls.Events.LEVEL_UPDATED, update)
       },
       levels: hls.levels.map(level => level.height ? level.height + 'p' : Math.round(level.bitrate / 1000) + ' kbps'),
       quality: index => { hls.nextLevel = index },

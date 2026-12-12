@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { replayTargets } from '../../src/replay'
+import { clock, replayTargets, seekWindow } from '../../src/replay'
 
 const ranges = (...spans: [number, number][]): TimeRanges => ({
   length: spans.length,
@@ -46,4 +46,22 @@ it('seeks inside the moving playlist without relying on a zero-based stream', ()
   expect(replayTargets(stream, { start: 32, end: 160 })).toEqual({ back: 95, live: 160 })
   expect(replayTargets(stream, { start: 98, end: 106 })).toEqual({ back: 98.1, live: 106 })
   expect(replayTargets(stream, { start: 160, end: 130 })).toBeUndefined()
+})
+
+it('can rejoin live after the paused playhead falls out of a sliding window', () => {
+  const stale = { ...live, currentTime: 5, seekable: ranges([22, 56]) }
+  const playlist = { start: 23, end: 48 }
+  expect(seekWindow(stale, true, playlist)).toEqual(playlist)
+  expect(replayTargets(stale, playlist)).toEqual({ back: undefined, live: 48 })
+  expect(replayTargets({ ...stale, readyState: 1 }, playlist)).toEqual({ back: undefined, live: 48 })
+  expect(replayTargets({ ...stale, seekable: ranges([2, 9], [22, 56]) }, playlist)).toEqual({ back: undefined, live: 48 })
+  expect(replayTargets({ ...stale, seekable: ranges([2, 9]) }, playlist)).toBeUndefined()
+  expect(replayTargets(stale)).toBeUndefined()
+})
+
+it('keeps the last playlist bounds when a live stream ends on a nonzero segment', () => {
+  const last = { start: 22, end: 56 }
+  expect(seekWindow({ ...live, duration: 56 }, false, last)).toEqual(last)
+  expect(seekWindow({ ...live, duration: 56 }, false)).toEqual({ start: 0, end: 56 })
+  expect(clock(24.166666 - 12.166666666666666)).toBe('0:12')
 })
