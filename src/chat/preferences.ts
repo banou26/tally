@@ -1,0 +1,59 @@
+import type { ChatMessage } from './irc'
+
+/** Keep deleted text, pinned messages and audio off until requested. */
+export const defaults = {
+  left: false,
+  reverse: false,
+  stripes: false,
+  readable: true,
+  first: false,
+  restore: false,
+  sound: false,
+  pinned: false,
+  highlight: '',
+  blocked: '',
+  theater: false,
+  anonymous: false,
+}
+
+/** Chat and player choices for this viewer. Keyword lists use commas between literal phrases. */
+export type Preferences = typeof defaults
+
+/** A block also prevents a mention or first message from triggering an alert. */
+export const classify = (message: ChatMessage, prefs: Preferences): 'hidden' | 'highlight' | 'normal' => {
+  const text = message.text.toLowerCase()
+  const matches = (phrases: string) => phrases.toLowerCase().split(',').some(phrase => {
+    const term = phrase.trim()
+    return term && text.includes(term)
+  })
+  if (prefs.blocked && matches(prefs.blocked)) return 'hidden'
+  if ((prefs.first && message.first) || (prefs.highlight && matches(prefs.highlight))) return 'highlight'
+  return 'normal'
+}
+
+const linear = (byte: number) => {
+  const value = byte / 255
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+}
+
+const luminance = (r: number, g: number, b: number) =>
+  linear(r) * 0.2126 + linear(g) * 0.7152 + linear(b) * 0.0722
+
+const minimum = 4.5 * (luminance(24, 25, 27) + 0.05) - 0.05
+
+/** Accept Twitch RGB colors only. In readable mode, mix in white up to 4.5:1 on #18191b. */
+export const nameColor = (color: string, readable: boolean): string => {
+  if (!/^#[\da-f]{6}$/i.test(color)) return '#d7dbe1'
+  if (!readable) return color
+  const rgb = parseInt(color.slice(1), 16)
+  const r = rgb >> 16
+  const g = (rgb >> 8) & 255
+  const b = rgb & 255
+  if (luminance(r, g, b) >= minimum) return color
+  for (let step = 1; step <= 6; step++) {
+    const lift = (byte: number) => Math.round(byte + (255 - byte) * step / 10)
+    const shade = [lift(r), lift(g), lift(b)] as const
+    if (luminance(...shade) >= minimum) return '#' + shade.map(n => n.toString(16).padStart(2, '0')).join('')
+  }
+  return '#ffffff'
+}

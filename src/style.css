@@ -80,3 +80,23 @@ button[aria-pressed=true] { border-color: var(--accent); color: var(--accent) }
 .tile:hover strong, output { color: var(--accent) }
 .tile span { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 output { font-size: 24px; letter-spacing: 2px }
+.chat { position: sticky; top: 0; display: flex; flex-direction: column; font-size: 14px }
+.chat-head, .compose { display: flex; gap: 8px; justify-content: space-between; padding: 12px; align-items: center }
+.chat-head { border-bottom: 1px solid var(--line) }
+.chat-head button { font-size: 13px; padding: 5px 8px }
+.chat p { padding: 10px 14px; color: var(--muted); overflow-wrap: anywhere }
+.compose input { flex: 1 }
+.messages { overflow-y: auto; flex: 1; overscroll-behavior: contain }
+.messages > div, .pin > div { padding: 5px 14px; white-space: pre-wrap; overflow-wrap: anywhere }
+.messages.stripes .normal:nth-child(even) { background: #202124 }
+.highlight { background: #3d3022 }
+.pin { border-bottom: 1px solid var(--line) }
+.pin > div { max-height: 82px; overflow: auto }
+.removed { color: var(--muted); text-decoration: line-through }
+.emote { height: 26px; max-width: 100%; vertical-align: middle }
+dialog .toggle { display: flex; align-items: center; cursor: pointer }
+input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px }
+@media (min-width: 821px) {
+  .left .chat { order: -1 }
+  .theater .player { height: calc(100dvh - 66px) }
+}

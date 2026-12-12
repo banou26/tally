@@ -6,6 +6,8 @@ import origins from './origins.json'
 import { Account } from './account'
 import type { Session } from './auth'
 import { Broadcasts, Directory } from './browse'
+import { Chat } from './chat/panel'
+import { defaults } from './chat/preferences'
 import './style.css'
 
 const Logo = () => <a class="brand" href="#/" aria-label="Tally home">
@@ -42,6 +44,7 @@ const Player = ({ target }: { target: Target }) => {
 }
 
 const App = () => {
+  const [prefs, setPrefs] = useState(defaults)
   const [session, setSession] = useState<Session>()
   const expire = () => setSession(undefined)
   const [hash, setHash] = useState(location.hash)
@@ -83,7 +86,7 @@ const App = () => {
       {!session && <h1>What’s on Twitch?</h1>}
       {form}
       {!session && <p>Try <a href="#/live/twitchdev">TwitchDev</a></p>}
-    </main>{session && <Directory session={session} expire={expire} />}</> : target ? <main class="watch">
+    </main>{session && <Directory session={session} expire={expire} />}</> : target ? <main class={'watch' + (prefs.left ? ' left' : '') + (prefs.theater ? ' theater' : '')}>
       <article>
         <Player target={target} />
         <div class="toolbar">
@@ -92,7 +95,7 @@ const App = () => {
         </div>
         {session && target.kind === 'live' && <Broadcasts session={session} expire={expire} login={target.id} />}
       </article>
-      {target.kind === 'live' && <aside><iframe title="Twitch chat" src={embed(target, parents(), true)} /></aside>}
+      {target.kind === 'live' && <Chat key={target.id} login={target.id} session={session} prefs={prefs} change={setPrefs} />}
     </main> : hash === '#/privacy' ? <Privacy /> : <main class="home"><h1>Link unavailable</h1><a href="#/">Open a channel</a></main>}
     {error && <div role="alert">{error}</div>}
   </>
