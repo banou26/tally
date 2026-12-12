@@ -182,3 +182,20 @@ test('rewind keeps live chat and eligible clips download without account headers
   expect(download.suggestedFilename()).toBe('Demo.mp4')
   expect(await download.failure()).toBeNull()
 })
+
+test('Watch Together is opt-in, rejects a malformed invite and keeps the current player', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', e => errors.push(e.name))
+  await serve(page, 'dist')
+  await page.goto('/#/video/123')
+  await expect(page.getByTitle('Twitch player')).toBeVisible()
+  await expect(page.locator('iframe')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Watch together' }).click()
+  await page.getByLabel('Invite code').fill('not-an-invite')
+  await page.getByText('Join party').click()
+  await expect(page.getByRole('alert')).toHaveText('Check the invite code.')
+  await expect(page.getByText('Show this on Social')).toBeVisible()
+  await page.getByText('Close', { exact: true }).click()
+  await expect(page.getByTitle('Twitch player')).toHaveAttribute('src', /video=v123/)
+  expect(errors).toEqual([])
+})

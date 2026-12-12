@@ -9,6 +9,7 @@ import { Broadcasts, Directory } from './browse'
 import { Chat } from './chat/panel'
 import { defaults } from './chat/preferences'
 import { SaveClip } from './media'
+import { Together } from './together'
 import './style.css'
 
 const Logo = () => <a class="brand" href="#/" aria-label="Tally home">
@@ -83,7 +84,7 @@ const App = () => {
     <header>
       <Logo />
       {!home && form}
-      <nav><a href="#/privacy">Privacy</a><Account session={session} onChange={setSession} /></nav>
+      <nav><a href="#/privacy">Privacy</a><Together target={archive ?? target} /><Account session={session} onChange={setSession} /></nav>
     </header>
     {home ? <><main class={session ? "quick" : "home"}>
       {!session && <h1>What’s on Twitch?</h1>}
