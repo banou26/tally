@@ -13,7 +13,7 @@ export type ChatMessage = {
   emotes: TwitchEmote[]
 }
 
-/** A clear without a viewer applies to the whole room. A delete refers only to a previously received ID. */
+/** A clear without a viewer applies to the whole room. A deletion can arrive before its message. */
 export type ChatEvent =
   | { type: 'status', status: 'connecting' | 'joined' | 'reconnecting' | 'unavailable' }
   | { type: 'room', id: string }
@@ -26,6 +26,8 @@ type ChatSocket = Pick<WebSocket, 'readyState' | 'close' | 'send' | 'addEventLis
 type Tags = Record<string, string>
 const loginPattern = /^[a-z0-9_]{1,25}$/i
 const escapes: Tags = { s: ' ', ':': ';', r: '\r', n: '\n' }
+const idleMs = 60_000
+const timeoutMs = 12_000
 
 const parseLine = (line: string) => {
   const match = /^(?:@([^ ]+) )?(?::([^ ]+) )?(\w+)(?: ([^ :]+))?(?: [^:]*)?(?::(.*))?$/.exec(line)
@@ -71,7 +73,14 @@ export const joinChat = (
   let timer: ReturnType<typeof setTimeout> | undefined
   let retries = 0
   let joined = false
+  let lastInput = 0
   const seen = new Set<string>()
+
+  // IRC may deliver a deletion first or replay a message after reconnecting.
+  const remember = (id: string) => {
+    seen.add(id)
+    if (seen.size > 500) seen.delete(seen.values().next().value!)
+  }
 
   const disconnect = () => {
     clearTimeout(timer)
@@ -93,6 +102,19 @@ export const joinChat = (
     onEvent({ type: 'status', status: 'reconnecting' })
   }
 
+  // A half-open socket can stay OPEN forever. Only probe quiet rooms, without arming a timer per message.
+  const heartbeat = () => {
+    if (!joined || !socket) return
+    const wait = idleMs - (performance.now() - lastInput)
+    if (wait > 0) {
+      timer = setTimeout(heartbeat, Math.ceil(wait))
+      return
+    }
+    const before = lastInput
+    timer = setTimeout(() => lastInput === before ? reconnect() : heartbeat(), timeoutMs)
+    socket.send('PING\r\n')
+  }
+
   const receive = (current: ChatSocket, line: string) => {
     const parsed = parseLine(line)
     if (!parsed) return
@@ -102,6 +124,7 @@ export const joinChat = (
     if (command === '001') return current.send(`JOIN ${room}\r\n`)
     if (command === 'NOTICE' && (target === '*' || target === room)) {
       onEvent({ type: 'notice', text })
+      if (current !== socket) return
       if (target === '*' || !joined || tags['msg-id'] === 'msg_channel_suspended') unavailable()
       return
     }
@@ -112,11 +135,16 @@ export const joinChat = (
         clearTimeout(timer)
         joined = true
         retries = 0
+        timer = setTimeout(heartbeat, idleMs)
         onEvent({ type: 'status', status: 'joined' })
+        if (current !== socket) return
       }
       if (tags['room-id']) onEvent({ type: 'room', id: tags['room-id'] })
     }
-    if (command === 'CLEARMSG' && tags['target-msg-id']) onEvent({ type: 'delete', id: tags['target-msg-id'] })
+    if (command === 'CLEARMSG' && tags['target-msg-id']) {
+      remember(tags['target-msg-id'])
+      onEvent({ type: 'delete', id: tags['target-msg-id'] })
+    }
     if (command === 'CLEARCHAT') {
       onEvent({ type: 'clear', login: text.toLowerCase() || undefined, userId: tags['target-user-id'] || undefined })
     }
@@ -124,8 +152,7 @@ export const joinChat = (
     if (command !== 'PRIVMSG' || !login || !text) return
     const id = tags.id
     if (!id || seen.has(id)) return
-    seen.add(id)
-    if (seen.size > 500) seen.delete(seen.values().next().value!)
+    remember(id)
     const messageText = text.startsWith('\x01ACTION ') && text.endsWith('\x01') ? text.slice(8, -1) : text
     onEvent({
       type: 'message',
@@ -146,17 +173,18 @@ export const joinChat = (
     try {
       socket = socketFactory('wss://irc-ws.chat.twitch.tv:443')
     } catch {
-      return unavailable()
+      return reconnect()
     }
     const current = socket
-    timer = setTimeout(unavailable, 12_000)
+    timer = setTimeout(reconnect, timeoutMs)
     current.addEventListener('open', () => {
       if (current !== socket) return
       current.send('CAP REQ :twitch.tv/tags twitch.tv/commands\r\n')
       current.send(`NICK ${nick}\r\n`)
     })
     current.addEventListener('message', ({ data }) => {
-      if (typeof data !== 'string') return
+      if (current !== socket || typeof data !== 'string' || !data) return
+      lastInput = performance.now()
       for (const line of data.split(/\r?\n/)) {
         if (current !== socket) return
         if (line) receive(current, line)

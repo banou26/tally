@@ -11,7 +11,8 @@ export const updateRows = (rows: Row[], event: ChatEvent, restore: boolean) => {
   if (event.type === 'message') return [...rows.slice(-299), event.message]
   if (event.type === 'delete') return rows.map(row => row.id === event.id ? remove(row, restore) : row)
   if (event.type === 'clear') return rows.map(row => {
-    const matches = event.userId ? row.userId === event.userId : !event.login || row.login === event.login
+    const matches = event.userId && row.userId ? row.userId === event.userId
+      : event.login ? row.login === event.login : !event.userId
     return matches ? remove(row, restore) : row
   })
   return rows

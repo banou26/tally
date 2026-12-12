@@ -21,3 +21,10 @@ test('only the last 300 rows stay in a busy room', () => {
   expect(rows).toHaveLength(300)
   expect(rows[0]?.id).toBe('20')
 })
+
+test('clearing one viewer uses login for untagged rows and preserves other viewers with a matching name', () => {
+  const rows = [row('1'), { ...row('2'), login: '1', userId: '' }, { ...row('3'), login: '1' }, row('4')]
+  const clear = { type: 'clear', userId: '1', login: '1' } as const
+  expect(updateRows(rows, clear, false).map(r => r.text)).toEqual(['', '', 'Hello', 'Hello'])
+  expect(updateRows(rows, { type: 'clear', userId: '1' }, false).map(r => r.text)).toEqual(['', 'Hello', 'Hello', 'Hello'])
+})

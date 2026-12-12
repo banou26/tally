@@ -100,17 +100,108 @@ it('ignores account-only and duplicate events and never sends a credential or a 
   expect(sent().every(line => !/^(PASS|PRIVMSG)/.test(line))).toBe(true)
 })
 
-it('stops after a login refusal or silent join and never sends to an invalid channel', () => {
+it('stops after an explicit refusal and never connects to an invalid channel', () => {
   const { receive, events, sockets } = setup()
   receive(':tmi.twitch.tv NOTICE * :Login authentication failed')
   expect(events.at(-1)).toEqual({ type: 'status', status: 'unavailable' })
-  const silent = setup()
+  const suspended = setup()
+  suspended.receive('@msg-id=msg_channel_suspended :tmi.twitch.tv NOTICE #studio :Unavailable')
   vi.advanceTimersByTime(60_000)
-  expect(silent.events.at(-1)).toEqual({ type: 'status', status: 'unavailable' })
+  expect(suspended.events.slice(-2)).toEqual([{ type: 'notice', text: 'Unavailable' }, { type: 'status', status: 'unavailable' }])
+  expect(suspended.sockets).toHaveLength(1)
   expect(sockets).toHaveLength(1)
   const create = vi.fn()
   joinChat('studio\r\nPART #other', vi.fn(), create)
   expect(create).not.toHaveBeenCalled()
+})
+
+it('retries silent handshakes three times and never treats a PING as a successful join', () => {
+  const { events, sockets, receive } = setup()
+  vi.advanceTimersByTime(11_000)
+  receive('PING :tmi.twitch.tv')
+  vi.advanceTimersByTime(1_000)
+  expect(events.at(-1)).toEqual({ type: 'status', status: 'reconnecting' })
+  vi.advanceTimersByTime(60_000)
+  expect(sockets).toHaveLength(4)
+  for (const { socket } of sockets) expect(socket.close).toHaveBeenCalledOnce()
+  expect(events.at(-1)).toEqual({ type: 'status', status: 'unavailable' })
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('can recover from an initial socket creation failure and resets its retry delay on joining', () => {
+  vi.useFakeTimers()
+  const next = fakeSocket('test')
+  const open = vi.fn(() => fakeSocket('test').socket)
+    .mockImplementationOnce(() => { throw Error('not connected') })
+    .mockReturnValueOnce(next.socket)
+  const events: ChatEvent[] = []
+  const client = joinChat('studio', event => events.push(event), open)
+  vi.advanceTimersByTime(1_000)
+  expect(open).toHaveBeenCalledTimes(2)
+  next.open()
+  next.receive('@room-id=78 :tmi.twitch.tv ROOMSTATE #studio')
+  expect(events.at(-1)).toEqual({ type: 'room', id: '78' })
+  next.socket.close()
+  vi.advanceTimersByTime(1_000)
+  expect(open).toHaveBeenCalledTimes(3)
+  client.leave()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('pings a quiet room and keeps it open after a reply or normal activity', () => {
+  const { join, client, sent, receive, sockets } = setup()
+  join()
+  vi.advanceTimersByTime(55_000)
+  receive('@id=m :user!user PRIVMSG #studio :still here')
+  vi.advanceTimersByTime(59_999)
+  expect(sent().at(-1)).toBe('JOIN #studio\r\n')
+  vi.advanceTimersByTime(1)
+  expect(sent().at(-1)).toBe('PING\r\n')
+  receive(':tmi.twitch.tv PONG tmi.twitch.tv :tmi.twitch.tv')
+  vi.advanceTimersByTime(60_000)
+  expect(sent().filter(line => line === 'PING\r\n')).toHaveLength(2)
+  receive('PING :tmi.twitch.tv')
+  vi.advanceTimersByTime(12_000)
+  expect(sent().at(-1)).toBe('PONG :tmi.twitch.tv\r\n')
+  expect(sockets).toHaveLength(1)
+  client.leave()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('recovers a silent joined socket, ignoring late messages, events and keepalives from it', () => {
+  const { join, receive, client, socket, sockets, events } = setup()
+  join()
+  vi.advanceTimersByTime(72_000)
+  expect(socket.close).toHaveBeenCalledOnce()
+  expect(events.at(-1)).toEqual({ type: 'status', status: 'reconnecting' })
+  vi.advanceTimersByTime(1_000)
+  const fresh = sockets[1]!
+  fresh.open()
+  fresh.receive(':tmi.twitch.tv 001 nick :Welcome', '@room-id=78 :tmi.twitch.tv ROOMSTATE #studio')
+  fresh.receive('@id=active :new!new PRIVMSG #studio :current')
+  vi.advanceTimersByTime(60_000)
+  const before = events.length
+  receive('PONG', ':tmi.twitch.tv RECONNECT', '@id=late :old!old PRIVMSG #studio :stale', ':tmi.twitch.tv CLEARCHAT #studio')
+  socket.dispatchEvent(new Event('error'))
+  expect(events).toHaveLength(before)
+  expect(events.at(-1)).toMatchObject({ type: 'message', message: { text: 'current' } })
+  vi.advanceTimersByTime(12_000)
+  expect(fresh.socket.close).toHaveBeenCalledOnce()
+  client.leave()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('does not reintroduce removed text when the deletion arrives first or the message is replayed', () => {
+  const { join, receive, sockets, events, client } = setup()
+  join()
+  const late = '@id=removed :name!name PRIVMSG #studio :late'
+  const existing = '@id=existing :name!name PRIVMSG #studio :first'
+  receive('@target-msg-id=removed :tmi.twitch.tv CLEARMSG #studio :late', late, existing, ':tmi.twitch.tv RECONNECT')
+  vi.advanceTimersByTime(1_000)
+  sockets[1]!.receive('@room-id=78 :tmi.twitch.tv ROOMSTATE #studio', late, existing, '@target-msg-id=existing :tmi.twitch.tv CLEARMSG #studio')
+  expect(events.filter(e => e.type === 'message').map(e => e.message.id)).toEqual(['existing'])
+  expect(events.filter(e => e.type === 'delete')).toEqual([{ type: 'delete', id: 'removed' }, { type: 'delete', id: 'existing' }])
+  client.leave()
 })
 
 it('reconnects once per drop, ignores stale sockets and stops after three failed retries', () => {
@@ -136,4 +227,21 @@ it('cancels an outstanding reconnect on leave', () => {
   client.leave()
   vi.advanceTimersByTime(60_000)
   expect(sockets).toHaveLength(1)
+})
+
+it.each([
+  ['join', '@room-id=78 :tmi.twitch.tv ROOMSTATE #studio'],
+  ['notice', ':tmi.twitch.tv NOTICE * :Unavailable'],
+])('stops delivery if the viewer leaves inside the %s callback', (_, line) => {
+  vi.useFakeTimers()
+  const entry = fakeSocket('test')
+  const events: ChatEvent[] = []
+  const client = joinChat('studio', event => {
+    events.push(event)
+    if (event.type === 'notice' || (event.type === 'status' && event.status === 'joined')) client.leave()
+  }, () => entry.socket)
+  entry.open()
+  entry.receive(line, '@id=late :old!old PRIVMSG #studio :stale')
+  expect(events).toHaveLength(2)
+  expect(vi.getTimerCount()).toBe(0)
 })
