@@ -1,14 +1,16 @@
 import { existsSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import { chromium, expect } from '@playwright/test'
+import { checkParty } from './party.mjs'
 
 // Only local files are intercepted. Each target gets a fresh profile without any accounts.
 const targets = process.argv.slice(2)
 const mode = targets[0]?.startsWith('--') ? targets.shift() : '--local'
 if (!['--local', '--site', '--fkn'].includes(mode)) throw Error('Choose --local, --site or --fkn')
 const liveTarget = path => /^(?:live|click)\/[a-z0-9_]{1,25}$/.test(path)
-if (!targets.length || targets.some(path => !['sign-in', 'direct'].includes(path) && !liveTarget(path) && !/^(?:clip|video)\/[\w-]+$/.test(path))) {
-  throw Error('Pass sign-in, direct, click/turtlesandchill, live/channel, video/123 or clip/slug')
+if (!targets.length || targets.some(path => !['sign-in', 'direct'].includes(path) && !liveTarget(path)
+  && !/^(?:clip\/[\w-]+|(?:video|party)\/\d{1,24})$/.test(path))) {
+  throw Error('Pass sign-in, direct, click/turtlesandchill, live/channel, video/123, party/123 or clip/slug')
 }
 
 const media = process.env.TALLY_TEST_MEDIA
@@ -50,6 +52,7 @@ const open = async (page, path) => {
 }
 
 const extension = process.env.TALLY_TEST_EXTENSION
+if (extension && targets.some(path => path.startsWith('party/'))) throw Error('The party check uses two independent guest profiles')
 const launch = async () => {
   const options = { headless: true, args: ['--mute-audio'], chromiumSandbox: true, timeout: 12_000 }
   if (!extension) return chromium.launch(options)
@@ -129,6 +132,17 @@ const checkRewind = async (app, measure) => {
 
 const check = async (page, path) => {
   const [kind, id] = path.split('/')
+  if (kind === 'party') {
+    const guest = await page.context().browser().newPage({ viewport: { width: 1440, height: 900 } })
+    guest.setDefaultTimeout(8000)
+    try {
+      const [leaderApp, guestApp] = await Promise.all([open(page, 'video/' + id), open(guest, '')])
+      await checkParty(leaderApp, guestApp)
+    } finally {
+      await guest.close()
+    }
+    return
+  }
   const live = liveTarget(path)
   let embedRequests = 0
   if (live) page.on('request', request => {

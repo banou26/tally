@@ -36,7 +36,7 @@ const Privacy = () => <main class="privacy">
   <p>This tab remembers whether to reconnect after a reload. Disconnect clears that choice and your lists in Tally. You stay signed in to Twitch.</p>
   <p>Tally requests public playback data, live playlists and video segments through FKN. Twitch serves the stream from hosts under ttvnw.net. Playback links stay out of the address bar and room messages.</p>
   <p>Copy and open Twitch chat puts your draft on the clipboard. Only Twitch sends the message when you choose Send. Chat history, including any removed text you choose to keep, closes with the channel.</p>
-  <p>Watch Together shares the leader’s Twitch link with the room through FKN. For published recordings and clips, it also shares playback position, speed and pause state. Entered media links and their timing stay private. Social shares a link only when you choose to share. Anyone with a room invite can join.</p>
+  <p>Watch Together shares the leader’s Twitch link, position, speed and pause state with the room through FKN. Live streams use broadcast timestamps when available. Entered media links and their timing stay private. Social shares a link only when you choose to share. Anyone with a room invite can join.</p>
   <a href="#/">Back to Tally</a>
 </main>
 

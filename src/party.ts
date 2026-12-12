@@ -2,6 +2,7 @@ import type { ActivitySession, Social } from '@banou/social'
 import type { Party, PlaybackLink, RoomLike, RoomsLoader } from '@banou/watch-together'
 import type { Room } from '@fkn/lib/rooms'
 import type { Target } from './routes'
+import type { ProgramClock } from './player/program'
 
 import { createParty, defineFeature, isPlaybackState, linkMedia, toLocalTime } from '@banou/watch-together'
 
@@ -23,11 +24,12 @@ const loadRooms: RoomsLoader = async () => {
   }
 }
 
-/** Synchronize only a published recording or clip that each viewer has already opened. */
-export const syncPlayback = (party: Party, hash: string, video: HTMLVideoElement) => {
+/** Each viewer resolves their own public media. Live windows must share a publisher clock. */
+export const syncPlayback = (party: Party, hash: string, video: HTMLVideoElement, program?: ProgramClock) => {
   const target = fromRoute(hash)
-  if (!target || target.kind === 'live') return
-  const clock = party.use(defineFeature('tally-clock', ({ onActive, onEnd, onLeaderChange, onMessage, send }) => {
+  if (!target || (target.kind === 'live') !== !!program) return
+  const name = program ? 'tally-live' : 'tally-clock'
+  const clock = party.use(defineFeature(name, ({ onActive, onEnd, onLeaderChange, onMessage, send }) => {
     let link: PlaybackLink | undefined
     let localRate: number | undefined
     let leaderRate: number | undefined
@@ -40,7 +42,8 @@ export const syncPlayback = (party: Party, hash: string, video: HTMLVideoElement
     }
     const report = () => {
       if (!link || !party.isLeader() || video.seeking) return
-      send({ hash, paused: video.paused, time: video.currentTime, rate: video.playbackRate, at: Date.now() })
+      const time = program ? program.broadcast(video.currentTime) : video.currentTime
+      if (time !== undefined) send({ hash, paused: video.paused, time, rate: program ? 1 : video.playbackRate, at: Date.now() })
     }
     const connect = () => {
       // A handoff keeps the shared speed, but drops any temporary drift correction.
@@ -59,14 +62,16 @@ export const syncPlayback = (party: Party, hash: string, video: HTMLVideoElement
     onMessage(value => { if (value === null) report() }, fresh)
     onMessage(value => {
       if (!link || !isPlaybackState(value) || !('hash' in value) || value.hash !== hash ||
-        value.rate < 0.5 || value.rate > 2 || value.time > video.duration) return
+        value.rate < 0.5 || value.rate > 2 || (program ? value.rate !== 1 : value.time > video.duration)) return
       const measured = party.leaderClock()
       const now = Date.now()
       const at = measured ? toLocalTime(value.at, measured.offset) : now
       if (Math.abs(now - at) > 5000) return
+      const time = program ? program.local(value.time + (value.paused ? 0 : Math.max(0, now - at) / 1000)) : value.time
+      if (time === undefined) return
       localRate ??= video.playbackRate
       leaderRate = value.rate
-      link.follow({ ...value, at })
+      link.follow({ ...value, time, at: program ? now : at })
     }, { ...fresh, leaderOnly: true })
     return stop
   }))
@@ -102,15 +107,30 @@ export const watchParty = (follow: (hash: string) => void, rooms: RoomsLoader = 
 
 /** Call in the click itself. Cleanup also cancels a pending permission request for the previous selection. */
 export const showActivity = (
-  social: Pick<Social, 'ask' | 'activity'>,
+  social: Pick<Social, 'ask' | 'activity' | 'onAccess'>,
   target: Target,
   changed: (active: boolean) => void,
 ) => {
   let session: ActivitySession | undefined
+  let unsubscribe: (() => void) | undefined
   let cancelled = false
+  const stop = () => {
+    if (cancelled) return
+    cancelled = true
+    unsubscribe?.()
+    session?.end()
+  }
   void social.ask({ activity: true }).then(access => {
     if (cancelled) return
     if (!access.ready || !access.activity || !fromRoute(route(target))) return changed(false)
+    // A live session can otherwise republish its last selection when permission returns.
+    const off = social.onAccess(next => {
+      if (cancelled || (next.ready && next.activity)) return
+      stop()
+      changed(false)
+    })
+    if (cancelled) return off()
+    unsubscribe = off
     session = social.activity()
     session.set({
       kind: 'watching',
@@ -120,8 +140,5 @@ export const showActivity = (
     })
     changed(true)
   })
-  return () => {
-    cancelled = true
-    session?.end()
-  }
+  return stop
 }

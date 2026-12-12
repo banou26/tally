@@ -92,14 +92,16 @@ export const Player = ({ target, party, theater, toggleTheater, watchLink }: Pro
     return () => video.removeEventListener('loadedmetadata', jump)
   }, [stream, position])
 
-  const share = source && source === published.current && (target.kind === 'video' || target.kind === 'clip')
+  const share = source && source === published.current && target.kind !== 'direct'
     ? route(target) : undefined
   useEffect(() => {
-    if (!stream || stream.live || !share) return
+    if (!stream || !share || (stream.live && !stream.program)) return
     const video = element.current!
     let stop: (() => void) | undefined
     const attach = () => {
-      if (Number.isFinite(video.duration) && video.duration > 0) stop = syncPlayback(party, share, video)
+      if (stream.program || (Number.isFinite(video.duration) && video.duration > 0)) {
+        stop = syncPlayback(party, share, video, stream.program)
+      }
     }
     if (video.readyState >= 2) attach()
     else video.addEventListener('loadeddata', attach, { once: true })

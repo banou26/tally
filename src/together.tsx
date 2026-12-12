@@ -19,8 +19,13 @@ const Activity = ({ social, target }: { social: Social, target: Target }) => {
     setState('off')
   }
   useLayoutEffect(() => {
+    const ended = (event: Event) => {
+      if (event.target instanceof HTMLVideoElement && event.target.closest('.player')) clear()
+    }
+    document.addEventListener('ended', ended, true)
     window.addEventListener('pagehide', clear)
     return () => {
+      document.removeEventListener('ended', ended, true)
       window.removeEventListener('pagehide', clear)
       stop.current?.()
     }

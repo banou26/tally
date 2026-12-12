@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 import { serve } from './fixture'
 
 // Only the FKN room transport is simulated. Each page has its own app, Watch Together and decoder.
@@ -96,7 +97,7 @@ test('two independent viewers follow a recording, a clip and a pause, then leave
   } finally { await guest.close() }
 })
 
-test('live, explicit replacement and standalone playback never send media clocks', async ({ page, browser }) => {
+test('undated live, explicit replacement and standalone playback never send media clocks', async ({ page, browser }) => {
   const guest = await browser.newPage()
   try {
     const traffic = await rooms(page, guest)
@@ -127,7 +128,41 @@ test('live, explicit replacement and standalone playback never send media clocks
     await pause()
     await navigate('twitch.tv/videos/456')
     await expect.poll(() => JSON.stringify(traffic)).toContain('#/video/456')
-    expect(JSON.stringify(traffic)).not.toMatch(/tally-clock|media\.test|unsaved/)
+    expect(JSON.stringify(traffic)).not.toMatch(/tally-clock|tally-live|media\.test|unsaved/)
+  } finally { await guest.close() }
+})
+
+test('live viewers follow broadcast timestamps across different local playlist origins', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  guest.setDefaultTimeout(5000)
+  try {
+    const traffic = await rooms(page, guest)
+    const master = readFileSync('tests/fixtures/media/tiles.m3u8', 'utf8').replace('#EXT-X-ENDLIST', '')
+    for (const [viewer, offset] of [[page, 0], [guest, 4]] as const) {
+      await viewer.addInitScript(() => Reflect.set(window, 'channelPage', true))
+      const body = master.replace('#EXTINF:', '#EXT-X-PROGRAM-DATE-TIME:2026-01-01T12:00:0' + offset + '.000Z\n#EXTINF:')
+      await viewer.route('**/fixture/tiles.m3u8', route => route.fulfill({ body }))
+    }
+    await guest.goto('https://tally.test/')
+    await page.goto('/#/live/twitchdev')
+    await expect.poll(async () => (await state(page)).time).toBeGreaterThan(12)
+    await page.getByRole('button', { name: 'Pause', exact: true }).click()
+    await page.locator('video').evaluate((v: HTMLVideoElement) => { v.currentTime = 12 })
+    await expect.poll(() => page.locator('video').evaluate((v: HTMLVideoElement) => !v.seeking && v.readyState >= 2)).toBe(true)
+    await open(page)
+    await page.getByText('Start a party').click()
+    const code = await page.getByLabel('Invite code').inputValue()
+    await close(page)
+    await open(guest)
+    await guest.getByLabel('Invite code').fill(code)
+    await guest.getByText('Join party').click()
+    await expect(guest).toHaveURL(/#\/live\/twitchdev$/)
+    await close(guest)
+    await expect.poll(() => state(guest), { timeout: 3500 }).toMatchObject({ paused: true, time: expect.closeTo(8, 0) })
+    await page.getByRole('button', { name: 'Play', exact: true }).click()
+    await expect.poll(async () => (await state(guest)).time).toBeGreaterThan(8.5)
+    expect((await state(page)).time - (await state(guest)).time).toBeCloseTo(4, 0)
+    expect(JSON.stringify(traffic)).not.toMatch(/\.m3u8|signed-test|\.mp4|token=|ttvnw/)
   } finally { await guest.close() }
 })
 

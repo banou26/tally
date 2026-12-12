@@ -46,7 +46,8 @@ Serve all variants and segments from the same origin. The player also recognizes
 - Public chat uses the browser’s WebSocket. Chat can switch sides, reverse order, alternate row colors, highlight first messages, pin highlights, filter words, and optionally retain removed text. Chat is limited to 300 rows.
 - Tally’s emote picker loads BetterTTV, 7TV and FrankerFaceZ independently and includes Twitch emotes seen in visible chat. Tab and Shift+Tab move through available matches, with emotes before names. Type `@` to complete names only or `:` for emotes. Escape restores the original text.
 - Switch to **Twitch chat** to write and send. To bring a Tally draft into Twitch, choose **Copy and open Twitch chat**, paste it and send there.
-- Watch Together shares the leader’s public selection. Each viewer resolves and starts their own media. A published recording or clip follows the leader’s position, pause state and speed. Live windows and manually entered media stay independent. Social activity is opt-in. Tally does not provide general downloads or change Twitch access rules.
+- Watch Together shares the leader’s public selection. The leader can pass control to another member, and the owner can take it back. Each viewer resolves their own media. Recordings and clips follow the leader’s position, pause state and speed. Live streams synchronize only where both playlists carry matching broadcast timestamps. Manually entered media stays independent.
+- Social sharing is opt-in for the selected Twitch link and ends on navigation, playback ending or permission withdrawal. Tally does not provide general downloads or change Twitch access rules.
 
 ## Verify
 
@@ -65,12 +66,15 @@ Use `tests/live/playback.mjs` after a build to check the local site, an existing
 node tests/live/playback.mjs --local click/turtlesandchill
 node tests/live/playback.mjs --site live/turtlesandchill
 node tests/live/playback.mjs --local video/335921245 clip/IncredulousAbstemiousFennelImGlitch
+node tests/live/playback.mjs --local party/335921245
 node tests/live/playback.mjs --local sign-in
 TALLY_TEST_EXTENSION=/path/to/extension/build node tests/live/playback.mjs --fkn sign-in
 TALLY_TEST_MEDIA=https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8 node tests/live/playback.mjs --local direct
 ```
 
 Choose a currently live channel. The `click` check opens the sidebar link and verifies that video frames and the live window continue advancing without further interaction. The `live` check opens a channel directly and tests rewind when there is enough history. Twitch checks never accept a supplied media URL. The last command plays a separate [public HLS example](https://github.com/video-dev/hls.js/#getting-started) from the header. Sign-in checks stop at Twitch’s form or dismiss extension setup. No credentials or chat messages are entered.
+
+The `party` check uses a public recording longer than 20 seconds and two separate guest browsers without the extension. It creates a temporary FKN room, verifies a synchronized pause, handoff, seek, reclaim and resume, then leaves. The invite stays in memory.
 
 ## Distribution
 

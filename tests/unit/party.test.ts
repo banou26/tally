@@ -112,10 +112,14 @@ it('applies only fresh leader clocks for the current recording and restores the 
 const activity = () => {
   const session = { set: vi.fn(), end: vi.fn() }
   const pending = Promise.withResolvers<Access>()
-  const social = { ask: vi.fn(() => pending.promise), activity: vi.fn(() => session) }
+  const unsubscribe = vi.fn()
+  const social = {
+    ask: vi.fn(() => pending.promise), activity: vi.fn(() => session),
+    onAccess: vi.fn((_listener: (state: Access) => void) => unsubscribe),
+  }
   const changed = vi.fn()
   const stop = showActivity(social, { kind: 'live', id: 'art' }, changed)
-  return { stop, changed, social, session, pending }
+  return { stop, changed, social, session, pending, unsubscribe }
 }
 
 it('asks synchronously and shares only the selected public link until cleanup', async () => {
@@ -144,4 +148,19 @@ it('ignores a late grant once the target changed, and a refusal never starts act
   await second.pending.promise
   expect(second.changed).toHaveBeenCalledWith(false)
   expect(second.social.activity).not.toHaveBeenCalled()
+})
+
+it('ends sharing once when access is lost and never restarts on a later grant', async () => {
+  const { pending, social, session, unsubscribe, changed, stop } = activity()
+  const allowed: Access = { ready: true, activity: true, posts: [], asked: [] }
+  pending.resolve(allowed)
+  await pending.promise
+  const update = social.onAccess.mock.calls[0]![0]
+  update({ ready: false, reason: 'signed-out' })
+  update(allowed)
+  stop()
+  expect(session.end).toHaveBeenCalledOnce()
+  expect(session.set).toHaveBeenCalledOnce()
+  expect(unsubscribe).toHaveBeenCalledOnce()
+  expect(changed.mock.calls).toEqual([[true], [false]])
 })

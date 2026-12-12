@@ -1,5 +1,6 @@
 import type { MediaFetch } from './request'
 import type { Source } from './source'
+import type { ProgramClock } from './program'
 import { sourceRequest } from './source'
 
 /** Choices currently provided by the active playlist. A default option, when present, has value -1. */
@@ -14,6 +15,7 @@ export type TrackSetting = {
 /** Controls that require the media engine rather than the video element. */
 export type StreamControls = {
   readonly live: boolean
+  program?: ProgramClock
   window: () => { start: number, end: number } | undefined
   onChange?: (refresh: () => void) => () => void
   settings?: () => TrackSetting[]

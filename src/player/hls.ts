@@ -3,7 +3,8 @@ import workerPath from 'hls.js/dist/hls.worker.js?url'
 import type { StreamControls, TrackSetting } from './engine'
 import type { mediaRequest } from './request'
 import { streamLoader } from './loader'
-import { resumeTarget } from '../replay'
+import { resumeTarget, seekWindow } from '../replay'
+import { programClock } from './program'
 import { liveRoot } from './twitch'
 
 // hls.js can move a paused, short buffer on each playlist update. Keep the sync point available
@@ -111,6 +112,12 @@ export const startHls = (
         }
       },
       settings: () => settings(hls),
+    }
+    if (startedLive && details.hasProgramDateTime) {
+      stream.program = programClock(() => {
+        const current = hls.latestLevelDetails
+        return current?.live ? current.fragments : []
+      }, () => seekWindow(video, true, stream.window()))
     }
     if (startedLive) video.addEventListener('play', () => {
       if (!hls.hasEnoughToStart) return
