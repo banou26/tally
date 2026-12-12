@@ -1,118 +1,56 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
+import type { Frame } from '@fkn/lib'
+import { expect, it, vi } from 'vite-plus/test'
+import { address, readCards } from '../../src/twitch'
 
-import { channel, clip, clips, downloadClip, followed, liveArchive, search, streams, videos } from '../../src/twitch'
+it('only builds known Twitch views', () => {
+  expect(address({ kind: 'live' })).toBe('https://www.twitch.tv/directory/all')
+  expect(address({ kind: 'following' })).toBe('https://www.twitch.tv/directory/following/live')
+  expect(address({ kind: 'videos', login: 'art' })).toBe('https://www.twitch.tv/art/videos?filter=archives&sort=time')
+  expect(address({ kind: 'clips', login: 'art' })).toBe('https://www.twitch.tv/art/clips?filter=clips&range=all')
+  for (const login of ['', 'directory', '/login', '../other', 'example.com', 'test?x=1']) {
+    expect(() => address({ kind: 'clips', login })).toThrow()
+  }
+})
 
-const session = { token: 'token', clientId: 'client', userId: '1', login: 'reader', scopes: ['user:read:follows'] }
-const stream = {
-  id: '44', user_id: '2', user_login: 'music', user_name: 'Music', title: 'Concert',
-  thumbnail_url: 'https://static-cdn.jtvnw.net/music-{width}x{height}.jpg',
-  started_at: '2026-12-11T10:00:00Z', viewer_count: 83, game_name: 'Music',
+it('encodes a search as a single parameter and refuses empty searches', () => {
+  const url = new URL(address({ kind: 'search', query: ' Art & 🎨 #22 ' }))
+  expect(url.origin).toBe('https://www.twitch.tv')
+  expect([...url.searchParams.entries()]).toEqual([['term', 'Art & 🎨 #22'], ['type', 'channels']])
+  expect(() => address({ kind: 'search', query: '  ' })).toThrow()
+})
+
+const directory = (hrefs: string[], image = 'https://static-cdn.jtvnw.net/stream.jpg') => {
+  const nth = vi.fn((index: number) => {
+    const getAttribute = (key: string) => key === 'href' ? hrefs[index] : key === 'src' ? image : 'Studio'
+    const read = { getAttribute, textContent: async () => 'Art' }
+    const row = { ...read, locator: () => ({ first: () => row, count: () => 1 }) }
+    return row
+  })
+  const frame = { locator: () => ({ count: () => hrefs.length, nth }) } as unknown as Frame
+  return { frame, nth }
 }
-const user = { id: '2', login: 'music', display_name: 'Music' }
-const item = { id: 'SampleClip', broadcasterId: '2', duration: 1.75, title: 'Solo', thumbnail: '' }
-const send = vi.fn<typeof fetch>()
-const rows = (...data: unknown[]) => send.mockResolvedValueOnce(Response.json({ data }))
-const urls = () => send.mock.calls.map(([url]) => String(url))
 
-beforeEach(() => {
-  vi.stubGlobal('fetch', send.mockReset())
-})
-
-afterEach(() => {
-  vi.unstubAllGlobals()
-})
-
-it('requests the directory and viewer follows directly with no browser cookies', async () => {
-  rows(stream)
-  rows(stream)
-  const all = await streams(session)
-  expect(await followed(session)).toEqual(all)
-  expect(all).toEqual([{
-    id: '44', userId: '2', login: 'music', name: 'Music', title: 'Concert', game: 'Music',
-    startedAt: stream.started_at, viewers: 83, thumbnail: 'https://static-cdn.jtvnw.net/music-320x180.jpg',
+it('uses only channel destinations and expected CDN thumbnails from directory cards', async () => {
+  const { frame } = directory(['/studio', '/studio', '/videos/22', '//twitch.tv.invalid/name', '/settings'])
+  expect(await readCards(frame, { kind: 'following' }, new AbortController().signal)).toEqual([{
+    login: 'studio', name: 'Art', thumbnail: 'https://static-cdn.jtvnw.net/stream.jpg', title: 'Studio',
+    live: true, game: 'Art', viewers: 'Art',
   }])
-  expect(urls()).toEqual(['https://api.twitch.tv/helix/streams', 'https://api.twitch.tv/helix/streams/followed?user_id=1'])
-  expect(send.mock.calls[0]?.[1]).toMatchObject({
-    headers: { Authorization: 'Bearer token', 'Client-Id': 'client' },
-    credentials: 'omit', redirect: 'error', cache: 'no-store',
-  })
+  const bad = directory(['/studio'], 'https://static-cdn.jtvnw.net.invalid/stream.jpg')
+  expect(await readCards(bad.frame, { kind: 'live' }, new AbortController().signal)).toMatchObject([{ thumbnail: '' }])
 })
 
-it('preserves search text as a single query and leaves unexpected image hosts out', async () => {
-  expect(await search(session, ' ')).toEqual([])
-  rows({ ...user, broadcaster_login: 'music', is_live: false, thumbnail_url: 'https://static-cdn.jtvnw.net.example.org/x' })
-  expect(await search(session, ' x & 🎵 ')).toMatchObject([{ login: 'music', name: 'Music', thumbnail: '', live: false }])
-  expect(urls()).toEqual(['https://api.twitch.tv/helix/search/channels?query=x+%26+%F0%9F%8E%B5'])
+it('separates recordings and clips from other links on a channel', async () => {
+  const { frame } = directory(['/studio/clip/Demo', '/videos/123', '/directory', '/studio'])
+  const signal = new AbortController().signal
+  expect(await readCards(frame, { kind: 'clips', login: 'studio' }, signal)).toMatchObject([{ target: { kind: 'clip', id: 'Demo' } }])
+  expect(await readCards(frame, { kind: 'videos', login: 'studio' }, signal)).toMatchObject([{ target: { kind: 'video', id: '123' } }])
 })
 
-it('distinguishes missing and offline channels and loads the offline title separately', async () => {
-  rows()
-  expect(await channel(session, 'missing')).toBeUndefined()
-  rows(user)
-  rows()
-  rows({ title: 'Next up', game_name: 'Music' })
-  const result = await channel(session, 'music')
-  expect(result?.channel).toMatchObject({ id: '2', title: 'Next up', live: false })
-  expect(result?.stream).toBeUndefined()
-  expect(urls().slice(1)).toEqual([
-    'https://api.twitch.tv/helix/users?login=music',
-    'https://api.twitch.tv/helix/streams?user_id=2',
-    'https://api.twitch.tv/helix/channels?broadcaster_id=2',
-  ])
-})
-
-it('rewinds only through the archive matching this broadcast', async () => {
-  rows(user)
-  rows(stream)
-  rows(
-    { id: '100', stream_id: '38' },
-    { id: '101', stream_id: '44', duration: '5m30s', thumbnail_url: 'https://vod-secure.twitch.tv/%{width}x%{height}.jpg' },
-  )
-  const result = await channel(session, 'music')
-  expect(result?.channel).toMatchObject({ live: true, title: 'Concert' })
-  const archives = await videos(session, '2')
-  expect(urls()[2]).toBe('https://api.twitch.tv/helix/videos?user_id=2&type=archive')
-  expect(liveArchive(result!.stream!, archives.slice(0, 1))).toBeUndefined()
-  expect(liveArchive(result!.stream!, archives)).toMatchObject({
-    id: '101', streamId: '44', duration: '5m30s', thumbnail: 'https://vod-secure.twitch.tv/320x180.jpg',
-  })
-})
-
-it('resolves a clip by slug and lists the channel clips without rounding duration', async () => {
-  const row = { id: item.id, broadcaster_id: item.broadcasterId, title: item.title, duration: item.duration }
-  rows(row)
-  rows(row)
-  rows()
-  expect(await clip(session, item.id)).toEqual(item)
-  expect(await clips(session, '2')).toEqual([item])
-  expect(await clip(session, 'missing')).toBeUndefined()
-  expect(urls().slice(0, 2)).toEqual([
-    'https://api.twitch.tv/helix/clips?id=SampleClip',
-    'https://api.twitch.tv/helix/clips?broadcaster_id=2',
-  ])
-})
-
-it('requires the correct clip role, checks the returned slug and handles missing renditions', async () => {
-  const owner = { ...session, userId: '2', scopes: ['channel:manage:clips'] }
-  const editor = { ...session, scopes: ['editor:manage:clips'] }
-  const url = 'https://production.assets.clips.twitchcdn.net/sample?sig=example'
-  expect(await downloadClip(session, item)).toBeUndefined()
-  expect(await downloadClip({ ...session, scopes: owner.scopes }, item)).toBeUndefined()
-  expect(send).not.toHaveBeenCalled()
-  rows({ clip_id: 'other', landscape_download_url: url })
-  rows({ clip_id: item.id, landscape_download_url: null, portrait_download_url: url })
-  rows({ clip_id: item.id, landscape_download_url: 'https://example.org/sample' })
-  expect(await downloadClip(editor, item)).toBeUndefined()
-  expect(await downloadClip(owner, item)).toBe(url)
-  expect(await downloadClip(editor, item)).toBeUndefined()
-  expect(urls().slice(0, 2)).toEqual([
-    'https://api.twitch.tv/helix/clips/downloads?editor_id=1&broadcaster_id=2&clip_id=SampleClip',
-    'https://api.twitch.tv/helix/clips/downloads?editor_id=2&broadcaster_id=2&clip_id=SampleClip',
-  ])
-})
-
-it('surfaces HTTP statuses without sending credentials to another host or retrying', async () => {
-  send.mockResolvedValueOnce(new Response('', { status: 401 }))
-  await expect(streams(session)).rejects.toMatchObject({ status: 401 })
-  expect(send).toHaveBeenCalledTimes(1)
+it('stops on disconnect, before requesting more card data', async () => {
+  const controller = new AbortController()
+  const { frame, nth } = directory(['/studio'])
+  controller.abort()
+  await expect(readCards(frame, { kind: 'live' }, controller.signal)).rejects.toThrow()
+  expect(nth).not.toHaveBeenCalled()
 })

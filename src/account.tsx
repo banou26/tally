@@ -1,123 +1,128 @@
-import type { ClipScope, Session } from './auth'
-
+import type { Session } from './auth'
 import { useEffect, useRef, useState } from 'preact/hooks'
+import { X } from 'lucide-preact'
+import { connect, directoryFrame } from './auth'
 
-import { revoke, signIn, validate } from './auth'
-
-type Props = {
-  session: Session | undefined
-  onChange: (session?: Session) => void
+const flag = 'tally.reconnect'
+const remember = (enabled: boolean) => {
+  try {
+    if (enabled) sessionStorage.setItem(flag, '1')
+    else sessionStorage.removeItem(flag)
+  } catch {
+    // Browser storage is optional, including inside the FKN shell.
+  }
 }
 
-const configuredId = import.meta.env.VITE_TWITCH_CLIENT_ID?.trim()
+const load = async () => (await import('./platform')).default
+const warm = () => { void load().catch(() => {}) }
+const intent = { onPointerEnter: warm, onFocus: warm, onPointerDown: warm }
 
-/** Owns the cancellable sign-in prompt and checks that Twitch still authorizes the active session. */
-export const Account = ({ session, onChange }: Props) => {
+/** One connection for the header and chat. Disconnect clears Tally's state and leaves Twitch signed in. */
+export const useAccount = (clearLists: () => void) => {
   const dialog = useRef<HTMLDialogElement>(null)
+  const host = useRef<HTMLDivElement>(null)
   const pending = useRef<AbortController | undefined>(undefined)
+  const [session, setSession] = useState<Session>()
   const [busy, setBusy] = useState(false)
-  const [activation, setActivation] = useState<{ code: string, url: string }>()
-  const [error, setError] = useState('')
+  const [error, setError] = useState(false)
 
-  useEffect(() => () => pending.current?.abort(), [])
+  const disconnect = () => {
+    session?.disconnect()
+    remember(false)
+    clearLists()
+    setSession(undefined)
+  }
 
-  useEffect(() => {
-    if (!session) return
-    const controller = new AbortController()
-    const timer = setInterval(async () => {
-      try {
-        const next = await validate(session, controller.signal)
-        if (controller.signal.aborted) return
-        if (next.userId !== session.userId || session.scopes.some(scope => !next.scopes.includes(scope))) onChange()
-        else if (next.login !== session.login) onChange(next)
-      } catch (reason) {
-        if (!controller.signal.aborted && (reason as { status?: number })?.status === 401) onChange()
-      }
-    }, 3_600_000)
-    return () => {
-      controller.abort()
-      clearInterval(timer)
-    }
-  }, [session, onChange])
-
-  if (session) return (
-    <button type="button" onClick={() => {
-      onChange()
-      void revoke(session).catch(() => {})
-    }}>Sign out</button>
-  )
+  const finish = () => {
+    pending.current = undefined
+    host.current?.replaceChildren()
+    dialog.current?.close()
+    setBusy(false)
+  }
 
   const cancel = () => {
     pending.current?.abort()
-    pending.current = undefined
-    setActivation(undefined)
-    setError('')
-    setBusy(false)
-    dialog.current?.close()
+    finish()
   }
 
-  const start = async (form: HTMLFormElement) => {
-    if (pending.current) return
-    const data = new FormData(form)
-    const clientId = configuredId || String(data.get('clientId') ?? '').trim()
-    const scope = data.get('clips') as ClipScope | ''
+  const start = async (reconnect = false) => {
+    if (pending.current || session) return
     const controller = new AbortController()
     pending.current = controller
-    setError('')
+    const { signal } = controller
+    setError(false)
     setBusy(true)
     try {
-      const next = await signIn(clientId, setActivation, controller.signal, scope || undefined)
-      if (controller.signal.aborted) return
-      cancel()
-      onChange(next)
+      const client = await load()
+      signal.throwIfAborted()
+      if (!client.isExtensionExposed()) {
+        if (reconnect) return
+        // FKN shows its own install prompt. Declining it returns to guest mode.
+        try { await client.waitForExtensionExposure() } catch { return }
+        signal.throwIfAborted()
+      }
+      const check = directoryFrame('Check Twitch session')
+      const remove = () => check.remove()
+      signal.addEventListener('abort', remove, { once: true })
+      let connected = await connect(client, check, signal, true).finally(() => {
+        signal.removeEventListener('abort', remove)
+        remove()
+      })
+      signal.throwIfAborted()
+      if (!connected && !reconnect) {
+        const frame = document.createElement('iframe')
+        frame.title = 'Twitch sign-in'
+        frame.referrerPolicy = 'no-referrer'
+        host.current!.append(frame)
+        dialog.current!.showModal()
+        connected = await connect(client, frame, signal)
+      }
+      if (!connected || signal.aborted) return
+      remember(true)
+      setSession(connected)
     } catch {
-      if (controller.signal.aborted) return
-      pending.current = undefined
-      setActivation(undefined)
-      setBusy(false)
-      setError('Could not sign in. Try again.')
+      if (!signal.aborted && !reconnect) setError(true)
+    } finally {
+      if (pending.current === controller) finish()
     }
   }
 
-  return (
-    <>
-      <button type="button" class="primary" onClick={() => dialog.current?.showModal()}>Sign in</button>
-      <dialog ref={dialog} aria-labelledby="twitch-sign-in" onCancel={cancel}>
-        <form onSubmit={event => {
-          event.preventDefault()
-          void start(event.currentTarget)
-        }}>
-          <h2 id="twitch-sign-in">Sign in to Twitch</h2>
-          {activation ? (
-            <>
-              {window === window.top
-                ? <a href={activation.url} target="_blank" rel="noopener noreferrer">twitch.tv/activate</a>
-                : <p>Enter this code at twitch.tv/activate</p>}
-              <output>{activation.code}</output>
-            </>
-          ) : (
-            <>
-              {!configuredId && (
-                <label>Twitch client ID
-                  <input name="clientId" required autoComplete="off" spellcheck={false} />
-                </label>
-              )}
-              <label>Clip downloads
-                <select name="clips">
-                  <option value="">Off</option>
-                  <option value="channel:manage:clips">My channel</option>
-                  <option value="editor:manage:clips">Channels I edit</option>
-                </select>
-              </label>
-              {error && <p role="alert">{error}</p>}
-              <button type="submit" disabled={busy}>Continue</button>
-            </>
-          )}
-          <button type="button" onClick={cancel}>Cancel</button>
-        </form>
-      </dialog>
-    </>
-  )
-}
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && pending.current) cancel()
+    }
+    window.addEventListener('keydown', close)
+    window.addEventListener('pagehide', cancel)
+    try {
+      if (sessionStorage.getItem(flag) === '1') {
+        remember(false)
+        void start(true)
+      }
+    } catch {
+      // Keep guest playback available in browsers that disable tab storage.
+    }
+    return () => {
+      window.removeEventListener('keydown', close)
+      window.removeEventListener('pagehide', cancel)
+      pending.current?.abort()
+    }
+  }, [])
 
-export default Account
+  const signIn = () => start()
+  const controls = session ? <button type="button" title="Disconnect Twitch from Tally" onClick={disconnect}>Disconnect</button> : <>
+    <button type="button" class="primary" {...intent}
+      onClick={busy ? cancel : signIn}>{busy ? 'Cancel' : 'Sign in'}</button>
+    <dialog ref={dialog} class="twitch-auth" aria-label="Sign in to Twitch" onCancel={cancel}>
+      <div class="twitch-title">
+        <strong>Sign in to Twitch</strong>
+        <button type="button" aria-label="Close sign-in" onClick={cancel}><X size={18} /></button>
+      </div>
+      <div class="twitch-host" ref={host} />
+    </dialog>
+    {error && <div class="signin-error" role="alert">
+      Couldn’t open Twitch. <button onClick={signIn}>Try again</button>
+      <button type="button" aria-label="Dismiss" onClick={() => setError(false)}><X size={16} /></button>
+    </div>}
+  </>
+  return { session, controls, disconnect, chatSignIn: { ...intent, disabled: busy, onClick: signIn } }
+}

@@ -3,12 +3,12 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { embed, fromRoute, parents, route, targetOf, twitchLink } from './routes'
 import type { Target } from './routes'
 import origins from './origins.json'
-import { Account } from './account'
-import type { Session } from './auth'
+import { useAccount } from './account'
 import { Broadcasts, Directory } from './browse'
 import { Chat } from './chat/panel'
 import { defaults } from './chat/preferences'
-import { SaveClip } from './media'
+import type { Recording, Channel } from './twitch'
+import { ClipOptions, recordingPosition } from './media'
 import { Together } from './together'
 import { Rail } from './rail'
 import { Featured } from './featured'
@@ -28,7 +28,9 @@ const Privacy = () => <main class="privacy">
   <dl>{Object.entries(origins).map(([purpose, hosts]) => <div key={purpose}>
     <dt>{purpose}</dt><dd>{hosts.join(', ')}</dd>
   </div>)}</dl>
-  <p>Sign-in and chat stay in memory. Twitch receives messages you send. Chat history closes with the channel. If you choose to show removed text, it lasts only in the open chat.</p>
+  <p>The FKN extension opens Twitch in your browser. Twitch handles sign-in and keeps your session. Tally checks whether you’re signed in and asks permission to read the channel and video cards you open.</p>
+  <p>This tab remembers whether to reconnect after a reload. Disconnect clears that choice and your lists in Tally. You stay signed in to Twitch.</p>
+  <p>Copy and open Twitch chat puts your draft on the clipboard. Only Twitch sends the message when you choose Send. Chat history, including any removed text you choose to keep, closes with the channel.</p>
   <p>Watch Together shares your selected Twitch link with the room through FKN. Social shares a link only when you choose to share. Anyone with a room invite can join.</p>
   <a href="#/">Back to Tally</a>
 </main>
@@ -66,20 +68,22 @@ const Player = ({ target }: { target: Target }) => {
 }
 
 const App = () => {
-  const [archive, setArchive] = useState<Target>()
+  const [recording, setRecording] = useState<Recording>()
+  const archive = recording?.target
   const [showChat, setShowChat] = useState(true)
   const [prefs, setPrefs] = useState(defaults)
-  const [session, setSession] = useState<Session>()
-  const expire = () => setSession(undefined)
+  const [lists, setLists] = useState<Partial<Record<'live' | 'following', Channel[]>>>({})
+  const { session, controls, chatSignIn, disconnect } = useAccount(() => setLists({}))
   const [hash, setHash] = useState(location.hash)
   const [input, setInput] = useState('')
   const [error, setError] = useState('')
   const target = fromRoute(hash)
   const watchClass = ['watch', prefs.left && 'left', prefs.theater && 'theater', !showChat && 'hide-chat'].filter(Boolean).join(' ')
-  const home = !hash || hash === '#/'
+  const following = hash === '#/following'
+  const home = !hash || hash === '#/' || following
   useEffect(() => {
     const change = () => {
-      setArchive(undefined)
+      setRecording(undefined)
       setHash(location.hash)
       setInput('')
       setError('')
@@ -109,30 +113,42 @@ const App = () => {
       <nav>
         <a href="#/privacy" aria-label="Privacy" title="Privacy"><ShieldCheck size={19} /></a>
         <Together target={archive ?? target} />
-        <Account session={session} onChange={setSession} />
+        {controls}
       </nav>
     </header>
     <div class="layout">
-      {hash !== '#/privacy' && !(target && prefs.theater) && <Rail session={session} current={target} expire={expire} />}
+      {hash !== '#/privacy' && !(target && prefs.theater) && <Rail session={session} current={target} lists={lists} />}
       <div class="content">
-        {home && (session ? <Directory session={session} expire={expire} /> : <Featured />)}
+        {home && (session ? <Directory key={following ? 'following' : 'browse'} session={session} expire={disconnect} following={following}
+          remember={(list, rows) => setLists(old => ({ ...old, [list]: rows }))} /> : <Featured />)}
         {target && <main class={watchClass}>
           <article>
             <Player target={archive ?? target} />
             <div class="toolbar">
               <span class="channel-icon"><TvMinimal size={23} /></span>
               <h1>{target.kind === 'video' ? 'Video ' : target.kind === 'clip' ? 'Clip ' : ''}{target.id}</h1>
-              {archive && <button class="primary" onClick={() => setArchive(undefined)}>Return to live</button>}
-              {session && target.kind === 'clip' && <SaveClip key={target.id} id={target.id} session={session} expire={expire} />}
+              {archive && <button class="primary" onClick={() => setRecording(undefined)}>Return to live</button>}
+              {session && target.kind === 'clip' && <ClipOptions key={target.id} id={target.id} session={session} />}
               {target.kind === 'live' && <button class="chat-visibility" title={showChat ? 'Hide chat' : 'Show chat'}
                 aria-label={showChat ? 'Hide chat' : 'Show chat'} onClick={() => setShowChat(!showChat)}>
                 {showChat ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
               </button>}
               <div class="external"><WatchLink target={archive ?? target} /></div>
             </div>
-            {session && target.kind === 'live' && <Broadcasts rewind={setArchive} session={session} expire={expire} login={target.id} />}
+            {recording && <div class="recording">
+              <p>Recording · {recording.title || recording.target.id}</p>
+              <div class="tabs">{[30, 300].map(back => {
+                const position = recordingPosition(recording, back)
+                return position && <button key={back} onClick={() => setRecording({ ...recording, target: position })}>
+                  {back === 30 ? 'Last 30 seconds' : 'Last 5 minutes'}
+                </button>
+              })}</div>
+            </div>}
+            {session && target.kind === 'live' && <Broadcasts key={target.id} select={setRecording}
+              session={session} expire={disconnect} login={target.id} />}
           </article>
-          {target.kind === 'live' && <Chat key={target.id} login={target.id} session={session} prefs={prefs} change={setPrefs} />}
+          {target.kind === 'live' && <Chat key={target.id} login={target.id} session={session} signIn={chatSignIn}
+            prefs={prefs} change={setPrefs} />}
         </main>}
         {hash === '#/privacy' && <Privacy />}
         {!home && !target && hash !== '#/privacy' && <main class="home">

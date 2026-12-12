@@ -59,34 +59,25 @@ const parseEmotes = (text: string, value?: string) => {
   return spans.sort((a, b) => a.start - b.start)
 }
 
-/** Join one room as a guest or with a chat:read/chat:edit token. Send returns false if unsent. Leave cancels retries. */
+/** Read the public room without account data. Twitch handles sending in its attached chat. */
 export const joinChat = (
   channel: string,
   onEvent: (event: ChatEvent) => void,
-  auth?: { login: string, token: string },
   socketFactory: (url: string) => ChatSocket = url => new WebSocket(url),
 ) => {
   const room = '#' + channel.toLowerCase()
-  const nick = auth ? auth.login.toLowerCase() : 'justinfan' + Math.floor(Math.random() * 90_000 + 10_000)
+  const nick = 'justinfan' + Math.floor(Math.random() * 90_000 + 10_000)
   let socket: ChatSocket | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   let retries = 0
   let joined = false
-  let pending: { text: string, timeout: ReturnType<typeof setTimeout> } | undefined
-  let viewerId = ''
   const seen = new Set<string>()
-
-  const clearPending = () => {
-    clearTimeout(pending?.timeout)
-    pending = undefined
-  }
 
   const disconnect = () => {
     clearTimeout(timer)
     const old = socket
     socket = undefined
     joined = false
-    clearPending()
     old?.close()
   }
 
@@ -109,9 +100,7 @@ export const joinChat = (
     if (command === 'PING') return current.send(`PONG :${text}\r\n`)
     if (command === 'RECONNECT') return reconnect()
     if (command === '001') return current.send(`JOIN ${room}\r\n`)
-    if (command === 'GLOBALUSERSTATE') viewerId = tags['user-id'] ?? ''
     if (command === 'NOTICE' && (target === '*' || target === room)) {
-      clearPending()
       onEvent({ type: 'notice', text })
       if (target === '*' || !joined || tags['msg-id'] === 'msg_channel_suspended') unavailable()
       return
@@ -132,25 +121,19 @@ export const joinChat = (
       onEvent({ type: 'clear', login: text.toLowerCase() || undefined, userId: tags['target-user-id'] || undefined })
     }
 
-    // Twitch acknowledges the sender with USERSTATE instead of echoing the PRIVMSG.
-    const own = command === 'USERSTATE'
-    if (!own && command !== 'PRIVMSG') return
-    const author = own ? nick : login
+    if (command !== 'PRIVMSG' || !login || !text) return
     const id = tags.id
-    if (!author || !id || seen.has(id)) return
-    const body = own ? pending?.text : text
-    if (!body) return
-    if (own) clearPending()
+    if (!id || seen.has(id)) return
     seen.add(id)
     if (seen.size > 500) seen.delete(seen.values().next().value!)
-    const messageText = body.startsWith('\x01ACTION ') && body.endsWith('\x01') ? body.slice(8, -1) : body
+    const messageText = text.startsWith('\x01ACTION ') && text.endsWith('\x01') ? text.slice(8, -1) : text
     onEvent({
       type: 'message',
       message: {
         id,
-        login: author,
-        userId: tags['user-id'] || (own ? viewerId : ''),
-        displayName: tags['display-name'] || author,
+        login,
+        userId: tags['user-id'] ?? '',
+        displayName: tags['display-name'] || login,
         color: /^#[0-9a-f]{6}$/i.test(tags.color ?? '') ? tags.color! : '',
         first: tags['first-msg'] === '1',
         text: messageText,
@@ -170,7 +153,6 @@ export const joinChat = (
     current.addEventListener('open', () => {
       if (current !== socket) return
       current.send('CAP REQ :twitch.tv/tags twitch.tv/commands\r\n')
-      if (auth) current.send(`PASS oauth:${auth.token}\r\n`)
       current.send(`NICK ${nick}\r\n`)
     })
     current.addEventListener('message', ({ data }) => {
@@ -188,17 +170,10 @@ export const joinChat = (
   }
 
   onEvent({ type: 'status', status: 'connecting' })
-  if (!loginPattern.test(channel) || !loginPattern.test(nick) || (auth && !/^\S+$/.test(auth.token))) unavailable()
+  if (!loginPattern.test(channel) || !loginPattern.test(nick)) unavailable()
   else connect()
 
   return {
-    send: (text: string) => {
-      if (!auth || !joined || socket?.readyState !== 1 || pending) return false
-      if (!text.trim() || /[\r\n\0]/.test(text) || [...text].length > 500) return false
-      pending = { text, timeout: setTimeout(clearPending, 10_000) }
-      socket.send(`PRIVMSG ${room} :${text}\r\n`)
-      return true
-    },
     leave: () => {
       if (joined && socket?.readyState === 1) socket.send(`PART ${room}\r\n`)
       disconnect()

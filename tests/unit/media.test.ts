@@ -1,15 +1,17 @@
 import { expect, test } from 'vitest'
-import { rewindTarget } from '../../src/media'
-import type { Stream, Video } from '../../src/twitch'
+import { recordingPosition } from '../../src/media'
+import type { Recording } from '../../src/twitch'
 
-const stream: Stream = { id: '45', startedAt: '2026-01-01T00:00:00Z', userId: '7', login: 'live',
-  name: 'Live', title: '', game: '', thumbnail: '', viewers: 1 }
-const video: Video = { id: '400', streamId: '45', createdAt: stream.startedAt, title: '', thumbnail: '', duration: '1m' }
-const now = Date.parse(stream.startedAt) + 65_900
+const recording: Recording = { target: { kind: 'video', id: '42', seconds: 0 }, title: 'Archive', thumbnail: '', duration: '1:15:20' }
 
-test('rewind maps the broadcast clock to its own archive and clamps at the start', () => {
-  expect(rewindTarget(stream, [video], 30, now)).toEqual({ kind: 'video', id: '400', seconds: 35 })
-  expect(rewindTarget(stream, [video], 300, now)).toEqual({ kind: 'video', id: '400', seconds: 0 })
-  expect(rewindTarget(stream, [{ ...video, streamId: '44' }], 30, now)).toBeUndefined()
-  expect(rewindTarget(stream, [video], 30, 0)).toBeUndefined()
+test('the viewer can choose the end of a specific recording with live chat still open', () => {
+  expect(recordingPosition(recording, 300)).toEqual({ kind: 'video', id: '42', seconds: 4220 })
+  expect(recordingPosition({ ...recording, duration: '1:05' }, 30)).toEqual({ kind: 'video', id: '42', seconds: 35 })
+})
+
+test('no timestamp is guessed from views, missing durations, short recordings or clips', () => {
+  for (const duration of ['1,250 views', '', '0:20', '3:78', '0:00', 'LIVE']) {
+    expect(recordingPosition({ ...recording, duration }, 30)).toBeUndefined()
+  }
+  expect(recordingPosition({ ...recording, target: { kind: 'clip', id: 'Example' } }, 30)).toBeUndefined()
 })

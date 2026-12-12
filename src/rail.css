@@ -81,3 +81,6 @@
 @media (max-width: 1060px) {
   .channel-rail { display: none }
 }
+.rail-heading + section h3 { margin-top: 0 }
+.channel-rail h3 a { color: inherit }
+.rail-count { flex: none }

@@ -28,7 +28,7 @@
 }
 .chat button.chat-icon:hover, .chat button.chat-icon[aria-expanded=true] { background: #ffffff1a }
 .chat > iframe { flex: 1; min-height: 0 }
-.chat > p {
+.chat-body > p {
   max-height: 23%;
   overflow: auto;
   overflow-wrap: anywhere;
@@ -36,7 +36,7 @@
   padding: 8px 12px;
   font-size: 13px;
 }
-.chat > p.guest {
+.chat-body > .guest {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -135,3 +135,7 @@
 }
 .emote-grid img { max-width: 30px; max-height: 28px }
 .emote-grid > :not(.chat-icon) { grid-column: 1 / -1; font-size: 13px; color: var(--muted) }
+.chat-body:not([hidden]) { display: flex; flex: 1; flex-direction: column; min-height: 0 }
+.chat-tabs { display: flex; gap: 4px }
+.chat-tabs button { color: var(--muted); border: none; background: transparent; padding-inline: 10px }
+.chat-tabs button[aria-pressed=true] { color: var(--accent); background: #bf94ff18 }

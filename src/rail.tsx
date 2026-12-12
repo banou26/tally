@@ -1,18 +1,17 @@
 import type { Session } from './auth'
 import type { Target } from './routes'
-import type { Stream } from './twitch'
+import type { Channel } from './twitch'
 
 import { ArrowLeftFromLine, ArrowRightFromLine, CodeXml, Gamepad2, Headphones, Heart, Palette, Radio, Turtle } from 'lucide-preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useState } from 'preact/hooks'
 
-import { route, targetOf } from './routes'
-import { followed, streams } from './twitch'
+import { route } from './routes'
 import './rail.css'
 
 type Props = {
   session: Session | undefined
   current: Target | undefined
-  expire: () => void
+  lists: Partial<Record<'following' | 'live', Channel[]>>
 }
 
 const shortcuts = [
@@ -23,65 +22,19 @@ const shortcuts = [
   { name: 'GamesDoneQuick', icon: Gamepad2, color: '#775124' },
 ].map(item => ({ ...item, login: item.name.toLowerCase() }))
 
-type Entry = Stream | typeof shortcuts[number]
-type Lists = { following?: Stream[], recommended?: Stream[] }
-
-const liveChannels = (result: PromiseSettledResult<Stream[]>) => result.status === 'fulfilled'
-  ? result.value.filter(row => targetOf(row.login)?.kind === 'live')
-  : undefined
-
-const useChannels = (session: Session | undefined, expire: () => void) => {
-  const [lists, setLists] = useState<Lists>()
-  useEffect(() => {
-    setLists(undefined)
-    if (!session) return
-    const desktop = matchMedia('(width > 1060px)')
-    let request: AbortController | undefined
-    let timer: ReturnType<typeof setTimeout>
-    const stop = () => {
-      clearTimeout(timer)
-      request?.abort()
-    }
-    const refresh = async () => {
-      stop()
-      if (!desktop.matches || document.hidden) return
-      request = new AbortController()
-      const { signal } = request
-      const [mine, popular] = await Promise.allSettled([followed(session, signal), streams(session, signal)])
-      if (signal.aborted) return
-      if ([mine, popular].some(result => result.status === 'rejected' && result.reason?.status === 401)) {
-        expire()
-        return
-      }
-      const following = liveChannels(mine)
-      const recommended = liveChannels(popular)?.filter(row => !following?.some(other => other.login === row.login))
-      setLists({ following, recommended })
-      timer = setTimeout(refresh, 60_000)
-    }
-    void refresh()
-    desktop.addEventListener('change', refresh)
-    document.addEventListener('visibilitychange', refresh)
-    return () => {
-      stop()
-      desktop.removeEventListener('change', refresh)
-      document.removeEventListener('visibilitychange', refresh)
-    }
-  }, [session])
-  return lists
-}
+type Entry = Channel | typeof shortcuts[number]
 
 /** A session-only channel sidebar, with independent widths for browsing and watching. */
-export const Rail = ({ session, current, expire }: Props) => {
+export const Rail = ({ session, current, lists }: Props) => {
   const [open, setOpen] = useState({ browse: true, watch: false })
   const mode = current ? 'watch' : 'browse'
   const expanded = open[mode]
   const label = expanded ? 'Collapse sidebar' : 'Expand sidebar'
-  const lists = useChannels(session, expire)
 
   const row = (item: Entry) => {
     const name = item.name || item.login
     const live = 'viewers' in item
-    const detail = live ? [name, item.game, item.viewers + ' watching'].filter(Boolean).join(' · ') : name
+    const detail = live ? [name, item.game, item.viewers].filter(Boolean).join(' · ') : name
     return <a key={item.login} class="rail-row" href={route({ kind: 'live', id: item.login })}
       aria-current={current?.kind === 'live' && current.id === item.login ? 'page' : undefined}
       title={detail} aria-label={detail}>
@@ -95,16 +48,16 @@ export const Rail = ({ session, current, expire }: Props) => {
           <strong>{name}</strong>
           {live && item.game && <small>{item.game}</small>}
         </span>
-        {live && <span class="rail-count">{item.viewers}</span>}
+        {live && <span class="rail-count">{item.viewers.split(/\s/)[0]}</span>}
       </>}
     </a>
   }
 
-  const group = (title: string, entries: Stream[] | undefined, Icon: typeof Heart) => (
+  const group = (title: string, url: string, entries: Channel[] | undefined, Icon: typeof Heart) => (
     <section aria-label={title}>
-      <h3 title={title}>{expanded ? title : <Icon size={17} aria-label={title} />}</h3>
+      <h3 title={title}><a href={url} aria-label={title}>{expanded ? title : <Icon size={17} />}</a></h3>
       {entries?.map(row)}
-      {!entries?.length && expanded && <p>{!lists ? 'Loading…' : entries ? 'No live channels' : 'Unavailable'}</p>}
+      {entries?.length === 0 && expanded && <p>No live channels</p>}
     </section>
   )
 
@@ -117,8 +70,8 @@ export const Rail = ({ session, current, expire }: Props) => {
       </button>
     </div>
     {session ? <>
-      {group('Followed channels', lists?.following, Heart)}
-      {group('Recommended channels', lists?.recommended, Radio)}
+      {group('Followed channels', '#/following', lists.following, Heart)}
+      {group('Live channels', '#/', lists.live?.filter(item => !lists.following?.some(row => row.login === item.login)), Radio)}
     </> : shortcuts.map(row)}
   </nav>
 }

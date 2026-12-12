@@ -1,107 +1,143 @@
+import type { AttachFrameOptions, Frame } from '@fkn/lib'
+import type platform from '../../src/platform'
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
+import { accountStatus, connect } from '../../src/auth'
 
-import { revoke, signIn, validate } from '../../src/auth'
-
-const grant = {
-  device_code: 'private',
-  user_code: 'VISIBLE',
-  verification_uri: 'https://www.twitch.tv/activate?public=true&device-code=VISIBLE',
-  expires_in: 60,
-  interval: 5,
+const fixture = () => {
+  let url = 'https://www.twitch.tv/login'
+  let state = 'login'
+  const iframe = {} as HTMLIFrameElement
+  const frame = {
+    goto: vi.fn(async () => {}),
+    currentUrl: async () => url,
+    url: () => 'https://www.twitch.tv/login',
+    locator: (selector: string) => {
+      const visible = () => selector.includes('passport-login-button') ? ['login', 'both'].includes(state)
+        : selector.includes('img') ? ['account', 'both'].includes(state)
+          : selector.includes('/directory') && url === 'https://www.twitch.tv/'
+      return { count: async () => Number(visible()), first: () => ({ isVisible: async () => visible() }) }
+    },
+  } as unknown as Frame
+  const attach = vi.fn<(_options: AttachFrameOptions) => Promise<Frame>>(async () => frame)
+  const lib = {
+    attachFrame: attach, isLocatorInvalid: () => false,
+    isLocatorUnsupported: () => false, isPermissionDenied: (error: unknown) => error instanceof Error && error.name === 'PermissionDeniedError',
+  } as unknown as typeof platform
+  return { lib, frame, attach, iframe, show: (next: string, path = 'https://www.twitch.tv/') => {
+    url = path
+    state = next
+  } }
 }
-const identity = { client_id: 'app', user_id: '42', login: 'viewer', scopes: ['chat:read', 'chat:edit', 'user:read:follows'] }
-const pending = { message: 'authorization_pending' }
-const send = vi.fn<typeof fetch>()
-const poll = (data: unknown, status = 200) => send.mockResolvedValueOnce(Response.json(data, { status }))
-const fields = (index: number) => Object.fromEntries(send.mock.calls[index]?.[1]?.body as URLSearchParams)
 
-beforeEach(() => {
-  vi.useFakeTimers()
-  vi.stubGlobal('fetch', send.mockReset())
+beforeEach(() => vi.useFakeTimers())
+afterEach(() => vi.useRealTimers())
+
+it('never accepts a guest menu, login page, loading state or a different origin', async () => {
+  const { frame, show } = fixture()
+  expect(await accountStatus(frame)).toBe('guest')
+  show('loading')
+  expect(await accountStatus(frame)).toBe('pending')
+  show('both')
+  expect(await accountStatus(frame)).toBe('guest')
+  show('account', 'https://www.twitch.tv.example.org/')
+  expect(await accountStatus(frame)).toBe('pending')
+  show('account', 'https://www.twitch.tv/login')
+  expect(await accountStatus(frame)).toBe('pending')
+  show('account')
+  expect(await accountStatus(frame)).toBe('connected')
 })
 
-afterEach(() => {
-  vi.useRealTimers()
-  vi.unstubAllGlobals()
+it('on older FKN extensions requires Twitch navigation as well as the signed-in avatar', async () => {
+  const { frame, show } = fixture()
+  const unsupported = Object.assign(Error(), { name: 'ExtensionOperationUnsupportedError', operation: 'currentUrl' })
+  vi.spyOn(frame, 'currentUrl').mockRejectedValue(unsupported)
+  expect(await accountStatus(frame)).toBe('guest')
+  show('account', 'https://www.twitch.tv/login')
+  expect(await accountStatus(frame)).toBe('pending')
+  show('account')
+  expect(await accountStatus(frame)).toBe('connected')
+  vi.spyOn(frame, 'url').mockReturnValue('https://other.test/')
+  expect(await accountStatus(frame)).toBe('pending')
 })
 
-it('shows only the activation code, respects Twitch polling intervals, then validates the account', async () => {
-  poll(grant)
-  poll(pending, 400)
-  poll({ error: 'slow_down' }, 400)
-  poll({ access_token: 'token', refresh_token: 'discard' })
-  poll(identity)
-  const show = vi.fn()
-  const login = signIn('app', show, new AbortController().signal)
-  await vi.advanceTimersByTimeAsync(4_999)
-  expect(show).toHaveBeenCalledWith({ code: 'VISIBLE', url: grant.verification_uri })
-  expect(send).toHaveBeenCalledTimes(1)
-  expect(fields(0)).toEqual({ client_id: 'app', scopes: 'chat:read chat:edit user:read:follows' })
-  await vi.advanceTimersByTimeAsync(15_000)
-  expect(send).toHaveBeenCalledTimes(3)
-  await vi.advanceTimersByTimeAsync(1)
-  expect(await login).toEqual({ clientId: 'app', token: 'token', login: 'viewer', userId: '42', scopes: identity.scopes })
-  expect(fields(1)).toEqual({
-    ...fields(0),
-    device_code: 'private',
-    grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-  })
-  expect(send.mock.calls.map(([url]) => url)).toEqual(
-    ['device', 'token', 'token', 'token', 'validate'].map(path => 'https://id.twitch.tv/oauth2/' + path),
-  )
-  expect(send.mock.calls[4]?.[1]).toMatchObject({
-    credentials: 'omit', redirect: 'error', cache: 'no-store', headers: { Authorization: 'Bearer token' },
-  })
+it('never turns a refused URL read into an older extension check', async () => {
+  const { frame, show } = fixture()
+  show('account')
+  const denial = Object.assign(Error(), { name: 'PermissionDeniedError' })
+  vi.spyOn(frame, 'currentUrl').mockRejectedValue(denial)
+  await expect(accountStatus(frame)).rejects.toBe(denial)
 })
 
-it('asks only for the requested clip role and rejects a partial grant', async () => {
-  poll(grant)
-  poll({ access_token: 'token' })
-  poll(identity)
-  const result = signIn('app', vi.fn(), new AbortController().signal, 'editor:manage:clips')
-  const rejected = expect(result).rejects.toMatchObject({ status: 403 })
-  await vi.advanceTimersByTimeAsync(5_000)
-  await rejected
-  expect(fields(0).scopes).toBe('chat:read chat:edit user:read:follows editor:manage:clips')
+it('waits for confirmation, then attaches account pages on the same browser session', async () => {
+  const { lib, iframe, frame, attach, show } = fixture()
+  const result = connect(lib, iframe, new AbortController().signal)
+  expect(attach).toHaveBeenCalledWith({ iframe, cookies: 'native', domains: ['www.twitch.tv'], onClose: expect.any(Function) })
+  await vi.advanceTimersByTimeAsync(650)
+  expect(frame.goto).toHaveBeenCalledWith('https://www.twitch.tv/login', expect.objectContaining({ waitUntil: 'commit' }))
+  show('account')
+  await vi.advanceTimersByTimeAsync(650)
+  const session = (await result)!
+  const next = {} as HTMLIFrameElement
+  expect(await session.attach(next)).toBe(frame)
+  expect(attach).toHaveBeenLastCalledWith(expect.objectContaining({ iframe: next, cookies: 'native', domains: ['www.twitch.tv'] }))
+  expect(Object.keys(session).sort()).toEqual(['attach', 'disconnect', 'signal'])
 })
 
-it('cancels immediately between polls and never retries', async () => {
-  poll(grant)
-  poll(pending, 400)
+it('reconnect checks an ordinary Twitch page and stops on a guest state', async () => {
+  const { lib, iframe, frame } = fixture()
+  const result = connect(lib, iframe, new AbortController().signal, true)
+  await vi.advanceTimersByTimeAsync(700)
+  expect(await result).toBeUndefined()
+  expect(frame.goto).toHaveBeenCalledWith('https://www.twitch.tv/directory', expect.any(Object))
+  expect(frame.goto).toHaveBeenCalledOnce()
+})
+
+it('does not navigate when a pending attachment is cancelled', async () => {
+  const { lib, attach, iframe, frame } = fixture()
+  const later = Promise.withResolvers<Frame>()
+  attach.mockReturnValueOnce(later.promise)
   const controller = new AbortController()
-  const result = signIn('app', vi.fn(), controller.signal)
-  await vi.advanceTimersByTimeAsync(5_000)
+  const result = connect(lib, iframe, controller.signal)
   controller.abort()
+  later.resolve(frame)
   await expect(result).rejects.toMatchObject({ name: 'AbortError' })
-  await vi.advanceTimersByTimeAsync(60_000)
-  expect(send).toHaveBeenCalledTimes(2)
+  expect(frame.goto).not.toHaveBeenCalled()
 })
 
-it('stops waiting at expiry even if the poll interval would overrun it', async () => {
-  poll({ ...grant, expires_in: 6 })
-  poll(pending, 400)
-  const result = signIn('app', vi.fn(), new AbortController().signal)
-  const rejected = expect(result).rejects.toThrow('expired')
-  await vi.advanceTimersByTimeAsync(6_000)
-  await rejected
-  expect(send).toHaveBeenCalledTimes(2)
+it('ends a login when FKN closes the frame', async () => {
+  const { lib, iframe, attach } = fixture()
+  const result = connect(lib, iframe, new AbortController().signal)
+  await vi.advanceTimersByTimeAsync(200)
+  attach.mock.calls[0]![0].onClose!()
+  await expect(result).rejects.toMatchObject({ name: 'AbortError' })
+  expect(vi.getTimerCount()).toBe(0)
 })
 
-it('never displays a different activation origin or accepts a different app', async () => {
-  poll({ ...grant, verification_uri: 'https://www.twitch.tv.example.org/activate' })
-  const show = vi.fn()
-  await expect(signIn('app', show, new AbortController().signal)).rejects.toMatchObject({ status: 502 })
-  expect(show).not.toHaveBeenCalled()
-  poll(identity)
-  await expect(validate({ token: 'token', clientId: 'another' })).rejects.toMatchObject({ status: 401 })
+it('retries a document change, but stops polling on a permission refusal', async () => {
+  const { lib, iframe, frame } = fixture()
+  const lookup = vi.spyOn(frame, 'locator')
+  lookup.mockImplementationOnce(() => { throw Error('Navigation') })
+  lookup.mockImplementationOnce(() => { throw Object.assign(Error(), { name: 'PermissionDeniedError' }) })
+  const result = expect(connect(lib, iframe, new AbortController().signal)).rejects.toMatchObject({ name: 'PermissionDeniedError' })
+  await vi.advanceTimersByTimeAsync(1800)
+  await result
+  expect(lookup).toHaveBeenCalledTimes(2)
 })
 
-it('sends revocation in the POST body and accepts an empty response', async () => {
-  poll(identity)
-  const session = await validate({ token: 'token', clientId: 'app' })
-  send.mockResolvedValueOnce(new Response(null))
-  await revoke(session)
-  expect(send.mock.calls[1]?.[0]).toBe('https://id.twitch.tv/oauth2/revoke')
-  expect(send.mock.calls[1]?.[1]?.method).toBe('POST')
-  expect(fields(1)).toEqual({ client_id: 'app', token: 'token' })
+it('disconnect stops existing frame operations and refuses new requests', async () => {
+  const { lib, attach, frame, iframe, show } = fixture()
+  show('account')
+  const result = connect(lib, iframe, new AbortController().signal)
+  await vi.advanceTimersByTimeAsync(700)
+  const session = (await result)!
+  const stop = vi.fn()
+  session.signal.addEventListener('abort', stop)
+  const attaching = session.attach(iframe)
+  session.disconnect()
+  await expect(attaching).rejects.toThrow()
+  await expect(session.attach(iframe)).rejects.toThrow()
+  session.disconnect()
+  expect(stop).toHaveBeenCalledOnce()
+  expect(attach).toHaveBeenCalledTimes(2)
+  expect(frame.goto).toHaveBeenCalledOnce()
 })

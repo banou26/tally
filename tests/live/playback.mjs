@@ -6,8 +6,8 @@ import { chromium, expect } from '@playwright/test'
 const targets = process.argv.slice(2)
 const mode = targets[0]?.startsWith('--') ? targets.shift() : '--local'
 if (!['--local', '--site', '--fkn'].includes(mode)) throw Error('Choose --local, --site or --fkn')
-if (!targets.length || targets.some(path => !/^(?:live|clip|video)\/[\w-]+$/.test(path))) {
-  throw Error('Pass one or more public targets such as live/channel or video/123')
+if (!targets.length || targets.some(path => path !== 'sign-in' && !/^(?:live|clip|video)\/[\w-]+$/.test(path))) {
+  throw Error('Pass sign-in or a public target such as live/channel or video/123')
 }
 
 const files = (page, origin, directory) => page.route(origin + '/**', request => {
@@ -23,7 +23,7 @@ const open = async (page, path) => {
   if (mode !== '--fkn') {
     if (mode === '--local') await files(page, 'https://localhost', 'build')
     const origin = mode === '--local' ? 'https://localhost' : 'https://tally.fkn.app'
-    await page.goto(origin + '/#/' + path, options)
+    await page.goto(origin + '/#/' + (path === 'sign-in' ? '' : path), options)
     return page
   }
   // The real shell and its worker load the private build from a browser-only .test origin.
@@ -33,6 +33,8 @@ const open = async (page, path) => {
   await page.getByRole('button', { name: 'Allow all', exact: true }).click()
   const app = page.frameLocator('iframe[src*=".sdbx.app"]').first()
   await expect(app.locator('header')).toHaveCSS('display', 'grid', { timeout: 20_000 })
+  await expect(app.locator('header')).toHaveCSS('color', 'rgb(239, 239, 241)')
+  if (path === 'sign-in') return app
   const [kind, id] = path.split('/')
   const input = app.getByLabel('Channel or Twitch link')
   await input.fill(kind === 'live' ? id : kind === 'video' ? 'twitch.tv/videos/' + id : 'clips.twitch.tv/' + id)
@@ -41,14 +43,69 @@ const open = async (page, path) => {
   return app
 }
 
-const browser = await chromium.launch({ headless: true, args: ['--mute-audio'], chromiumSandbox: true, timeout: 10_000 })
+const extension = process.env.TALLY_TEST_EXTENSION
+const launch = async () => {
+  const options = { headless: true, args: ['--mute-audio'], chromiumSandbox: true, timeout: 12_000 }
+  if (!extension) return chromium.launch(options)
+  if (targets.length !== 1 || targets[0] !== 'sign-in') throw Error('Check sign-in separately with the extension')
+  // The full Chromium build can load the official unpacked FKN extension in a fresh temporary profile.
+  const context = await chromium.launchPersistentContext('', {
+    ...options,
+    ...(process.env.CHROMIUM_BIN ? { executablePath: process.env.CHROMIUM_BIN } : { channel: 'chromium' }),
+    ignoreDefaultArgs: ['--disable-extensions'],
+    args: [...options.args, '--enable-unsafe-extension-debugging'],
+    viewport: { width: 1440, height: 900 },
+  })
+  try {
+    const cdp = await context.browser().newBrowserCDPSession()
+    await cdp.send('Extensions.loadUnpacked', { path: resolve(extension) })
+    if (!context.serviceWorkers().length) await context.waitForEvent('serviceworker', { timeout: 8000 })
+    return context
+  } catch (error) {
+    await context.close()
+    throw error
+  }
+}
+
+// Stop at Twitch's own form. Never enter account information, log a URL or approve a sign-in.
+const checkLogin = async (app, page) => {
+  const start = app.getByRole('button', { name: 'Sign in', exact: true })
+  await start.click()
+  if (extension) {
+    const form = app.frameLocator('iframe[title="Twitch sign-in"]')
+    await expect(form.locator('[data-a-target="passport-login-button"]').first()).toBeVisible({ timeout: 15_000 })
+    await app.getByRole('button', { name: 'Close sign-in', exact: true }).click()
+  } else {
+    let prompt
+    await expect.poll(async () => {
+      for (const frame of page.frames()) {
+        if (await frame.getByText('Get the extension', { exact: true }).isVisible().catch(() => false)) {
+          prompt = frame
+          return true
+        }
+      }
+      return false
+    }, { timeout: 12_000 }).toBe(true)
+    await prompt.getByRole('button', { name: 'Not now', exact: true }).click()
+  }
+  await expect(start).toBeVisible()
+  await expect(app.getByTitle('Twitch sign-in', { exact: true })).toHaveCount(0)
+  await expect(app.getByRole('alert')).toHaveCount(0)
+  console.log(extension ? 'Opened Twitch and cancelled sign-in' : 'Dismissed FKN setup and returned to guest mode')
+}
+
+const browser = await launch()
 try {
   for (const path of targets) {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    const page = extension ? browser.pages()[0] : await browser.newPage({ viewport: { width: 1440, height: 900 } })
     const kind = path.split('/')[0]
     try {
       page.setDefaultTimeout(8_000)
       const app = await open(page, path)
+      if (kind === 'sign-in') {
+        await checkLogin(app, page)
+        continue
+      }
       const player = app.frameLocator('iframe[title="Twitch player"]')
       const video = player.locator('video').first()
       await video.waitFor({ state: 'attached', timeout: 15_000 })
@@ -69,7 +126,7 @@ try {
       }, { timeout: 20_000 }).toBe(true)
       console.log(kind, await measure())
     } catch (error) {
-      console.error(kind, error.name, 'Playback did not advance')
+      console.error(kind, error.name, kind === 'sign-in' ? 'Sign-in check failed' : 'Playback did not advance')
       process.exitCode = 1
     } finally {
       await page.close()

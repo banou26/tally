@@ -22,13 +22,11 @@ const fakeSocket = (url: string) => {
   }
 }
 
-const auth = { login: 'Riley', token: 'fixture' }
-
-const setup = (account?: typeof auth) => {
+const setup = () => {
   vi.useFakeTimers()
   const sockets: ReturnType<typeof fakeSocket>[] = []
   const events: ChatEvent[] = []
-  const client = joinChat('Studio', event => events.push(event), account, url => {
+  const client = joinChat('Studio', event => events.push(event), url => {
     const entry = fakeSocket(url)
     sockets.push(entry)
     return entry.socket
@@ -53,7 +51,7 @@ it('keeps guests read only, answers pings before joining and leaves just once', 
     { type: 'status', status: 'joined' },
     { type: 'room', id: '78' },
   ])
-  expect(client.send('hello')).toBe(false)
+  expect(sent().every(line => !/^(PASS|PRIVMSG)/.test(line))).toBe(true)
   client.leave()
   client.leave()
   expect(sent().at(-1)).toBe('PART #studio\r\n')
@@ -94,26 +92,16 @@ it('distinguishes a single removal from a user or room clear without importing t
   ])
 })
 
-it('writes only after joining, refuses extra lines and displays an acknowledged send once', () => {
-  const { client, sent, receive, events, join } = setup(auth)
-  expect(sent().slice(1)).toEqual(['PASS oauth:fixture\r\n', 'NICK riley\r\n'])
-  expect(client.send('wait')).toBe(false)
-  receive('@user-id=5 :tmi.twitch.tv GLOBALUSERSTATE')
+it('ignores account-only and duplicate events and never sends a credential or a message', () => {
+  const { receive, events, sent, join } = setup()
   join()
-  for (const text of ['   ', 'x'.repeat(501), 'hey\r\nPART #studio', 'foo\0bar']) expect(client.send(text)).toBe(false)
-  expect(client.send('hello')).toBe(true)
-  expect(sent().at(-1)).toBe('PRIVMSG #studio :hello\r\n')
-  expect(events.filter(event => event.type === 'message')).toHaveLength(0)
-  receive('@id=own;display-name=Riley :tmi.twitch.tv USERSTATE #studio')
-  expect(events.at(-1)).toMatchObject({ type: 'message', message: { id: 'own', text: 'hello', userId: '5', login: 'riley' } })
-  expect(client.send('please')).toBe(true)
-  receive('@msg-id=msg_slowmode :tmi.twitch.tv NOTICE #studio :Please wait', '@id=other :tmi.twitch.tv USERSTATE #studio')
-  expect(events.at(-1)).toEqual({ type: 'notice', text: 'Please wait' })
-  expect(JSON.stringify(events)).not.toContain('fixture')
+  receive('@user-id=5 :tmi.twitch.tv GLOBALUSERSTATE', '@id=own;display-name=Riley :tmi.twitch.tv USERSTATE #studio')
+  expect(events.some(event => event.type === 'message')).toBe(false)
+  expect(sent().every(line => !/^(PASS|PRIVMSG)/.test(line))).toBe(true)
 })
 
 it('stops after a login refusal or silent join and never sends to an invalid channel', () => {
-  const { receive, events, sockets } = setup(auth)
+  const { receive, events, sockets } = setup()
   receive(':tmi.twitch.tv NOTICE * :Login authentication failed')
   expect(events.at(-1)).toEqual({ type: 'status', status: 'unavailable' })
   const silent = setup()
@@ -121,21 +109,8 @@ it('stops after a login refusal or silent join and never sends to an invalid cha
   expect(silent.events.at(-1)).toEqual({ type: 'status', status: 'unavailable' })
   expect(sockets).toHaveLength(1)
   const create = vi.fn()
-  joinChat('studio\r\nPART #other', vi.fn(), auth, create)
-  joinChat('studio', vi.fn(), { ...auth, token: 'one\rtwo' }, create)
+  joinChat('studio\r\nPART #other', vi.fn(), create)
   expect(create).not.toHaveBeenCalled()
-})
-
-it('forgets unacknowledged sends while the room stays open', () => {
-  const { client, receive, events, join } = setup(auth)
-  join()
-  expect(client.send('unconfirmed')).toBe(true)
-  vi.advanceTimersByTime(10_000)
-  receive('@id=late :tmi.twitch.tv USERSTATE #studio')
-  expect(events.some(event => event.type === 'message')).toBe(false)
-  expect(client.send('new')).toBe(true)
-  client.leave()
-  expect(vi.getTimerCount()).toBe(0)
 })
 
 it('reconnects once per drop, ignores stale sockets and stops after three failed retries', () => {

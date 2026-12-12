@@ -1,185 +1,166 @@
+import type { Frame } from '@fkn/lib'
 import type { Session } from './auth'
+import type { Target } from './routes'
 
+import { accountStatus, delay, directoryFrame } from './auth'
 import origins from './origins.json'
+import { targetOf } from './routes'
 
-/** A live broadcast. Its id matches the stream_id on its eventual archive. */
-export type Stream = {
-  id: string
-  userId: string
-  login: string
-  name: string
-  title: string
-  game: string
-  thumbnail: string
-  startedAt: string
-  viewers: number
-}
-
-/** A channel in search or on a watch page, including offline channels. */
+/** A single card from the directory, the viewer's follows or a search result. */
 export type Channel = {
-  id: string
   login: string
   name: string
-  title: string
-  game: string
   thumbnail: string
   live: boolean
+  title: string
+  game: string
+  viewers: string
 }
 
-/** A published archive. Twitch reports duration in hours, minutes and seconds. */
-export type Video = {
-  id: string
+/** A recording or clip that Twitch lists on the selected channel. */
+export type Recording = {
+  target: Exclude<Target, { kind: 'live' }>
   title: string
   thumbnail: string
   duration: string
-  createdAt: string
-  streamId: string
 }
 
-/** A clip's duration is in seconds and can include a fractional part. */
-export type Clip = {
-  id: string
-  broadcasterId: string
-  title: string
-  thumbnail: string
-  duration: number
+/** A list request names a Twitch view. Callers cannot supply an arbitrary URL. */
+export type Listing = { kind: 'live' } | { kind: 'following' } | { kind: 'search', query: string }
+/** The channel's video or clip tab. */
+export type Library = { kind: 'videos' | 'clips', login: string }
+
+const site = 'https://www.twitch.tv'
+const mediaHosts = origins['Thumbnails, clips and Twitch emotes']
+const readOptions = { reason: 'Show Twitch channels and videos in Tally', timeout: 1800 }
+const preview = 'a[data-a-target="preview-card-image-link"]'
+const channelName = '[data-a-target="preview-card-channel-link"]'
+const liveResult = '[data-test-selector="search-result-live-channel__name"] a[href]'
+const offlineResult = '[data-test-selector="search-result-offline-channel__name"] a[href]'
+
+/** Fixed destinations keep navigation in Twitch's web client, which performs its own account requests. */
+export const address = (view: Listing | Library) => {
+  if (view.kind === 'live') return site + '/directory/all'
+  if (view.kind === 'following') return site + '/directory/following/live'
+  if (view.kind === 'search') {
+    const query = view.query.trim()
+    if (!query) throw Error('Enter a channel.')
+    return site + '/search?' + new URLSearchParams({ term: query, type: 'channels' })
+  }
+  if (!/^[a-z0-9_]{1,25}$/.test(view.login) || targetOf(view.login)?.kind !== 'live') throw Error('Invalid channel.')
+  return site + '/' + view.login + (view.kind === 'videos' ? '/videos?filter=archives&sort=time' : '/clips?filter=clips&range=all')
 }
 
-type Row = Record<string, unknown>
-
-const read = async ({ token, clientId }: Session, path: string, params: Record<string, string>, signal?: AbortSignal): Promise<Row[]> => {
-  const url = new URL('https://api.twitch.tv/helix/' + path)
-  url.search = new URLSearchParams(params).toString()
-  const timeout = AbortSignal.timeout(15_000)
-  const response = await fetch(url, {
-    headers: { 'Client-Id': clientId, Authorization: `Bearer ${token}` },
-    credentials: 'omit',
-    redirect: 'error',
-    cache: 'no-store',
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-  })
-  if (!response.ok) throw Object.assign(new Error('Twitch request failed.'), { status: response.status })
-  const body = await response.json()
-  if (!Array.isArray(body?.data)) throw new Error('Invalid Twitch response.')
-  return body.data.filter((row: unknown) => row && typeof row === 'object')
+const target = (href: string | null) => {
+  const url = href && URL.parse(href, site)
+  return url ? targetOf(url.href) : undefined
 }
 
-const text = (value: unknown) => typeof value === 'string' ? value : ''
-const number = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : 0
-
-/** Origins shared by the thumbnail allowlist and the app's direct-host inventory. */
-export const mediaHosts = origins['Thumbnails, clips and Twitch emotes']
-const clipHosts = mediaHosts.filter(host => host.startsWith('clips-media-assets') || host.endsWith('.clips.twitchcdn.net'))
-
-const asset = (value: unknown, hosts: string[]) => {
-  const url = URL.parse(text(value))
-  if (url?.protocol === 'https:' && hosts.includes(url.host) && !url.username && !url.password) return url.href
+const image = (src: string | null) => {
+  const url = src && URL.parse(src)
+  return url && url.protocol === 'https:' && mediaHosts.includes(url.host) && !url.username && !url.password ? url.href : ''
 }
 
-const thumbnail = (value: unknown) => asset(text(value)
-  .replace(/%?\{width\}/g, '320')
-  .replace(/%?\{height\}/g, '180'), mediaHosts) ?? ''
-
-const toStream = (row: Row): Stream => ({
-  id: text(row.id),
-  userId: text(row.user_id),
-  login: text(row.user_login),
-  name: text(row.user_name),
-  title: text(row.title),
-  game: text(row.game_name),
-  thumbnail: thumbnail(row.thumbnail_url),
-  startedAt: text(row.started_at),
-  viewers: number(row.viewer_count),
-})
-
-/** The current live directory, in Twitch's viewer order. */
-export const streams = async (session: Session, signal?: AbortSignal) =>
-  (await read(session, 'streams', {}, signal)).map(toStream)
-
-/** Live channels followed by this viewer. */
-export const followed = async (session: Session, signal?: AbortSignal) =>
-  (await read(session, 'streams/followed', { user_id: session.userId }, signal)).map(toStream)
-
-/** Search by channel name, preserving Twitch's ordering of live and offline matches. */
-export const search = async (session: Session, query: string, signal?: AbortSignal): Promise<Channel[]> => {
-  if (!query.trim()) return []
-  const results = await read(session, 'search/channels', { query: query.trim() }, signal)
-  return results.map(row => ({
-    id: text(row.id),
-    login: text(row.broadcaster_login),
-    name: text(row.display_name),
-    title: text(row.title),
-    game: text(row.game_name),
-    thumbnail: thumbnail(row.thumbnail_url),
-    live: row.is_live === true,
-  }))
+const cardSelector = (view: Listing | Library) => {
+  if (view.kind === 'search') return 'main :is(' + liveResult + ', ' + offlineResult + ')'
+  if (view.kind === 'videos') return 'main [data-a-target^="video-tower-card-"] article'
+  if (view.kind === 'clips') return 'main [data-a-target^="clips-card-"] article'
+  return 'main article:has(' + preview + ')'
 }
 
-/** Resolve a Twitch login to a channel and its live broadcast, if any. */
-export const channel = async (session: Session, login: string, signal?: AbortSignal): Promise<{ channel: Channel, stream?: Stream } | undefined> => {
-  const [user] = await read(session, 'users', { login }, signal)
-  const id = text(user?.id)
-  if (!user || !id) return
-  const [live] = await read(session, 'streams', { user_id: id }, signal)
-  const [info] = live ? [live] : await read(session, 'channels', { broadcaster_id: id }, signal)
-  return {
-    channel: {
-      id,
-      login: text(user.login),
-      name: text(user.display_name),
-      title: text(info?.title),
-      game: text(info?.game_name),
-      thumbnail: thumbnail(user.profile_image_url),
-      live: !!live,
-    },
-    stream: live ? toStream(live) : undefined,
+type Card = ReturnType<Frame['locator']>
+
+const text = async (card: Card, selector: string) => {
+  const match = card.locator(selector)
+  return await match.count() ? (await match.first().textContent(readOptions)).trim() : ''
+}
+
+const readCard = async (card: Card, view: Listing | Library): Promise<Channel | Recording | undefined> => {
+  const anchor = view.kind === 'search' ? card : card.locator(preview).first()
+  const destination = target(await anchor.getAttribute('href', readOptions))
+  if (!destination) return
+  if (view.kind === 'search') {
+    if (destination.kind !== 'live') return
+    const name = (await anchor.textContent(readOptions)).trim()
+    return { login: destination.id, name: name || destination.id, thumbnail: '', live: false, game: '', title: '', viewers: '' }
+  }
+  const picture = anchor.locator('img')
+  const heading = card.locator('h4')
+  const [src, title, stat] = await Promise.all([
+    await picture.count() ? picture.first().getAttribute('src', readOptions) : null,
+    await heading.count() ? heading.first().getAttribute('title', readOptions) : null,
+    text(anchor, '.tw-media-card-stat'),
+  ])
+  const base = { title: title || '', thumbnail: image(src) }
+  if (view.kind === 'videos' || view.kind === 'clips') {
+    if (destination.kind === 'live' || (destination.kind === 'video') !== (view.kind === 'videos')) return
+    return { ...base, target: destination, duration: stat }
+  }
+  if (destination.kind !== 'live') return
+  const [name, game] = await Promise.all([text(card, channelName), text(card, '[data-a-target="preview-card-game-link"]')])
+  return { ...base, login: destination.id, name: name || destination.id, viewers: stat, game, live: true }
+}
+
+/** Read visible card fields with FKN's site-data permission, in small batches to bound bridge traffic. */
+export const readCards = async (frame: Frame, view: Listing | Library, signal: AbortSignal) => {
+  signal.throwIfAborted()
+  const cards = frame.locator(cardSelector(view))
+  const limit = Math.min(24, await cards.count())
+  const rows = new Map<string, Channel | Recording>()
+  for (let i = 0; i < limit; i += 4) {
+    signal.throwIfAborted()
+    const batch = Array.from({ length: Math.min(4, limit - i) }, (_, offset) => readCard(cards.nth(i + offset), view))
+    const entries = await Promise.all(batch)
+    signal.throwIfAborted()
+    for (const row of entries) {
+      if (row) rows.set('login' in row ? row.login : row.target.id, row)
+    }
+  }
+  return [...rows.values()]
+}
+
+const snapshot = async (frame: Frame, view: Listing | Library, signal: AbortSignal) => {
+  const url = address(view)
+  // Ask once before loading a Twitch document or starting concurrent card reads.
+  const [grant] = await frame.requestPermissions([{ category: 'storage', reason: readOptions.reason }])
+  signal.throwIfAborted()
+  if (!grant?.allow) throw Object.assign(Error('Twitch access declined.'), { status: 403 })
+  await frame.goto(url, { waitUntil: 'commit', timeout: 25_000 })
+  let ready = 0
+  while (true) {
+    signal.throwIfAborted()
+    const state = await accountStatus(frame)
+    if (state === 'guest') throw Object.assign(Error('Twitch session ended.'), { status: 401 })
+    if (state === 'connected') {
+      if (await frame.locator(cardSelector(view)).count()) return readCards(frame, view, signal)
+      if (await frame.locator('main').count() && ++ready >= 12) return []
+    }
+    await delay(400, signal)
   }
 }
 
-/** Newest public archive metadata. Playback permissions stay with Twitch. */
-export const videos = async (session: Session, userId: string, signal?: AbortSignal): Promise<Video[]> => {
-  const results = await read(session, 'videos', { user_id: userId, type: 'archive' }, signal)
-  return results.map(row => ({
-    id: text(row.id),
-    title: text(row.title),
-    thumbnail: thumbnail(row.thumbnail_url),
-    duration: text(row.duration),
-    createdAt: text(row.created_at),
-    streamId: text(row.stream_id),
-  }))
+const read = async (session: Session, view: Listing | Library, cancel: AbortSignal) => {
+  const closed = new AbortController()
+  const signal = AbortSignal.any([session.signal, cancel, closed.signal, AbortSignal.timeout(45_000)])
+  signal.throwIfAborted()
+  const iframe = directoryFrame('Twitch directory')
+  const aborted = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
+  const result = session.attach(iframe, () => closed.abort()).then(frame => {
+    signal.throwIfAborted()
+    return snapshot(frame, view, signal)
+  })
+  try {
+    return await Promise.race([result, aborted])
+  } finally {
+    iframe.remove()
+    closed.abort()
+  }
 }
 
-/** An earlier broadcast by the same streamer must never be offered as live rewind. */
-export const liveArchive = (stream: Stream, archives: Video[]) =>
-  archives.find(video => !!stream.id && video.streamId === stream.id)
+/** Make a single directory request through the connected Twitch page. */
+export const channels = async (session: Session, view: Listing, signal: AbortSignal) =>
+  (await read(session, view, signal)).filter(row => 'login' in row)
 
-const toClip = (row: Row): Clip => ({
-  id: text(row.id),
-  broadcasterId: text(row.broadcaster_id),
-  title: text(row.title),
-  thumbnail: thumbnail(row.thumbnail_url),
-  duration: number(row.duration),
-})
-
-/** Top clips for a channel, in Twitch's view-count order. */
-export const clips = async (session: Session, userId: string, signal?: AbortSignal) =>
-  (await read(session, 'clips', { broadcaster_id: userId }, signal)).map(toClip)
-
-/** Resolve a pasted clip slug to its broadcaster and metadata. */
-export const clip = async (session: Session, id: string, signal?: AbortSignal) => {
-  const [row] = await read(session, 'clips', { id }, signal)
-  return row && toClip(row)
-}
-
-/** Get a temporary download URL for a broadcaster or editor. Twitch omits unavailable clips. */
-export const downloadClip = async (session: Session, item: Clip, signal?: AbortSignal) => {
-  const scope = session.userId === item.broadcasterId ? 'channel:manage:clips' : 'editor:manage:clips'
-  if (!session.scopes.includes(scope)) return
-  const results = await read(session, 'clips/downloads', {
-    editor_id: session.userId,
-    broadcaster_id: item.broadcasterId,
-    clip_id: item.id,
-  }, signal)
-  const match = results.find(row => row.clip_id === item.id)
-  return asset(match?.landscape_download_url, clipHosts) ?? asset(match?.portrait_download_url, clipHosts)
-}
+/** Only open the channel tab the viewer has chosen. */
+export const recordings = async (session: Session, view: Library, signal: AbortSignal) =>
+  (await read(session, view, signal)).filter(row => 'target' in row)

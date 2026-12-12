@@ -1,3 +1,4 @@
+import type { ButtonHTMLAttributes } from 'preact'
 import type { Session } from '../auth'
 import type { EmoteMap } from './emotes'
 import type { Row } from './history'
@@ -8,13 +9,20 @@ import { memo } from 'preact/compat'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { embed, parents } from '../routes'
+import { Attached } from '../attached'
 import { joinChat } from './irc'
 import { updateRows } from './history'
 import { complete, loadEmotes, tokenize } from './emotes'
 import { classify, nameColor } from './preferences'
 import './chat.css'
 
-type Options = { prefs: Preferences, change: (next: Preferences) => void }
+type Options = {
+  prefs: Preferences
+  change: (next: Preferences) => void
+  login: string
+  session?: Session
+  signIn: ButtonHTMLAttributes<HTMLButtonElement>
+}
 const labels = {
   anonymous: 'Anonymous chat', left: 'Chat on the left', reverse: 'Newest first',
   stripes: 'Alternate row colors', readable: 'Readable names', restore: 'Show removed messages',
@@ -66,7 +74,8 @@ const EmotePicker = ({ emotes, select, close }: { emotes: EmoteMap, select: (cod
   </div>
 }
 
-const Composer = ({ emotes, rows, send }: { emotes: EmoteMap, rows: Row[], send?: (text: string) => boolean }) => {
+const Composer = ({ emotes, rows, open }: { emotes: EmoteMap, rows: Row[], open: () => void }) => {
+  const [copyError, setCopyError] = useState(false)
   const [draft, setDraft] = useState('')
   const [choosing, setChoosing] = useState(false)
   const input = useRef<HTMLInputElement>(null)
@@ -104,11 +113,23 @@ const Composer = ({ emotes, rows, send }: { emotes: EmoteMap, rows: Row[], send?
     {choosing && <EmotePicker emotes={emotes} select={select} close={close} />}
     <form class="compose" onSubmit={event => {
       event.preventDefault()
-      if (send?.(draft)) { setDraft(''); close() }
+      if (!draft.trim()) return open()
+      const field = input.current
+      const failed = () => {
+        field?.select()
+        setCopyError(true)
+      }
+      if (!navigator.clipboard?.writeText) return failed()
+      void navigator.clipboard.writeText(draft).then(() => {
+        if (field?.isConnected) {
+          setCopyError(false)
+          open()
+        }
+      }, failed)
     }}>
       <div class="draft">
-        <input ref={input} aria-label="Message" placeholder="Send a message" autoComplete="off" value={draft}
-          onInput={event => setDraft(event.currentTarget.value)}
+        <input ref={input} aria-label="Message" placeholder="Draft a message" autoComplete="off" value={draft}
+          onInput={event => { setDraft(event.currentTarget.value); setCopyError(false) }}
           onKeyDown={event => {
             if (event.key !== 'Tab' || event.shiftKey) return
             const field = event.currentTarget
@@ -125,18 +146,19 @@ const Composer = ({ emotes, rows, send }: { emotes: EmoteMap, rows: Row[], send?
           aria-expanded={choosing} onClick={() => setChoosing(!choosing)}><Smile size={20} /></button>}
       </div>
       {remaining < 50 && <small aria-live="polite">{remaining}</small>}
-      <button class="primary" disabled={!send || !draft.trim() || remaining < 0}>Send</button>
+      {copyError && <small role="status">Copy the draft, then open Twitch chat.</small>}
+      <button class="primary" disabled={remaining < 0}>{draft.trim() ? 'Copy and open Twitch chat' : 'Open Twitch chat'}</button>
     </form>
   </div>
 }
 
-/** One chat connection per active channel and identity. The viewer owns preferences across switches. */
-export const Chat = ({ login, session, prefs, change }: Options & { login: string, session?: Session }) => {
+/** Guest chat stays connected while the viewer opens or closes Twitch's own composer. */
+export const Chat = ({ login, session, signIn, prefs, change }: Options) => {
   const settings = useRef<HTMLDialogElement>(null)
   const feed = useRef<HTMLDivElement>(null)
   const [follow, setFollow] = useState(true)
   const audio = useRef<AudioContext | undefined>(undefined)
-  const connection = useRef<ReturnType<typeof joinChat> | undefined>(undefined)
+  const [writing, setWriting] = useState(false)
   const latest = useRef(prefs)
   latest.current = prefs
   const [rows, setRows] = useState<Row[]>([])
@@ -145,6 +167,7 @@ export const Chat = ({ login, session, prefs, change }: Options & { login: strin
   const [notice, setNotice] = useState('')
   const [emotes, setEmotes] = useState<EmoteMap>(new Map())
   const auth = prefs.anonymous ? undefined : session
+  useEffect(() => { if (!auth) setWriting(false) }, [auth])
 
   useEffect(() => {
     if (!prefs.sound) return
@@ -171,10 +194,9 @@ export const Chat = ({ login, session, prefs, change }: Options & { login: strin
         if (kind === 'highlight' && current.sound && audio.current) chime(audio.current)
       }
       setRows(old => updateRows(old, event, current.restore))
-    }, auth)
-    connection.current = chat
+    })
     return () => chat.leave()
-  }, [login, auth])
+  }, [login])
 
   useEffect(() => {
     if (!prefs.restore) setRows(old => old.filter(row => !row.removed))
@@ -202,7 +224,10 @@ export const Chat = ({ login, session, prefs, change }: Options & { login: strin
       <button class="chat-icon" title={order} aria-label={order} onClick={() => change({ ...prefs, reverse: !prefs.reverse })}>
         <ArrowDownUp size={18} />
       </button>
-      <strong>Stream chat</strong>
+      {auth ? <div class="chat-tabs" role="group" aria-label="Chat view">
+        <button aria-pressed={!writing} onClick={() => setWriting(false)}>Tally</button>
+        <button aria-pressed={writing} onClick={() => setWriting(true)}>Twitch chat</button>
+      </div> : <strong>Stream chat</strong>}
       <button class="chat-icon" title="Chat settings" aria-label="Chat settings" onClick={() => settings.current?.showModal()}>
         <Settings size={18} />
       </button>
@@ -221,9 +246,10 @@ export const Chat = ({ login, session, prefs, change }: Options & { login: strin
         <button>Done</button>
       </form>
     </dialog>
-    {status === 'unavailable' && !prefs.anonymous
+    {auth && writing && <Attached session={auth} page={{ kind: 'chat', id: login }} />}
+    {status === 'unavailable' && !prefs.anonymous && !auth
       ? <iframe title="Twitch chat" src={embed({ kind: 'live', id: login }, parents(), true)} />
-      : <>
+      : <div class="chat-body" hidden={!!auth && writing}>
         {pinned && <div class="pin"><Pin size={16} aria-label="Pinned" />{renderRow(pinned)}</div>}
         <div class="chat-feed">
           <div class={'messages' + (prefs.stripes ? ' stripes' : '')} ref={feed} role="log" tabIndex={0}
@@ -239,13 +265,10 @@ export const Chat = ({ login, session, prefs, change }: Options & { login: strin
         </div>
         {notice && <p role="status">{notice}</p>}
         {status !== 'joined' && <p role="status">{status === 'unavailable' ? 'Guest chat unavailable.' : 'Connecting…'}</p>}
-        {auth ? <Composer key={auth.userId} emotes={emotes} rows={visible} send={status === 'joined' ? text => {
-            const sent = connection.current?.send(text) ?? false
-            setNotice(sent ? '' : 'Not sent. Try again.')
-            return sent
-          } : undefined} /> : status === 'joined' && <p class="guest">
-          <LockKeyhole size={15} />{prefs.anonymous ? 'Anonymous chat' : 'Sign in to chat'}
-        </p>}
-      </>}
+        {auth ? <Composer emotes={emotes} rows={visible} open={() => setWriting(true)} />
+          : status === 'joined' && (prefs.anonymous
+            ? <p class="guest"><LockKeyhole size={15} />Anonymous chat</p>
+            : <button class="guest" {...signIn}><LockKeyhole size={15} />Sign in to chat</button>)}
+      </div>}
   </aside>
 }
