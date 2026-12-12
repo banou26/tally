@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { resolve } from 'node:path'
 import origins from '../../src/origins.json' with { type: 'json' }
@@ -16,9 +16,8 @@ export const serve = async (page: Page, dir = 'build', realClient = false, media
         path: resolve('tests/browser/twitch-frames.mjs'), contentType: 'text/javascript',
       })
       if (['/fixture/tiles.mp4', '/fixture/tiles.m3u8', '/fixture/seek.mp4', '/fixture/silence.m4a', '/fixture/silence.m3u8'].includes(url.pathname)) {
-        const body = url.pathname === '/fixture/seek.mp4'
-          ? gunzipSync(readFileSync(resolve('tests/fixtures/media/seek.mp4.gz')))
-          : readFileSync(resolve(mediaDir, url.pathname.split('/').pop()!))
+        const file = resolve(mediaDir, url.pathname.split('/').pop()!)
+        const body = existsSync(file + '.gz') ? gunzipSync(readFileSync(file + '.gz')) : readFileSync(file)
         const range = /^bytes=(\d+)-(\d+)$/.exec(route.request().headers().range ?? '')
         if (!range) return route.fulfill({ body })
         const from = Number(range[1])

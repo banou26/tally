@@ -157,7 +157,8 @@ test('Play after a long pause rejoins the earliest continuous part instead of st
   const held = await sample()
   const min = async () => Number(await page.getByLabel('Playback position').getAttribute('min'))
   list = playlist(5)
-  await expect.poll(min).toBeGreaterThanOrEqual(10)
+  // The first update can still overlap the held buffer. The live point moves even when the minimum stays put.
+  await expect.poll(async () => Number(await page.getByLabel('Playback position').getAttribute('max'))).toBeGreaterThan(15)
   list = playlist(8)
   await expect.poll(min).toBeGreaterThanOrEqual(16)
   expect((await sample()).end).toBeLessThan(await min())

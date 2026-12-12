@@ -7,10 +7,10 @@ import { checkParty } from './party.mjs'
 const targets = process.argv.slice(2)
 const mode = targets[0]?.startsWith('--') ? targets.shift() : '--local'
 if (!['--local', '--site', '--fkn'].includes(mode)) throw Error('Choose --local, --site or --fkn')
-const liveTarget = path => /^(?:live|click)\/[a-z0-9_]{1,25}$/.test(path)
+const liveTarget = path => /^(?:live|click|history)\/[a-z0-9_]{1,25}$/.test(path)
 if (!targets.length || targets.some(path => !['sign-in', 'direct'].includes(path) && !liveTarget(path)
   && !/^(?:clip\/[\w-]+|(?:video|party)\/\d{1,24})$/.test(path))) {
-  throw Error('Pass sign-in, direct, click/turtlesandchill, live/channel, video/123, party/123 or clip/slug')
+  throw Error('Pass sign-in, direct, click/turtlesandchill, history/channel, live/channel, video/123, party/123 or clip/slug')
 }
 
 const media = process.env.TALLY_TEST_MEDIA
@@ -130,6 +130,64 @@ const checkRewind = async (app, measure) => {
   console.log('Playback seconds before rewind, after rewind and back near live', before.seconds, earlier.seconds, back.seconds)
 }
 
+// Let a real stream advance beyond its first playlist, then watch well behind it before returning live.
+const checkHistory = async (app, measure) => {
+  const player = app.getByRole('region', { name: 'Tally player' })
+  const video = player.locator('video')
+  const chat = await app.getByRole('log').elementHandle()
+  const hover = () => player.hover({ position: { x: 18, y: 12 } })
+  const liveWindow = () => player.getByLabel('Playback position').evaluate(input => ({
+    start: Number(input.min), end: Number(input.max),
+  }))
+  const buffered = () => video.evaluate(v => v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0)
+  // Use a small rendition for the longer test when one is offered.
+  await hover()
+  const gear = player.getByRole('button', { name: 'Player settings' })
+  await gear.click()
+  const quality = player.getByLabel('Quality')
+  if (await quality.count()) {
+    const low = await quality.evaluate(select => Array.from(select.options).find(o => o.textContent.startsWith('160p'))?.value)
+    if (low) await quality.selectOption(low)
+  }
+  await gear.click()
+  const first = await measure()
+  await expect.poll(async () => {
+    const now = await measure()
+    return now.seconds > first.seconds + 55 && now.seconds - (await liveWindow()).start >= 48
+  }, { timeout: 86_000, intervals: [3000, 5000] }).toBe(true)
+  await hover()
+  await player.getByRole('button', { name: 'Pause', exact: true }).click()
+  const held = await measure()
+  console.log('Available playback window', await liveWindow(), 'paused at', held.seconds)
+  for (let i = 1; i <= 4; i++) {
+    await player.getByRole('button', { name: 'Rewind up to 10 seconds' }).click()
+    await expect.poll(async () => video.evaluate((v, point) =>
+      !v.seeking && v.paused && v.readyState >= 2 && Math.abs(v.currentTime - point) < 0.6, held.seconds - i * 10)).toBe(true)
+  }
+  const back = await measure()
+  const edge = await liveWindow()
+  const fetched = await buffered()
+  console.log('Rewound to', back.seconds, 'buffer ends at', fetched)
+  await player.getByRole('button', { name: 'Play', exact: true }).click()
+  await expect.poll(async () => {
+    const s = await measure()
+    const span = await liveWindow()
+    return s.frames > back.frames + 120 && s.seconds > back.seconds + 22 && span.end - s.seconds > 30 &&
+      span.end > edge.end + 15 && await buffered() > fetched + 10
+  }, { timeout: 39_000, intervals: [2500, 4000] }).toBe(true)
+  const later = await measure()
+  const near = await liveWindow()
+  console.log('Playing behind at', later.seconds, 'live at', near.end, 'buffer ends at', await buffered())
+  await hover()
+  await player.getByRole('button', { name: 'Go live', exact: true }).click()
+  await expect.poll(async () => {
+    const s = await measure()
+    return !s.paused && s.seconds > near.end - 1 && s.frames > later.frames + 25
+  }, { timeout: 11_000 }).toBe(true)
+  expect(await chat.evaluate(node => node.isConnected)).toBe(true)
+  console.log('Live, rewound, still behind and live again in seconds', held.seconds, back.seconds, later.seconds, (await measure()).seconds)
+}
+
 const check = async (page, path) => {
   const [kind, id] = path.split('/')
   if (kind === 'party') {
@@ -150,9 +208,10 @@ const check = async (page, path) => {
     if (hostname === 'player.twitch.tv' || (hostname === 'clips.twitch.tv' && pathname === '/embed') ||
       (request.resourceType() === 'document' && /(^|\.)twitch\.tv$/.test(hostname))) embedRequests++
   })
-  const app = await open(page, kind === 'click' ? '' : path)
+  const fromSidebar = kind === 'click' || kind === 'history'
+  const app = await open(page, fromSidebar ? '' : path)
   if (kind === 'sign-in') return checkLogin(app, page)
-  if (kind === 'click') {
+  if (fromSidebar) {
     const link = app.getByRole('navigation', { name: 'Channels' }).locator('a[href="#/live/' + id + '"]')
     await expect(link).toBeVisible()
     await link.click()
@@ -195,7 +254,10 @@ const check = async (page, path) => {
     expect(embedRequests).toBe(0)
   }
   console.log(kind, media ? 'explicit media' : 'resolved source', await measure())
-  if (kind === 'click') {
+  if (kind === 'history') {
+    await checkHistory(app, measure)
+    expect(embedRequests).toBe(0)
+  } else if (kind === 'click') {
     // A frozen playlist still plays until its first buffer runs out.
     const timeline = player.getByLabel('Playback position')
     const windowEnd = () => timeline.evaluate(input => Number(input.max), undefined, { timeout: 2000 })
@@ -219,7 +281,7 @@ try {
     let timer
     try {
       await Promise.race([check(page, path), new Promise((_, reject) => {
-        timer = setTimeout(() => reject(Error('Check timed out')), 120_000)
+        timer = setTimeout(() => reject(Error('Check timed out')), path.startsWith('history/') ? 180_000 : 120_000)
       })])
     } catch (error) {
       console.error(path.split('/')[0], error.name, path === 'sign-in' ? 'Sign-in check failed' : 'Playback check failed')

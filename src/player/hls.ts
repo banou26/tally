@@ -3,8 +3,9 @@ import workerPath from 'hls.js/dist/hls.worker.js?url'
 import type { PlaybackFailure, StreamControls, TrackSetting } from './engine'
 import type { mediaRequest } from './request'
 import { streamLoader } from './loader'
-import { resumeTarget, seekWindow } from '../replay'
+import { retainedStart, resumeTarget, seekWindow } from '../replay'
 import { programClock } from './program'
+import { bufferLimits, liveHistory, shareBuffer } from './history'
 import { liveRoot } from './twitch'
 
 // hls.js can move a paused, short buffer on each playlist update. Keep the sync point available
@@ -12,7 +13,12 @@ import { liveRoot } from './twitch'
 class PausableHls extends Hls {
   get liveTarget() { return super.liveSyncPosition }
   override get liveSyncPosition() {
-    return this.media?.paused && !this.bufferingEnabled ? null : this.liveTarget
+    const video = this.media
+    if (video?.paused && !this.bufferingEnabled) return null
+    const level = this.latestLevelDetails
+    if (video && level?.live && video.currentTime < level.fragmentStart &&
+      retainedStart(video, level.fragmentStart) !== undefined) return null
+    return this.liveTarget
   }
 }
 
@@ -55,12 +61,12 @@ export const startHls = (
     liveDurationInfinity: true,
     capLevelToPlayerSize: true,
     startPosition: position || -1,
-    maxBufferLength: 18,
-    maxMaxBufferLength: 32,
+    ...bufferLimits,
     maxBufferSize: 24 * 1024 * 1024,
-    backBufferLength: 60,
   })
   signal.addEventListener('abort', () => hls.destroy(), { once: true })
+  const balance = shareBuffer(hls.config)
+  const history = liveHistory()
   const buffered = (time: number) => {
     const spans = video.buffered
     for (let i = 0; i < spans.length; i++) {
@@ -70,6 +76,8 @@ export const startHls = (
   }
   // hls.js schedules the next segment before seeked. Stop reads as soon as the paused target is buffered.
   const buffer = () => {
+    const sync = hls.liveTarget
+    if (hls.hasEnoughToStart && sync != null && hls.latestLevelDetails?.live) balance(sync - video.currentTime)
     if (video.paused && ((!video.seeking && video.readyState >= 2) || buffered(video.currentTime))) hls.pauseBuffering()
     else hls.resumeBuffering()
   }
@@ -106,31 +114,36 @@ export const startHls = (
       })
       waitingAt = time
     })
-    // MediaSource's seekable range can include EXT-X-GAP. Keep the final contiguous run only.
-    const lastGap = () => startedLive ? hls.latestLevelDetails?.fragments.findLast(fragment => fragment?.gap) : undefined
-    let gap = lastGap()
+    // MediaSource can report a continuous span across an explicit EXT-X-GAP.
+    let gap = startedLive ? details.fragments.findLast(fragment => fragment?.gap) : undefined
+    if (startedLive) {
+      history.update(details.fragments)
+      hls.on(Hls.Events.LEVEL_UPDATED, (_, { details: next }) => {
+        gap = next.fragments.findLast(fragment => fragment?.gap)
+        history.update(next.live ? next.fragments : [])
+        if (!next.live) balance(0)
+      })
+    }
+    const playlist = () => {
+      const level = hls.latestLevelDetails
+      if (!level) return
+      const start = Math.max(level.fragmentStart, gap?.end ?? 0)
+      // A rolling broadcast's final playlist can still start well past zero.
+      if (!level.live) return startedLive ? { start, end: level.edge } : undefined
+      const end = hls.liveTarget ?? level.edge - level.targetduration
+      return { start, end: Math.min(end, level.edge) }
+    }
     const stream: StreamControls = {
       get live() { return hls.latestLevelDetails?.live ?? startedLive },
       window: () => {
-        const level = hls.latestLevelDetails
-        if (!level) return
-        const start = Math.max(level.fragmentStart, gap?.end ?? 0)
-        // A rolling broadcast's final playlist can still start well past zero.
-        if (!level.live) return startedLive ? { start, end: level.edge } : undefined
-        const end = hls.liveTarget ?? level.edge - level.targetduration
-        return { start, end: Math.min(end, level.edge) }
+        const range = playlist()
+        return range && history.extend(video, range)
       },
       onChange: refresh => {
-        const update = () => {
-          gap = lastGap()
-          refresh()
-        }
-        const events = [Hls.Events.LEVEL_SWITCHED, Hls.Events.AUDIO_TRACK_SWITCHED, Hls.Events.SUBTITLE_TRACK_SWITCH,
+        const events = [Hls.Events.LEVEL_UPDATED, Hls.Events.LEVEL_SWITCHED, Hls.Events.AUDIO_TRACK_SWITCHED, Hls.Events.SUBTITLE_TRACK_SWITCH,
           Hls.Events.SUBTITLE_TRACKS_UPDATED, Hls.Events.AUDIO_TRACKS_UPDATED]
-        hls.on(Hls.Events.LEVEL_UPDATED, update)
         for (const event of events) hls.on(event, refresh)
         return () => {
-          hls.off(Hls.Events.LEVEL_UPDATED, update)
           for (const event of events) hls.off(event, refresh)
         }
       },
@@ -139,12 +152,12 @@ export const startHls = (
     if (startedLive && details.hasProgramDateTime) {
       stream.program = programClock(() => {
         const current = hls.latestLevelDetails
-        return current?.live ? current.fragments : []
+        return current?.live ? [...history.retired, ...current.fragments] : []
       }, () => seekWindow(video, true, stream.window()))
     }
     if (startedLive) video.addEventListener('play', () => {
       if (!hls.hasEnoughToStart) return
-      const position = resumeTarget(video, stream.window())
+      const position = resumeTarget(video, playlist())
       if (position !== undefined) video.currentTime = position
     }, { signal })
     ready(stream)

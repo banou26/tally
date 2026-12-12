@@ -13,6 +13,15 @@ const spanAt = (ranges: TimeRanges, current: number) => {
   }
 }
 
+/** Earlier samples are useful only if the same playable span still connects to the rolling playlist. */
+export const retainedStart = (video: Pick<Playback, 'currentTime' | 'seekable' | 'buffered'>, boundary: number) => {
+  const buffered = spanAt(video.buffered, video.currentTime)
+  const seekable = spanAt(video.seekable, video.currentTime)
+  if (!buffered || !seekable || Math.min(buffered.end, seekable.end) < boundary) return
+  const start = Math.max(0, buffered.start, seekable.start)
+  if (start < boundary) return start
+}
+
 /** Prefer the actual playlist window. Without it, seek only within contiguous buffered live media. */
 export const seekWindow = (video: Playback, live: boolean, playlist?: SeekWindow): SeekWindow | undefined => {
   if (video.readyState < 1 || video.error) return

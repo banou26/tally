@@ -152,6 +152,10 @@ const media = async (address, init) => {
     if (pathname !== '/api/channel/hls/' + channel + '.m3u8' || searchParams.get('token') !== 'sample&=+' + channel ||
       searchParams.get('sig') !== 'signed-test') throw Error('Wrong selected channel')
     if (window.playlistStatus) return new Response(null, { status: window.playlistStatus })
+    if (window.liveQualities) return new Response([
+      '#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=98000,RESOLUTION=192x108', 'https://region.playlist.ttvnw.net/live/tiles.m3u8',
+      '#EXT-X-STREAM-INF:BANDWIDTH=210000,RESOLUTION=384x216', 'https://region.playlist.ttvnw.net/live/second.m3u8',
+    ].join('\n'))
     return new Response('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=98000,RESOLUTION=192x108\nhttps://region.playlist.ttvnw.net/live/tiles.m3u8\n')
   }
   if (hostname === 'www.twitch.tv' || hostname === 'clips.twitch.tv') {
@@ -210,7 +214,8 @@ const media = async (address, init) => {
   if (pathname.endsWith('.m3u8')) {
     const text = await (await fetch('/fixture/tiles.m3u8', init)).text()
     if (hostname === 'region.playlist.ttvnw.net') {
-      return new Response(text.replace('#EXT-X-ENDLIST', '').replaceAll('tiles.mp4', 'https://edge.region.hls.ttvnw.net/live/tiles.mp4'))
+      const file = pathname.endsWith('/second.m3u8') ? 'second.mp4' : 'tiles.mp4'
+      return new Response(text.replace('#EXT-X-ENDLIST', '').replaceAll('tiles.mp4', 'https://edge.region.hls.ttvnw.net/live/' + file))
     }
     return new Response(window.livePlaylist ? text.replace('#EXT-X-ENDLIST', '') : text)
   }

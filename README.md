@@ -19,7 +19,7 @@ Twitch handles account requests inside its own pages. Tally never reads or store
 - Opening a channel from Browse, Following, search, the sidebar or a direct channel link starts playback. Selecting the same channel while watching a recording with live chat returns to live and keeps chat connected.
 - Tally retries a temporary lookup failure once. If a live playlist stops advancing and playback runs out of video, Tally refreshes the stream once. An unchanged stream, offline channel or access refusal keeps chat open and offers **Retry**.
 - Tally uses [FKN fetch](https://docs.fkn.dev/guides/fetch/) for watch metadata, posters, playlists, segments and MP4 ranges. FKN uses the browser extension when available and otherwise its cloud transport. Media requests omit account credentials. The browser video element receives only a local object URL.
-- The HLS engine and its worker load on demand. Live controls follow the latest continuous playlist window. Click the rewind icon for up to ten seconds back or **Go live** to catch up and resume. Pause stops new segment reads once the frame is available. Live playlists keep updating. If a long pause leaves a gap, **Play** resumes at the earliest available segment.
+- The HLS engine and its worker load on demand. Live controls cover the continuous playlist and can reach up to a minute back using video still buffered and seekable in the browser. Rewind moves back up to ten seconds per click. **Go live** catches up and resumes. Pause stops new segment reads once the frame is available. Live playlists keep updating. If a long pause leaves a gap, **Play** resumes at the earliest available segment.
 - Drag the progress bar to preview a time, then release to seek once or press **Escape** to cancel. The arrow keys seek immediately. Opening another timestamp in the same recording, including with Back and Forward, reuses the active player.
 - Public recordings use HLS and support Twitch timestamp links. Public clips play from the highest available supported MP4 rendition. On a playback refusal, use **Retry** or **Open on Twitch**. The header also accepts standalone HTTPS links ending in `.m3u8` or `.mp4`. Media addresses stay out of routes, history and room messages.
 - Tally requests progressive MP4 in 512 KiB ranges and loads the demuxer only for a longer file. A non-range response is limited to 16 MiB. The streaming paths need MediaSource and a browser-supported codec.
@@ -67,6 +67,7 @@ Use `tests/live/playback.mjs` after a build to check the local site, an existing
 ```sh
 node tests/live/playback.mjs --local click/turtlesandchill
 node tests/live/playback.mjs --site live/turtlesandchill
+node tests/live/playback.mjs --site history/turtlesandchill
 node tests/live/playback.mjs --local video/335921245 clip/IncredulousAbstemiousFennelImGlitch
 node tests/live/playback.mjs --local party/335921245
 node tests/live/playback.mjs --local sign-in
@@ -75,6 +76,8 @@ TALLY_TEST_MEDIA=https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8 node tests/li
 ```
 
 Choose a currently live channel. The `click` check opens the sidebar link and verifies that video frames and the live window continue advancing without further interaction. The `live` check opens a channel directly and tests rewind when there is enough history. Twitch checks never accept a supplied media URL. The last command plays a separate [public HLS example](https://github.com/video-dev/hls.js/#getting-started) from the header. Sign-in checks stop at Twitch’s form or dismiss extension setup. No credentials or chat messages are entered.
+
+The longer `history` check uses a low rendition when available. It waits for retained video, rewinds 40 seconds, checks that newer video continues to arrive while behind and returns live. Choose an uninterrupted broadcast with enough available history.
 
 The `party` check uses a public recording longer than 20 seconds and two separate guest browsers without the extension. It creates a temporary FKN room, verifies a synchronized pause, handoff, seek, reclaim and resume, then leaves. The invite stays in memory.
 
