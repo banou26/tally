@@ -64,6 +64,38 @@ test('scroll volume leaves zoom and horizontal scroll alone and groups small tra
   await expect(video(page)).toHaveJSProperty('volume', 1)
 })
 
+test('a click in the player menu keeps it open until focus leaves the group', async ({ page }) => {
+  await open(page)
+  await settings(page).click()
+  const group = page.getByRole('group', { name: 'Playback options' })
+  await group.click({ position: { x: 3, y: 3 } })
+  await expect(settings(page)).toHaveAttribute('aria-expanded', 'true')
+  await page.getByText('Click video to play or pause', { exact: true }).click()
+  await expect(page.getByLabel('Click video to play or pause')).not.toBeChecked()
+  await page.getByLabel('Channel or Twitch link').focus()
+  await expect(group).toHaveCount(0)
+})
+
+test.describe('touch controls', () => {
+  test.use({ hasTouch: true })
+  test('stationary taps reveal hidden controls without pausing when click is off', async ({ page }) => {
+    await serve(page)
+    await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
+    await page.goto('/#/video/123')
+    await settings(page).tap()
+    await page.getByLabel('Click video to play or pause').uncheck()
+    await settings(page).tap()
+    await video(page).tap()
+    const bar = page.locator('.controls')
+    for (let i = 0; i < 2; i++) {
+      await expect(bar).toHaveAttribute('data-quiet', 'true')
+      await video(page).tap()
+      await expect(bar).not.toHaveAttribute('data-quiet', 'true', { timeout: 1000 })
+      await expect(video(page)).toHaveJSProperty('paused', false)
+    }
+  })
+})
+
 test('theater startup applies to each new selection and allows a temporary exit', async ({ page }) => {
   await open(page)
   const automatic = page.getByLabel('Start in theater mode')

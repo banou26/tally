@@ -165,6 +165,7 @@ export const Controls = ({ video, stream, audio, prefs, change }: Props) => {
     }
     const events = ['play', 'pause', 'playing', 'waiting', 'volumechange', 'ratechange', 'durationchange', 'timeupdate', 'progress', 'seeked', 'loadedmetadata', 'ended']
     for (const name of events) video.addEventListener(name, refresh)
+    surface.addEventListener('pointerdown', show)
     surface.addEventListener('pointermove', show)
     surface.addEventListener('focusin', show)
     surface.addEventListener('keydown', key)
@@ -178,6 +179,7 @@ export const Controls = ({ video, stream, audio, prefs, change }: Props) => {
       unsubscribe?.()
       for (const event of trackEvents) video.textTracks.removeEventListener(event, refreshTracks)
       for (const name of events) video.removeEventListener(name, refresh)
+      surface.removeEventListener('pointerdown', show)
       surface.removeEventListener('pointermove', show)
       surface.removeEventListener('focusin', show)
       surface.removeEventListener('keydown', key)
@@ -219,7 +221,7 @@ export const Controls = ({ video, stream, audio, prefs, change }: Props) => {
   return <>
     {state.waiting && <span class="buffering" role="status" aria-label="Buffering" />}
     {state.paused && <button class="center-play" onClick={toggle} aria-label="Resume playback"><Play fill="currentColor" /></button>}
-    {options && <div class="player-settings" ref={menu} role="group" aria-label="Playback options">
+    {options && <div class="player-settings" ref={menu} tabIndex={-1} role="group" aria-label="Playback options">
       {tracks.map(track => <label key={track.label}>{track.label}
         <select aria-label={track.label} value={track.selected} onChange={event => {
           track.choose(Number(event.currentTarget.value))
