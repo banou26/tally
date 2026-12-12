@@ -97,6 +97,37 @@ test('two independent viewers follow a recording, a clip and a pause, then leave
   } finally { await guest.close() }
 })
 
+test('joining a party on the same live channel leaves the guest recording without losing chat', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  guest.setDefaultTimeout(4000)
+  try {
+    await rooms(page, guest)
+    for (const member of [page, guest]) {
+      await member.addInitScript(() => {
+        Reflect.set(window, 'channelPage', true)
+        Reflect.set(window, 'fixtureReturning', true)
+      })
+      await member.goto('https://tally.test/#/live/twitchdev')
+      await expect(member.locator('.edge')).toBeVisible()
+    }
+    await guest.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await guest.getByRole('button', { name: 'Recent broadcasts' }).click()
+    await guest.getByText('Watch with live chat').click()
+    await expect(guest.getByLabel('Playback position')).toBeVisible()
+    const chat = await guest.getByRole('log').elementHandle()
+    await open(page)
+    await page.getByText('Start a party').click()
+    await open(guest)
+    await guest.getByLabel('Invite code').fill(await page.getByLabel('Invite code').inputValue())
+    await guest.getByText('Join party').click()
+    await expect(guest.locator('.edge')).toBeVisible()
+    expect(await guest.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['twitchdev', '400', 'twitchdev'])
+    expect(await chat?.evaluate(node => node.isConnected)).toBe(true)
+    await guest.getByText('Leave party').click()
+    await page.getByText('Leave party').click()
+  } finally { await guest.close() }
+})
+
 test('undated live, explicit replacement and standalone playback never send media clocks', async ({ page, browser }) => {
   const guest = await browser.newPage()
   try {

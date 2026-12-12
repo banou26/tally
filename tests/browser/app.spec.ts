@@ -352,6 +352,45 @@ test('chat renders emotes, honors moderation, and switches to anonymous mode', a
   await expect(page.locator('aside .guest')).toHaveText('Anonymous chat')
 })
 
+for (const source of ['sidebar', 'header']) {
+  test('reselecting the same live channel from the ' + source + ' leaves its recording and keeps chat', async ({ page }) => {
+    await serve(page, 'dist')
+    await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
+    await page.goto('/')
+    await signIn(page)
+    await page.locator('.tiles').getByRole('link', { name: /TwitchDev/ }).click()
+    await expect(page.locator('.edge')).toBeVisible()
+    const chat = await page.getByRole('log').elementHandle()
+    await page.getByRole('button', { name: 'Recent broadcasts' }).click()
+    await page.getByText('Watch with live chat').click()
+    await expect(page.getByLabel('Playback position')).toBeVisible()
+    const recording = await page.locator('.player video').elementHandle()
+    await expect(page).toHaveURL(/#\/live\/twitchdev$/)
+    const current = page.locator('.rail-row[aria-current]')
+    if (source === 'sidebar') {
+      // A modified click opens a different tab. It should leave this one alone.
+      await current.evaluate(row => {
+        row.addEventListener('click', event => event.preventDefault(), { once: true })
+        row.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }))
+      })
+      await expect(page.getByText('Return to live')).toBeVisible()
+      await current.click()
+    } else {
+      const input = page.getByLabel('Channel or Twitch link')
+      await input.fill('@TwitchDev')
+      await input.press('Enter')
+    }
+    await expect(page.locator('.edge')).toBeVisible()
+    await expect(page.getByText('Return to live')).toHaveCount(0)
+    await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
+    expect(await recording?.evaluate(node => !node.isConnected)).toBe(true)
+    expect(await chat?.evaluate(node => node.isConnected)).toBe(true)
+    expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['twitchdev', '400', 'twitchdev'])
+    await page.goBack()
+    await expect(page.locator('.tiles')).toContainText('TwitchDev')
+  })
+}
+
 test('open recordings with live chat and switch to portrait clips in the native player', async ({ page }) => {
   await serve(page)
   await page.goto('/#/live/twitchdev')

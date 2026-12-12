@@ -57,10 +57,16 @@ const WatchLink = ({ target, small = false }: { target: Target, small?: boolean 
 }
 
 const App = () => {
-  const [watch] = useState(() => watchParty(hash => { location.hash = hash }))
   const [direct, setDirect] = useState<DirectVideo>()
   const [recording, setRecording] = useState<Recording>()
   const archive = recording?.target
+  // A recording with live chat keeps the channel hash. Selecting it again sends no hashchange.
+  const returnLive = () => setRecording(undefined)
+  const select = (next: string) => {
+    if (location.hash === next) returnLive()
+    else location.hash = next
+  }
+  const [watch] = useState(() => watchParty(select))
   const [showChat, setShowChat] = useState(true)
   const [prefs, setPrefs] = useState(defaults)
   const [lists, setLists] = useState<Partial<Record<'live' | 'following', Channel[]>>>({})
@@ -90,7 +96,7 @@ const App = () => {
   }, [hash, direct])
   const open = () => {
     const next = targetOf(input)
-    if (next) location.hash = route(next)
+    if (next) select(route(next))
     else {
       const source = sourceLink(input.trim())
       if (!source) return setError('Enter a channel, Twitch link, or HTTPS media link.')
@@ -121,7 +127,8 @@ const App = () => {
       </nav>
     </header>
     <div class="layout">
-      {hash !== '#/privacy' && !(selected && prefs.theater) && <Rail session={session} current={target} lists={lists} />}
+      {hash !== '#/privacy' && !(selected && prefs.theater) && <Rail session={session} current={target} lists={lists}
+        reselect={archive ? returnLive : undefined} />}
       <div class="content">
         {home && (session ? <Directory key={following ? 'following' : 'browse'} session={session} expire={disconnect} following={following}
           remember={(list, rows) => setLists(old => ({ ...old, [list]: rows }))} /> : <Featured />)}
@@ -134,7 +141,7 @@ const App = () => {
             <div class="toolbar">
               <span class="channel-icon"><TvMinimal size={23} /></span>
               <h1>{target ? (target.kind === 'video' ? 'Video ' : target.kind === 'clip' ? 'Clip ' : '') + target.id : mediaTitle}</h1>
-              {archive && <button class="primary" onClick={() => setRecording(undefined)}>Return to live</button>}
+              {archive && <button class="primary" onClick={returnLive}>Return to live</button>}
               {target?.kind === 'live' && <button class="chat-visibility" title={showChat ? 'Hide chat' : 'Show chat'}
                 aria-label={showChat ? 'Hide chat' : 'Show chat'} onClick={() => setShowChat(!showChat)}>
                 {showChat ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
