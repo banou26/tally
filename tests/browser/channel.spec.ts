@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 import { serve } from './fixture'
 
 const channel = (page: Page, login: string) =>
@@ -33,9 +34,17 @@ for (const dir of ['build', 'dist']) {
     const reads = await requests(page)
     expect(reads.slice(0, 4).map(item => item.hostname + item.pathname)).toEqual([
       'www.twitch.tv/turtlesandchill', 'gql.twitch.tv/gql', 'usher.ttvnw.net/api/channel/hls/turtlesandchill.m3u8',
-      'video.demo.ttvnw.net/live/tiles.m3u8',
+      'region.playlist.ttvnw.net/live/tiles.m3u8',
     ])
-    expect(reads.some(item => item.pathname === '/live/tiles.mp4')).toBe(true)
+    expect(reads.some(item => item.hostname === 'edge.region.hls.ttvnw.net' && item.pathname === '/live/tiles.mp4')).toBe(true)
+    if (dir === 'dist') {
+      const sites: string[] = JSON.parse(readFileSync('dist/package.json', 'utf8')).fkn.network
+      for (const { hostname } of reads) {
+        expect(sites.some(host => host === hostname || (host.startsWith('*.') && hostname.endsWith(host.slice(1)))), hostname).toBe(true)
+      }
+      expect(sites).not.toContain('<all_urls>')
+      expect(sites).not.toContain('*.ttvnw.net')
+    }
     expect(reads.some(item => item.pathname === '/cover.png')).toBe(false)
     expect(direct).toEqual([])
     expect(await page.evaluate(() => Reflect.get(window, 'scriptRan'))).toBeUndefined()
