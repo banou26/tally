@@ -105,8 +105,9 @@ export const attachMp4 = async (
       }
       if (buffers.some(b => b.updating)) return
       const spans = video.buffered
+      const ahead = video.paused ? 0.2 : 12
       for (let i = 0; i < spans.length; i++) {
-        if (spans.start(i) <= time + 0.2 && spans.end(i) >= time + 12) return
+        if (spans.start(i) <= time + 0.2 && spans.end(i) >= time + ahead) return
       }
       const controller = reading = new AbortController()
       const transfer = AbortSignal.any([active, controller.signal])
@@ -154,6 +155,7 @@ export const attachMp4 = async (
     }
   }, { once: true, signal: active })
   video.addEventListener('timeupdate', pump, { signal: active })
+  video.addEventListener('play', pump, { signal: active })
   video.addEventListener('seeking', () => {
     const spans = video.buffered
     for (let i = 0; i < spans.length; i++) {

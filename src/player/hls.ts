@@ -45,6 +45,22 @@ export const startHls = (
     backBufferLength: 60,
   })
   signal.addEventListener('abort', () => hls.destroy(), { once: true })
+  // Keep live playlists current while paused. Only a seek or Play needs more media.
+  const buffer = () => {
+    if (video.paused && !video.seeking && video.readyState >= 2) hls.pauseBuffering()
+    else hls.resumeBuffering()
+  }
+  for (const event of ['play', 'pause', 'seeking', 'seeked', 'loadeddata']) {
+    video.addEventListener(event, buffer, { signal })
+  }
+  // hls.js schedules the next segment before the browser emits seeked.
+  hls.on(Hls.Events.BUFFER_APPENDED, () => {
+    if (!video.paused || !video.seeking) return
+    const spans = video.buffered
+    for (let i = 0; i < spans.length; i++) {
+      if (spans.start(i) <= video.currentTime && spans.end(i) >= video.currentTime + 0.2) hls.pauseBuffering()
+    }
+  })
   hls.on(Hls.Events.ERROR, (_, data) => {
     if (data.fatal && !signal.aborted) fail()
   })
