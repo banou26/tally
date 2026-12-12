@@ -1,6 +1,6 @@
-import Hls from 'hls.js'
+import Hls, { type LevelDetails } from 'hls.js'
 import workerPath from 'hls.js/dist/hls.worker.js?url'
-import type { StreamControls, TrackSetting } from './engine'
+import type { PlaybackFailure, StreamControls, TrackSetting } from './engine'
 import type { mediaRequest } from './request'
 import { streamLoader } from './loader'
 import { resumeTarget, seekWindow } from '../replay'
@@ -37,10 +37,14 @@ const settings = (hls: Hls) => {
   return tracks
 }
 
+// Playlist-local times move when MediaSource is recreated. Compare the publisher's sequence instead.
+const lastMedia = (details: LevelDetails) =>
+  [details.endSN, details.lastPartSn, details.lastPartIndex, details.fragments.at(-1)?.programDateTime].join('/')
+
 /** Start HLS through FKN, including secondary playlists, initialization data and fragments. */
 export const startHls = (
   video: HTMLVideoElement, url: string, request: ReturnType<typeof mediaRequest>, position: number, signal: AbortSignal,
-  ready: (stream: StreamControls) => void, fail: (reason?: 'offline') => void,
+  ready: (stream: StreamControls) => void, fail: (reason?: PlaybackFailure) => void, stalledAt?: string,
 ) => {
   if (!Hls.isSupported()) throw Error('MediaSource unavailable.')
   const hls = new PausableHls({
@@ -83,6 +87,25 @@ export const startHls = (
   hls.once(Hls.Events.LEVEL_UPDATED, (_, { details }) => {
     if (signal.aborted) return
     const startedLive = details.live
+    if (stalledAt && lastMedia(details) === stalledAt) {
+      // Replaying the old tail would look like recovery. Wait until hls.js finishes this event to detach.
+      queueMicrotask(() => { if (!signal.aborted) fail({ stalledAt }) })
+      return
+    }
+    let waitingAt: number | undefined
+    if (startedLive) hls.on(Hls.Events.LEVEL_UPDATED, (_, { details: next }) => {
+      // The final fraction of a buffered segment may have no decodable frames left.
+      // Require two stalled readings as well as a playlist that has repeatedly failed to advance.
+      if (!next.live || next.misses < 5 || !hls.hasEnoughToStart || video.paused || video.seeking || video.ended || video.readyState >= 3) {
+        waitingAt = undefined
+        return
+      }
+      const time = video.currentTime
+      if (time === waitingAt) queueMicrotask(() => {
+        if (!signal.aborted && !video.paused && video.currentTime === time) fail({ stalledAt: lastMedia(next) })
+      })
+      waitingAt = time
+    })
     // MediaSource's seekable range can include EXT-X-GAP. Keep the final contiguous run only.
     const lastGap = () => startedLive ? hls.latestLevelDetails?.fragments.findLast(fragment => fragment?.gap) : undefined
     let gap = lastGap()

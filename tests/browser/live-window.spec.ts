@@ -9,6 +9,83 @@ const [header, ...segments] = media.replace('#EXT-X-ENDLIST', '').split(/(?=#EXT
 const playlist = (first: number, ended = false) =>
   header!.replace('SEQUENCE:0', 'SEQUENCE:' + first) + segments.slice(first, first + 6).join('') + (ended ? '#EXT-X-ENDLIST\n' : '')
 
+for (const moving of [true, false]) {
+  test('an exhausted live playlist refreshes once and ' + (moving ? 'resumes on new media' : 'offers Retry without looping old video'), async ({ page }) => {
+    await serve(page, 'dist')
+    const errors: string[] = []
+    page.on('pageerror', error => errors.push(error.name))
+    await page.addInitScript(() => {
+      Reflect.set(window, 'channelPage', true)
+      Reflect.set(window, 'starts', 0)
+      document.addEventListener('play', event => {
+        if (event.target instanceof HTMLVideoElement) Reflect.set(window, 'starts', Reflect.get(window, 'starts') + 1)
+      }, true)
+    })
+    let fresh = false
+    const lookups = () => page.evaluate(() => Reflect.get(window, 'playbackLookups') as string[])
+    await page.route('**/fixture/tiles.m3u8', async route => {
+      if (moving && (await lookups()).length > 1) fresh = true
+      await route.fulfill({ body: playlist(fresh ? 6 : 0) })
+    })
+    await page.goto('/#/live/twitchdev')
+    const video = page.locator('.player video')
+    const chat = await page.getByRole('log').elementHandle()
+    const loaded = () => video.evaluate((v: HTMLVideoElement) => v.readyState >= 2 && !v.paused && v.currentTime > 0)
+    await expect.poll(loaded).toBe(true)
+    await expect.poll(lookups, { timeout: 13_000, intervals: [300] }).toEqual(['twitchdev', 'twitchdev'])
+    if (!moving) {
+      const retry = page.getByRole('button', { name: 'Retry', exact: true })
+      await expect(retry).toBeVisible()
+      await expect(page.locator('.player-message')).toContainText('Stream stopped updating')
+      await expect(page.getByRole('button', { name: 'Open video link' })).toHaveCount(0)
+      expect(await page.evaluate(() => Reflect.get(window, 'starts'))).toBe(1)
+      fresh = true
+      await retry.click()
+    }
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'starts'))).toBe(2)
+    await expect.poll(loaded).toBe(true)
+    await expect(page.locator('.edge')).toBeVisible()
+    await expect(page.locator('.player-message, .buffering, iframe')).toHaveCount(0)
+    expect((await lookups()).length).toBe(moving ? 2 : 3)
+    expect(await chat?.evaluate(node => node.isConnected)).toBe(true)
+    expect(errors).toEqual([])
+  })
+}
+
+test('switching away from a frozen channel cancels its pending automatic recovery', async ({ page }) => {
+  await serve(page)
+  await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
+  await page.goto('/#/live/twitchdev')
+  await expect(page.locator('.edge')).toBeVisible()
+  await page.evaluate(() => Reflect.set(window, 'waitingChannel', 'twitchdev'))
+  const lookups = () => page.evaluate(() => Reflect.get(window, 'playbackLookups'))
+  await expect.poll(lookups, { timeout: 13_000 }).toEqual(['twitchdev', 'twitchdev'])
+  await page.locator('.rail-row[href="#/live/bobross"]').click()
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'lookupCancelled'))).toBe(true)
+  await expect(page.locator('.edge')).toBeVisible()
+  await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
+  expect(await lookups()).toEqual(['twitchdev', 'twitchdev', 'bobross'])
+})
+
+test('a paused live stream can hold its frame through many identical playlist refreshes', async ({ page }) => {
+  await serve(page)
+  await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
+  let reads = 0
+  await page.route('**/fixture/tiles.m3u8', route => {
+    reads++
+    return route.fulfill({ body: playlist(0) })
+  })
+  await page.goto('/#/live/twitchdev')
+  const player = page.locator('.player video')
+  await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(2)
+  await page.getByRole('button', { name: 'Pause', exact: true }).click()
+  const before = await player.evaluate((v: HTMLVideoElement) => v.currentTime)
+  await expect.poll(() => reads, { timeout: 14_000 }).toBeGreaterThan(8)
+  expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['twitchdev'])
+  await expect(player).toHaveJSProperty('paused', true)
+  expect(await player.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(before, 1)
+})
+
 test('a pause across playlist updates allows going live, then the final window becomes a recording', async ({ page }) => {
   await serve(page)
   let list = playlist(0)

@@ -6,7 +6,7 @@ import { Play, Radio, Video } from 'lucide-preact'
 import type { Target } from '../routes'
 import { route } from '../routes'
 import { syncPlayback } from '../party'
-import type { StreamControls } from './engine'
+import type { PlaybackFailure, StreamControls } from './engine'
 import type { Source } from './source'
 import { startPlayback } from './engine'
 import { sourceLink, watchPoster, watchSource } from './source'
@@ -34,14 +34,14 @@ export const Player = ({ target, party, theater, toggleTheater, watchLink }: Pro
   const published = useRef<Source | undefined>(undefined)
   const [poster, setPoster] = useState<string>()
   const [stream, setStream] = useState<StreamControls>()
-  const [phase, setPhase] = useState<'resolving' | 'ready' | 'unavailable' | 'offline' | 'loading' | 'active' | 'failed'>('resolving')
+  const [phase, setPhase] = useState<'resolving' | 'ready' | 'unavailable' | 'offline' | 'loading' | 'active' | 'failed' | 'stalled'>('resolving')
   const [choosing, setChoosing] = useState(false)
   const [invalid, setInvalid] = useState(false)
   const live = target.kind === 'live'
   const position = target.kind === 'video' ? target.seconds : 0
   const appliedPosition = useRef(position)
 
-  const resolve = (retry = false) => {
+  const resolve = (retry = false, stalledAt?: string) => {
     if (target.kind === 'direct') {
       void play(target.source)
       return
@@ -57,7 +57,7 @@ export const Player = ({ target, party, theater, toggleTheater, watchLink }: Pro
       const item = await watchSource(target, send, signal)
       if (signal.aborted) return
       published.current = item.source
-      if (item.source && (live || retry || item.autoplay)) return play(item.source)
+      if (item.source && (live || retry || item.autoplay)) return play(item.source, stalledAt)
       setSource(item.source)
       setPhase(item.source ? 'ready' : 'unavailable')
       if (item.poster) {
@@ -111,7 +111,7 @@ export const Player = ({ target, party, theater, toggleTheater, watchLink }: Pro
     }
   }, [party, stream, share])
 
-  const play = async (media: Source) => {
+  const play = async (media: Source, stalledAt?: string) => {
     active.current?.abort()
     const video = element.current!
     const controller = new AbortController()
@@ -121,12 +121,16 @@ export const Player = ({ target, party, theater, toggleTheater, watchLink }: Pro
     setPhase('loading')
     setPoster(undefined)
     setSource(media)
-    const fail = (reason?: 'offline') => {
+    const fail = (reason?: PlaybackFailure) => {
       if (signal.aborted) return
       controller.abort()
       video.removeAttribute('src')
       video.load()
       setStream(undefined)
+      if (live && typeof reason === 'object') {
+        if (!stalledAt) return resolve(true, reason.stalledAt)
+        return setPhase('stalled')
+      }
       setPhase(live && reason === 'offline' ? 'offline' : 'failed')
     }
     video.addEventListener('error', () => fail(), { once: true, signal })
@@ -141,12 +145,12 @@ export const Player = ({ target, party, theater, toggleTheater, watchLink }: Pro
           video.muted = true
           void video.play().catch(() => {})
         })
-      }, fail)
+      }, fail, stalledAt)
     } catch { fail() }
   }
 
   const message = live
-    ? phase === 'offline' ? 'Channel is offline' : 'Stream unavailable'
+    ? phase === 'offline' ? 'Channel is offline' : phase === 'stalled' ? 'Stream stopped updating' : 'Stream unavailable'
     : phase === 'unavailable' ? 'No direct video available' : 'Couldn’t load video'
   const manual = !live && (phase === 'unavailable' || (source && source !== published.current))
   return <section class="player" tabIndex={0} aria-label="Tally player">
@@ -161,7 +165,7 @@ export const Player = ({ target, party, theater, toggleTheater, watchLink }: Pro
     {(phase === 'resolving' || phase === 'loading') && <span class="buffering" role="status" aria-label="Loading video" />}
     {phase === 'ready' && source && <button class="center-play" onClick={() => void play(source)}
       aria-label="Play" title="Play"><Play fill="currentColor" /></button>}
-    {(phase === 'unavailable' || phase === 'offline' || phase === 'failed') && <div class="player-message">
+    {(phase === 'unavailable' || phase === 'offline' || phase === 'failed' || phase === 'stalled') && <div class="player-message">
       {live ? <Radio size={34} /> : <Video size={34} />}
       <strong role="status">{message}</strong>
       {manual && choosing ? <form onSubmit={event => {

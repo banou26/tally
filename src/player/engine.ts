@@ -12,6 +12,9 @@ export type TrackSetting = {
   choose: (index: number) => void
 }
 
+/** A live playlist can stop advancing even while every network request succeeds. */
+export type PlaybackFailure = 'offline' | { stalledAt: string }
+
 /** Controls that require the media engine rather than the video element. */
 export type StreamControls = {
   readonly live: boolean
@@ -24,14 +27,14 @@ export type StreamControls = {
 /** Only a temporary blob or MediaSource reaches the video element. The caller owns cancellation. */
 export const startPlayback = async (
   video: HTMLVideoElement, source: Source, send: MediaFetch, position: number, signal: AbortSignal,
-  ready: (stream: StreamControls) => void, fail: (reason?: 'offline') => void,
+  ready: (stream: StreamControls) => void, fail: (reason?: PlaybackFailure) => void, stalledAt?: string,
 ) => {
   signal.throwIfAborted()
   const request = sourceRequest(send, source)
   if (source.type === 'hls') {
     const { startHls } = await import('./hls')
     signal.throwIfAborted()
-    startHls(video, source.url, request, position, signal, ready, fail)
+    startHls(video, source.url, request, position, signal, ready, fail, stalledAt)
     return
   }
   const { attachMp4 } = await import('./mp4')
