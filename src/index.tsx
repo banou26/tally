@@ -55,7 +55,8 @@ const Player = ({ target }: { target: Target }) => {
     return () => observer.disconnect()
   }, [])
   return <div class="player" ref={box}>
-    {wide ? <iframe title="Twitch player" allow="autoplay; fullscreen; picture-in-picture" allowFullScreen
+    {/* Reusing a frame across sources adds a second history entry for each selection. */}
+    {wide ? <iframe key={route(target)} title="Twitch player" allow="autoplay; fullscreen; picture-in-picture" allowFullScreen
       src={embed(target, parents())} /> : wide === false &&
       <WatchLink target={target} small />}
   </div>
