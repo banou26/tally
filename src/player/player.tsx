@@ -10,8 +10,11 @@ import { sourceLink, watchPoster, watchSource } from './source'
 import { Controls } from './controls'
 import './player.css'
 
+/** Standalone media lives only in the active tab and never becomes a public Twitch target. */
+export type DirectVideo = { kind: 'direct', source: Source, sequence: number }
+
 type Props = {
-  target: Target
+  target: Target | DirectVideo
   theater: boolean
   toggleTheater: () => void
   watchLink: ComponentChildren
@@ -32,6 +35,10 @@ export const Player = ({ target, theater, toggleTheater, watchLink }: Props) => 
   const position = target.kind === 'video' ? target.seconds : 0
 
   const resolve = () => {
+    if (target.kind === 'direct') {
+      void play(target.source)
+      return
+    }
     active.current?.abort()
     const controller = new AbortController()
     active.current = controller

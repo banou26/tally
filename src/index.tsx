@@ -10,6 +10,8 @@ import { defaults } from './chat/preferences'
 import type { Recording, Channel } from './twitch'
 import { recordingPosition } from './media'
 import { Player } from './player/player'
+import type { DirectVideo } from './player/player'
+import { sourceLink } from './player/source'
 import { Together } from './together'
 import { Rail } from './rail'
 import { Featured } from './featured'
@@ -54,6 +56,7 @@ const WatchLink = ({ target, small = false }: { target: Target, small?: boolean 
 }
 
 const App = () => {
+  const [direct, setDirect] = useState<DirectVideo>()
   const [recording, setRecording] = useState<Recording>()
   const archive = recording?.target
   const [showChat, setShowChat] = useState(true)
@@ -64,12 +67,14 @@ const App = () => {
   const [input, setInput] = useState('')
   const [error, setError] = useState('')
   const target = fromRoute(hash)
-  const selected = archive ?? target
+  const selected = direct ?? archive ?? target
+  const mediaTitle = direct?.source.type === 'hls' ? 'HLS stream' : 'MP4 video'
   const watchClass = ['watch', prefs.left && 'left', prefs.theater && 'theater', !showChat && 'hide-chat'].filter(Boolean).join(' ')
   const following = hash === '#/following'
-  const home = !hash || hash === '#/' || following
+  const home = !direct && (!hash || hash === '#/' || following)
   useEffect(() => {
     const change = () => {
+      setDirect(undefined)
       setRecording(undefined)
       setHash(location.hash)
       setInput('')
@@ -78,19 +83,28 @@ const App = () => {
     window.addEventListener('hashchange', change)
     return () => window.removeEventListener('hashchange', change)
   }, [])
-  useEffect(() => { document.title = target ? target.id + ' · Tally' : 'Tally' }, [hash])
+  useEffect(() => {
+    document.title = direct ? mediaTitle + ' · Tally' : target ? target.id + ' · Tally' : 'Tally'
+  }, [hash, direct])
   const open = () => {
     const next = targetOf(input)
-    if (next) {
-      location.hash = route(next)
-      setInput('')
-      setError('')
-    } else setError('Enter a channel name or Twitch link.')
+    if (next) location.hash = route(next)
+    else {
+      const source = sourceLink(input.trim())
+      if (!source) return setError('Enter a channel, Twitch link, or HTTPS media link.')
+      // A return from private playback can restore the last channel, never the direct URL.
+      if (location.hash) history.pushState(null, '', location.pathname + location.search)
+      setHash('')
+      setRecording(undefined)
+      setDirect(old => ({ kind: 'direct', source, sequence: (old?.sequence ?? 0) + 1 }))
+    }
+    setInput('')
+    setError('')
   }
   const form = <form class="open" onSubmit={event => { event.preventDefault(); open() }}>
     <input aria-label="Channel or Twitch link" autoCapitalize="off" spellcheck={false} autoComplete="off"
       value={input} onInput={event => { setInput(event.currentTarget.value); setError('') }}
-      placeholder="Channel name or Twitch link" />
+      placeholder="Channel, Twitch link, HLS or MP4" />
     <button aria-label="Open" title="Open channel or link"><Search size={20} /></button>
   </form>
   return <>
@@ -104,24 +118,24 @@ const App = () => {
       </nav>
     </header>
     <div class="layout">
-      {hash !== '#/privacy' && !(target && prefs.theater) && <Rail session={session} current={target} lists={lists} />}
+      {hash !== '#/privacy' && !(selected && prefs.theater) && <Rail session={session} current={target} lists={lists} />}
       <div class="content">
         {home && (session ? <Directory key={following ? 'following' : 'browse'} session={session} expire={disconnect} following={following}
           remember={(list, rows) => setLists(old => ({ ...old, [list]: rows }))} /> : <Featured />)}
-        {target && selected && <main class={watchClass}>
+        {selected && <main class={watchClass}>
           <article>
-            <Player target={selected} key={route(selected)} theater={prefs.theater}
+            <Player target={selected} key={selected.kind === 'direct' ? selected.sequence : route(selected)} theater={prefs.theater}
               toggleTheater={() => setPrefs(old => ({ ...old, theater: !old.theater }))}
-              watchLink={<WatchLink target={selected} small />} />
+              watchLink={selected.kind !== 'direct' && <WatchLink target={selected} small />} />
             <div class="toolbar">
               <span class="channel-icon"><TvMinimal size={23} /></span>
-              <h1>{target.kind === 'video' ? 'Video ' : target.kind === 'clip' ? 'Clip ' : ''}{target.id}</h1>
+              <h1>{target ? (target.kind === 'video' ? 'Video ' : target.kind === 'clip' ? 'Clip ' : '') + target.id : mediaTitle}</h1>
               {archive && <button class="primary" onClick={() => setRecording(undefined)}>Return to live</button>}
-              {target.kind === 'live' && <button class="chat-visibility" title={showChat ? 'Hide chat' : 'Show chat'}
+              {target?.kind === 'live' && <button class="chat-visibility" title={showChat ? 'Hide chat' : 'Show chat'}
                 aria-label={showChat ? 'Hide chat' : 'Show chat'} onClick={() => setShowChat(!showChat)}>
                 {showChat ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
               </button>}
-              <div class="external"><WatchLink target={archive ?? target} /></div>
+              {selected.kind !== 'direct' && <div class="external"><WatchLink target={selected} /></div>}
             </div>
             {recording && <div class="recording">
               <p>Recording · {recording.title || recording.target.id}</p>
@@ -132,14 +146,14 @@ const App = () => {
                 </button>
               })}</div>
             </div>}
-            {session && target.kind === 'live' && <Broadcasts key={target.id} select={setRecording}
+            {session && target?.kind === 'live' && <Broadcasts key={target.id} select={setRecording}
               session={session} expire={disconnect} login={target.id} />}
           </article>
-          {target.kind === 'live' && <Chat key={target.id} login={target.id} session={session} signIn={chatSignIn}
+          {target?.kind === 'live' && <Chat key={target.id} login={target.id} session={session} signIn={chatSignIn}
             prefs={prefs} change={setPrefs} />}
         </main>}
         {hash === '#/privacy' && <Privacy />}
-        {!home && !target && hash !== '#/privacy' && <main class="home">
+        {!home && !selected && hash !== '#/privacy' && <main class="home">
           <h1>Link unavailable</h1>
           <a href="#/">Open a channel</a>
         </main>}
