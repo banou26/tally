@@ -67,12 +67,31 @@
 .player input[type=range] { padding: 0; border: none; margin: 0; cursor: pointer; height: 5px; accent-color: #a970ff }
 .player .controls > input[type=range] {
   width: 100%;
+  height: 20px;
+  touch-action: none;
   appearance: none;
-  background: linear-gradient(to right, #9147ff var(--played), #ffffff94 var(--played) var(--loaded), #ffffff47 var(--loaded));
+  background: linear-gradient(to right, #9147ff var(--played), #ffffff94 var(--played) var(--loaded), #ffffff47 var(--loaded)) center / 100% 5px no-repeat;
 }
 .player .controls > input::-webkit-slider-thumb { appearance: none; border: 0; background: #a970ff; height: 12px; width: 12px; border-radius: 50% }
 .player .control-row input[type=range] { width: min(78px, 10cqw) }
-.player .control-row select { font-size: 13px; font-weight: 600; border: none; padding: 3px; background: #1414169e }
+.player .player-settings {
+  z-index: 1;
+  position: absolute;
+  inset: auto 10px 70px auto;
+  display: grid;
+  gap: 10px;
+  width: min(285px, calc(100% - 20px));
+  max-height: calc(100% - 80px);
+  padding: 12px;
+  background: #18181bf7;
+  border-radius: 6px;
+  box-shadow: 0 4px 18px #0008;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.player-settings label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 600 }
+.player-settings select { max-width: 55%; padding: 5px 6px; text-overflow: ellipsis }
+.player .control-row button[aria-expanded=true] { background: #ffffff32 }
 .player .control-row .edge, .player .playtime { margin-inline: 6px; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap }
 .player .control-row .edge[data-live] { background: #eb0400; font-size: 11px; font-weight: 700; padding: 3px 6px; border-radius: 4px; opacity: 1 }
 @container (max-width: 575px) {
@@ -84,7 +103,6 @@
   .player-message { gap: 8px }
 }
 @container (max-width: 370px) {
-  .player .control-row select { width: 54px }
   .player-message > svg { display: none }
   .player-message form input { flex: 1 1 100% }
 }

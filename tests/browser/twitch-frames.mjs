@@ -117,6 +117,29 @@ const media = async (address, init) => {
     return new Response(Uint8Array.from(png, c => c.charCodeAt(0)), { headers: { 'content-type': 'image/png' } })
   }
   if (window.refuseVideo) return new Response(null, { status: 403 })
+  if (window.tracks && pathname.endsWith('/master.m3u8')) return new Response([
+    '#EXTM3U',
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="English",LANGUAGE="en",DEFAULT=YES,AUTOSELECT=YES,URI="eng.m3u8"',
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="French",LANGUAGE="fr",DEFAULT=NO,AUTOSELECT=YES,URI="fra.m3u8"',
+    '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="sub",NAME="English",LANGUAGE="en",DEFAULT=NO,AUTOSELECT=NO,URI="captions.m3u8"',
+    '#EXT-X-STREAM-INF:BANDWIDTH=120000,RESOLUTION=192x108,CODECS="avc1.4d400a,mp4a.40.2",AUDIO="aud",SUBTITLES="sub"',
+    'tiles.m3u8',
+  ].join('\n'))
+  if (/\/(eng|fra)\.m3u8$/.test(pathname)) {
+    const lang = pathname.endsWith('/fra.m3u8') ? 'fra' : 'eng'
+    const text = await (await fetch('/fixture/silence.m3u8', init)).text()
+    return new Response(text.replaceAll('silence.m4a', lang + '.m4a'))
+  }
+  if (pathname.endsWith('.m4a')) {
+    const local = await fetch('/fixture/silence.m4a', init)
+    return new Response(local.body, { status: local.status, headers: local.headers })
+  }
+  if (pathname.endsWith('/captions.m3u8')) return new Response(
+    '#EXTM3U\n#EXT-X-TARGETDURATION:24\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:24.0,\ntrack.vtt\n#EXT-X-ENDLIST\n',
+  )
+  if (pathname.endsWith('/track.vtt')) return new Response(
+    'WEBVTT\nX-TIMESTAMP-MAP=LOCAL:00:00:00.000,MPEGTS:0\n\n00:00:00.000 --> 00:00:23.900\nSample caption\n\n',
+  )
   if (pathname.endsWith('/master.m3u8') || pathname.endsWith('/delivery')) return new Response([
     '#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=95000,RESOLUTION=192x108', 'tiles.m3u8',
     '#EXT-X-STREAM-INF:BANDWIDTH=210000,RESOLUTION=384x216', 'second.m3u8',

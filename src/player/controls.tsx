@@ -1,9 +1,30 @@
-import type { StreamControls } from './engine'
-import { useEffect, useState } from 'preact/hooks'
-import { Maximize, Minimize, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, Volume1, Volume2, VolumeX } from 'lucide-preact'
+import type { StreamControls, TrackSetting } from './engine'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { Maximize, Minimize, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
 import { clock, replayTargets, seekWindow } from '../replay'
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(n, hi))
+const rates = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
+
+// hls.js listens to native text track changes. A single list covers its WebVTT tracks and
+// in-band captions, which the browser can otherwise switch on at the same time.
+const captionOptions = (video: HTMLVideoElement): TrackSetting | undefined => {
+  const tracks = Array.from(video.textTracks).filter(t => t.kind === 'subtitles' || t.kind === 'captions')
+  if (!tracks.length) return
+  const selected = tracks.findIndex(t => t.mode === 'showing')
+  for (const [i, track] of tracks.entries()) {
+    if (track.mode === 'showing' && i !== selected) track.mode = 'disabled'
+  }
+  return {
+    label: 'Captions',
+    names: tracks.map(t => (t.label || t.language || 'Subtitles') + (t.kind === 'captions' ? ' (CC)' : '')),
+    defaultName: 'Off',
+    selected,
+    choose: index => {
+      for (const [i, track] of tracks.entries()) track.mode = i === index ? 'showing' : 'disabled'
+    },
+  }
+}
 
 const snapshot = (video: HTMLVideoElement, stream: StreamControls) => {
   const playlist = stream.window()
@@ -37,7 +58,24 @@ type Props = {
 export const Controls = ({ video, stream, theater, toggleTheater }: Props) => {
   const [state, setState] = useState(() => snapshot(video, stream))
   const [full, setFull] = useState(false)
-  const [quality, setQuality] = useState(-1)
+  const [options, setOptions] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  const [tracks, setTracks] = useState<TrackSetting[]>([])
+  const drag = useRef<{ id: number, start: number, end: number } | undefined>(undefined)
+  const [preview, setPreview] = useState<number>()
+  const finishDrag = (id: number, value?: number) => {
+    if (drag.current?.id !== id) return
+    drag.current = undefined
+    setPreview(undefined)
+    if (value !== undefined) seek(value)
+  }
+  const refreshTracks = () => {
+    const available = stream.settings?.() ?? []
+    const captions = captionOptions(video)
+    if (captions) available.push(captions)
+    setTracks(available)
+  }
   const [hidden, setHidden] = useState(false)
   const toggle = () => {
     if (video.paused) void video.play().catch(() => setState(snapshot(video, stream)))
@@ -77,7 +115,12 @@ export const Controls = ({ video, stream, theater, toggleTheater }: Props) => {
       }, 2600)
     }
     const refresh = () => setState(snapshot(video, stream))
-    const unsubscribe = stream.onWindowChange?.(refresh)
+    const unsubscribe = stream.onChange?.(() => {
+      refresh()
+      refreshTracks()
+    })
+    const trackEvents = ['addtrack', 'removetrack', 'change']
+    for (const event of trackEvents) video.textTracks.addEventListener(event, refreshTracks)
     const changed = () => setFull(document.fullscreenElement === surface)
     const wheel = (e: WheelEvent) => {
       if (e.ctrlKey || !e.deltaY || e.target !== video) return
@@ -100,7 +143,7 @@ export const Controls = ({ video, stream, theater, toggleTheater }: Props) => {
       e.preventDefault()
       show()
     }
-    const events = ['play', 'pause', 'playing', 'waiting', 'volumechange', 'durationchange', 'timeupdate', 'progress', 'seeked', 'loadedmetadata', 'ended']
+    const events = ['play', 'pause', 'playing', 'waiting', 'volumechange', 'ratechange', 'durationchange', 'timeupdate', 'progress', 'seeked', 'loadedmetadata', 'ended']
     for (const name of events) video.addEventListener(name, refresh)
     surface.addEventListener('pointermove', show)
     surface.addEventListener('focusin', show)
@@ -108,10 +151,12 @@ export const Controls = ({ video, stream, theater, toggleTheater }: Props) => {
     surface.addEventListener('wheel', wheel, { passive: false })
     document.addEventListener('fullscreenchange', changed)
     refresh()
+    refreshTracks()
     show()
     return () => {
       clearTimeout(timer)
       unsubscribe?.()
+      for (const event of trackEvents) video.textTracks.removeEventListener(event, refreshTracks)
       for (const name of events) video.removeEventListener(name, refresh)
       surface.removeEventListener('pointermove', show)
       surface.removeEventListener('focusin', show)
@@ -121,19 +166,71 @@ export const Controls = ({ video, stream, theater, toggleTheater }: Props) => {
     }
   }, [video, stream])
 
+  useEffect(() => {
+    if (!options) return
+    const outside = (event: Event) => {
+      const node = event.target as Node
+      if (!menu.current?.contains(node) && !button.current?.contains(node)) setOptions(false)
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setOptions(false)
+      button.current?.focus()
+    }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('focusin', outside)
+    document.addEventListener('keydown', escape)
+    menu.current?.querySelector('select')?.focus({ preventScroll: true })
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('focusin', outside)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [options])
+
   const silent = state.muted || state.volume === 0
   const icon = state.paused ? <Play fill="currentColor" /> : <Pause fill="currentColor" />
   const label = state.paused ? 'Play' : 'Pause'
-  const time = stream.live ? state.behind ? '-' + clock(state.end - state.pos) : 'Live'
-    : clock(state.pos - state.start) + ' / ' + clock(state.end - state.start)
+  const { start, end } = drag.current ?? state
+  const pos = clamp(preview ?? state.pos, start, end)
+  const played = preview === undefined || end <= start ? state.played : 100 * (pos - start) / (end - start)
+  const time = stream.live ? end - pos >= 1 ? '-' + clock(end - pos) : 'Live'
+    : clock(pos - start) + ' / ' + clock(end - start)
+  const settings = tracks.length > 0 || !stream.live
   return <>
     {state.waiting && <span class="buffering" role="status" aria-label="Buffering" />}
     {state.paused && <button class="center-play" onClick={toggle} aria-label="Resume playback"><Play fill="currentColor" /></button>}
-    <div class="controls" data-quiet={hidden && !state.paused || undefined}>
-      <input type="range" aria-label="Playback position" aria-valuetext={time} min={state.start} max={state.end} step="0.1"
-        disabled={state.end <= state.start} value={clamp(state.pos, state.start, state.end)}
-        style={{ '--played': state.played + '%', '--loaded': state.loaded + '%' }}
-        onInput={event => seek(event.currentTarget.valueAsNumber)} />
+    {options && settings && <div class="player-settings" ref={menu} role="group" aria-label="Playback options">
+      {tracks.map(track => <label key={track.label}>{track.label}
+        <select aria-label={track.label} value={track.selected} onChange={event => {
+          track.choose(Number(event.currentTarget.value))
+          refreshTracks()
+        }}>
+          {track.defaultName && <option value="-1">{track.defaultName}</option>}
+          {track.names.map((name, index) => <option key={index} value={index}>{name}</option>)}
+        </select>
+      </label>)}
+      {!stream.live && <label>Playback speed
+        <select aria-label="Playback speed" value={video.playbackRate}
+          onChange={event => { video.playbackRate = Number(event.currentTarget.value) }}>
+          {rates.map(n => <option key={n} value={n}>{n === 1 ? 'Normal' : n + '×'}</option>)}
+        </select>
+      </label>}
+    </div>}
+    <div class="controls" data-quiet={hidden && !options && !state.paused && preview === undefined || undefined}>
+      <input type="range" aria-label="Playback position" aria-valuetext={time} min={start} max={end} step="0.1"
+        disabled={end <= start} value={pos}
+        style={{ '--played': played + '%', '--loaded': state.loaded + '%' }}
+        onPointerDown={event => {
+          if (!event.isPrimary || event.button !== 0) return
+          // Hold the scale still while the live playlist moves. Recheck its bounds on release.
+          drag.current = { id: event.pointerId, start, end }
+          event.currentTarget.setPointerCapture(event.pointerId)
+        }}
+        onInput={event => (drag.current ? setPreview : seek)(event.currentTarget.valueAsNumber)}
+        onPointerUp={event => finishDrag(event.pointerId, event.currentTarget.valueAsNumber)}
+        onPointerCancel={event => finishDrag(event.pointerId)}
+        onLostPointerCapture={event => finishDrag(event.pointerId)} />
       <div class="control-row">
         <button aria-label={label} title={label} onClick={toggle}>{icon}</button>
         <button aria-label="Rewind up to 10 seconds" title="Rewind up to 10 seconds" disabled={state.back === undefined} onClick={rewind}>
@@ -150,14 +247,8 @@ export const Controls = ({ video, stream, theater, toggleTheater }: Props) => {
           {state.behind ? time + ' · Go live' : 'LIVE'}
         </button> : <span class="playtime">{time}</span>}
         <span class="spacer" />
-        {stream.levels.length > 1 && <select aria-label="Quality" value={quality} onChange={event => {
-          const index = Number(event.currentTarget.value)
-          setQuality(index)
-          stream.quality(index)
-        }}>
-          <option value="-1">Auto</option>
-          {stream.levels.map((name, index) => <option key={index} value={index}>{name}</option>)}
-        </select>}
+        {settings && <button ref={button} aria-label="Player settings" title="Player settings"
+          aria-expanded={options} onClick={() => setOptions(!options)}><Settings /></button>}
         {document.pictureInPictureEnabled && <button class="pip" title="Picture in picture" aria-label="Picture in picture"
           onClick={() => {
             if (document.pictureInPictureElement === video) void document.exitPictureInPicture().catch(() => {})

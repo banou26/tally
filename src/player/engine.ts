@@ -2,13 +2,21 @@ import type { MediaFetch } from './request'
 import type { Source } from './source'
 import { sourceRequest } from './source'
 
+/** Choices currently provided by the active playlist. A default option, when present, has value -1. */
+export type TrackSetting = {
+  label: 'Quality' | 'Audio track' | 'Captions'
+  names: string[]
+  defaultName?: string
+  selected: number
+  choose: (index: number) => void
+}
+
 /** Controls that require the media engine rather than the video element. */
 export type StreamControls = {
   readonly live: boolean
   window: () => { start: number, end: number } | undefined
-  onWindowChange?: (refresh: () => void) => () => void
-  levels: string[]
-  quality: (index: number) => void
+  onChange?: (refresh: () => void) => () => void
+  settings?: () => TrackSetting[]
 }
 
 /** Only a temporary blob or MediaSource reaches the video element. The caller owns cancellation. */
@@ -27,7 +35,7 @@ export const startPlayback = async (
   const { attachMp4 } = await import('./mp4')
   signal.throwIfAborted()
   video.addEventListener('loadedmetadata', () => {
-    ready({ live: false, levels: [], window: () => undefined, quality: () => {} })
+    ready({ live: false, window: () => undefined })
   }, { once: true, signal })
   await attachMp4(video, source.url, request, position, signal, fail)
 }

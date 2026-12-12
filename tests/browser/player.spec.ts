@@ -45,6 +45,7 @@ for (const dir of ['build', 'dist']) {
     await expect.poll(async () => (await sample(page)).seconds).toBeCloseTo(14, 0)
     await page.getByRole('button', { name: 'Rewind up to 10 seconds' }).click()
     await expect.poll(async () => (await sample(page)).seconds).toBeCloseTo(4, 0)
+    await page.getByRole('button', { name: 'Player settings' }).click()
     await page.getByLabel('Quality').selectOption('1')
     await expect(page.getByLabel('Quality')).toHaveValue('1')
     await page.getByRole('button', { name: 'Theater mode' }).click()

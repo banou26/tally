@@ -31,6 +31,7 @@ for (const dir of ['build', 'dist']) {
     await open('https://media.test/master.m3u8')
     await expect(page.getByRole('heading', { name: 'HLS stream' })).toBeVisible()
     await expect.poll(frames).toBeGreaterThan(4)
+    await page.getByRole('button', { name: 'Player settings' }).click()
     await expect(page.getByLabel('Quality')).toBeVisible()
     expect(await first?.evaluate(v => (v as HTMLVideoElement).paused && !v.getAttribute('src'))).toBe(true)
     await page.getByRole('link', { name: 'Browse', exact: true }).click()

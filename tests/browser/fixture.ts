@@ -14,7 +14,7 @@ export const serve = async (page: Page, dir = 'build', realClient = false) => {
       if (!realClient && url.pathname.startsWith('/assets/platform-')) return route.fulfill({
         path: resolve('tests/browser/twitch-frames.mjs'), contentType: 'text/javascript',
       })
-      if (['/fixture/tiles.mp4', '/fixture/tiles.m3u8', '/fixture/seek.mp4'].includes(url.pathname)) {
+      if (['/fixture/tiles.mp4', '/fixture/tiles.m3u8', '/fixture/seek.mp4', '/fixture/silence.m4a', '/fixture/silence.m3u8'].includes(url.pathname)) {
         const body = url.pathname === '/fixture/seek.mp4'
           ? gunzipSync(readFileSync(resolve('tests/fixtures/media/seek.mp4.gz')))
           : readFileSync(resolve('tests/fixtures/media', url.pathname.split('/').pop()!))

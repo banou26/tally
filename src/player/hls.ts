@@ -1,8 +1,29 @@
 import Hls from 'hls.js'
 import workerPath from 'hls.js/dist/hls.worker.js?url'
-import type { StreamControls } from './engine'
+import type { StreamControls, TrackSetting } from './engine'
 import type { mediaRequest } from './request'
 import { streamLoader } from './loader'
+
+// Audio and subtitle groups can change when switching rendition.
+const settings = (hls: Hls) => {
+  const tracks: TrackSetting[] = []
+  if (hls.levels.length > 1) {
+    const names = hls.levels.map(level => {
+      if (!level.height) return Math.round(level.bitrate / 1000) + ' kbps'
+      return level.height + 'p' + (level.frameRate >= 48 ? Math.round(level.frameRate) : '')
+    })
+    const current = names[hls.currentLevel]
+    tracks.push({
+      label: 'Quality', names, defaultName: current ? 'Auto (' + current + ')' : 'Auto',
+      selected: hls.manualLevel, choose: index => { hls.nextLevel = index },
+    })
+  }
+  if (hls.audioTracks.length > 1) tracks.push({
+    label: 'Audio track', names: hls.audioTracks.map(t => t.name || t.lang || 'Audio'),
+    selected: hls.audioTrack, choose: index => { hls.audioTrack = index },
+  })
+  return tracks
+}
 
 /** Start HLS through FKN, including secondary playlists, initialization data and fragments. */
 export const startHls = (
@@ -44,16 +65,21 @@ export const startHls = (
         const end = hls.liveSyncPosition ?? level.edge - level.targetduration
         return { start, end: Math.min(end, level.edge) }
       },
-      onWindowChange: refresh => {
+      onChange: refresh => {
         const update = () => {
           gap = lastGap()
           refresh()
         }
+        const events = [Hls.Events.LEVEL_SWITCHED, Hls.Events.AUDIO_TRACK_SWITCHED, Hls.Events.SUBTITLE_TRACK_SWITCH,
+          Hls.Events.SUBTITLE_TRACKS_UPDATED, Hls.Events.AUDIO_TRACKS_UPDATED]
         hls.on(Hls.Events.LEVEL_UPDATED, update)
-        return () => hls.off(Hls.Events.LEVEL_UPDATED, update)
+        for (const event of events) hls.on(event, refresh)
+        return () => {
+          hls.off(Hls.Events.LEVEL_UPDATED, update)
+          for (const event of events) hls.off(event, refresh)
+        }
       },
-      levels: hls.levels.map(level => level.height ? level.height + 'p' : Math.round(level.bitrate / 1000) + ' kbps'),
-      quality: index => { hls.nextLevel = index },
+      settings: () => settings(hls),
     })
   })
   hls.attachMedia(video)
