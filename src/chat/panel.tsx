@@ -1,13 +1,18 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Session } from '../auth'
+import type { EmoteMap } from './emotes'
+import type { Row } from './history'
+import type { Preferences } from './preferences'
+
+import { ArrowDown, ArrowDownUp, ArrowUp, LockKeyhole, Pin, Settings, Smile, X } from 'lucide-preact'
+import { memo } from 'preact/compat'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+
 import { embed, parents } from '../routes'
 import { joinChat } from './irc'
 import { updateRows } from './history'
-import type { Row } from './history'
 import { complete, loadEmotes, tokenize } from './emotes'
-import type { EmoteMap } from './emotes'
 import { classify, nameColor } from './preferences'
-import type { Preferences } from './preferences'
+import './chat.css'
 
 type Options = { prefs: Preferences, change: (next: Preferences) => void }
 const labels = {
@@ -26,11 +31,110 @@ const chime = (context: AudioContext) => {
   note.stop(context.currentTime + 0.2)
 }
 
+const Message = memo(({ row, prefs, emotes }: { row: Row, prefs: Preferences, emotes: EmoteMap }) =>
+  <div class={row.removed ? 'removed' : classify(row, prefs)}>
+    <bdi style={{ color: nameColor(row.color, prefs.readable) }}>{row.displayName}</bdi>{': '}
+    {row.removed && <em>Removed </em>}
+    {(!row.removed || prefs.restore) && <span dir="auto">{tokenize(row.text, row.emotes, emotes).map(token =>
+      typeof token === 'string' ? token :
+        <img class="emote" src={token.url} alt={token.code} title={token.code + ' · ' + token.provider} referrerPolicy="no-referrer" />,
+    )}</span>}
+  </div>,
+)
+
+const EmotePicker = ({ emotes, select, close }: { emotes: EmoteMap, select: (code: string) => void, close: () => void }) => {
+  const field = useRef<HTMLInputElement>(null)
+  useLayoutEffect(() => field.current?.focus(), [])
+  const [query, setQuery] = useState('')
+  const [limit, setLimit] = useState(48)
+  const search = query.trim().toLowerCase()
+  const matches = [...emotes.values()].filter(emote => emote.code.toLowerCase().includes(search))
+  return <div class="emote-picker" role="group" aria-label="Emotes">
+    <div>
+      <input ref={field} type="search" aria-label="Search emotes" placeholder="Search emotes" value={query}
+        onInput={event => { setQuery(event.currentTarget.value); setLimit(48) }} />
+      <button type="button" class="chat-icon" aria-label="Close emotes" onClick={close}><X size={18} /></button>
+    </div>
+    <div class="emote-grid" key={search}>
+      {matches.slice(0, limit).map(({ code, provider, url }) =>
+        <button type="button" class="chat-icon" key={code} title={code + ' · ' + provider} onClick={() => select(code)}>
+          <img alt={code} src={url} loading="lazy" referrerPolicy="no-referrer" />
+        </button>)}
+      {matches.length > limit && <button type="button" onClick={() => setLimit(limit + 48)}>More emotes</button>}
+      {!matches.length && <span>No matching emotes</span>}
+    </div>
+  </div>
+}
+
+const Composer = ({ emotes, rows, send }: { emotes: EmoteMap, rows: Row[], send?: (text: string) => boolean }) => {
+  const [draft, setDraft] = useState('')
+  const [choosing, setChoosing] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  const box = useRef<HTMLDivElement>(null)
+  const remaining = 500 - [...draft].length
+
+  useEffect(() => {
+    if (!choosing) return
+    const dismiss = (event: PointerEvent) => {
+      if (!box.current?.contains(event.target as Node)) setChoosing(false)
+    }
+    document.addEventListener('pointerdown', dismiss)
+    return () => document.removeEventListener('pointerdown', dismiss)
+  }, [choosing])
+
+  const close = () => {
+    setChoosing(false)
+    input.current?.focus()
+  }
+
+  const select = (code: string) => {
+    const field = input.current!
+    const start = field.selectionStart ?? draft.length
+    const before = /\S$/.test(draft.slice(0, start)) ? ' ' : ''
+    const end = field.selectionEnd ?? start
+    const after = /^\s/.test(draft.slice(end)) ? '' : ' '
+    field.setRangeText(before + code + after, start, end, 'end')
+    setDraft(field.value)
+    close()
+  }
+
+  return <div class="chat-entry" ref={box} onKeyDown={event => {
+    if (choosing && event.key === 'Escape') close()
+  }}>
+    {choosing && <EmotePicker emotes={emotes} select={select} close={close} />}
+    <form class="compose" onSubmit={event => {
+      event.preventDefault()
+      if (send?.(draft)) { setDraft(''); close() }
+    }}>
+      <div class="draft">
+        <input ref={input} aria-label="Message" placeholder="Send a message" autoComplete="off" value={draft}
+          onInput={event => setDraft(event.currentTarget.value)}
+          onKeyDown={event => {
+            if (event.key !== 'Tab' || event.shiftKey) return
+            const field = event.currentTarget
+            const end = field.selectionStart ?? draft.length
+            const prefix = /\S+$/.exec(draft.slice(0, end))?.[0]
+            if (!prefix) return
+            const match = complete(prefix, emotes, rows.map(row => row.displayName))[0]
+            if (!match) return
+            event.preventDefault()
+            field.setRangeText(match + ' ', end - prefix.length, end, 'end')
+            setDraft(field.value)
+          }} />
+        {emotes.size > 0 && <button type="button" class="chat-icon" aria-label="Choose emote" title="Choose emote"
+          aria-expanded={choosing} onClick={() => setChoosing(!choosing)}><Smile size={20} /></button>}
+      </div>
+      {remaining < 50 && <small aria-live="polite">{remaining}</small>}
+      <button class="primary" disabled={!send || !draft.trim() || remaining < 0}>Send</button>
+    </form>
+  </div>
+}
+
 /** One chat connection per active channel and identity. The viewer owns preferences across switches. */
 export const Chat = ({ login, session, prefs, change }: Options & { login: string, session?: Session }) => {
   const settings = useRef<HTMLDialogElement>(null)
   const feed = useRef<HTMLDivElement>(null)
-  const follow = useRef(true)
+  const [follow, setFollow] = useState(true)
   const audio = useRef<AudioContext | undefined>(undefined)
   const connection = useRef<ReturnType<typeof joinChat> | undefined>(undefined)
   const latest = useRef(prefs)
@@ -38,7 +142,6 @@ export const Chat = ({ login, session, prefs, change }: Options & { login: strin
   const [rows, setRows] = useState<Row[]>([])
   const [status, setStatus] = useState('connecting')
   const [room, setRoom] = useState('')
-  const [draft, setDraft] = useState('')
   const [notice, setNotice] = useState('')
   const [emotes, setEmotes] = useState<EmoteMap>(new Map())
   const auth = prefs.anonymous ? undefined : session
@@ -56,7 +159,7 @@ export const Chat = ({ login, session, prefs, change }: Options & { login: strin
   useEffect(() => {
     setRows([])
     setNotice('')
-    setDraft('')
+    setFollow(true)
     const chat = joinChat(login, event => {
       if (event.type === 'status') return setStatus(event.status)
       if (event.type === 'room') return setRoom(event.id)
@@ -84,22 +187,25 @@ export const Chat = ({ login, session, prefs, change }: Options & { login: strin
     return () => controller.abort()
   }, [room])
 
+  useLayoutEffect(() => setFollow(true), [prefs.reverse])
   useLayoutEffect(() => {
-    if (feed.current && follow.current) feed.current.scrollTop = prefs.reverse ? 0 : feed.current.scrollHeight
-  }, [rows, prefs.reverse, emotes])
+    if (feed.current && follow) feed.current.scrollTop = prefs.reverse ? 0 : feed.current.scrollHeight
+  }, [rows, prefs, emotes, follow, status, notice])
 
   const visible = rows.filter(row => classify(row, prefs) !== 'hidden')
   const pinned = prefs.pinned && visible.findLast(row => !row.removed && classify(row, prefs) === 'highlight')
-  const renderRow = (row: Row) => <div key={row.id} class={row.removed ? 'removed' : classify(row, prefs)}>
-    <b style={{ color: nameColor(row.color, prefs.readable) }}>{row.displayName}</b>{' '}
-    {row.removed && <em>Removed </em>}
-    {(!row.removed || prefs.restore) && tokenize(row.text, row.emotes, emotes).map(token => typeof token === 'string'
-      ? token : <img class="emote" src={token.url} alt={token.code} title={token.code + ' · ' + token.provider} referrerPolicy="no-referrer" />)}
-  </div>
+  const renderRow = (row: Row) => <Message key={row.id} row={row} prefs={prefs} emotes={emotes} />
+  const order = prefs.reverse ? 'Show newest at bottom' : 'Show newest at top'
 
-  return <aside class="chat">
-    <div class="chat-head"><strong>Stream chat</strong>
-      <button onClick={() => settings.current?.showModal()}>Chat settings</button>
+  return <aside class="chat" aria-label="Stream chat">
+    <div class="chat-head">
+      <button class="chat-icon" title={order} aria-label={order} onClick={() => change({ ...prefs, reverse: !prefs.reverse })}>
+        <ArrowDownUp size={18} />
+      </button>
+      <strong>Stream chat</strong>
+      <button class="chat-icon" title="Chat settings" aria-label="Chat settings" onClick={() => settings.current?.showModal()}>
+        <Settings size={18} />
+      </button>
     </div>
     <dialog ref={settings} aria-label="Chat settings">
       <form method="dialog">
@@ -118,38 +224,28 @@ export const Chat = ({ login, session, prefs, change }: Options & { login: strin
     {status === 'unavailable' && !prefs.anonymous
       ? <iframe title="Twitch chat" src={embed({ kind: 'live', id: login }, parents(), true)} />
       : <>
-        {pinned && <div class="pin">{renderRow(pinned)}</div>}
-        <div class={'messages' + (prefs.stripes ? ' stripes' : '')} ref={feed} role="log"
-          onScroll={event => {
-            const el = event.currentTarget
-            follow.current = prefs.reverse ? el.scrollTop < 30 : el.scrollHeight - el.scrollTop - el.clientHeight < 30
-          }}>
-          {(prefs.reverse ? visible.reverse() : visible).map(renderRow)}
+        {pinned && <div class="pin"><Pin size={16} aria-label="Pinned" />{renderRow(pinned)}</div>}
+        <div class="chat-feed">
+          <div class={'messages' + (prefs.stripes ? ' stripes' : '')} ref={feed} role="log" tabIndex={0}
+            aria-label="Messages" onScroll={event => {
+              const el = event.currentTarget
+              setFollow(prefs.reverse ? el.scrollTop < 30 : el.scrollHeight - el.scrollTop - el.clientHeight < 30)
+            }}>
+            {(prefs.reverse ? visible.reverse() : visible).map(renderRow)}
+          </div>
+          {!follow && <button class={'jump-chat' + (prefs.reverse ? ' top' : '')} onClick={() => setFollow(true)}>
+            {prefs.reverse ? <ArrowUp size={16} /> : <ArrowDown size={16} />} Jump to latest
+          </button>}
         </div>
         {notice && <p role="status">{notice}</p>}
-        {status !== 'joined' ? <p role="status">{status === 'unavailable' ? 'Guest chat unavailable.' : 'Connecting…'}</p>
-          : !auth ? <p>{prefs.anonymous ? 'Anonymous chat' : 'Sign in to chat'}</p>
-            : <form class="compose" onSubmit={event => {
-              event.preventDefault()
-              if (connection.current?.send(draft)) { setDraft(''); setNotice('') }
-              else setNotice('Not sent. Try again.')
-            }}>
-              <input aria-label="Message" placeholder="Send a message" value={draft}
-                onInput={event => setDraft(event.currentTarget.value)}
-                onKeyDown={event => {
-                  if (event.key !== 'Tab' || event.shiftKey) return
-                  const input = event.currentTarget
-                  const end = input.selectionStart ?? draft.length
-                  const prefix = /\S+$/.exec(draft.slice(0, end))?.[0]
-                  if (!prefix) return
-                  const match = complete(prefix, emotes, visible.map(row => row.displayName))[0]
-                  if (!match) return
-                  event.preventDefault()
-                  input.setRangeText(match + ' ', end - prefix.length, end, 'end')
-                  setDraft(input.value)
-                }} />
-              <button class="primary" disabled={!draft.trim()}>Send</button>
-            </form>}
+        {status !== 'joined' && <p role="status">{status === 'unavailable' ? 'Guest chat unavailable.' : 'Connecting…'}</p>}
+        {auth ? <Composer key={auth.userId} emotes={emotes} rows={visible} send={status === 'joined' ? text => {
+            const sent = connection.current?.send(text) ?? false
+            setNotice(sent ? '' : 'Not sent. Try again.')
+            return sent
+          } : undefined} /> : status === 'joined' && <p class="guest">
+          <LockKeyhole size={15} />{prefs.anonymous ? 'Anonymous chat' : 'Sign in to chat'}
+        </p>}
       </>}
   </aside>
 }
