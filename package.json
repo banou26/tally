@@ -1,0 +1,37 @@
+{
+  "name": "tally-local",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Watch Twitch and chat on FKN.",
+  "keywords": ["fkn", "fkn-type:app", "twitch"],
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev --port 4567 --strictPort",
+    "type-check": "tsc --noEmit",
+    "lint": "vp lint src tests scripts",
+    "test": "vp test run tests/unit",
+    "build": "vp build",
+    "build:npm": "vp build --mode package && node scripts/package.mjs",
+    "test:browser": "playwright test",
+    "gate": "npm run type-check && npm run lint && npm test && npm run build && npm run build:npm && npm pack ./dist --dry-run && npm run test:browser"
+  },
+  "dependencies": {
+    "@banou/social": "0.1.3",
+    "@banou/watch-together": "0.0.2",
+    "@fkn/lib": "0.9.99",
+    "preact": "11.0.0-beta.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.61.1",
+    "@preact/preset-vite": "2.10.5",
+    "@types/node": "24.13.3",
+    "typescript": "7.0.2",
+    "vite": "npm:@voidzero-dev/vite-plus-core@0.3.3",
+    "vite-plus": "0.3.3",
+    "vitest": "4.1.11"
+  },
+  "overrides": {
+    "vite": "npm:@voidzero-dev/vite-plus-core@0.3.3",
+    "vitest": "4.1.11"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "Playback and guest chat": ["player.twitch.tv", "clips.twitch.tv", "www.twitch.tv"],
+  "Live chat": ["irc-ws.chat.twitch.tv"],
+  "Sign-in and browsing": ["id.twitch.tv", "api.twitch.tv"],
+  "Thumbnails, clips and Twitch emotes": ["static-cdn.jtvnw.net", "vod-secure.twitch.tv", "vod-metro.twitch.tv", "clips-media-assets.twitch.tv", "clips-media-assets2.twitch.tv", "production.assets.clips.twitchcdn.net"],
+  "BetterTTV": ["api.betterttv.net", "cdn.betterttv.net"],
+  "7TV": ["7tv.io", "cdn.7tv.app"],
+  "FrankerFaceZ": ["api.frankerfacez.com", "cdn.frankerfacez.com"]
+}
