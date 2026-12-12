@@ -1,8 +1,11 @@
 import type { ComponentChildren } from 'preact'
+import type { Party } from '@banou/watch-together'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Play, Radio, Video } from 'lucide-preact'
 
 import type { Target } from '../routes'
+import { route } from '../routes'
+import { syncPlayback } from '../party'
 import type { StreamControls } from './engine'
 import type { Source } from './source'
 import { startPlayback } from './engine'
@@ -15,6 +18,7 @@ export type DirectVideo = { kind: 'direct', source: Source, sequence: number }
 
 type Props = {
   target: Target | DirectVideo
+  party: Party
   theater: boolean
   toggleTheater: () => void
   watchLink: ComponentChildren
@@ -23,10 +27,11 @@ type Props = {
 const load = async () => (await import('../platform')).default.fetch
 
 /** One native surface per selected target. The player never passes an external resource URL to the browser. */
-export const Player = ({ target, theater, toggleTheater, watchLink }: Props) => {
+export const Player = ({ target, party, theater, toggleTheater, watchLink }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
   const active = useRef<AbortController | undefined>(undefined)
   const [source, setSource] = useState<Source>()
+  const published = useRef<Source | undefined>(undefined)
   const [poster, setPoster] = useState<string>()
   const [stream, setStream] = useState<StreamControls>()
   const [phase, setPhase] = useState<'resolving' | 'ready' | 'unavailable' | 'loading' | 'active' | 'failed'>('resolving')
@@ -48,6 +53,7 @@ export const Player = ({ target, theater, toggleTheater, watchLink }: Props) => 
     void load().then(async send => {
       const item = await watchSource(target, send, signal)
       if (signal.aborted) return
+      published.current = item.source
       setSource(item.source)
       setPhase(item.source ? 'ready' : 'unavailable')
       if (item.poster) {
@@ -81,6 +87,23 @@ export const Player = ({ target, theater, toggleTheater, watchLink }: Props) => 
     else video.addEventListener('loadedmetadata', jump, { once: true })
     return () => video.removeEventListener('loadedmetadata', jump)
   }, [stream, position])
+
+  const share = source && source === published.current && (target.kind === 'video' || target.kind === 'clip')
+    ? route(target) : undefined
+  useEffect(() => {
+    if (!stream || stream.live || !share) return
+    const video = element.current!
+    let stop: (() => void) | undefined
+    const attach = () => {
+      if (Number.isFinite(video.duration) && video.duration > 0) stop = syncPlayback(party, share, video)
+    }
+    if (video.readyState >= 2) attach()
+    else video.addEventListener('loadeddata', attach, { once: true })
+    return () => {
+      video.removeEventListener('loadeddata', attach)
+      stop?.()
+    }
+  }, [party, stream, share])
 
   const play = async (media: Source) => {
     active.current?.abort()

@@ -3,7 +3,7 @@ import type { RoomEventLike, RoomLike, RoomsApi } from '@banou/watch-together'
 
 import { expect, it, vi } from 'vitest'
 
-import { showActivity, watchParty } from '../../src/party'
+import { showActivity, syncPlayback, watchParty } from '../../src/party'
 
 const roomPair = () => {
   const invite = 'k'.repeat(43) + '.https://example.org/studio'
@@ -36,8 +36,8 @@ const roomPair = () => {
       return connect()
     } }
   }
-  const inject = (id: string, data: unknown, replayed = false) =>
-    publish(id, JSON.stringify({ wt: 1, t: 'f', f: 'tally', d: data }), replayed)
+  const inject = (id: string, data: unknown, replayed = false, feature = 'tally') =>
+    publish(id, JSON.stringify({ wt: 1, t: 'f', f: feature, d: data }), replayed)
   return { rooms, inject }
 }
 
@@ -69,6 +69,42 @@ it('follows only current leader selections, including a viewer joining after the
     inject('host', '#/live/late')
     expect(follow).toHaveBeenCalledTimes(3)
   } finally {
+    await Promise.all([host.party.leave(), guest.party.leave()])
+  }
+})
+
+it('applies only fresh leader clocks for the current recording and restores the local rate on leave', async () => {
+  const { rooms, inject } = roomPair()
+  const host = watchParty(vi.fn(), rooms('host'))
+  const guest = watchParty(vi.fn(), rooms('guest'))
+  const video = Object.assign(new EventTarget(), {
+    duration: 25, paused: true, currentTime: 1, playbackRate: 0.75, play: vi.fn(), pause: vi.fn(),
+  }) as unknown as HTMLVideoElement
+  const hash = '#/video/55'
+  const set = (source: string, fields = {}, replayed = false) =>
+    inject(source, { hash, time: 10, rate: 1.5, paused: true, at: Date.now(), ...fields }, replayed, 'tally-clock')
+  expect(syncPlayback(guest.party, '#/live/studio', video)).toBeUndefined()
+  expect(syncPlayback(guest.party, 'https://media.test/example.mp4', video)).toBeUndefined()
+  const disconnect = syncPlayback(guest.party, hash, video)!
+  try {
+    await host.party.create()
+    await guest.party.join(host.party.invite()!)
+    set('host', {}, true)
+    set('other')
+    for (const change of [{ hash: '#/clip/Other' }, { time: -3 }, { time: 30 }, { rate: 0.1 }, { rate: 12 }, { paused: 1 }]) {
+      set('host', change)
+    }
+    expect(video.currentTime).toBe(1)
+    expect(video.playbackRate).toBe(0.75)
+    set('host')
+    expect(video.currentTime).toBe(10)
+    expect(video.playbackRate).toBe(1.5)
+    await guest.party.leave()
+    set('host', { time: 15 })
+    expect(video.currentTime).toBe(10)
+    expect(video.playbackRate).toBe(0.75)
+  } finally {
+    disconnect()
     await Promise.all([host.party.leave(), guest.party.leave()])
   }
 })

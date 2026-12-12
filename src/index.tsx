@@ -13,6 +13,7 @@ import { Player } from './player/player'
 import type { DirectVideo } from './player/player'
 import { sourceLink } from './player/source'
 import { Together } from './together'
+import { watchParty } from './party'
 import { Rail } from './rail'
 import { Featured } from './featured'
 import { Search, ShieldCheck, TvMinimal, PanelRightClose, PanelRightOpen } from 'lucide-preact'
@@ -35,7 +36,7 @@ const Privacy = () => <main class="privacy">
   <p>This tab remembers whether to reconnect after a reload. Disconnect clears that choice and your lists in Tally. You stay signed in to Twitch.</p>
   <p>Tally requests public watch data and media through FKN. A direct link is used only for that player. Tally keeps it out of the address bar and room messages.</p>
   <p>Copy and open Twitch chat puts your draft on the clipboard. Only Twitch sends the message when you choose Send. Chat history, including any removed text you choose to keep, closes with the channel.</p>
-  <p>Watch Together shares your selected Twitch link with the room through FKN. Social shares a link only when you choose to share. Anyone with a room invite can join.</p>
+  <p>Watch Together shares the leader’s Twitch link with the room through FKN. For published recordings and clips, it also shares playback position, speed and pause state. Entered media links and their timing stay private. Social shares a link only when you choose to share. Anyone with a room invite can join.</p>
   <a href="#/">Back to Tally</a>
 </main>
 
@@ -56,6 +57,7 @@ const WatchLink = ({ target, small = false }: { target: Target, small?: boolean 
 }
 
 const App = () => {
+  const [watch] = useState(() => watchParty(hash => { location.hash = hash }))
   const [direct, setDirect] = useState<DirectVideo>()
   const [recording, setRecording] = useState<Recording>()
   const archive = recording?.target
@@ -114,7 +116,7 @@ const App = () => {
       {form}
       <nav>
         <a href="#/privacy" aria-label="Privacy" title="Privacy"><ShieldCheck size={19} /></a>
-        <Together target={archive ?? target} />
+        <Together target={archive ?? target} watch={watch} />
         {controls}
       </nav>
     </header>
@@ -125,7 +127,8 @@ const App = () => {
           remember={(list, rows) => setLists(old => ({ ...old, [list]: rows }))} /> : <Featured />)}
         {selected && <main class={watchClass}>
           <article>
-            <Player target={selected} key={selected.kind === 'direct' ? selected.sequence : selected.kind + '/' + selected.id} theater={prefs.theater}
+            <Player target={selected} key={selected.kind === 'direct' ? selected.sequence : selected.kind + '/' + selected.id}
+              party={watch.party} theater={prefs.theater}
               toggleTheater={() => setPrefs(old => ({ ...old, theater: !old.theater }))}
               watchLink={selected.kind !== 'direct' && <WatchLink target={selected} small />} />
             <div class="toolbar">

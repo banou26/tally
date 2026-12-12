@@ -6,7 +6,8 @@ import { defaultName } from '@banou/social/names'
 import { inviteFromHash } from '@banou/watch-together/invite'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
-import { showActivity, watchParty } from './party'
+import { showActivity } from './party'
+import type { watchParty } from './party'
 import { route } from './routes'
 
 const Activity = ({ social, target }: { social: Social, target: Target }) => {
@@ -35,9 +36,8 @@ const Activity = ({ social, target }: { social: Social, target: Target }) => {
 }
 
 /** Keeps one party across navigation. Social sharing is requested separately for each selection. */
-export const Together = ({ target }: { target: Target | undefined }) => {
+export const Together = ({ target, watch }: { target: Target | undefined, watch: ReturnType<typeof watchParty> }) => {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [watch] = useState(() => watchParty(hash => { location.hash = hash }))
   const { party } = watch
   const [state, setState] = useState(party.getState)
   const [error, setError] = useState('')

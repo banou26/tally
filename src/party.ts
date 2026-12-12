@@ -1,9 +1,9 @@
 import type { ActivitySession, Social } from '@banou/social'
-import type { RoomLike, RoomsLoader } from '@banou/watch-together'
+import type { Party, PlaybackLink, RoomLike, RoomsLoader } from '@banou/watch-together'
 import type { Room } from '@fkn/lib/rooms'
 import type { Target } from './routes'
 
-import { createParty, defineFeature } from '@banou/watch-together'
+import { createParty, defineFeature, isPlaybackState, linkMedia, toLocalTime } from '@banou/watch-together'
 
 import { fromRoute, route, twitchLink } from './routes'
 
@@ -23,9 +23,56 @@ const loadRooms: RoomsLoader = async () => {
   }
 }
 
-/** Follow the leader's public selection. Media sources and playback clocks stay local to each viewer. */
+/** Synchronize only a published recording or clip that each viewer has already opened. */
+export const syncPlayback = (party: Party, hash: string, video: HTMLVideoElement) => {
+  const target = fromRoute(hash)
+  if (!target || target.kind === 'live') return
+  const clock = party.use(defineFeature('tally-clock', ({ onActive, onEnd, onLeaderChange, onMessage, send }) => {
+    let link: PlaybackLink | undefined
+    let localRate: number | undefined
+    const stop = () => {
+      link?.dispose()
+      link = undefined
+      if (localRate !== undefined) video.playbackRate = localRate
+      localRate = undefined
+    }
+    const report = () => {
+      if (!link || !party.isLeader() || video.seeking) return
+      send({ hash, paused: video.paused, time: video.currentTime, rate: video.playbackRate, at: Date.now() })
+    }
+    const connect = () => {
+      stop()
+      link = linkMedia(video)
+      link.onReport(report)
+      // A viewer may start playback well after the leader paused.
+      if (!party.isLeader()) send(null)
+    }
+    onActive(connect)
+    onEnd(stop)
+    onLeaderChange(change => { if (change.reason !== 'init') connect() })
+    const fresh = { ignoreSelf: true, ignoreReplayed: true }
+    onMessage(value => { if (value === null) report() }, fresh)
+    onMessage(value => {
+      if (!link || !isPlaybackState(value) || !('hash' in value) || value.hash !== hash ||
+        value.rate < 0.5 || value.rate > 2 || value.time > video.duration) return
+      const measured = party.leaderClock()
+      const now = Date.now()
+      const at = measured ? toLocalTime(value.at, measured.offset) : now
+      if (Math.abs(now - at) > 5000) return
+      localRate ??= video.playbackRate
+      link.follow({ ...value, at })
+    }, { ...fresh, leaderOnly: true })
+    return stop
+  }))
+  return () => {
+    clock.api()
+    clock.dispose()
+  }
+}
+
+/** A party follows the leader's public selection. Every viewer resolves and starts media locally. */
 export const watchParty = (follow: (hash: string) => void, rooms: RoomsLoader = loadRooms) => {
-  const party = createParty({ rooms, storage: null, onOwnerLeave: 'end', clock: { samples: 0 } })
+  const party = createParty({ rooms, storage: null, onOwnerLeave: 'end', clock: { samples: 3 } })
   const { api: select } = party.use(defineFeature('tally', ({ onLeaderChange, onMessage, send }) => {
     let current: string | undefined
     const announce = () => {

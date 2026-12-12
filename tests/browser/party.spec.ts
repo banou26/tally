@@ -1,0 +1,130 @@
+import type { Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
+import { serve } from './fixture'
+
+// Only the FKN room transport is simulated. Each page has its own app, Watch Together and decoder.
+const rooms = async (leader: Page, guest: Page) => {
+  const traffic: { from: string, text: string }[] = []
+  let seq = 0
+  const setup = async (page: Page, id: string) => {
+    await serve(page, 'dist')
+    await page.exposeFunction('broadcast', async (text: string) => {
+      traffic.push({ from: id, text })
+      const message = { seq: ++seq, from: id, at: Date.now(), text }
+      await Promise.all([leader, guest].map(p => p.evaluate(value =>
+        Reflect.get(window, 'receive')?.({ type: 'message', message: value }), message)))
+    })
+    await page.route(/\/assets\/rooms-[\w-]{8}\.js$/, route => route.fulfill({
+      contentType: 'text/javascript',
+      body: `
+        const member = id => ({ id, maxMessageBytes: 4096, permissions: {} })
+        const room = {
+          id: 'test', self: member('${id}'), owner: 'host',
+          invite: 'k'.repeat(43) + '.https://tally.test/studio',
+          on: async listener => { window.receive = listener; return () => delete window.receive },
+          send: window.broadcast, leave: async () => {}, closed: new Promise(() => {}),
+          members: async () => [member('host'), member('guest')],
+        }
+        export const create = async () => room
+        export const join = async code => { if (code === room.invite) return room; throw Error() }
+      `,
+    }))
+  }
+  await setup(leader, 'host')
+  await setup(guest, 'guest')
+  return traffic
+}
+
+const start = async (page: Page) => {
+  await page.getByRole('button', { name: 'Play', exact: true }).click()
+  await expect.poll(() => page.locator('video').evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(2)
+}
+
+const open = (page: Page) => page.getByRole('button', { name: 'Watch together' }).click()
+const close = (page: Page) => page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
+const state = (page: Page) => page.locator('video').evaluate((v: HTMLVideoElement) => ({
+  time: v.currentTime, paused: v.paused, speed: v.playbackRate,
+}))
+
+test('two independent viewers follow a recording, a clip and a pause, then leave without carrying the clock', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  guest.setDefaultTimeout(4000)
+  try {
+    const traffic = await rooms(page, guest)
+    await guest.goto('https://tally.test/')
+    await page.goto('/#/video/123')
+    await start(page)
+    await page.getByRole('button', { name: 'Pause', exact: true }).click()
+    await page.getByLabel('Playback position').fill('11')
+    await page.getByRole('button', { name: 'Player settings' }).click()
+    await page.getByLabel('Playback speed').selectOption('1.5')
+    await page.keyboard.press('Escape')
+    await open(page)
+    await page.getByText('Start a party').click()
+    const code = await page.getByLabel('Invite code').inputValue()
+    await close(page)
+    await open(guest)
+    await guest.getByLabel('Invite code').fill(code)
+    await guest.getByText('Join party').click()
+    await expect(guest).toHaveURL(/#\/video\/123$/)
+    await close(guest)
+    await start(guest)
+    await expect.poll(() => state(guest), { timeout: 2400 }).toMatchObject({ paused: true, speed: 1.5, time: 11 })
+    await page.getByLabel('Playback position').fill('7')
+    await expect.poll(async () => (await state(guest)).time).toBeCloseTo(7, 0)
+    await page.getByRole('button', { name: 'Play', exact: true }).click()
+    await expect.poll(async () => (await state(guest)).time).toBeGreaterThan(7.5)
+    expect(Math.abs((await state(guest)).time - (await state(page)).time)).toBeLessThan(0.7)
+    await page.getByLabel('Channel or Twitch link').fill('clips.twitch.tv/Demo')
+    await page.getByLabel('Channel or Twitch link').press('Enter')
+    await expect(guest).toHaveURL(/#\/clip\/Demo$/)
+    await start(guest)
+    await start(page)
+    await page.getByRole('button', { name: 'Pause', exact: true }).click()
+    await page.getByLabel('Playback position').fill('14')
+    await expect.poll(() => state(guest)).toMatchObject({ paused: true, time: 14 })
+    await open(guest)
+    await guest.getByText('Leave party').click()
+    await expect(guest.getByText('Start a party')).toBeVisible()
+    await close(guest)
+    await page.getByLabel('Playback position').fill('3')
+    await expect.poll(async () => (await state(page)).time).toBeCloseTo(3, 0)
+    expect(await state(guest)).toMatchObject({ paused: true, time: 14 })
+    expect(JSON.stringify(traffic)).not.toMatch(/\.mp4|\.m3u8|media\.test|vod-secure/)
+  } finally { await guest.close() }
+})
+
+test('live, explicit replacement and standalone playback never send media clocks', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  try {
+    const traffic = await rooms(page, guest)
+    await page.addInitScript(() => Reflect.set(window, 'livePlaylist', true))
+    await page.goto('/#/live/twitchdev')
+    await open(page)
+    await page.getByText('Start a party').click()
+    await expect(page.getByText('Leave party')).toBeVisible()
+    await close(page)
+    const pause = () => page.getByRole('button', { name: 'Pause', exact: true }).click()
+    const navigate = async (input: string) => {
+      await page.getByLabel('Channel or Twitch link').fill(input)
+      await page.getByLabel('Channel or Twitch link').press('Enter')
+    }
+    await start(page)
+    await pause()
+    await page.evaluate(() => Reflect.set(window, 'noSource', true))
+    await navigate('twitch.tv/videos/123')
+    await page.getByText('Open video link').click()
+    const url = 'https://media.test/tiles.mp4?example=unsaved'
+    await page.getByLabel('Direct video URL').fill(url)
+    await start(page)
+    await pause()
+    await page.getByLabel('Playback position').fill('9')
+    await expect.poll(async () => (await state(page)).time).toBeCloseTo(9, 0)
+    await navigate(url)
+    await expect(page.getByRole('heading', { name: 'MP4 video' })).toBeVisible()
+    await pause()
+    await navigate('twitch.tv/videos/456')
+    await expect.poll(() => JSON.stringify(traffic)).toContain('#/video/456')
+    expect(JSON.stringify(traffic)).not.toMatch(/tally-clock|media\.test|unsaved/)
+  } finally { await guest.close() }
+})
