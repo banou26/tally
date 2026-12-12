@@ -39,9 +39,10 @@ const linear = (byte: number) => {
 const luminance = (r: number, g: number, b: number) =>
   linear(r) * 0.2126 + linear(g) * 0.7152 + linear(b) * 0.0722
 
-const minimum = 4.5 * (luminance(24, 25, 27) + 0.05) - 0.05
+// The lightest row is the highlight, #bf94ff24 composited over #18181b.
+const minimum = 4.5 * (luminance(48, 42, 59) + 0.05) - 0.05
 
-/** Accept Twitch RGB colors only. In readable mode, mix in white up to 4.5:1 on #18191b. */
+/** Accept Twitch RGB colors only. In readable mode, lift dark colors to 4.5:1 on every chat row. */
 export const nameColor = (color: string, readable: boolean): string => {
   if (!/^#[\da-f]{6}$/i.test(color)) return '#d7dbe1'
   if (!readable) return color

@@ -2,7 +2,7 @@ import type { Emote, EmoteMap } from '../../../src/chat/emotes'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { complete, loadEmotes, tokenize } from '../../../src/chat/emotes'
+import { complete, draftEmotes, loadEmotes, tokenize } from '../../../src/chat/emotes'
 
 const bttv = 'https://api.betterttv.net/3/cached/'
 const seven = 'https://7tv.io/v3/'
@@ -83,6 +83,42 @@ describe('community emotes', () => {
     await expect(loadEmotes('42', controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
     expect(fetch).toHaveBeenCalledTimes(9)
   })
+
+  it('displays ready sets while a slower channel takes priority when it arrives', async () => {
+    const late = Promise.withResolvers<Response>()
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url === seven + 'users/twitch/42') return late.promise
+      if (url === bttv + 'emotes/global') return Response.json([{ code: 'Wave', id: 'global' }])
+      return new Response(null, { status: 404 })
+    })
+    const seen: EmoteMap[] = []
+    const task = loadEmotes('42', undefined, map => seen.push(map))
+    try {
+      await vi.waitFor(() => expect(seen[0]?.get('Wave')?.provider).toBe('BetterTTV'), { timeout: 300 })
+    } finally {
+      late.resolve(Response.json({ emote_set: { emotes: [{ name: 'Wave', id: 'channel' }] } }))
+    }
+    expect((await task).get('Wave')?.provider).toBe('7TV')
+    expect(seen.at(-1)?.get('Wave')?.provider).toBe('7TV')
+    expect(seen[0]?.get('Wave')?.provider).toBe('BetterTTV')
+  })
+
+  it('loads a referenced 7TV set and chooses an advertised image size on the provider CDN', async () => {
+    fixtures({
+      [seven + 'users/twitch/42']: { emote_set: { id: 'channel' } },
+      [seven + 'emote-sets/channel']: { emotes: [
+        { name: 'Small', id: 'one', data: { host: { url: '//elsewhere.test', files: [{ name: '1x.webp' }] } } },
+        { name: 'Large', id: 'two', data: { host: { files: [{ name: '../part' }, { name: '3x.avif' }] } } },
+      ] },
+      [ffz + 'room/id/42']: { room: { set: 7 }, sets: { 7: { emoticons: [
+        { id: 18, name: 'Wide', urls: { 4: '//example.test' } },
+      ] } } },
+    })
+    const emotes = await loadEmotes('42')
+    expect(emotes.get('Small')?.url).toBe('https://cdn.7tv.app/emote/one/1x.webp')
+    expect(emotes.get('Large')?.url).toBe('https://cdn.7tv.app/emote/two/3x.avif')
+    expect(emotes.get('Wide')?.url).toBe('https://cdn.frankerfacez.com/emote/18/4')
+  })
 })
 
 const wave: Emote = { code: 'Wave', provider: '7TV', url: 'https://cdn.7tv.app/emote/safe/2x.webp' }
@@ -113,4 +149,17 @@ it('offers emotes first, deduplicates names and honors explicit mention or emote
   expect(complete('@Wa', catalog, names)).toEqual(['@Wallace', '@Wave'])
   expect(complete(':wa', catalog, names)).toEqual(['Wave'])
   expect(complete('', catalog, names)).toEqual([])
+})
+
+it('includes visible native emotes in drafts without guessing them in untagged chat', () => {
+  const options = draftEmotes(catalog, [
+    { text: '🎨 Kappa Wave', emotes: [{ id: '25', start: 3, end: 8 }, { id: '42', start: 9, end: 13 }] },
+    { text: 'Removed', emotes: [{ id: '26', start: 0, end: 7 }], removed: true },
+    { text: 'Oops', emotes: [{ id: '../', start: 0, end: 4 }] },
+  ])
+  expect(complete(':ka', options, [])).toEqual(['Kappa'])
+  expect(options.get('Kappa')?.url).toBe('https://static-cdn.jtvnw.net/emoticons/v2/25/default/dark/2.0')
+  expect(options.get('Wave')?.provider).toBe('Twitch')
+  expect(options.size).toBe(2)
+  expect(tokenize('Kappa Wave', [], catalog)).toEqual(['Kappa ', wave])
 })

@@ -23,7 +23,7 @@ it('keeps valid optional colors and rejects arbitrary style values', () => {
   expect(nameColor('url(elsewhere)', false)).toBe(nameColor('', true))
 })
 
-it('raises dark and saturated names to 4.5:1 on the chat surface', () => {
+it('raises dark and saturated names to 4.5:1 on normal, striped and highlighted chat rows', () => {
   const luminance = (hex: string) => hex.slice(1).match(/../g)!.reduce((sum, pair, index) => {
     const c = parseInt(pair, 16) / 255
     return sum + [0.2126, 0.7152, 0.0722][index]! * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
@@ -31,6 +31,8 @@ it('raises dark and saturated names to 4.5:1 on the chat surface', () => {
   for (const color of ['#000000', '#18191b', '#ee0000', '#0011ff', '#888888', '']) {
     const result = nameColor(color, true)
     expect(result).toMatch(/^#[\da-f]{6}$/i)
-    expect((luminance(result) + 0.05) / (luminance('#18191b') + 0.05)).toBeGreaterThanOrEqual(4.5)
+    for (const row of ['#18181b', '#1f1f22', '#302a3b']) {
+      expect((luminance(result) + 0.05) / (luminance(row) + 0.05)).toBeGreaterThanOrEqual(4.5)
+    }
   }
 })

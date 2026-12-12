@@ -11,7 +11,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { AttachedChat } from '../attached'
 import { joinChat } from './irc'
 import { updateRows } from './history'
-import { complete, loadEmotes, tokenize } from './emotes'
+import { complete, draftEmotes, loadEmotes, tokenize } from './emotes'
 import { classify, nameColor } from './preferences'
 import './chat.css'
 
@@ -59,7 +59,12 @@ const EmotePicker = ({ emotes, select, close }: { emotes: EmoteMap, select: (cod
   return <div class="emote-picker" role="group" aria-label="Emotes">
     <div>
       <input ref={field} type="search" aria-label="Search emotes" placeholder="Search emotes" value={query}
-        onInput={event => { setQuery(event.currentTarget.value); setLimit(48) }} />
+        onInput={event => { setQuery(event.currentTarget.value); setLimit(48) }}
+        onKeyDown={event => {
+          if (event.key !== 'Enter' || event.isComposing || !matches[0]) return
+          event.preventDefault()
+          select(matches[0].code)
+        }} />
       <button type="button" class="chat-icon" aria-label="Close emotes" onClick={close}><X size={18} /></button>
     </div>
     <div class="emote-grid" key={search}>
@@ -68,7 +73,7 @@ const EmotePicker = ({ emotes, select, close }: { emotes: EmoteMap, select: (cod
           <img alt={code} src={url} loading="lazy" referrerPolicy="no-referrer" />
         </button>)}
       {matches.length > limit && <button type="button" onClick={() => setLimit(limit + 48)}>More emotes</button>}
-      {!matches.length && <span>No matching emotes</span>}
+      {!matches.length && <span role="status">No matching emotes</span>}
     </div>
   </div>
 }
@@ -79,7 +84,9 @@ const Composer = ({ emotes, rows, open }: { emotes: EmoteMap, rows: Row[], open:
   const [choosing, setChoosing] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const box = useRef<HTMLDivElement>(null)
+  const cycle = useRef<{ start: number, end: number, prefix: string, matches: string[], index: number } | undefined>(undefined)
   const remaining = 500 - [...draft].length
+  const hasEmotes = emotes.size > 0 || rows.some(row => !row.removed && row.emotes.length)
 
   useEffect(() => {
     if (!choosing) return
@@ -106,10 +113,35 @@ const Composer = ({ emotes, rows, open }: { emotes: EmoteMap, rows: Row[], open:
     close()
   }
 
+  const reset = () => { cycle.current = undefined }
+  const tab = (field: HTMLInputElement, reverse: boolean) => {
+    const caret = field.selectionStart
+    if (caret === null || caret !== field.selectionEnd) return
+    let state = cycle.current
+    if (!state || state.end !== caret) {
+      if (reverse || /^\S/.test(draft.slice(caret))) return
+      const prefix = /\S+$/.exec(draft.slice(0, caret))?.[0]
+      if (!prefix) return
+      const names = rows.filter(row => !row.removed).map(row => row.displayName)
+      // Freeze the order for this word while new messages and provider results arrive.
+      const matches = complete(prefix, draftEmotes(emotes, rows), names)
+      state = { start: caret - prefix.length, end: caret, prefix, matches, index: -1 }
+    }
+    state.index += reverse ? -1 : 1
+    const match = state.matches[state.index]
+    if (!match) return reset()
+    const text = match + (caret === draft.length ? ' ' : '')
+    field.setRangeText(text, state.start, caret, 'end')
+    state.end = state.start + text.length
+    cycle.current = state
+    setDraft(field.value)
+    return true
+  }
+
   return <div class="chat-entry" ref={box} onKeyDown={event => {
     if (choosing && event.key === 'Escape') close()
   }}>
-    {choosing && <EmotePicker emotes={emotes} select={select} close={close} />}
+    {choosing && <EmotePicker emotes={draftEmotes(emotes, rows)} select={select} close={close} />}
     <form class="compose" onSubmit={event => {
       event.preventDefault()
       if (!draft.trim()) return open()
@@ -128,20 +160,23 @@ const Composer = ({ emotes, rows, open }: { emotes: EmoteMap, rows: Row[], open:
     }}>
       <div class="draft">
         <input ref={input} aria-label="Message" placeholder="Draft a message" autoComplete="off" value={draft}
-          onInput={event => { setDraft(event.currentTarget.value); setCopyError(false) }}
+          onInput={event => { reset(); setDraft(event.currentTarget.value); setCopyError(false) }}
+          onBlur={reset} onPointerDown={reset}
           onKeyDown={event => {
-            if (event.key !== 'Tab' || event.shiftKey) return
+            if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return
             const field = event.currentTarget
-            const end = field.selectionStart ?? draft.length
-            const prefix = /\S+$/.exec(draft.slice(0, end))?.[0]
-            if (!prefix) return
-            const match = complete(prefix, emotes, rows.map(row => row.displayName))[0]
-            if (!match) return
-            event.preventDefault()
-            field.setRangeText(match + ' ', end - prefix.length, end, 'end')
-            setDraft(field.value)
+            if (event.key === 'Tab') {
+              if (tab(field, event.shiftKey)) event.preventDefault()
+              return
+            }
+            if (event.key === 'Escape' && cycle.current) {
+              const { start, end, prefix } = cycle.current
+              field.setRangeText(prefix, start, end, 'end')
+              setDraft(field.value)
+            }
+            if (event.key !== 'Shift') reset()
           }} />
-        {emotes.size > 0 && <button type="button" class="chat-icon" aria-label="Choose emote" title="Choose emote"
+        {hasEmotes && <button type="button" class="chat-icon" aria-label="Choose emote" title="Choose emote"
           aria-expanded={choosing} onClick={() => setChoosing(!choosing)}><Smile size={20} /></button>}
       </div>
       {remaining < 50 && <small aria-live="polite">{remaining}</small>}
@@ -204,7 +239,8 @@ export const Chat = ({ login, session, signIn, prefs, change }: Options) => {
   useEffect(() => {
     if (!room) return
     const controller = new AbortController()
-    void loadEmotes(room, controller.signal).then(setEmotes, () => {})
+    setEmotes(new Map())
+    void loadEmotes(room, controller.signal, setEmotes).catch(() => {})
     return () => controller.abort()
   }, [room])
 
