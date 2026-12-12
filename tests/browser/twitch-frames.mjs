@@ -218,7 +218,11 @@ const media = async (address, init) => {
 export default {
   fetch: media,
   attachFrame,
-  isExtensionExposed: () => !window.extensionMissing,
+  extensionEvents: window.extensionEvents = new EventTarget(),
+  isExtensionExposed: () => {
+    window.checkedExtension = true
+    return !window.extensionMissing
+  },
   waitForExtensionExposure: async () => {
     window.installRequested = true
     if (window.extensionMissing) throw Error('Not installed')

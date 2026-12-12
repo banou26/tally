@@ -98,10 +98,27 @@ it('does not navigate when a pending attachment is cancelled', async () => {
   attach.mockReturnValueOnce(later.promise)
   const controller = new AbortController()
   const result = connect(lib, iframe, controller.signal)
+  const stopped = vi.fn()
+  void result.catch(stopped)
   controller.abort()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(stopped).toHaveBeenCalledWith(controller.signal.reason)
   later.resolve(frame)
   await expect(result).rejects.toMatchObject({ name: 'AbortError' })
   expect(frame.goto).not.toHaveBeenCalled()
+})
+
+it('releases a stalled account check immediately when the frame closes mid-navigation', async () => {
+  const { lib, iframe, attach, frame } = fixture()
+  vi.mocked(frame.goto).mockImplementationOnce(() => new Promise(() => {}))
+  const stopped = vi.fn()
+  void connect(lib, iframe, new AbortController().signal, true).catch(stopped)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(frame.goto).toHaveBeenCalledOnce()
+  attach.mock.calls[0]![0].onClose!()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(stopped).toHaveBeenCalledWith(expect.objectContaining({ name: 'AbortError' }))
+  expect(vi.getTimerCount()).toBe(0)
 })
 
 it('ends a login when FKN closes the frame', async () => {

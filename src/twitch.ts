@@ -2,7 +2,7 @@ import type { Frame } from '@fkn/lib'
 import type { Session } from './auth'
 import type { Target } from './routes'
 
-import { accountStatus, delay, directoryFrame } from './auth'
+import { accountStatus, delay, directoryFrame, frameTask } from './auth'
 import origins from './origins.json'
 import { targetOf } from './routes'
 
@@ -166,13 +166,12 @@ const read = async (session: Session, view: Listing | Library, cancel: AbortSign
   const signal = AbortSignal.any([session.signal, cancel, closed.signal, AbortSignal.timeout(45_000)])
   signal.throwIfAborted()
   const iframe = directoryFrame('Twitch directory')
-  const aborted = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
-  const result = session.attach(iframe, () => closed.abort()).then(frame => {
-    signal.throwIfAborted()
-    return snapshot(frame, view, signal)
-  })
   try {
-    return await Promise.race([result, aborted])
+    return await frameTask(signal, async () => {
+      const frame = await session.attach(iframe, () => closed.abort())
+      signal.throwIfAborted()
+      return snapshot(frame, view, signal)
+    })
   } finally {
     iframe.remove()
     closed.abort()

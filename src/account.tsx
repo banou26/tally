@@ -52,7 +52,7 @@ export const useAccount = (clearLists: () => void) => {
     setError(false)
     setBusy(true)
     try {
-      const client = await nativeClient(!reconnect)
+      const client = await nativeClient(!reconnect, signal)
       if (!client) return
       signal.throwIfAborted()
       const check = directoryFrame('Check Twitch session')

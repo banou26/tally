@@ -10,10 +10,26 @@ const signedOut = '[data-a-target="login-button"], [data-a-target="signup-button
 const avatar = '[data-a-target="user-menu-toggle"] img'
 
 /** Only explicit viewer actions may show FKN's extension setup. Dismissing it leaves playback alone. */
-export const nativeClient = async (prompt: boolean) => {
+export const nativeClient = async (prompt: boolean, signal: AbortSignal) => {
   const client = (await import('./platform')).default
+  signal.throwIfAborted()
   if (client.isExtensionExposed()) return client
-  if (!prompt) return
+  if (!prompt) {
+    // FKN's normal exposure wait offers installation on timeout. A tab restore must stay silent.
+    await new Promise<void>(resolve => {
+      const done = () => {
+        clearTimeout(timer)
+        signal.removeEventListener('abort', done)
+        client.extensionEvents.removeEventListener('statuschange', changed)
+        resolve()
+      }
+      const changed = () => { if (client.isExtensionExposed()) done() }
+      const timer = setTimeout(done, 2000)
+      client.extensionEvents.addEventListener('statuschange', changed)
+      signal.addEventListener('abort', done, { once: true })
+    })
+    return !signal.aborted && client.isExtensionExposed() ? client : undefined
+  }
   try {
     await client.waitForExtensionExposure()
     return client
@@ -75,27 +91,41 @@ export const directoryFrame = (title: string) => {
   return frame
 }
 
+/** An interrupted frame operation may never settle. Let its owner remove the frame immediately. */
+export const frameTask = async <T>(signal: AbortSignal, run: () => Promise<T>) => {
+  signal.throwIfAborted()
+  const { promise, reject } = Promise.withResolvers<never>()
+  const stop = () => reject(signal.reason)
+  signal.addEventListener('abort', stop, { once: true })
+  try {
+    return await Promise.race([promise, run()])
+  } finally {
+    signal.removeEventListener('abort', stop)
+  }
+}
+
 /** Authenticate through Twitch's own page. A reconnect only checks the existing session and never asks for sign-in. */
 export const connect = async (client: Client, iframe: HTMLIFrameElement, signal: AbortSignal, reconnect = false) => {
-  signal.throwIfAborted()
   const closed = new AbortController()
   const active = AbortSignal.any([signal, closed.signal, AbortSignal.timeout(reconnect ? 18_000 : 600_000)])
-  const frame = await attach(client, iframe, () => closed.abort())
-  active.throwIfAborted()
-  await frame.goto(reconnect ? twitch + '/directory' : login, { waitUntil: 'commit', timeout: 15_000 })
-  while (true) {
-    await delay(600, active)
-    try {
-      const state = await accountStatus(frame)
-      active.throwIfAborted()
-      if (state === 'connected') return twitchSession(client)
-      if (reconnect && state === 'guest') return
-    } catch (error) {
-      active.throwIfAborted()
-      if (client.isPermissionDenied(error) || client.isLocatorInvalid(error) || client.isLocatorUnsupported(error)) throw error
-      // Twitch may replace the login document between the two checks.
+  return frameTask(active, async () => {
+    const frame = await attach(client, iframe, () => closed.abort())
+    active.throwIfAborted()
+    await frame.goto(reconnect ? twitch + '/directory' : login, { waitUntil: 'commit', timeout: 15_000 })
+    while (true) {
+      await delay(600, active)
+      try {
+        const state = await accountStatus(frame)
+        active.throwIfAborted()
+        if (state === 'connected') return twitchSession(client)
+        if (reconnect && state === 'guest') return
+      } catch (error) {
+        active.throwIfAborted()
+        if (client.isPermissionDenied(error) || client.isLocatorInvalid(error) || client.isLocatorUnsupported(error)) throw error
+        // Twitch may replace the login document between the two checks.
+      }
     }
-  }
+  })
 }
 
 /** Tally retains a way to open Twitch pages, never a copy of Twitch's sign-in information. */
