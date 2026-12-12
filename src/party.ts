@@ -23,7 +23,7 @@ const loadRooms: RoomsLoader = async () => {
   }
 }
 
-/** Follow only the leader's public selection. The Twitch embed owns its playback clock. */
+/** Follow the leader's public selection. Media sources and playback clocks stay local to each viewer. */
 export const watchParty = (follow: (hash: string) => void, rooms: RoomsLoader = loadRooms) => {
   const party = createParty({ rooms, storage: null, onOwnerLeave: 'end', clock: { samples: 0 } })
   const { api: select } = party.use(defineFeature('tally', ({ onLeaderChange, onMessage, send }) => {

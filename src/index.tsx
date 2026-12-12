@@ -102,7 +102,8 @@ const App = () => {
     setError('')
   }
   const form = <form class="open" onSubmit={event => { event.preventDefault(); open() }}>
-    <input aria-label="Channel or Twitch link" autoCapitalize="off" spellcheck={false} autoComplete="off"
+    <input aria-label="Channel or Twitch link" aria-description="Also accepts direct HTTPS links to HLS and MP4."
+      autoCapitalize="off" spellcheck={false} autoComplete="off"
       value={input} onInput={event => { setInput(event.currentTarget.value); setError('') }}
       placeholder="Channel, Twitch link, HLS or MP4" />
     <button aria-label="Open" title="Open channel or link"><Search size={20} /></button>
@@ -124,7 +125,7 @@ const App = () => {
           remember={(list, rows) => setLists(old => ({ ...old, [list]: rows }))} /> : <Featured />)}
         {selected && <main class={watchClass}>
           <article>
-            <Player target={selected} key={selected.kind === 'direct' ? selected.sequence : route(selected)} theater={prefs.theater}
+            <Player target={selected} key={selected.kind === 'direct' ? selected.sequence : selected.kind + '/' + selected.id} theater={prefs.theater}
               toggleTheater={() => setPrefs(old => ({ ...old, theater: !old.theater }))}
               watchLink={selected.kind !== 'direct' && <WatchLink target={selected} small />} />
             <div class="toolbar">

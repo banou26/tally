@@ -33,6 +33,7 @@ export const Player = ({ target, theater, toggleTheater, watchLink }: Props) => 
   const [choosing, setChoosing] = useState(false)
   const [invalid, setInvalid] = useState(false)
   const position = target.kind === 'video' ? target.seconds : 0
+  const appliedPosition = useRef(position)
 
   const resolve = () => {
     if (target.kind === 'direct') {
@@ -67,12 +68,27 @@ export const Player = ({ target, theater, toggleTheater, watchLink }: Props) => 
     }
   }, [])
 
+  // The engine takes the initial timestamp. Subsequent links and history navigation reuse its buffers.
+  useEffect(() => {
+    if (!stream || stream.live || position === appliedPosition.current) return
+    const video = element.current!
+    const jump = () => {
+      if (!Number.isFinite(video.duration)) return
+      video.currentTime = Math.min(position, video.duration)
+      appliedPosition.current = position
+    }
+    if (video.readyState >= 1) jump()
+    else video.addEventListener('loadedmetadata', jump, { once: true })
+    return () => video.removeEventListener('loadedmetadata', jump)
+  }, [stream, position])
+
   const play = async (media: Source) => {
     active.current?.abort()
     const video = element.current!
     const controller = new AbortController()
     active.current = controller
     const { signal } = controller
+    appliedPosition.current = position
     setPhase('loading')
     setPoster(undefined)
     setSource(media)
