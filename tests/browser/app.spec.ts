@@ -92,7 +92,8 @@ test('narrow viewports keep the native player without a frame or horizontal scro
   await page.goto('/#/live/twitchdev')
   await expect(page.locator('.player video')).toBeVisible()
   await expect(page.locator('iframe')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Rewind up to 10 seconds' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Rewind up to 10 seconds' })).toBeInViewport()
   await expect.poll(() => page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(390)
 })
 
@@ -139,6 +140,7 @@ test('the framed package opens Twitch inline and keeps its controls legible over
 
 test('sign in, browse follows, search, disconnect and keep watching without an app ID', async ({ page }) => {
   await serve(page)
+  await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
   const requests: string[] = []
   page.on('request', req => {
     if (['api.twitch.tv', 'id.twitch.tv'].includes(new URL(req.url()).host) || req.headers().authorization) requests.push(req.method())
@@ -151,6 +153,9 @@ test('sign in, browse follows, search, disconnect and keep watching without an a
   await page.getByLabel('Find channels').fill('dev')
   await page.getByRole('button', { name: 'Search', exact: true }).click()
   await page.getByText('Found', { exact: true }).click()
+  await expect.poll(() => page.locator('.player video').evaluate((v: HTMLVideoElement) =>
+    v.getVideoPlaybackQuality().totalVideoFrames)).toBeGreaterThan(5)
+  expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['twitchdev'])
   await page.getByRole('button', { name: 'Recent broadcasts' }).click()
   await expect(page.getByText('Last broadcast')).toBeVisible()
   expect(await visits(page)).toEqual(['/directory', '/login', '/directory/all', '/directory/following/live', '/search?term=dev&type=channels',
@@ -162,6 +167,20 @@ test('sign in, browse follows, search, disconnect and keep watching without an a
   expect(await player?.evaluate(node => node.isConnected)).toBe(true)
   expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
   expect(requests).toEqual([])
+})
+
+test('a connected viewer can open a followed channel directly from its card', async ({ page }) => {
+  await serve(page, 'dist')
+  await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
+  await page.goto('/')
+  await signIn(page)
+  await page.getByRole('button', { name: 'Following' }).click()
+  await page.locator('.tiles').getByRole('link', { name: /Following Dev/ }).click()
+  const video = page.locator('.player video')
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.getVideoPlaybackQuality().totalVideoFrames)).toBeGreaterThan(5)
+  expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['studio'])
+  await expect(page.getByRole('button', { name: 'Open video link' })).toHaveCount(0)
+  await expect(page.locator('.player iframe')).toHaveCount(0)
 })
 
 test('cancelling inline sign-in closes the frame, and denial requires a new click', async ({ page }) => {

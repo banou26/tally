@@ -37,7 +37,8 @@ test('unrelated links and HTML players cannot become a media source', async ({ p
     header: '<' + feed + '>; rel="preload"; type="application/vnd.apple.mpegurl"',
   })
   await page.goto('/#/live/twitchdev')
-  await expect(page.getByText('No direct video available')).toBeVisible()
+  await expect(page.getByText('Stream unavailable')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Open video link' })).toHaveCount(0)
   expect(await page.evaluate(() => Reflect.get(window, 'mediaVisits').length)).toBe(1)
   await expect(page.locator('iframe')).toHaveCount(0)
 })

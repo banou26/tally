@@ -72,7 +72,6 @@ test('dragging at the live edge shows the proposed delay before seeking', async 
   await serve(page)
   await page.addInitScript(() => Reflect.set(window, 'livePlaylist', true))
   await page.goto('/#/live/twitchdev')
-  await page.getByRole('button', { name: 'Play', exact: true }).click()
   const time = () => page.locator('video').evaluate((v: HTMLVideoElement) => v.currentTime)
   await expect.poll(time).toBeGreaterThan(13)
   await page.getByRole('button', { name: 'Pause', exact: true }).click()

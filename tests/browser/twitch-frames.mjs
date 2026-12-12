@@ -91,11 +91,33 @@ const attachFrame = async ({ iframe, cookies, domains }) => {
 }
 // Only the fixture fetch reaches /fixture. A browser media request to a provider fails the routing check.
 const media = async (address, init) => {
-  const { hostname, pathname } = new URL(address)
-  const range = new Headers(init.headers).get('range')
+  const { hostname, pathname, searchParams } = new URL(address)
+  const headers = new Headers(init.headers)
+  const range = headers.get('range')
   window.mediaVisits ??= []
   window.mediaVisits.push({ hostname, pathname, range })
   if (init.credentials !== 'omit' || init.redirect !== 'manual') throw Error('Unexpected fetch options')
+  if (headers.has('authorization') || headers.has('cookie')) throw Error('Unexpected account data')
+  if (hostname === 'gql.twitch.tv') {
+    const { operationName, variables } = JSON.parse(init.body)
+    if (init.method !== 'POST' || pathname !== '/gql' || operationName !== 'PlaybackAccessToken_Template' ||
+      !variables.isLive || variables.isVod || headers.get('client-id') !== 'a'.repeat(30)) throw Error('Unexpected playback request')
+    window.playbackLookups ??= []
+    window.playbackLookups.push(variables.login)
+    if (window.waitingChannel === variables.login) return new Promise((resolve, reject) => {
+      init.signal.addEventListener('abort', () => { window.lookupCancelled = true; reject(init.signal.reason) })
+    })
+    return Response.json({ data: { streamPlaybackAccessToken: {
+      value: 'sample&=+' + variables.login, signature: 'signed-test', authorization: { isForbidden: !!window.forbidden },
+    } } })
+  }
+  if (hostname === 'usher.ttvnw.net') {
+    const channel = window.playbackLookups.at(-1)
+    if (pathname !== '/api/channel/hls/' + channel + '.m3u8' || searchParams.get('token') !== 'sample&=+' + channel ||
+      searchParams.get('sig') !== 'signed-test') throw Error('Wrong selected channel')
+    if (window.playlistStatus) return new Response(null, { status: window.playlistStatus })
+    return new Response('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=98000,RESOLUTION=192x108\nhttps://video.demo.ttvnw.net/live/tiles.m3u8\n')
+  }
   if (hostname === 'www.twitch.tv' || hostname === 'clips.twitch.tv') {
     if (window.published) return new Response(window.published.markup || '<title>Twitch</title>', {
       headers: { Link: window.published.header },
@@ -109,6 +131,11 @@ const media = async (address, init) => {
     if (window.slowSource) return new Promise((resolve, reject) => {
       init.signal.addEventListener('abort', () => { window.readCancelled = true; reject(init.signal.reason) })
     })
+    if (window.channelPage && /^\/[a-z0-9_]+$/.test(pathname) && hostname === 'www.twitch.tv') return new Response(
+      '<meta property="og:image" content="https://static-cdn.jtvnw.net/cover.png">' +
+      '<script>window.scriptRan = true;var endpoint="https://gql.twitch.tv/gql",clientId="' + 'a'.repeat(30) + '";' +
+      "var query='query PlaybackAccessToken_Template($login: String!) { streamPlaybackAccessToken(channelName: $login) { signature value } }'</script>",
+    )
     const file = window.largeFile ? 'seek.mp4' : hostname === 'clips.twitch.tv' ? 'tiles.mp4' : 'master.m3u8'
     return new Response('<meta property="og:video" content="https://vod-secure.twitch.tv/demo/' + file + '">')
   }
@@ -146,7 +173,7 @@ const media = async (address, init) => {
   ].join('\n'))
   if (pathname.endsWith('.m3u8')) {
     const text = await (await fetch('/fixture/tiles.m3u8', init)).text()
-    return new Response(window.livePlaylist ? text.replace('#EXT-X-ENDLIST', '') : text)
+    return new Response(window.livePlaylist || hostname === 'video.demo.ttvnw.net' ? text.replace('#EXT-X-ENDLIST', '') : text)
   }
   if (pathname.endsWith('.mp4') || pathname.endsWith('/movie/clip42')) {
     if (window.slowPart) return new Promise((resolve, reject) => {

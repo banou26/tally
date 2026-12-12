@@ -4,6 +4,7 @@ import type { StreamControls, TrackSetting } from './engine'
 import type { mediaRequest } from './request'
 import { streamLoader } from './loader'
 import { resumeTarget } from '../replay'
+import { liveRoot } from './live'
 
 // hls.js can move a paused, short buffer on each playlist update. Keep the sync point available
 // to Go live while suspending automatic jumps with the rest of media buffering.
@@ -38,7 +39,7 @@ const settings = (hls: Hls) => {
 /** Start HLS through FKN, including secondary playlists, initialization data and fragments. */
 export const startHls = (
   video: HTMLVideoElement, url: string, request: ReturnType<typeof mediaRequest>, position: number, signal: AbortSignal,
-  ready: (stream: StreamControls) => void, fail: () => void,
+  ready: (stream: StreamControls) => void, fail: (reason?: 'offline') => void,
 ) => {
   if (!Hls.isSupported()) throw Error('MediaSource unavailable.')
   const hls = new PausableHls({
@@ -74,7 +75,9 @@ export const startHls = (
     if (video.paused && video.seeking) buffer()
   })
   hls.on(Hls.Events.ERROR, (_, data) => {
-    if (data.fatal && !signal.aborted) fail()
+    if (!data.fatal || signal.aborted) return
+    const absent = data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR && data.response?.code === 404
+    fail(absent && url.startsWith(liveRoot) ? 'offline' : undefined)
   })
   hls.once(Hls.Events.LEVEL_UPDATED, (_, { details }) => {
     if (signal.aborted) return

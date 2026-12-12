@@ -34,7 +34,7 @@ const Privacy = () => <main class="privacy">
   </div>)}</dl>
   <p>The FKN extension opens Twitch in your browser. Twitch handles sign-in and keeps your session. Tally checks whether you’re signed in and asks permission to read the channel and video cards you open.</p>
   <p>This tab remembers whether to reconnect after a reload. Disconnect clears that choice and your lists in Tally. You stay signed in to Twitch.</p>
-  <p>Tally requests public watch data and media through FKN. A direct link is used only for that player. Tally keeps it out of the address bar and room messages.</p>
+  <p>Tally requests public playback data, live playlists and video segments through FKN. Twitch serves the stream from hosts under ttvnw.net. Playback links stay out of the address bar and room messages.</p>
   <p>Copy and open Twitch chat puts your draft on the clipboard. Only Twitch sends the message when you choose Send. Chat history, including any removed text you choose to keep, closes with the channel.</p>
   <p>Watch Together shares the leader’s Twitch link with the room through FKN. For published recordings and clips, it also shares playback position, speed and pause state. Entered media links and their timing stay private. Social shares a link only when you choose to share. Anyone with a room invite can join.</p>
   <a href="#/">Back to Tally</a>
@@ -107,7 +107,7 @@ const App = () => {
     <input aria-label="Channel or Twitch link" aria-description="Also accepts direct HTTPS links to HLS and MP4."
       autoCapitalize="off" spellcheck={false} autoComplete="off"
       value={input} onInput={event => { setInput(event.currentTarget.value); setError('') }}
-      placeholder="Channel, Twitch link, HLS or MP4" />
+      placeholder="Channel or Twitch link" />
     <button aria-label="Open" title="Open channel or link"><Search size={20} /></button>
   </form>
   return <>

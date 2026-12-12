@@ -2,6 +2,7 @@ import type { Target } from '../routes'
 import { twitchLink } from '../routes'
 import type { MediaFetch } from './request'
 import { mediaRequest, readBytes } from './request'
+import { liveRequest, liveRoot, liveSource } from './live'
 
 /** A media resource to play in this tab. Keep the address out of navigation, parties and logs. */
 export type Source = { url: string, type: 'hls' | 'mp4' }
@@ -45,7 +46,8 @@ export const channelSource = (target: Target, origin: string): Source => {
 /** Limit HLS requests to the source origin and its own media delivery hosts. */
 export const sourceRequest = (send: MediaFetch, source: Source) => {
   const base = new URL(source.url)
-  return mediaRequest(send, url => {
+  const transport = source.url.startsWith(liveRoot) ? liveRequest(send) : send
+  return mediaRequest(transport, url => {
     if (url.origin === base.origin) return true
     // Mux places the master, variants and fragments on three different hosts.
     if (source.type === 'hls' && base.hostname === 'stream.mux.com') {
@@ -140,7 +142,7 @@ const publishedSource = (markup: string, base: string) => {
   return { source: undefined, poster }
 }
 
-/** Prefer the configured delivery origin. A public watch page may advertise media or only an external player. */
+/** Live pages usually declare a playback request. Recordings and clips require a published media address. */
 export const watchSource = async (target: Target, send: MediaFetch, signal: AbortSignal) => {
   const configured = import.meta.env.VITE_TALLY_MEDIA_ORIGIN
   if (configured) return { source: channelSource(target, configured), poster: undefined }
@@ -153,7 +155,12 @@ export const watchSource = async (target: Target, send: MediaFetch, signal: Abor
     return { source, poster: undefined }
   }
   const data = await readBytes(response, deadline, 1024 * 1024)
-  return publishedSource(new TextDecoder().decode(data), url)
+  const markup = new TextDecoder().decode(data)
+  if (target.kind === 'live' && url === twitchLink(target)) {
+    const live = await liveSource(target.id, markup, send, deadline)
+    if (live) return { source: live, poster: undefined }
+  }
+  return publishedSource(markup, url)
 }
 
 /** Only load a published poster as a bounded image. A video request cancels the poster read. */

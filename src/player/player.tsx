@@ -34,9 +34,10 @@ export const Player = ({ target, party, theater, toggleTheater, watchLink }: Pro
   const published = useRef<Source | undefined>(undefined)
   const [poster, setPoster] = useState<string>()
   const [stream, setStream] = useState<StreamControls>()
-  const [phase, setPhase] = useState<'resolving' | 'ready' | 'unavailable' | 'loading' | 'active' | 'failed'>('resolving')
+  const [phase, setPhase] = useState<'resolving' | 'ready' | 'unavailable' | 'offline' | 'loading' | 'active' | 'failed'>('resolving')
   const [choosing, setChoosing] = useState(false)
   const [invalid, setInvalid] = useState(false)
+  const live = target.kind === 'live'
   const position = target.kind === 'video' ? target.seconds : 0
   const appliedPosition = useRef(position)
 
@@ -49,12 +50,14 @@ export const Player = ({ target, party, theater, toggleTheater, watchLink }: Pro
     const controller = new AbortController()
     active.current = controller
     const { signal } = controller
+    setPoster(undefined)
     setPhase('resolving')
     void load().then(async send => {
+      signal.throwIfAborted()
       const item = await watchSource(target, send, signal)
       if (signal.aborted) return
       published.current = item.source
-      if (retry && item.source) return play(item.source)
+      if ((live || retry) && item.source) return play(item.source)
       setSource(item.source)
       setPhase(item.source ? 'ready' : 'unavailable')
       if (item.poster) {
@@ -116,26 +119,33 @@ export const Player = ({ target, party, theater, toggleTheater, watchLink }: Pro
     setPhase('loading')
     setPoster(undefined)
     setSource(media)
-    const fail = () => {
+    const fail = (reason?: 'offline') => {
       if (signal.aborted) return
       controller.abort()
       video.removeAttribute('src')
       video.load()
       setStream(undefined)
-      setPhase('failed')
+      setPhase(live && reason === 'offline' ? 'offline' : 'failed')
     }
-    video.addEventListener('error', fail, { once: true, signal })
+    video.addEventListener('error', () => fail(), { once: true, signal })
     try {
       const send = await load()
       await startPlayback(video, media, send, position, signal, current => {
         if (signal.aborted) return
         setStream(current)
         setPhase('active')
-        void video.play().catch(() => {})
+        void video.play().catch(error => {
+          if (!live || signal.aborted || error?.name !== 'NotAllowedError' || video.muted || !video.paused) return
+          video.muted = true
+          void video.play().catch(() => {})
+        })
       }, fail)
     } catch { fail() }
   }
 
+  const message = live
+    ? phase === 'offline' ? 'Channel is offline' : 'Stream unavailable'
+    : phase === 'unavailable' ? 'No direct video available' : 'Couldn’t load video'
   return <section class="player" tabIndex={0} aria-label="Tally player">
     <video ref={element} aria-label="Video" playsInline poster={poster} preload="metadata" onClick={event => {
       if (phase !== 'active') return
@@ -148,10 +158,10 @@ export const Player = ({ target, party, theater, toggleTheater, watchLink }: Pro
     {(phase === 'resolving' || phase === 'loading') && <span class="buffering" role="status" aria-label="Loading video" />}
     {phase === 'ready' && source && <button class="center-play" onClick={() => void play(source)}
       aria-label="Play" title="Play"><Play fill="currentColor" /></button>}
-    {(phase === 'unavailable' || phase === 'failed') && <div class="player-message">
-      {target.kind === 'live' ? <Radio size={34} /> : <Video size={34} />}
-      <strong role="status">{phase === 'unavailable' ? 'No direct video available' : 'Couldn’t load video'}</strong>
-      {choosing ? <form onSubmit={event => {
+    {(phase === 'unavailable' || phase === 'offline' || phase === 'failed') && <div class="player-message">
+      {live ? <Radio size={34} /> : <Video size={34} />}
+      <strong role="status">{message}</strong>
+      {!live && choosing ? <form onSubmit={event => {
         event.preventDefault()
         const link = sourceLink(String(new FormData(event.currentTarget).get('media') ?? '').trim())
         if (!link) return setInvalid(true)
@@ -165,11 +175,11 @@ export const Player = ({ target, party, theater, toggleTheater, watchLink }: Pro
         <button type="button" onClick={() => { setChoosing(false); setInvalid(false) }}>Cancel</button>
         {invalid && <span role="alert">Enter an HTTPS .m3u8 or .mp4 link.</span>}
       </form> : <div class="player-actions">
-        {phase === 'failed' && <button onClick={() => {
+        {(live || phase === 'failed') && <button class={live ? 'primary' : undefined} onClick={() => {
           if (source && source !== published.current) void play(source)
           else resolve(true)
         }}>Retry</button>}
-        <button class="primary" onClick={() => setChoosing(true)}>Open video link</button>
+        {!live && <button class="primary" onClick={() => setChoosing(true)}>Open video link</button>}
         {watchLink}
       </div>}
     </div>}

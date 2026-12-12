@@ -109,7 +109,7 @@ test('live, explicit replacement and standalone playback never send media clocks
       await page.getByLabel('Channel or Twitch link').fill(input)
       await page.getByLabel('Channel or Twitch link').press('Enter')
     }
-    await start(page)
+    await expect.poll(async () => (await state(page)).time).toBeGreaterThan(0)
     await pause()
     await page.evaluate(() => Reflect.set(window, 'noSource', true))
     await navigate('twitch.tv/videos/123')

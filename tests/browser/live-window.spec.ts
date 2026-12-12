@@ -19,7 +19,6 @@ test('a pause across playlist updates allows going live, then the final window b
     time: v.currentTime, paused: v.paused, frames: v.getVideoPlaybackQuality().totalVideoFrames,
   }))
   const position = page.getByLabel('Playback position')
-  await page.getByRole('button', { name: 'Play', exact: true }).click()
   await expect.poll(async () => (await sample()).frames).toBeGreaterThan(4)
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
   // Put the playhead on a segment that the next playlist will retire.
@@ -59,7 +58,6 @@ test('rewind stops after an HLS gap even when the browser advertises a continuou
   await page.route('**/fixture/tiles.m3u8', route => route.fulfill({ body: header + parts.join('') }))
   await page.goto('/#/live/twitchdev', { waitUntil: 'domcontentloaded' })
   const video = page.locator('.player video')
-  await page.getByRole('button', { name: 'Play', exact: true }).click()
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.getVideoPlaybackQuality().totalVideoFrames)).toBeGreaterThan(4)
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
   await page.getByRole('button', { name: 'Rewind up to 10 seconds' }).click()
@@ -77,7 +75,6 @@ test('Play after a long pause rejoins the earliest continuous part instead of st
     end: v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0,
   }))
   const play = page.getByRole('button', { name: 'Play', exact: true })
-  await play.click()
   await expect.poll(async () => (await sample()).frames).toBeGreaterThan(4)
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
   const held = await sample()

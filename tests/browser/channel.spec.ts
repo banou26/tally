@@ -1,0 +1,113 @@
+import type { Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
+import { serve } from './fixture'
+
+const channel = (page: Page, login: string) =>
+  page.getByRole('navigation', { name: 'Channels' }).locator('a[href="#/live/' + login + '"]')
+const video = (page: Page) => page.locator('.player video')
+const frames = (page: Page) => video(page).evaluate((v: HTMLVideoElement) => {
+  const stats = v.getVideoPlaybackQuality()
+  return stats.totalVideoFrames - stats.droppedVideoFrames
+})
+const lookups = (page: Page) => page.evaluate(() => Reflect.get(window, 'playbackLookups'))
+const requests = (page: Page) => page.evaluate(() => Reflect.get(window, 'mediaVisits') as { hostname: string, pathname: string }[])
+
+for (const dir of ['build', 'dist']) {
+  test(dir + ' starts the selected Twitch broadcast from a single click, without a video link or player frame', async ({ page }) => {
+    await serve(page, dir)
+    await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
+    const direct: string[] = []
+    page.on('request', req => {
+      if (/^(gql\.twitch\.tv|player\.twitch\.tv|.+\.ttvnw\.net)$/.test(new URL(req.url()).hostname)) direct.push(req.resourceType())
+    })
+    await page.goto('/')
+    if (dir === 'build') await page.locator('.tile[href="#/live/turtlesandchill"]').click()
+    else await channel(page, 'turtlesandchill').click()
+    await expect.poll(() => frames(page)).toBeGreaterThan(5)
+    await expect(page.locator('.edge')).toBeVisible()
+    await expect(video(page)).toHaveJSProperty('paused', false)
+    await expect(video(page)).toHaveJSProperty('muted', false)
+    await expect(page.getByRole('log')).toBeVisible()
+    await expect(page.locator('iframe, .player-message, .center-play')).toHaveCount(0)
+    expect(await lookups(page)).toEqual(['turtlesandchill'])
+    const reads = await requests(page)
+    expect(reads.slice(0, 4).map(item => item.hostname + item.pathname)).toEqual([
+      'www.twitch.tv/turtlesandchill', 'gql.twitch.tv/gql', 'usher.ttvnw.net/api/channel/hls/turtlesandchill.m3u8',
+      'video.demo.ttvnw.net/live/tiles.m3u8',
+    ])
+    expect(reads.some(item => item.pathname === '/live/tiles.mp4')).toBe(true)
+    expect(reads.some(item => item.pathname === '/cover.png')).toBe(false)
+    expect(direct).toEqual([])
+    expect(await page.evaluate(() => Reflect.get(window, 'scriptRan'))).toBeUndefined()
+    expect(await page.evaluate(() => JSON.stringify([location.href, history.state, document.title, document.body.innerHTML,
+      Object.entries(localStorage), Object.entries(sessionStorage)]))).not.toMatch(/signed-test|sample&|token=|\.m3u8\?/)
+    const old = await video(page).elementHandle()
+    await channel(page, 'bobross').click()
+    await expect.poll(() => lookups(page)).toEqual(['turtlesandchill', 'bobross'])
+    await expect.poll(() => frames(page)).toBeGreaterThan(5)
+    expect(await old?.evaluate(v => !v.isConnected && !v.getAttribute('src') && (v as HTMLVideoElement).paused)).toBe(true)
+  })
+}
+
+test('autoplay denied with sound retries muted once and leaves the player usable', async ({ page }) => {
+  await serve(page)
+  await page.addInitScript(() => {
+    Reflect.set(window, 'channelPage', true)
+    const attempts: boolean[] = []
+    Reflect.set(window, 'playAttempts', attempts)
+    const play = HTMLMediaElement.prototype.play
+    HTMLMediaElement.prototype.play = function () {
+      attempts.push(this.muted)
+      if (!this.muted) return Promise.reject(new DOMException('Sound needs a gesture', 'NotAllowedError'))
+      return play.call(this)
+    }
+  })
+  await page.goto('/#/live/twitchdev')
+  await expect.poll(() => frames(page)).toBeGreaterThan(5)
+  expect(await page.evaluate(() => Reflect.get(window, 'playAttempts'))).toEqual([false, true])
+  await page.getByRole('button', { name: 'Unmute', exact: true }).click()
+  await expect(video(page)).toHaveJSProperty('muted', false)
+  await expect(video(page)).toHaveJSProperty('paused', false)
+})
+
+test('switching channels while Twitch is responding cancels the old public lookup', async ({ page }) => {
+  await serve(page)
+  await page.addInitScript(() => {
+    Reflect.set(window, 'channelPage', true)
+    Reflect.set(window, 'waitingChannel', 'twitchdev')
+  })
+  await page.goto('/')
+  await channel(page, 'twitchdev').click()
+  await expect.poll(() => lookups(page)).toEqual(['twitchdev'])
+  await channel(page, 'turtlesandchill').click()
+  await expect.poll(() => frames(page)).toBeGreaterThan(5)
+  expect(await page.evaluate(() => Reflect.get(window, 'lookupCancelled'))).toBe(true)
+  const masters = (await requests(page)).filter(item => item.hostname === 'usher.ttvnw.net')
+  expect(masters.map(item => item.pathname)).toEqual(['/api/channel/hls/turtlesandchill.m3u8'])
+})
+
+for (const condition of ['offline', 'forbidden', 'failed']) {
+  test('a channel that is ' + condition + ' keeps chat and offers a fresh retry without asking for a URL', async ({ page }) => {
+    await serve(page)
+    await page.addInitScript(kind => {
+      Reflect.set(window, 'channelPage', true)
+      Reflect.set(window, 'forbidden', kind === 'forbidden')
+      Reflect.set(window, 'playlistStatus', kind === 'offline' ? 404 : 403)
+    }, condition)
+    await page.goto('/#/live/twitchdev')
+    await expect(page.getByText(condition === 'offline' ? 'Channel is offline' : 'Stream unavailable')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Open video link' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Open on Twitch' })).toHaveAttribute('href', 'https://www.twitch.tv/twitchdev')
+    await expect(page.locator('iframe')).toHaveCount(0)
+    const chat = await page.getByRole('log').elementHandle()
+    expect((await requests(page)).filter(item => item.hostname === 'usher.ttvnw.net')).toHaveLength(condition === 'forbidden' ? 0 : 1)
+    await page.evaluate(() => {
+      Reflect.set(window, 'forbidden', false)
+      Reflect.set(window, 'playlistStatus', 0)
+    })
+    await page.getByRole('button', { name: 'Retry', exact: true }).click()
+    await expect.poll(() => frames(page)).toBeGreaterThan(5)
+    expect(await lookups(page)).toEqual(['twitchdev', 'twitchdev'])
+    expect(await chat?.evaluate(el => el.isConnected)).toBe(true)
+  })
+}

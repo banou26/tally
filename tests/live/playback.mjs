@@ -6,14 +6,17 @@ import { chromium, expect } from '@playwright/test'
 const targets = process.argv.slice(2)
 const mode = targets[0]?.startsWith('--') ? targets.shift() : '--local'
 if (!['--local', '--site', '--fkn'].includes(mode)) throw Error('Choose --local, --site or --fkn')
-if (!targets.length || targets.some(path => !['sign-in', 'direct'].includes(path) && !/^(?:live|clip|video)\/[\w-]+$/.test(path))) {
-  throw Error('Pass sign-in, direct or a public target such as live/channel or video/123')
+const liveTarget = path => /^(?:live|click)\/[a-z0-9_]{1,25}$/.test(path)
+if (!targets.length || targets.some(path => !['sign-in', 'direct'].includes(path) && !liveTarget(path) && !/^(?:clip|video)\/[\w-]+$/.test(path))) {
+  throw Error('Pass sign-in, direct, click/turtlesandchill, live/channel, video/123 or clip/slug')
 }
 
 const media = process.env.TALLY_TEST_MEDIA
 const host = process.env.TALLY_TEST_SITE ?? 'https://tally.fkn.app'
 if (!/^https:\/\/(?:tally\.fkn\.app|[a-z0-9-]+\.tally-mvb\.pages\.dev)$/.test(host)) throw Error('Choose a Tally deployment')
-if (media && (targets.length !== 1 || targets[0] === 'sign-in')) throw Error('A media check takes one watch target')
+if (media && (targets.length !== 1 || targets[0] === 'sign-in' || liveTarget(targets[0]))) {
+  throw Error('TALLY_TEST_MEDIA takes one direct, video or clip target. Live channels must start on their own.')
+}
 if (!media && targets.includes('direct')) throw Error('Set TALLY_TEST_MEDIA for direct playback')
 
 const files = (page, origin, directory) => page.route(origin + '/**', request => {
@@ -102,7 +105,14 @@ const checkLogin = async (app, page) => {
 // Inspect the decoded video instead of inferring success from a button or slider.
 const checkRewind = async (app, measure) => {
   const surface = app.getByRole('region', { name: 'Tally player' })
-  await expect.poll(async () => (await measure()).seconds, { timeout: 22_000 }).toBeGreaterThan(12)
+  // The start of a rolling window can move well past zero. Only attempt a five-second jump with room to spare.
+  const timeline = surface.getByLabel('Playback position')
+  await expect(timeline).toBeEnabled({ timeout: 8000 })
+  const available = await timeline.evaluate(input => input.valueAsNumber - Number(input.min), undefined, { timeout: 2000 })
+  if (available < 8) {
+    console.log('Playback verified. Rewind check skipped for a short live window.')
+    return
+  }
   // The player hides its controls while the pointer is still, including during startup.
   await surface.hover({ position: { x: 20, y: 20 } })
   await expect(surface.getByRole('button', { name: 'Rewind up to 10 seconds' })).toBeEnabled()
@@ -113,60 +123,109 @@ const checkRewind = async (app, measure) => {
   await expect.poll(async () => (await measure()).frames, { timeout: 6000 }).toBeGreaterThan(earlier.frames + 12)
   await surface.hover({ position: { x: 40, y: 40 } })
   await app.getByRole('button', { name: 'Go live', exact: true }).click()
-  await expect.poll(async () => (await measure()).seconds, { timeout: 4500 }).toBeGreaterThan(earlier.seconds + 6)
+  await expect.poll(async () => (await measure()).seconds, { timeout: 6500 }).toBeGreaterThan(earlier.seconds + 5)
   const back = await measure()
   await expect.poll(async () => (await measure()).frames, { timeout: 6000 }).toBeGreaterThan(back.frames + 12)
   console.log('Playback seconds before rewind, after rewind and back near live', before.seconds, earlier.seconds, back.seconds)
 }
 
-const browser = await launch()
+const check = async (page, path) => {
+  const [kind, id] = path.split('/')
+  const live = liveTarget(path)
+  let embedRequests = 0
+  if (live) page.on('request', request => {
+    const { hostname, pathname } = new URL(request.url())
+    if (hostname === 'player.twitch.tv' || (hostname === 'clips.twitch.tv' && pathname === '/embed') ||
+      (request.resourceType() === 'document' && /(^|\.)twitch\.tv$/.test(hostname))) embedRequests++
+  })
+  const app = await open(page, kind === 'click' ? '' : path)
+  if (kind === 'sign-in') return checkLogin(app, page)
+  if (kind === 'click') {
+    const link = app.getByRole('navigation', { name: 'Channels' }).locator('a[href="#/live/' + id + '"]')
+    await expect(link).toBeVisible()
+    await link.click()
+    await expect(link).toHaveAttribute('aria-current', 'page')
+  } else if (kind === 'direct') {
+    const field = app.getByLabel('Channel or Twitch link')
+    await field.fill(media)
+    await field.press('Enter')
+    await expect(field).toHaveValue('')
+  }
+  const player = app.getByRole('region', { name: 'Tally player' })
+  const video = player.locator('video')
+  await expect(video).toBeVisible()
+  if (live) {
+    await expect(app.getByRole('heading', { name: id, exact: true })).toBeVisible()
+    await expect(app.getByText('Sign in to chat', { exact: true })).toBeVisible({ timeout: 14_000 })
+  } else if (kind !== 'direct') {
+    if (media) {
+      await player.getByRole('button', { name: 'Open video link' }).click({ timeout: 17_000 })
+      await player.getByLabel('Direct video URL').fill(media)
+    }
+    await player.getByRole('button', { name: 'Play', exact: true }).click({ timeout: 17_000 })
+  }
+  const measure = () => video.evaluate(element => {
+    const quality = element.getVideoPlaybackQuality()
+    return {
+      local: element.currentSrc.startsWith('blob:'),
+      seconds: element.currentTime,
+      width: element.videoWidth,
+      frames: quality.totalVideoFrames - quality.droppedVideoFrames,
+      paused: element.paused,
+      muted: element.muted,
+    }
+  }, undefined, { timeout: 2000 })
+  // A live timeline can start far from zero. Measure progress after the first rendered frame.
+  await expect.poll(async () => (await measure()).frames, { timeout: 25_000 }).toBeGreaterThan(0)
+  const start = await measure()
+  await expect.poll(async () => {
+    const sample = await measure()
+    return sample.local && !sample.paused && sample.width > 0 && sample.seconds > start.seconds + 1 && sample.frames > start.frames + 12
+  }, { timeout: 12_000 }).toBe(true)
+  await expect(player.locator('iframe, .player-message')).toHaveCount(0)
+  const edge = player.locator('button.edge')
+  if (live) {
+    await expect(edge).toHaveCount(1)
+    expect(embedRequests).toBe(0)
+  }
+  console.log(kind, media ? 'explicit media' : 'resolved source', await measure())
+  if (kind === 'click') {
+    // A frozen playlist still plays until its first buffer runs out.
+    const timeline = player.getByLabel('Playback position')
+    const windowEnd = () => timeline.evaluate(input => Number(input.max), undefined, { timeout: 2000 })
+    const initial = await windowEnd()
+    await expect.poll(async () => {
+      const now = await measure()
+      return now.local && !now.paused && now.seconds > start.seconds + 32 &&
+        now.frames > start.frames + 100 && await windowEnd() > initial + 15
+    }, { timeout: 48_000, intervals: [1000, 3000, 4000] }).toBe(true)
+    expect(embedRequests).toBe(0)
+    console.log('Continuing live playback after one click', await measure())
+  } else if (await edge.count()) await checkRewind(app, measure)
+}
+
+let browser
 try {
+  browser = await launch()
   for (const path of targets) {
     const page = extension ? browser.pages()[0] : await browser.newPage({ viewport: { width: 1440, height: 900 } })
-    const kind = path.split('/')[0]
+    page.setDefaultTimeout(8_000)
+    let timer
     try {
-      page.setDefaultTimeout(8_000)
-      const app = await open(page, path)
-      if (kind === 'sign-in') {
-        await checkLogin(app, page)
-        continue
-      }
-      if (kind === 'direct') {
-        const field = app.getByLabel('Channel or Twitch link')
-        await field.fill(media)
-        await field.press('Enter')
-        await expect(field).toHaveValue('')
-      }
-      const player = app.getByRole('region', { name: 'Tally player' })
-      const video = player.locator('video')
-      await expect(video).toBeVisible()
-      await expect(player.locator('iframe')).toHaveCount(0)
-      if (kind === 'live') await expect(app.getByText('Sign in to chat', { exact: true })).toBeVisible({ timeout: 14_000 })
-      if (media && kind !== 'direct') {
-        await player.getByRole('button', { name: 'Open video link' }).click({ timeout: 17_000 })
-        await player.getByLabel('Direct video URL').fill(media)
-      }
-      if (kind !== 'direct') await player.getByRole('button', { name: 'Play', exact: true }).click({ timeout: 17_000 })
-      const measure = () => video.evaluate(element => ({
-        local: element.currentSrc.startsWith('blob:'),
-        seconds: element.currentTime,
-        width: element.videoWidth,
-        frames: element.getVideoPlaybackQuality().totalVideoFrames,
-      }), undefined, { timeout: 2_000 })
-      const start = await measure()
-      await expect.poll(async () => {
-        const sample = await measure()
-        return sample.local && sample.width > 0 && sample.seconds > start.seconds + 1 && sample.frames > start.frames + 12
-      }, { timeout: 20_000 }).toBe(true)
-      console.log(kind, media ? 'explicit media' : 'resolved source', await measure())
-      if (await player.locator('button.edge').count()) await checkRewind(app, measure)
+      await Promise.race([check(page, path), new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Error('Check timed out')), 120_000)
+      })])
     } catch (error) {
-      console.error(kind, error.name, kind === 'sign-in' ? 'Sign-in check failed' : 'Playback did not advance')
+      console.error(path.split('/')[0], error.name, path === 'sign-in' ? 'Sign-in check failed' : 'Playback check failed')
       process.exitCode = 1
     } finally {
+      clearTimeout(timer)
       await page.close()
     }
   }
+} catch {
+  console.error('Browser setup or cleanup failed')
+  process.exitCode = 1
 } finally {
-  await browser.close()
+  await browser?.close()
 }

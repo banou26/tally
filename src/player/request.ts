@@ -6,8 +6,8 @@ export type ByteRange = { start: number, end: number, probe?: true }
 
 const discard = (response: Response) => { void response.body?.cancel().catch(() => {}) }
 
-// A broker still connecting can outlive the signal. Release a late response even when nobody is waiting.
-const responseHead = (request: Promise<Response>, signal: AbortSignal) => {
+/** A broker still connecting can outlive the signal. Release a late response even when nobody is waiting. */
+export const responseHead = (request: Promise<Response>, signal: AbortSignal) => {
   const { promise, resolve, reject } = Promise.withResolvers<Response>()
   const stop = () => reject(signal.reason)
   if (signal.aborted) stop()

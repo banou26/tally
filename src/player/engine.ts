@@ -22,7 +22,7 @@ export type StreamControls = {
 /** Only a temporary blob or MediaSource reaches the video element. The caller owns cancellation. */
 export const startPlayback = async (
   video: HTMLVideoElement, source: Source, send: MediaFetch, position: number, signal: AbortSignal,
-  ready: (stream: StreamControls) => void, fail: () => void,
+  ready: (stream: StreamControls) => void, fail: (reason?: 'offline') => void,
 ) => {
   signal.throwIfAborted()
   const request = sourceRequest(send, source)
