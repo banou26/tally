@@ -1,0 +1,83 @@
+.channel-rail {
+  display: block;
+  flex: 0 0 240px;
+  align-self: flex-start;
+  position: sticky;
+  top: var(--header);
+  height: calc(100dvh - var(--header));
+  min-width: 0;
+  padding-bottom: 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #53535f transparent;
+  background: #1f1f23;
+  color: #efeff1;
+}
+.channel-rail[data-collapsed] { flex-basis: 50px; scrollbar-width: none }
+.rail-heading, .channel-rail .rail-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 10px;
+}
+.rail-heading { justify-content: space-between; min-height: 46px }
+.rail-heading h2 { margin: 0; font-size: 16px; font-weight: 700 }
+.rail-heading button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.channel-rail h3 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  margin: 6px 10px;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 650;
+}
+.channel-rail[data-collapsed] h3 { margin-inline: auto }
+.channel-rail section + section { margin-top: 16px }
+.channel-rail p { margin: 8px 10px; color: var(--muted); font-size: 13px }
+.channel-rail .rail-row {
+  min-height: 42px;
+  color: inherit;
+  text-decoration: none;
+  line-height: 1.2;
+}
+.rail-row:hover, .rail-heading button:hover { background: #ffffff12 }
+.rail-row[aria-current] { background: #ffffff1a }
+.rail-row:focus-visible { outline-offset: -2px }
+.rail-avatar {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 50%;
+  background: #45454e;
+  object-fit: cover;
+  color: #fff;
+  font-weight: 650;
+}
+.rail-row[aria-current] .rail-avatar { outline: 2px solid var(--accent); outline-offset: 1px }
+.rail-info { min-width: 0; flex: 1 }
+.rail-info strong, .rail-info small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rail-info strong { font-size: 14px; font-weight: 600 }
+.rail-info small { color: var(--muted); font-size: 13px }
+.rail-count { display: flex; align-items: center; gap: 5px; font-size: 13px }
+.rail-count::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #eb0400 }
+@media (max-width: 1060px) {
+  .channel-rail { display: none }
+}

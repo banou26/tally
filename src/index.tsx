@@ -10,6 +10,9 @@ import { Chat } from './chat/panel'
 import { defaults } from './chat/preferences'
 import { SaveClip } from './media'
 import { Together } from './together'
+import { Rail } from './rail'
+import { Featured } from './featured'
+import { Search, ShieldCheck, TvMinimal, PanelRightClose, PanelRightOpen } from 'lucide-preact'
 import './style.css'
 
 const Logo = () => <a class="brand" href="#/" aria-label="Tally home">
@@ -64,6 +67,7 @@ const Player = ({ target }: { target: Target }) => {
 
 const App = () => {
   const [archive, setArchive] = useState<Target>()
+  const [showChat, setShowChat] = useState(true)
   const [prefs, setPrefs] = useState(defaults)
   const [session, setSession] = useState<Session>()
   const expire = () => setSession(undefined)
@@ -71,6 +75,7 @@ const App = () => {
   const [input, setInput] = useState('')
   const [error, setError] = useState('')
   const target = fromRoute(hash)
+  const watchClass = ['watch', prefs.left && 'left', prefs.theater && 'theater', !showChat && 'hide-chat'].filter(Boolean).join(' ')
   const home = !hash || hash === '#/'
   useEffect(() => {
     const change = () => {
@@ -95,31 +100,47 @@ const App = () => {
     <input aria-label="Channel or Twitch link" autoCapitalize="off" spellcheck={false} autoComplete="off"
       value={input} onInput={event => { setInput(event.currentTarget.value); setError('') }}
       placeholder="Channel name or Twitch link" />
-    <button class="primary">Open</button>
+    <button aria-label="Open" title="Open channel or link"><Search size={20} /></button>
   </form>
   return <>
     <header>
-      <Logo />
-      {!home && form}
-      <nav><a href="#/privacy">Privacy</a><Together target={archive ?? target} /><Account session={session} onChange={setSession} /></nav>
-    </header>
-    {home ? <><main class={session ? "quick" : "home"}>
-      {!session && <h1>What’s on Twitch?</h1>}
+      <div class="navigation"><Logo /><a href="#/" aria-current={home ? 'page' : undefined}>Browse</a></div>
       {form}
-      {!session && <p>Try <a href="#/live/twitchdev">TwitchDev</a></p>}
-    </main>{session && <Directory session={session} expire={expire} />}</> : target ? <main class={'watch' + (prefs.left ? ' left' : '') + (prefs.theater ? ' theater' : '')}>
-      <article>
-        <Player target={archive ?? target} />
-        <div class="toolbar">
-          <h1>{target.kind === 'video' ? 'Video ' : target.kind === 'clip' ? 'Clip ' : ''}{target.id}</h1>
-          {archive && <button class="primary" onClick={() => setArchive(undefined)}>Return to live</button>}
-          {session && target.kind === 'clip' && <SaveClip key={target.id} id={target.id} session={session} expire={expire} />}
-          <div class="external"><WatchLink target={archive ?? target} /></div>
-        </div>
-        {session && target.kind === 'live' && <Broadcasts rewind={setArchive} session={session} expire={expire} login={target.id} />}
-      </article>
-      {target.kind === 'live' && <Chat key={target.id} login={target.id} session={session} prefs={prefs} change={setPrefs} />}
-    </main> : hash === '#/privacy' ? <Privacy /> : <main class="home"><h1>Link unavailable</h1><a href="#/">Open a channel</a></main>}
+      <nav>
+        <a href="#/privacy" aria-label="Privacy" title="Privacy"><ShieldCheck size={19} /></a>
+        <Together target={archive ?? target} />
+        <Account session={session} onChange={setSession} />
+      </nav>
+    </header>
+    <div class="layout">
+      {hash !== '#/privacy' && !(target && prefs.theater) && <Rail session={session} current={target} expire={expire} />}
+      <div class="content">
+        {home && (session ? <Directory session={session} expire={expire} /> : <Featured />)}
+        {target && <main class={watchClass}>
+          <article>
+            <Player target={archive ?? target} />
+            <div class="toolbar">
+              <span class="channel-icon"><TvMinimal size={23} /></span>
+              <h1>{target.kind === 'video' ? 'Video ' : target.kind === 'clip' ? 'Clip ' : ''}{target.id}</h1>
+              {archive && <button class="primary" onClick={() => setArchive(undefined)}>Return to live</button>}
+              {session && target.kind === 'clip' && <SaveClip key={target.id} id={target.id} session={session} expire={expire} />}
+              {target.kind === 'live' && <button class="chat-visibility" title={showChat ? 'Hide chat' : 'Show chat'}
+                aria-label={showChat ? 'Hide chat' : 'Show chat'} onClick={() => setShowChat(!showChat)}>
+                {showChat ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
+              </button>}
+              <div class="external"><WatchLink target={archive ?? target} /></div>
+            </div>
+            {session && target.kind === 'live' && <Broadcasts rewind={setArchive} session={session} expire={expire} login={target.id} />}
+          </article>
+          {target.kind === 'live' && <Chat key={target.id} login={target.id} session={session} prefs={prefs} change={setPrefs} />}
+        </main>}
+        {hash === '#/privacy' && <Privacy />}
+        {!home && !target && hash !== '#/privacy' && <main class="home">
+          <h1>Link unavailable</h1>
+          <a href="#/">Open a channel</a>
+        </main>}
+      </div>
+    </div>
     {error && <div role="alert">{error}</div>}
   </>
 }

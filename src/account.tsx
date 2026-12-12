@@ -81,7 +81,7 @@ export const Account = ({ session, onChange }: Props) => {
 
   return (
     <>
-      <button type="button" onClick={() => dialog.current?.showModal()}>Sign in</button>
+      <button type="button" class="primary" onClick={() => dialog.current?.showModal()}>Sign in</button>
       <dialog ref={dialog} aria-labelledby="twitch-sign-in" onCancel={cancel}>
         <form onSubmit={event => {
           event.preventDefault()

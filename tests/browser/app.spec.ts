@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import origins from '../../src/origins.json' with { type: 'json' }
 
 const serve = async (page: Page, dir = 'build') => {
-  const policy = ["default-src 'self' " + Object.values(origins).flat().map(host => 'https://' + host).join(' ') + ' wss://irc-ws.chat.twitch.tv',
+  const policy = ["default-src 'self' data: blob: " + Object.values(origins).flat().map(host => 'https://' + host).join(' ') + ' wss://irc-ws.chat.twitch.tv',
     "script-src 'self'", "style-src 'self' 'unsafe-inline'", "object-src 'none'"].join('; ')
   await page.route('**/*', async route => {
     const url = new URL(route.request().url())
@@ -42,10 +42,58 @@ for (const dir of ['build', 'dist']) {
     await page.evaluate(() => history.back())
     await expect(page).toHaveURL(/#\/video\/123\?t=180s$/)
     await expect(player).toHaveAttribute('src', /video=v123/)
-    await page.getByText('Privacy', { exact: true }).click()
+    await page.getByRole('link', { name: 'Privacy' }).click()
     for (const host of Object.values(origins).flat()) await expect(page.locator('dl')).toContainText(host)
   })
 }
+
+test('browse guest previews and switch between the channel sidebar and chat', async ({ page }) => {
+  await serve(page, 'dist')
+  await page.route('https://static-cdn.jtvnw.net/previews-ttv/**', r => r.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"/>',
+    headers: { 'Access-Control-Allow-Origin': '*' },
+  }))
+  await page.goto('/')
+  await expect(page.locator('.preview img')).toHaveCount(8)
+  await expect.poll(() => page.locator('.cover img').evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(640)
+  const rail = page.getByRole('navigation', { name: 'Channels' })
+  await rail.getByRole('button', { name: 'Collapse sidebar' }).click()
+  await rail.getByRole('button', { name: 'Expand sidebar' }).click()
+  await page.getByRole('button', { name: 'Next channel' }).click()
+  await expect(page.locator('.feature')).toHaveAttribute('href', '#/live/bobross')
+  await page.locator('.feature').click()
+  await expect(rail.getByRole('button', { name: 'Expand sidebar' })).toBeVisible()
+  const player = page.getByTitle('Twitch player')
+  await expect(player).toHaveAttribute('src', /channel=bobross/)
+  const chat = page.getByRole('complementary', { name: 'Stream chat' })
+  await expect(chat).toBeVisible()
+  await page.getByRole('button', { name: 'Hide chat' }).click()
+  await expect(chat).toBeHidden()
+  await page.getByRole('button', { name: 'Show chat' }).click()
+  await expect(chat).toBeVisible()
+  await expect(player).toBeVisible()
+  await page.getByRole('link', { name: 'Tally home' }).click()
+  await expect(rail.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible()
+})
+
+test('a delayed preview never changes the channel the viewer selected', async ({ page }) => {
+  await serve(page)
+  let release!: () => void
+  const slow = new Promise<void>(resolve => { release = resolve })
+  await page.route('https://static-cdn.jtvnw.net/previews-ttv/**', async r => {
+    if (r.request().url().includes('turtlesandchill')) await slow
+    return r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+      headers: { 'Access-Control-Allow-Origin': '*' } })
+  })
+  await page.goto('/')
+  await expect(page.locator('.preview img')).toHaveCount(7)
+  await page.getByRole('button', { name: 'Next channel' }).click()
+  const feature = page.locator('.feature')
+  const selected = await feature.getAttribute('href')
+  release()
+  await expect(page.locator('.preview img')).toHaveCount(8)
+  await expect(feature).toHaveAttribute('href', selected!)
+})
 
 test('narrow viewports offer the working watch page without an undersized frame', async ({ page }) => {
   await serve(page)

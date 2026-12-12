@@ -1,6 +1,7 @@
 import type { Social } from '@banou/social'
 import type { Target } from './routes'
 
+import { Users } from 'lucide-preact'
 import { defaultName } from '@banou/social/names'
 import { inviteFromHash } from '@banou/watch-together/invite'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
@@ -70,7 +71,9 @@ export const Together = ({ target }: { target: Target | undefined }) => {
     void party.join(invite)
   }
   return <>
-    <button type="button" onClick={open}>{state.status === 'active' ? 'Party · ' + state.members.length : 'Watch together'}</button>
+    <button type="button" class="party" title="Watch together" aria-label="Watch together" onClick={open}>
+      <Users size={19} />{state.status === 'active' ? 'Party · ' + state.members.length : <span>Watch together</span>}
+    </button>
     <dialog ref={dialog} aria-labelledby="party-title">
       <form onSubmit={event => {
         event.preventDefault()

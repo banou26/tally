@@ -45,6 +45,7 @@ export const Directory = (access: Access) => {
     return tab === 'Following' ? followed(session, signal) : streams(session, signal)
   })
   return <section class="directory">
+    <h1>Browse</h1>
     <div class="tabs">
       {['Live', 'Following'].map(name => <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}
       <form onSubmit={event => {
