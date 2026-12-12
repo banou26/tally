@@ -22,7 +22,6 @@ const pages = {
   '/twitchdev/clips': '<div data-a-target="portrait-clips-card-0"><div><div><a href="/twitchdev/clip/Demo">' +
     '<img width="150" height="200" loading="lazy" alt="A moment"></a></div></div><p title="A moment">A moment</p></div>',
   '/popout/twitchdev/chat': '<label>Chat on Twitch<input></label><button>Send</button>',
-  '/Demo': '<button>Share clip</button>',
 }
 
 const locator = (scope, selector) => {
@@ -39,20 +38,6 @@ const locator = (scope, selector) => {
 const attachFrame = async ({ iframe, cookies, domains }) => {
   if (window.fixtureDenied) throw Object.assign(Error(), { name: 'PermissionDeniedError' })
   if (!iframe || cookies !== 'native') throw Error('Use an inline native attachment')
-  if (domains.join(',') === 'player.twitch.tv') {
-    if (!iframe.isConnected || new URL(iframe.src).hostname !== 'player.twitch.tv') throw Error('Missing live player')
-    window.playerAttachments = (window.playerAttachments ?? 0) + 1
-    const video = Object.assign(new EventTarget(), {
-      currentTime: 51, readyState: 4, duration: Infinity, oldest: window.unbuffered ? 51 : 22, newest: 56,
-      seekable: { length: 1, start: () => 0, end: () => 1073741824 },
-      buffered: { length: 1, start: () => video.oldest, end: () => video.newest },
-    })
-    window.liveVideo = video
-    return { locator: selector => {
-      if (selector !== 'video') throw Error('Expected the video')
-      return { videoElement: async () => video }
-    } }
-  }
   if (domains.join(',') !== 'www.twitch.tv') throw Error('Unexpected host')
   const doc = iframe.contentDocument
   let current = ''
@@ -104,7 +89,52 @@ const attachFrame = async ({ iframe, cookies, domains }) => {
     locator: selector => locator(() => doc, selector),
   }
 }
+// Only the fixture fetch reaches /fixture. A browser media request to a provider fails the routing check.
+const media = async (address, init) => {
+  const { hostname, pathname } = new URL(address)
+  const range = new Headers(init.headers).get('range')
+  window.mediaVisits ??= []
+  window.mediaVisits.push({ hostname, pathname, range })
+  if (init.credentials !== 'omit' || init.redirect !== 'manual') throw Error('Unexpected fetch options')
+  if (hostname === 'www.twitch.tv' || hostname === 'clips.twitch.tv') {
+    if (window.structured) return new Response(
+      '<meta property="og:image" content="https://static-cdn.jtvnw.net/cover.png">' +
+      '<meta property="og:video" content="https://unrelated.test/injected.mp4"><img src="https://unrelated.test/unwanted.png">' +
+      '<script type="application/ld+json">{"@type":"VideoObject","contentUrl":"https://vod-secure.twitch.tv/demo/tiles.mp4"}</script>',
+    )
+    if (window.noSource) return new Response('<iframe src="https://unrelated.test/player"></iframe>')
+    if (window.slowSource) return new Promise((resolve, reject) => {
+      init.signal.addEventListener('abort', () => { window.readCancelled = true; reject(init.signal.reason) })
+    })
+    const file = window.largeFile ? 'seek.mp4' : hostname === 'clips.twitch.tv' ? 'tiles.mp4' : 'master.m3u8'
+    return new Response('<meta property="og:video" content="https://vod-secure.twitch.tv/demo/' + file + '">')
+  }
+  if (pathname === '/cover.png') {
+    const png = atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+VfZkAAAAASUVORK5CYII=')
+    return new Response(Uint8Array.from(png, c => c.charCodeAt(0)), { headers: { 'content-type': 'image/png' } })
+  }
+  if (window.refuseVideo) return new Response(null, { status: 403 })
+  if (pathname.endsWith('/master.m3u8')) return new Response([
+    '#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=95000,RESOLUTION=192x108', 'tiles.m3u8',
+    '#EXT-X-STREAM-INF:BANDWIDTH=210000,RESOLUTION=384x216', 'second.m3u8',
+  ].join('\n'))
+  if (pathname.endsWith('.m3u8')) {
+    const text = await (await fetch('/fixture/tiles.m3u8', init)).text()
+    return new Response(window.livePlaylist ? text.replace('#EXT-X-ENDLIST', '') : text)
+  }
+  if (pathname.endsWith('.mp4')) {
+    if (window.slowPart) return new Promise((resolve, reject) => {
+      init.signal.addEventListener('abort', () => { window.partCancelled = true; reject(init.signal.reason) })
+    })
+    const local = await fetch(window.largeFile ? '/fixture/seek.mp4' : '/fixture/tiles.mp4', init)
+    // The cloud transport rebuilds the response and leaves its URL empty.
+    return new Response(local.body, { status: local.status, headers: local.headers })
+  }
+  throw Error('Unexpected request')
+}
+
 export default {
+  fetch: media,
   attachFrame,
   isExtensionExposed: () => !window.extensionMissing,
   waitForExtensionExposure: async () => {

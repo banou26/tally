@@ -1,0 +1,32 @@
+import type { MediaFetch } from './request'
+import type { Source } from './source'
+import { sourceRequest } from './source'
+
+/** Controls that require the media engine rather than the video element. */
+export type StreamControls = {
+  live: boolean
+  window: () => { start: number, end: number } | undefined
+  levels: string[]
+  quality: (index: number) => void
+}
+
+/** Only a temporary blob or MediaSource reaches the video element. The caller owns cancellation. */
+export const startPlayback = async (
+  video: HTMLVideoElement, source: Source, send: MediaFetch, position: number, signal: AbortSignal,
+  ready: (stream: StreamControls) => void, fail: () => void,
+) => {
+  signal.throwIfAborted()
+  const request = sourceRequest(send, source)
+  if (source.type === 'hls') {
+    const { startHls } = await import('./hls')
+    signal.throwIfAborted()
+    startHls(video, source.url, request, position, signal, ready, fail)
+    return
+  }
+  const { attachMp4 } = await import('./mp4')
+  signal.throwIfAborted()
+  video.addEventListener('loadedmetadata', () => {
+    ready({ live: false, levels: [], window: () => undefined, quality: () => {} })
+  }, { once: true, signal })
+  await attachMp4(video, source.url, request, position, signal, fail)
+}

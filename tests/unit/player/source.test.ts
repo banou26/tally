@@ -1,0 +1,58 @@
+import { afterEach, expect, it, vi } from 'vite-plus/test'
+import { channelSource, sourceLink, sourceRequest, watchPoster, watchSource } from '../../../src/player/source'
+
+const origin = 'https://video.example.com'
+const controller = () => new AbortController()
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.restoreAllMocks()
+})
+
+it('resolves a provider using only the public target and never a playback position', async () => {
+  expect(channelSource({ kind: 'live', id: 'studio' }, origin)).toEqual({ type: 'hls', url: origin + '/live/studio.m3u8' })
+  expect(channelSource({ kind: 'clip', id: 'Demo-1' }, origin)).toEqual({ type: 'mp4', url: origin + '/clip/Demo-1.mp4' })
+  vi.stubEnv('VITE_TALLY_MEDIA_ORIGIN', origin)
+  const send = vi.fn()
+  const resolved = await watchSource({ kind: 'video', id: '1234', seconds: 37 }, send, controller().signal)
+  expect(resolved.source).toEqual({ type: 'hls', url: origin + '/video/1234.m3u8' })
+  expect(send).not.toHaveBeenCalled()
+  for (const bad of [origin + '/extra', origin + '?q=1', origin + '#x', 'https://user@media.example', 'https://localhost']) {
+    expect(() => channelSource({ kind: 'live', id: 'art' }, bad)).toThrow()
+  }
+})
+
+it('accepts direct HTTPS sources and rejects arbitrary pages and non-public targets', () => {
+  expect(sourceLink(origin + '/stream.M3U8?mode=live#time')).toEqual({ url: origin + '/stream.M3U8?mode=live', type: 'hls' })
+  expect(sourceLink(origin + '/clip.mp4')).toEqual({ url: origin + '/clip.mp4', type: 'mp4' })
+  for (const address of ['https://twitch.tv/hi', 'https://player.twitch.tv/video.mp4', 'https://clips.twitch.tv/embed',
+    'https://www.twitch.tv/videos/123', 'https://user@video.example/file.mp4', 'http://video.example/show.m3u8',
+    'https://127.0.0.1/show.mp4', 'https://192.168.10.1/test.mp4', 'https://[::1]/test.mp4', 'file:///test.mp4',
+    'https://unrelated.local/file.mp4', 'https://test.invalid/what?video=.mp4', 'blob:https://video.example/file.mp4']) {
+    expect(sourceLink(address)).toBeUndefined()
+  }
+})
+
+it('limits media requests to the selected origin, including nested playlist targets', async () => {
+  const send = vi.fn().mockResolvedValue(new Response('ok'))
+  const request = sourceRequest(send, sourceLink(origin + '/master.m3u8')!)
+  const { signal } = controller()
+  for (const url of ['https://video.example.com.other.test/part.ts', 'https://other.test/file.mp4', 'data:video/mp4,abcd']) {
+    await expect(request(url, signal)).rejects.toThrow()
+  }
+  expect(send).not.toHaveBeenCalled()
+  await request(origin + '/lower/part.ts', signal)
+  expect(send).toHaveBeenCalledOnce()
+})
+
+it('releases poster data when the viewer starts watching and discards non-images', async () => {
+  const stop = controller()
+  const revoke = vi.spyOn(URL, 'revokeObjectURL')
+  const send = vi.fn().mockResolvedValueOnce(new Response('image', { headers: { 'content-type': 'image/webp' } }))
+    .mockResolvedValueOnce(new Response('html', { headers: { 'content-type': 'text/html' } }))
+  const image = 'https://static-cdn.jtvnw.net/poster'
+  const output = await watchPoster(image, send, stop.signal)
+  expect(output).toMatch(/^blob:/)
+  expect(await watchPoster(image, send, stop.signal)).toBeUndefined()
+  stop.abort()
+  expect(revoke).toHaveBeenCalledWith(output)
+})

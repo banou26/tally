@@ -1,62 +1,35 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import origins from '../../src/origins.json' with { type: 'json' }
-
-const serve = async (page: Page, dir = 'build') => {
-  const policy = ["default-src 'self' data: blob: " + Object.values(origins).flat().map(host => 'https://' + host).join(' ') + ' wss://irc-ws.chat.twitch.tv',
-    "script-src 'self'", "style-src 'self' 'unsafe-inline'", "object-src 'none'"].join('; ')
-  await page.route('**/*', async route => {
-    const url = new URL(route.request().url())
-    if (url.host === 'tally.test') {
-      // The FKN shell imports package.json's main module into its own document.
-      if (dir === 'dist' && url.pathname === '/') {
-        const { main } = JSON.parse(readFileSync('dist/package.json', 'utf8'))
-        return route.fulfill({ contentType: 'text/html', headers: { 'Content-Security-Policy': policy },
-          body: `<!doctype html><html><head><style>body{color:#15181c;background:#f3f4f6;font-size:15px}</style></head>
-            <body><script type="module" src="/${main}"></script></body></html>` })
-      }
-      const file = url.pathname === '/' ? '/index.html' : url.pathname
-      return route.fulfill({ path: resolve(dir, '.' + file), headers: dir === 'dist' ? { 'Content-Security-Policy': policy } : {} })
-    }
-    if (route.request().isNavigationRequest()) return route.fulfill({ contentType: 'text/html', body: '<main>Embedded page</main>' })
-    return route.fulfill({ json: {} })
-  })
-  await page.routeWebSocket('wss://irc-ws.chat.twitch.tv/**', ws => {
-    ws.onMessage(value => {
-      if (String(value).startsWith('NICK')) ws.send(':tmi.twitch.tv 001 guest :ready\r\n')
-      if (String(value).startsWith('JOIN')) ws.send('@room-id=1 :tmi.twitch.tv ROOMSTATE #twitchdev\r\n')
-    })
-  })
-}
+import { serve } from './fixture'
 
 for (const dir of ['build', 'dist']) {
   test(dir + ' opens Twitch links and keeps the previous target in history', async ({ page }) => {
     await serve(page, dir)
     await page.goto('/')
     const input = page.getByLabel('Channel or Twitch link')
-    const player = page.getByTitle('Twitch player')
+    const player = page.locator('.player video')
     await input.fill('twitchdev')
     await page.getByRole('button', { name: 'Open', exact: true }).click()
-    await expect(player).toHaveAttribute('src', /parent=tally.test.*channel=twitchdev/)
+    await expect(player).toBeVisible()
+    await expect(page.locator('.external a')).toHaveAttribute('href', 'https://www.twitch.tv/twitchdev')
     await input.fill('twitch.tv/videos/123?t=3m')
     await input.press('Enter')
-    await expect(player).toHaveAttribute('src', /video=v123&time=180s/)
+    await expect(page.locator('.external a')).toHaveAttribute('href', 'https://www.twitch.tv/videos/123?t=180s')
     await input.fill('clips.twitch.tv/Abc-123')
     await input.press('Enter')
-    await expect(player).toHaveAttribute('src', /^https:\/\/clips.twitch.tv\/embed\?.*clip=Abc-123/)
-    await expect(page.frameLocator('iframe[title="Twitch player"]').getByText('Embedded page')).toBeVisible()
+    await expect(page.locator('.external a')).toHaveAttribute('href', 'https://clips.twitch.tv/Abc-123')
+    await expect(page.locator('iframe')).toHaveCount(0)
     await page.evaluate(() => history.back())
     await expect(page).toHaveURL(/#\/video\/123\?t=180s$/)
-    await expect(player).toHaveAttribute('src', /video=v123/)
+    await expect(page.locator('.external a')).toHaveAttribute('href', 'https://www.twitch.tv/videos/123?t=180s')
     await page.getByRole('link', { name: 'Privacy' }).click()
     for (const host of Object.values(origins).flat()) await expect(page.locator('dl')).toContainText(host)
   })
 }
 
 test('the shipped FKN client loads in a browser without starting sign-in', async ({ page }) => {
-  await serve(page, 'dist')
+  await serve(page, 'dist', true)
   const loaded = page.waitForResponse(/\/assets\/platform-[\w-]+\.js$/, { timeout: 5000 })
   await page.goto('/')
   await page.getByRole('button', { name: 'Sign in' }).focus()
@@ -81,8 +54,8 @@ test('browse guest previews and switch between the channel sidebar and chat', as
   await expect(page.locator('.feature')).toHaveAttribute('href', '#/live/bobross')
   await page.locator('.feature').click()
   await expect(rail.getByRole('button', { name: 'Expand sidebar' })).toBeVisible()
-  const player = page.getByTitle('Twitch player')
-  await expect(player).toHaveAttribute('src', /channel=bobross/)
+  const player = page.locator('.player video')
+  await expect(page.locator('.external a')).toHaveAttribute('href', 'https://www.twitch.tv/bobross')
   const chat = page.getByRole('complementary', { name: 'Stream chat' })
   await expect(chat).toBeVisible()
   await page.getByRole('button', { name: 'Hide chat' }).click()
@@ -113,19 +86,15 @@ test('a delayed preview never changes the channel the viewer selected', async ({
   await expect(feature).toHaveAttribute('href', selected!)
 })
 
-test('narrow viewports offer the working watch page without an undersized frame', async ({ page }) => {
+test('narrow viewports keep the native player without a frame or horizontal scrolling', async ({ page }) => {
   await serve(page)
   await page.setViewportSize({ width: 390, height: 810 })
   await page.goto('/#/live/twitchdev')
-  await expect(page.getByText('Open on Twitch')).toHaveAttribute('href', 'https://www.twitch.tv/twitchdev')
-  await expect(page.getByTitle('Twitch player')).toHaveCount(0)
+  await expect(page.locator('.player video')).toBeVisible()
+  await expect(page.locator('iframe')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Rewind up to 10 seconds' })).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(390)
 })
-
-const fakeTwitch = (page: Page) => page.route('https://tally.test/assets/platform-*.js', r => r.fulfill({
-  path: resolve('tests/browser/twitch-frames.mjs'), contentType: 'text/javascript',
-}))
 
 const signIn = async (page: Page, name = 'Sign in') => {
   await page.getByRole('button', { name, exact: true }).click()
@@ -136,78 +105,8 @@ const signIn = async (page: Page, name = 'Sign in') => {
 
 const visits = (page: Page) => page.evaluate(() => Reflect.get(window, 'twitchVisits'))
 
-test('rewind uses the current buffer without replacing the Twitch player or signing in', async ({ page }) => {
-  await serve(page)
-  await fakeTwitch(page)
-  await page.goto('/#/live/twitchdev')
-  const original = await page.getByTitle('Twitch player').elementHandle()
-  const back = page.getByRole('button', { name: 'Rewind up to 10 seconds' })
-  const live = page.getByRole('button', { name: 'Go live', exact: true })
-  const time = () => page.evaluate(() => Reflect.get(window, 'liveVideo')?.currentTime)
-  await expect(live).toHaveCount(0)
-  expect(await time()).toBeUndefined()
-  await back.click()
-  await expect.poll(time).toBe(41)
-  await expect(live).toBeEnabled()
-  await page.evaluate(() => {
-    const video = Reflect.get(window, 'liveVideo')
-    video.oldest = 36
-    video.newest = 63
-    video.dispatchEvent(new Event('timeupdate'))
-  })
-  await back.click()
-  await expect.poll(time).toBeCloseTo(36.1)
-  await expect(back).toBeDisabled()
-  await live.click()
-  await expect.poll(time).toBe(60.5)
-  await expect(live).toHaveCount(0)
-  await expect(back).toBeEnabled()
-  expect(await original?.evaluate(node => node.isConnected)).toBe(true)
-  expect(await page.evaluate(() => Reflect.get(window, 'playerAttachments'))).toBe(1)
-  expect(await visits(page)).toBeUndefined()
-  await page.getByLabel('Channel or Twitch link').fill('twitch.tv/videos/400')
-  await page.getByLabel('Channel or Twitch link').press('Enter')
-  await expect(back).toHaveCount(0)
-  await expect(page.getByTitle('Twitch player')).toHaveAttribute('src', /video=v400/)
-})
-
-test('rewind can retry after denial and leaves playback untouched when no history is available', async ({ page }) => {
-  await serve(page, 'dist')
-  await fakeTwitch(page)
-  await page.goto('/#/live/twitchdev')
-  const back = page.getByRole('button', { name: 'Rewind up to 10 seconds' })
-  const original = await page.getByTitle('Twitch player').elementHandle()
-  await page.evaluate(() => Reflect.set(window, 'fixtureDenied', true))
-  await back.click()
-  await expect(back).toContainText('Retry rewind')
-  await expect(page.getByRole('button', { name: 'Go live', exact: true })).toHaveCount(0)
-  await page.evaluate(() => {
-    Reflect.set(window, 'fixtureDenied', false)
-    Reflect.set(window, 'unbuffered', true)
-  })
-  await back.click()
-  await expect(back).toHaveAttribute('title', 'No earlier video buffered')
-  await expect(back).toBeDisabled()
-  await page.evaluate(() => {
-    const video = Reflect.get(window, 'liveVideo')
-    video.oldest = 20
-    video.dispatchEvent(new Event('progress'))
-  })
-  await expect(back).toBeEnabled()
-  expect(await page.evaluate(() => Reflect.get(window, 'liveVideo').currentTime)).toBe(51)
-  expect(await original?.evaluate(node => node.isConnected)).toBe(true)
-  await back.click()
-  await expect(page.getByRole('button', { name: 'Go live', exact: true })).toBeEnabled()
-  await page.getByLabel('Channel or Twitch link').fill('another_channel')
-  await page.getByLabel('Channel or Twitch link').press('Enter')
-  await expect(page.getByTitle('Twitch player')).toHaveAttribute('src', /channel=another_channel/)
-  await expect(page.getByRole('button', { name: 'Go live', exact: true })).toHaveCount(0)
-  expect(await page.evaluate(() => Reflect.get(window, 'playerAttachments'))).toBe(1)
-})
-
 test('sign in reuses a Twitch account already active in the browser without asking to log in again', async ({ page }) => {
   await serve(page)
-  await fakeTwitch(page)
   await page.goto('/#/live/twitchdev')
   await page.evaluate(() => Reflect.set(window, 'fixtureReturning', true))
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
@@ -219,7 +118,6 @@ test('sign in reuses a Twitch account already active in the browser without aski
 
 test('the framed package opens Twitch inline and keeps its controls legible over shell styles', async ({ page }) => {
   await serve(page, 'dist')
-  await fakeTwitch(page)
   await page.route('https://fkn.app/local-test', r => r.fulfill({ contentType: 'text/html',
     body: '<iframe width="940" height="690" sandbox="allow-scripts allow-same-origin allow-forms allow-modals" src="https://tally.test/"></iframe>' }))
   await page.goto('https://fkn.app/local-test')
@@ -241,7 +139,6 @@ test('the framed package opens Twitch inline and keeps its controls legible over
 
 test('sign in, browse follows, search, disconnect and keep watching without an app ID', async ({ page }) => {
   await serve(page)
-  await fakeTwitch(page)
   const requests: string[] = []
   page.on('request', req => {
     if (['api.twitch.tv', 'id.twitch.tv'].includes(new URL(req.url()).host) || req.headers().authorization) requests.push(req.method())
@@ -258,7 +155,7 @@ test('sign in, browse follows, search, disconnect and keep watching without an a
   await expect(page.getByText('Last broadcast')).toBeVisible()
   expect(await visits(page)).toEqual(['/directory', '/login', '/directory/all', '/directory/following/live', '/search?term=dev&type=channels',
     '/twitchdev/videos?filter=archives&sort=time'].map(path => ['https://www.twitch.tv' + path, 'native']))
-  const player = await page.getByTitle('Twitch player').elementHandle()
+  const player = await page.locator('.player video').elementHandle()
   await page.getByRole('button', { name: 'Disconnect' }).click()
   await expect(page.getByText('Last broadcast')).toHaveCount(0)
   await expect(page.getByText('Following Dev')).toHaveCount(0)
@@ -269,7 +166,6 @@ test('sign in, browse follows, search, disconnect and keep watching without an a
 
 test('cancelling inline sign-in closes the frame, and denial requires a new click', async ({ page }) => {
   await serve(page)
-  await fakeTwitch(page)
   await page.goto('/')
   const start = page.getByRole('button', { name: 'Sign in', exact: true })
   await start.click()
@@ -286,7 +182,6 @@ test('cancelling inline sign-in closes the frame, and denial requires a new clic
 
 test('missing extension offers FKN setup on demand, without opening a cloud document', async ({ page }) => {
   await serve(page)
-  await fakeTwitch(page)
   await page.goto('/')
   await page.evaluate(() => Reflect.set(window, 'extensionMissing', true))
   expect(await page.evaluate(() => Reflect.get(window, 'installRequested'))).toBeUndefined()
@@ -304,7 +199,6 @@ test('missing extension offers FKN setup on demand, without opening a cloud docu
 
 test('a reload rechecks Twitch before resuming and disconnect forgets that choice', async ({ page }) => {
   await serve(page)
-  await fakeTwitch(page)
   await page.goto('/#/live/twitchdev')
   await signIn(page)
   expect(await page.evaluate(() => [Object.keys(localStorage), { ...sessionStorage }])).toEqual([[], { 'tally.reconnect': '1' }])
@@ -316,13 +210,12 @@ test('a reload rechecks Twitch before resuming and disconnect forgets that choic
   await page.getByRole('button', { name: 'Disconnect' }).click()
   await page.reload()
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
-  await expect(page.getByTitle('Twitch player')).toBeVisible()
+  await expect(page.locator('.player video')).toBeVisible()
   expect(await visits(page)).toBeUndefined()
 })
 
 test('a stale reconnect flag cannot sign in a guest or open a login dialog on load', async ({ page }) => {
   await serve(page)
-  await fakeTwitch(page)
   await page.goto('/')
   await page.evaluate(() => sessionStorage.setItem('tally.reconnect', '1'))
   await page.reload()
@@ -334,7 +227,6 @@ test('a stale reconnect flag cannot sign in a guest or open a login dialog on lo
 
 test('native sign-in keeps all pages on that session, then expires on a Twitch login screen', async ({ page }) => {
   await serve(page, 'dist')
-  await fakeTwitch(page)
   await page.goto('/')
   await signIn(page)
   await expect(page.locator('.tiles')).toContainText('TwitchDev')
@@ -347,7 +239,6 @@ test('native sign-in keeps all pages on that session, then expires on a Twitch l
 
 test('declining card access leaves the directory unopened until the viewer retries', async ({ page }) => {
   await serve(page)
-  await fakeTwitch(page)
   await page.goto('/')
   await page.evaluate(() => Reflect.set(window, 'denyDirectory', true))
   await signIn(page)
@@ -362,7 +253,6 @@ test('declining card access leaves the directory unopened until the viewer retri
 
 test('disconnect discards a pending directory request', async ({ page }) => {
   await serve(page)
-  await fakeTwitch(page)
   await page.goto('/')
   await page.evaluate(() => Reflect.set(window, 'stalled', true))
   await signIn(page)
@@ -374,7 +264,6 @@ test('disconnect discards a pending directory request', async ({ page }) => {
 
 test('chat renders emotes, honors moderation, and switches to anonymous mode', async ({ page }) => {
   await serve(page)
-  await fakeTwitch(page)
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
     value: { writeText: async (draft: string) => Reflect.set(window, 'copied', draft) },
   }))
@@ -444,27 +333,24 @@ test('chat renders emotes, honors moderation, and switches to anonymous mode', a
   await expect(page.locator('aside .guest')).toHaveText('Anonymous chat')
 })
 
-test('open a selected recording with live chat and use Twitch clip controls in the same session', async ({ page }) => {
+test('open recordings with live chat and switch to portrait clips in the native player', async ({ page }) => {
   await serve(page)
-  await fakeTwitch(page)
   await page.goto('/#/live/twitchdev')
   await signIn(page)
   await page.getByRole('button', { name: 'Recent broadcasts' }).click()
   await page.getByText('Watch with live chat').click()
-  await expect(page.getByTitle('Twitch player')).toHaveAttribute('src', /video=v400/)
+  await expect(page.locator('.external a')).toHaveAttribute('href', 'https://www.twitch.tv/videos/400')
   await page.getByText('Last 30 seconds').click()
-  await expect(page.getByTitle('Twitch player')).toHaveAttribute('src', /video=v400&time=6095s/)
+  await expect(page.locator('.external a')).toHaveAttribute('href', 'https://www.twitch.tv/videos/400?t=6095s')
   await expect(page.getByRole('log')).toBeVisible()
   await page.getByText('Return to live').click()
-  await expect(page.getByTitle('Twitch player')).toHaveAttribute('src', /channel=twitchdev/)
+  await expect(page.locator('.external a')).toHaveAttribute('href', 'https://www.twitch.tv/twitchdev')
   await page.getByRole('button', { name: 'Clips' }).click()
   await expect(page.locator('.library .tile img')).toHaveAttribute('src', /static-cdn\.jtvnw\.net/)
   await page.getByText('A moment').click()
-  await page.getByRole('button', { name: 'Clip options' }).click()
-  await expect(page.frameLocator('iframe[title="Twitch clip"]').getByText('Share clip')).toBeVisible()
-  expect((await visits(page)).at(-1)).toEqual(['https://clips.twitch.tv/Demo', 'native'])
-  await page.getByRole('button', { name: 'Close clip options' }).click()
-  await expect(page.getByTitle('Twitch clip')).toHaveCount(0)
+  await expect(page.locator('.external a')).toHaveAttribute('href', 'https://clips.twitch.tv/Demo')
+  await expect(page.locator('.player video')).toBeVisible()
+  await expect(page.locator('iframe')).toHaveCount(0)
 })
 
 test('Watch Together is opt-in, rejects a malformed invite and keeps the current player', async ({ page }) => {
@@ -472,26 +358,27 @@ test('Watch Together is opt-in, rejects a malformed invite and keeps the current
   page.on('pageerror', e => errors.push(e.name))
   await serve(page, 'dist')
   await page.goto('/#/video/123')
-  await expect(page.getByTitle('Twitch player')).toBeVisible()
-  await expect(page.locator('iframe')).toHaveCount(1)
+  await expect(page.locator('.player video')).toBeVisible()
+  await expect(page.locator('iframe')).toHaveCount(0)
   await page.getByRole('button', { name: 'Watch together' }).click()
   await page.getByLabel('Invite code').fill('not-an-invite')
   await page.getByText('Join party').click()
   await expect(page.getByRole('alert')).toHaveText('Check the invite code.')
   await expect(page.getByText('Show this on Social')).toBeVisible()
   await page.getByText('Close', { exact: true }).click()
-  await expect(page.getByTitle('Twitch player')).toHaveAttribute('src', /video=v123/)
+  await expect(page.locator('.external a')).toHaveAttribute('href', 'https://www.twitch.tv/videos/123')
   expect(errors).toEqual([])
 })
 
-test('a framed package includes the outer parent and offers a usable link without popups', async ({ page }) => {
+test('a framed package plays in its own document and offers a usable link without popups', async ({ page }) => {
   await serve(page, 'dist')
   await page.route('https://fkn.app/local-test', r => r.fulfill({ contentType: 'text/html',
     body: '<iframe width="920" height="680" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads" src="https://tally.test/#/video/123"></iframe>' }))
   await page.goto('https://fkn.app/local-test')
   const tenant = page.frameLocator('iframe').first()
   await expect(tenant.locator('header')).toHaveCSS('display', 'grid')
-  await expect(tenant.getByTitle('Twitch player')).toHaveAttribute('src', /parent=tally.test&parent=fkn.app/)
+  await expect(tenant.locator('.player video')).toBeVisible()
+  await expect(tenant.locator('iframe')).toHaveCount(0)
   await tenant.getByRole('button', { name: 'Twitch link' }).click()
   await expect(tenant.getByLabel('Watch URL')).toHaveValue('https://www.twitch.tv/videos/123')
 })

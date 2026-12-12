@@ -8,8 +8,7 @@ import { ArrowDown, ArrowDownUp, ArrowUp, LockKeyhole, Pin, Settings, Smile, X }
 import { memo } from 'preact/compat'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
-import { embed, parents } from '../routes'
-import { Attached } from '../attached'
+import { AttachedChat } from '../attached'
 import { joinChat } from './irc'
 import { updateRows } from './history'
 import { complete, loadEmotes, tokenize } from './emotes'
@@ -246,29 +245,27 @@ export const Chat = ({ login, session, signIn, prefs, change }: Options) => {
         <button>Done</button>
       </form>
     </dialog>
-    {auth && writing && <Attached session={auth} page={{ kind: 'chat', id: login }} />}
-    {status === 'unavailable' && !prefs.anonymous && !auth
-      ? <iframe title="Twitch chat" src={embed({ kind: 'live', id: login }, parents(), true)} />
-      : <div class="chat-body" hidden={!!auth && writing}>
-        {pinned && <div class="pin"><Pin size={16} aria-label="Pinned" />{renderRow(pinned)}</div>}
-        <div class="chat-feed">
-          <div class={'messages' + (prefs.stripes ? ' stripes' : '')} ref={feed} role="log" tabIndex={0}
-            aria-label="Messages" onScroll={event => {
-              const el = event.currentTarget
-              setFollow(prefs.reverse ? el.scrollTop < 30 : el.scrollHeight - el.scrollTop - el.clientHeight < 30)
-            }}>
-            {(prefs.reverse ? visible.reverse() : visible).map(renderRow)}
-          </div>
-          {!follow && <button class={'jump-chat' + (prefs.reverse ? ' top' : '')} onClick={() => setFollow(true)}>
-            {prefs.reverse ? <ArrowUp size={16} /> : <ArrowDown size={16} />} Jump to latest
-          </button>}
+    {auth && writing && <AttachedChat session={auth} login={login} />}
+    <div class="chat-body" hidden={!!auth && writing}>
+      {pinned && <div class="pin"><Pin size={16} aria-label="Pinned" />{renderRow(pinned)}</div>}
+      <div class="chat-feed">
+        <div class={'messages' + (prefs.stripes ? ' stripes' : '')} ref={feed} role="log" tabIndex={0}
+          aria-label="Messages" onScroll={event => {
+            const el = event.currentTarget
+            setFollow(prefs.reverse ? el.scrollTop < 30 : el.scrollHeight - el.scrollTop - el.clientHeight < 30)
+          }}>
+          {(prefs.reverse ? visible.reverse() : visible).map(renderRow)}
         </div>
-        {notice && <p role="status">{notice}</p>}
-        {status !== 'joined' && <p role="status">{status === 'unavailable' ? 'Guest chat unavailable.' : 'Connecting…'}</p>}
-        {auth ? <Composer emotes={emotes} rows={visible} open={() => setWriting(true)} />
-          : status === 'joined' && (prefs.anonymous
-            ? <p class="guest"><LockKeyhole size={15} />Anonymous chat</p>
-            : <button class="guest" {...signIn}><LockKeyhole size={15} />Sign in to chat</button>)}
-      </div>}
+        {!follow && <button class={'jump-chat' + (prefs.reverse ? ' top' : '')} onClick={() => setFollow(true)}>
+          {prefs.reverse ? <ArrowUp size={16} /> : <ArrowDown size={16} />} Jump to latest
+        </button>}
+      </div>
+      {notice && <p role="status">{notice}</p>}
+      {status !== 'joined' && <p role="status">{status === 'unavailable' ? 'Guest chat unavailable.' : 'Connecting…'}</p>}
+      {auth ? <Composer emotes={emotes} rows={visible} open={() => setWriting(true)} />
+        : (status === 'joined' || status === 'unavailable') && (prefs.anonymous
+          ? <p class="guest"><LockKeyhole size={15} />Anonymous chat</p>
+          : <button class="guest" {...signIn}><LockKeyhole size={15} />Sign in to chat</button>)}
+    </div>
   </aside>
 }

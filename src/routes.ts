@@ -52,29 +52,3 @@ export const fromRoute = (value: string) => {
 export const twitchLink = (target: Target) => target.kind === 'clip'
   ? 'https://clips.twitch.tv/' + target.id
   : 'https://www.twitch.tv/' + (target.kind === 'live' ? target.id : 'videos/' + target.id + (target.seconds ? '?t=' + target.seconds + 's' : ''))
-
-/** Embed under the current site or the FKN tenant with its outer shell. */
-export const embed = (target: Target, parents: string[], chat = false) => {
-  const url = new URL(chat ? 'https://www.twitch.tv/embed/' + target.id + '/chat'
-    : target.kind === 'clip' ? 'https://clips.twitch.tv/embed' : 'https://player.twitch.tv/')
-  for (const host of new Set(parents)) url.searchParams.append('parent', host)
-  if (!chat) {
-    url.searchParams.set('autoplay', 'false')
-    if (target.kind === 'video') {
-      url.searchParams.set('video', 'v' + target.id)
-      if (target.seconds) url.searchParams.set('time', target.seconds + 's')
-    } else url.searchParams.set(target.kind === 'clip' ? 'clip' : 'channel', target.id)
-  } else url.searchParams.set('darkpopout', '')
-  return url.href
-}
-
-/** The sandbox has a dynamic hostname. Firefox omits ancestorOrigins. */
-export const parents = () => {
-  const hosts = [location.hostname]
-  for (const origin of Array.from(location.ancestorOrigins ?? [])) {
-    const host = URL.parse(origin)?.hostname
-    if (host) hosts.push(host)
-  }
-  if (window !== window.top && location.hostname.endsWith('.sdbx.app')) hosts.push('fkn.app')
-  return hosts
-}

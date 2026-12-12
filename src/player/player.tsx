@@ -1,0 +1,127 @@
+import type { ComponentChildren } from 'preact'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { Play, Radio, Video } from 'lucide-preact'
+
+import type { Target } from '../routes'
+import type { StreamControls } from './engine'
+import type { Source } from './source'
+import { startPlayback } from './engine'
+import { sourceLink, watchPoster, watchSource } from './source'
+import { Controls } from './controls'
+import './player.css'
+
+type Props = {
+  target: Target
+  theater: boolean
+  toggleTheater: () => void
+  watchLink: ComponentChildren
+}
+
+const load = async () => (await import('../platform')).default.fetch
+
+/** One native surface per selected target. The player never passes an external resource URL to the browser. */
+export const Player = ({ target, theater, toggleTheater, watchLink }: Props) => {
+  const element = useRef<HTMLVideoElement>(null)
+  const active = useRef<AbortController | undefined>(undefined)
+  const [source, setSource] = useState<Source>()
+  const [poster, setPoster] = useState<string>()
+  const [stream, setStream] = useState<StreamControls>()
+  const [phase, setPhase] = useState<'resolving' | 'ready' | 'unavailable' | 'loading' | 'active' | 'failed'>('resolving')
+  const [choosing, setChoosing] = useState(false)
+  const [invalid, setInvalid] = useState(false)
+  const position = target.kind === 'video' ? target.seconds : 0
+
+  const resolve = () => {
+    active.current?.abort()
+    const controller = new AbortController()
+    active.current = controller
+    const { signal } = controller
+    setPhase('resolving')
+    void load().then(async send => {
+      const item = await watchSource(target, send, signal)
+      if (signal.aborted) return
+      setSource(item.source)
+      setPhase(item.source ? 'ready' : 'unavailable')
+      if (item.poster) {
+        const image = await watchPoster(item.poster, send, signal).catch(() => undefined)
+        if (!signal.aborted) setPoster(image)
+      }
+    }).catch(() => { if (!signal.aborted) setPhase('failed') })
+  }
+
+  useEffect(() => {
+    const video = element.current!
+    resolve()
+    return () => {
+      active.current?.abort()
+      video.pause()
+      video.removeAttribute('src')
+      video.load()
+    }
+  }, [])
+
+  const play = async (media: Source) => {
+    active.current?.abort()
+    const video = element.current!
+    const controller = new AbortController()
+    active.current = controller
+    const { signal } = controller
+    setPhase('loading')
+    setPoster(undefined)
+    setSource(media)
+    const fail = () => {
+      if (signal.aborted) return
+      controller.abort()
+      video.removeAttribute('src')
+      video.load()
+      setStream(undefined)
+      setPhase('failed')
+    }
+    video.addEventListener('error', fail, { once: true, signal })
+    try {
+      const send = await load()
+      await startPlayback(video, media, send, position, signal, current => {
+        if (signal.aborted) return
+        setStream(current)
+        setPhase('active')
+        void video.play().catch(() => {})
+      }, fail)
+    } catch { fail() }
+  }
+
+  return <section class="player" tabIndex={0} aria-label="Tally player">
+    <video ref={element} aria-label="Video" playsInline poster={poster} preload="metadata" onClick={event => {
+      if (phase !== 'active') return
+      const video = event.currentTarget
+      if (video.paused) void video.play().catch(() => {})
+      else video.pause()
+    }} />
+    {phase === 'active' && stream && <Controls video={element.current!} stream={stream}
+      theater={theater} toggleTheater={toggleTheater} />}
+    {(phase === 'resolving' || phase === 'loading') && <span class="buffering" role="status" aria-label="Loading video" />}
+    {phase === 'ready' && source && <button class="center-play" onClick={() => void play(source)}
+      aria-label="Play" title="Play"><Play fill="currentColor" /></button>}
+    {(phase === 'unavailable' || phase === 'failed') && <div class="player-message">
+      {target.kind === 'live' ? <Radio size={34} /> : <Video size={34} />}
+      <strong role="status">{phase === 'unavailable' ? 'No direct video available' : 'Couldn’t load video'}</strong>
+      {choosing ? <form onSubmit={event => {
+        event.preventDefault()
+        const link = sourceLink(String(new FormData(event.currentTarget).get('media') ?? '').trim())
+        if (!link) return setInvalid(true)
+        setInvalid(false)
+        setChoosing(false)
+        void play(link)
+      }}>
+        <input type="url" name="media" placeholder="HTTPS link to HLS or MP4" aria-label="Direct video URL"
+          autoComplete="off" autoCapitalize="off" spellcheck={false} required />
+        <button class="primary">Play</button>
+        <button type="button" onClick={() => { setChoosing(false); setInvalid(false) }}>Cancel</button>
+        {invalid && <span role="alert">Enter an HTTPS .m3u8 or .mp4 link.</span>}
+      </form> : <div class="player-actions">
+        {phase === 'failed' && <button onClick={() => source ? void play(source) : resolve()}>Retry</button>}
+        <button class="primary" onClick={() => setChoosing(true)}>Open video link</button>
+        {watchLink}
+      </div>}
+    </div>}
+  </section>
+}

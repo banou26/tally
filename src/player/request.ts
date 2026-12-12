@@ -1,0 +1,101 @@
+/** FKN is the only network boundary for player data. Inject a transport for isolated media tests. */
+export type MediaFetch = (url: string, options: RequestInit) => Promise<Response>
+
+/** Byte ranges are end-exclusive. A probe from zero can return an entire small MP4. */
+export type ByteRange = { start: number, end: number, probe?: true }
+
+/** Fetch only the exact HTTPS origins selected for this recording or stream. */
+export const mediaRequest = (send: MediaFetch, allows: (url: URL) => boolean) =>
+  async (address: string, signal: AbortSignal, range?: ByteRange) => {
+    const headers = new Headers()
+    if (range) {
+      if (!Number.isSafeInteger(range.start) || !Number.isSafeInteger(range.end) || range.start < 0 || range.end <= range.start) {
+        throw Error('Invalid media range.')
+      }
+      headers.set('Range', 'bytes=' + range.start + '-' + (range.end - 1))
+    }
+    const resolve = (value: string, base?: string) => {
+      const url = URL.parse(value, base)
+      if (!url || url.protocol !== 'https:' || url.username || url.password || url.port || !allows(url)) {
+        throw Error('Unsupported media address.')
+      }
+      url.hash = ''
+      return url.href
+    }
+    let url = resolve(address)
+    for (let redirects = 0; redirects <= 3; redirects++) {
+      signal.throwIfAborted()
+      const response = await send(url, { signal, headers, credentials: 'omit', redirect: 'manual' })
+      try {
+        signal.throwIfAborted()
+        if ([301, 302, 303, 307, 308].includes(response.status)) {
+          const next = response.headers.get('location')
+          if (!next) throw Error('Missing media location.')
+          url = resolve(next, url)
+          await response.body?.cancel()
+          continue
+        }
+        if (!response.ok) throw Object.assign(Error('Media unavailable.'), { status: response.status })
+        const probe = range?.probe && range.start === 0
+        if (range && !(probe && response.status === 200)) {
+          const match = /^bytes (\d+)-(\d+)\/(\d+|\*)$/.exec(response.headers.get('content-range') ?? '')
+          const total = Number(match?.[3])
+          const expected = probe && total > 0 ? Math.min(total, range.end) : range.end
+          if (response.status !== 206 || !match || Number(match[1]) !== range.start || Number(match[2]) !== expected - 1 ||
+            (Number.isFinite(total) && total < expected)) {
+            throw Error('Unexpected media range.')
+          }
+        }
+        return { url: response.url ? resolve(response.url) : url, response }
+      } catch (error) {
+        await response.body?.cancel().catch(() => {})
+        throw error
+      }
+    }
+    throw Error('Too many media redirects.')
+  }
+
+/** Consume a bounded response and release the FKN stream on cancellation or overflow. */
+export const readBytes = async (response: Response, signal: AbortSignal, limit: number, progress?: (bytes: number) => void) => {
+  const body = response.body
+  if (!body) throw Error('Missing media data.')
+  const length = Number(response.headers.get('content-length'))
+  if (length > limit || signal.aborted) {
+    await body.cancel().catch(() => {})
+    signal.throwIfAborted()
+    throw Error('Media response too large.')
+  }
+  const reader = body.getReader()
+  const cancel = () => { void reader.cancel().catch(() => {}) }
+  signal.addEventListener('abort', cancel, { once: true })
+  const chunks: Uint8Array[] = []
+  let size = 0
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      signal.throwIfAborted()
+      if (done) break
+      size += value.byteLength
+      if (size > limit) throw Error('Media response too large.')
+      chunks.push(value)
+      progress?.(size)
+    }
+    if (!size) throw Error('Empty media data.')
+    if (chunks.length === 1 && chunks[0]!.buffer instanceof ArrayBuffer && chunks[0]!.buffer.byteLength === size) {
+      return chunks[0]!.buffer as ArrayBuffer
+    }
+    const result = new Uint8Array(size)
+    let offset = 0
+    for (const chunk of chunks) {
+      result.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+    return result.buffer
+  } catch (error) {
+    cancel()
+    throw error
+  } finally {
+    signal.removeEventListener('abort', cancel)
+    reader.releaseLock()
+  }
+}

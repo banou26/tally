@@ -1,0 +1,90 @@
+.player {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 184px;
+  aspect-ratio: 16 / 9;
+  max-height: calc(100dvh - var(--header) - 82px);
+  background: #000;
+  color: #fff;
+  overflow: hidden;
+  container-type: inline-size;
+}
+.player:fullscreen { width: 100vw; height: 100dvh; max-height: none }
+.player video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; cursor: pointer }
+.player-message {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 14px;
+  width: 100%;
+  height: 100%;
+  padding: 15px;
+  background: #0a0a0dd9;
+}
+.player-message > svg { color: #adadb8 }
+.player-message strong { font-size: 16px; text-align: center }
+.player-actions, .player-message form { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap }
+.player-message form { width: min(500px, 100%) }
+.player-message form input { flex: 1; min-width: min(200px, 100%) }
+.player-message form [role=alert] { margin: 0 }
+.player .center-play {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: 60px;
+  height: 60px;
+  background: #000a;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: none;
+}
+.player .center-play:hover { background: #772ce8 }
+.player .center-play svg { width: 30px; height: 30px }
+.player .buffering { position: relative; width: 36px; height: 36px; border-radius: 50%; border: 3px solid #ffffff36; border-top-color: var(--accent); pointer-events: none }
+@media (prefers-reduced-motion: no-preference) {
+  .player .buffering { animation: buffer-spin .85s linear infinite }
+  .player .controls { transition: opacity .16s ease }
+}
+@keyframes buffer-spin { to { transform: rotate(1turn) } }
+.player .controls {
+  position: absolute;
+  inset: auto 0 0;
+  display: grid;
+  padding: 38px 16px 10px;
+  gap: 6px;
+  background: linear-gradient(transparent, #000d);
+}
+.player .controls[data-quiet]:not(:focus-within) { opacity: 0; pointer-events: none }
+.player .control-row, .player .control-row button { display: flex; align-items: center; justify-content: center; gap: 5px }
+.player .control-row button { border: none; padding: 6px; background: transparent; color: #fff }
+.player .control-row button:hover:not(:disabled), .player .control-row button[aria-pressed=true] { background: #ffffff32 }
+.player .control-row svg { width: 20px; height: 20px; stroke-width: 2.4 }
+.player .control-row .spacer { flex: 1 }
+.player input[type=range] { padding: 0; border: none; margin: 0; cursor: pointer; height: 5px; accent-color: #a970ff }
+.player .controls > input[type=range] {
+  width: 100%;
+  appearance: none;
+  background: linear-gradient(to right, #9147ff var(--played), #ffffff94 var(--played) var(--loaded), #ffffff47 var(--loaded));
+}
+.player .controls > input::-webkit-slider-thumb { appearance: none; border: 0; background: #a970ff; height: 12px; width: 12px; border-radius: 50% }
+.player .control-row input[type=range] { width: min(78px, 10cqw) }
+.player .control-row select { font-size: 13px; font-weight: 600; border: none; padding: 3px; background: #1414169e }
+.player .control-row .edge, .player .playtime { margin-inline: 6px; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap }
+.player .control-row .edge[data-live] { background: #eb0400; font-size: 11px; font-weight: 700; padding: 3px 6px; border-radius: 4px; opacity: 1 }
+@container (max-width: 575px) {
+  .player .controls { padding: 24px 10px 6px }
+  .player .control-row { gap: 2px }
+  .player .control-row input[type=range], .player .control-row .theater-toggle, .player .control-row .pip { display: none }
+  .player .control-row svg { width: 18px; height: 18px }
+  .player .playtime { font-size: 12px }
+  .player-message { gap: 8px }
+}
+@container (max-width: 370px) {
+  .player .control-row select { width: 54px }
+  .player-message > svg { display: none }
+  .player-message form input { flex: 1 1 100% }
+}

@@ -1,0 +1,113 @@
+import { afterEach, expect, it, vi } from 'vite-plus/test'
+import type { LoaderCallbacks, LoaderConfiguration, LoaderContext } from 'hls.js'
+import { streamLoader } from '../../../src/player/loader'
+import { mediaRequest, readBytes } from '../../../src/player/request'
+
+const signal = new AbortController().signal
+const url = 'https://media.test/live/master.m3u8'
+const allowed = (u: URL) => u.hostname === 'media.test'
+const config = { loadPolicy: { maxTimeToFirstByteMs: 2200, maxLoadTimeMs: 8000 } } as LoaderConfiguration
+const context = { url, type: 'manifest', responseType: 'text' } as LoaderContext
+const callbacks = () => ({
+  onProgress: vi.fn(), onSuccess: vi.fn(), onAbort: vi.fn(), onError: vi.fn(), onTimeout: vi.fn(),
+}) satisfies LoaderCallbacks<LoaderContext>
+afterEach(() => vi.useRealTimers())
+
+it('resolves a relative redirect through the same transport and keeps the effective URL when FKN omits it', async () => {
+  const send = vi.fn().mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: '../dir/list.m3u8' } }))
+    .mockResolvedValueOnce(new Response('#EXTM3U'))
+  const answer = await mediaRequest(send, allowed)(url, signal)
+  expect(answer.url).toBe('https://media.test/dir/list.m3u8')
+  expect(send).toHaveBeenCalledTimes(2)
+  expect(send.mock.calls[1]?.[1]).toMatchObject({ signal, credentials: 'omit', redirect: 'manual' })
+  expect(send.mock.calls[1]?.[1].headers.get('Authorization')).toBeNull()
+})
+
+it('refuses unapproved destinations, including a redirect, and closes unused responses', async () => {
+  const cancel = vi.fn()
+  const send = vi.fn().mockResolvedValue(new Response(new ReadableStream({ cancel }), {
+    status: 302, headers: { location: 'https://elsewhere.test/segment' },
+  }))
+  const read = mediaRequest(send, allowed)
+  for (const u of ['http://media.test/', 'https://user@media.test/', 'https://elsewhere.test/', 'blob:test', 'https://media.test:88/a']) {
+    await expect(read(u, signal)).rejects.toThrow()
+  }
+  await expect(read(url, signal, { start: 8, end: 2 })).rejects.toThrow()
+  expect(send).not.toHaveBeenCalled()
+  await expect(read(url, signal)).rejects.toThrow()
+  expect(send).toHaveBeenCalledOnce()
+  expect(cancel).toHaveBeenCalledOnce()
+})
+
+it('rejects oversize media even when the length is unknown or inaccurate', async () => {
+  for (const length of [null, '1', '120']) {
+    const cancel = vi.fn()
+    const body = new ReadableStream({ start(c) { c.enqueue(new Uint8Array(10)) }, cancel })
+    const response = new Response(body, { headers: length ? { 'content-length': length } : {} })
+    await expect(readBytes(response, signal, 9)).rejects.toThrow('too large')
+    expect(cancel).toHaveBeenCalledOnce()
+  }
+})
+
+it('cancels an unfinished FKN response when playback changes', async () => {
+  const cancel = vi.fn()
+  const response = new Response(new ReadableStream({ cancel }))
+  const controller = new AbortController()
+  const pending = readBytes(response, controller.signal, 10)
+  controller.abort()
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+  expect(cancel).toHaveBeenCalledOnce()
+  expect(response.body?.locked).toBe(false)
+})
+
+it('handles complete fragments with the empty bounds hls.js uses for whole segments', async () => {
+  const cb = callbacks()
+  const send = vi.fn().mockResolvedValue(new Response(new Uint8Array([1, 2, 3, 4]), { headers: { Age: '3' } }))
+  const Loader = streamLoader(mediaRequest(send, allowed))
+  const loader = new Loader()
+  const stats = loader.stats
+  loader.load({ ...context, responseType: 'arraybuffer', rangeStart: 0, rangeEnd: 0 }, config, cb)
+  await vi.waitFor(() => expect(cb.onSuccess.mock.calls.length + cb.onError.mock.calls.length).toBe(1))
+  expect(cb.onError).not.toHaveBeenCalled()
+  expect(cb.onProgress).toHaveBeenCalledOnce()
+  expect(cb.onSuccess.mock.calls[0]?.[0].data.byteLength).toBe(4)
+  expect(cb.onSuccess.mock.calls[0]?.[1]).toBe(stats)
+  expect(stats).toMatchObject({ loaded: 4, total: 4 })
+  expect(loader.getCacheAge()).toBe(3)
+  expect(send.mock.calls[0]?.[1].headers.has('Range')).toBe(false)
+  loader.destroy()
+  expect(cb.onAbort).not.toHaveBeenCalled()
+})
+
+it('translates an exclusive HLS range end and requires the exact bytes to arrive', async () => {
+  for (const [status, range, bytes] of [[206, 'bytes 3-6/12', 4], [200, '', 12], [206, 'bytes 2-5/12', 4], [206, 'bytes 3-6/12', 1]] as const) {
+    const send = vi.fn().mockResolvedValue(new Response(new Uint8Array(bytes), { status, headers: { 'Content-Range': range } }))
+    const Loader = streamLoader(mediaRequest(send, allowed))
+    const cb = callbacks()
+    new Loader().load({ ...context, responseType: 'arraybuffer', rangeStart: 3, rangeEnd: 7 }, config, cb)
+    await vi.waitFor(() => expect(cb.onSuccess.mock.calls.length + cb.onError.mock.calls.length).toBe(1))
+    expect(send.mock.calls[0]?.[1].headers.get('Range')).toBe('bytes=3-6')
+    expect(cb.onSuccess).toHaveBeenCalledTimes(status === 206 && range === 'bytes 3-6/12' && bytes === 4 ? 1 : 0)
+  }
+})
+
+it.each(['abort', 'destroy', 'timeout'])('settles %s only once and ignores a late response', async action => {
+  vi.useFakeTimers()
+  const later = Promise.withResolvers<Response>()
+  const send = vi.fn(() => later.promise)
+  const Loader = streamLoader(mediaRequest(send, allowed))
+  const loader = new Loader()
+  const cb = callbacks()
+  loader.load(context, config, cb)
+  if (action === 'timeout') await vi.advanceTimersByTimeAsync(2300)
+  else if (action === 'abort') loader.abort()
+  else loader.destroy()
+  const cancel = vi.fn()
+  later.resolve(new Response(new ReadableStream({ cancel })))
+  await vi.advanceTimersByTimeAsync(9000)
+  expect(cb.onAbort).toHaveBeenCalledTimes(action === 'abort' ? 1 : 0)
+  expect(cb.onTimeout).toHaveBeenCalledTimes(action === 'timeout' ? 1 : 0)
+  expect(cb.onSuccess).not.toHaveBeenCalled()
+  expect(cb.onError).not.toHaveBeenCalled()
+  expect(cancel).toHaveBeenCalledOnce()
+})

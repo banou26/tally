@@ -40,3 +40,10 @@ it('leaves playback alone without a usable live range', () => {
     expect(replayTargets({ ...live, ...changed })).toBeUndefined()
   }
 })
+
+it('seeks inside the moving playlist without relying on a zero-based stream', () => {
+  const stream = { ...live, currentTime: 105, buffered: ranges([104, 118]) }
+  expect(replayTargets(stream, { start: 32, end: 160 })).toEqual({ back: 95, live: 160 })
+  expect(replayTargets(stream, { start: 98, end: 106 })).toEqual({ back: 98.1, live: 106 })
+  expect(replayTargets(stream, { start: 160, end: 130 })).toBeUndefined()
+})

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { embed, fromRoute, route, targetOf, twitchLink } from '../../src/routes'
+import { fromRoute, route, targetOf, twitchLink } from '../../src/routes'
 
 test.each([
   ['@TwitchDev', '#/live/twitchdev'],
@@ -24,10 +24,8 @@ test('rejects ambiguous targets, other hosts and malformed room messages', () =>
   }
 })
 
-test('embeds the correct target with one entry per distinct ancestor', () => {
-  const url = new URL(embed(targetOf('twitch.tv/videos/123?t=3m')!, ['app.sdbx.app', 'fkn.app', 'fkn.app']))
-  expect(url.searchParams.getAll('parent')).toEqual(['app.sdbx.app', 'fkn.app'])
-  expect(url.searchParams.get('video')).toBe('v123')
-  expect(url.searchParams.get('time')).toBe('180s')
-  expect(embed(targetOf('clips.twitch.tv/AbC')!, ['localhost'])).toContain('clips.twitch.tv/embed?parent=localhost')
+test('the external action preserves the selected Twitch target and the video clock', () => {
+  expect(twitchLink(targetOf('twitch.tv/videos/123?t=3m')!)).toBe('https://www.twitch.tv/videos/123?t=180s')
+  expect(twitchLink(targetOf('clips.twitch.tv/AbC')!)).toBe('https://clips.twitch.tv/AbC')
+  expect(twitchLink(targetOf('twitchdev')!)).toBe('https://www.twitch.tv/twitchdev')
 })

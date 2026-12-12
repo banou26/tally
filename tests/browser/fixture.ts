@@ -1,0 +1,48 @@
+import type { Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { gunzipSync } from 'node:zlib'
+import { resolve } from 'node:path'
+import origins from '../../src/origins.json' with { type: 'json' }
+
+/** Run the built app with browser-only fixtures, including the FKN tenant document and its CSP. */
+export const serve = async (page: Page, dir = 'build', realClient = false) => {
+  const policy = ["default-src 'self' data: blob: " + Object.values(origins).flat().map(host => 'https://' + host).join(' ') + ' wss://irc-ws.chat.twitch.tv',
+    "script-src 'self'", "style-src 'self' 'unsafe-inline'", "object-src 'none'"].join('; ')
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url())
+    if (url.host === 'tally.test') {
+      if (!realClient && url.pathname.startsWith('/assets/platform-')) return route.fulfill({
+        path: resolve('tests/browser/twitch-frames.mjs'), contentType: 'text/javascript',
+      })
+      if (['/fixture/tiles.mp4', '/fixture/tiles.m3u8', '/fixture/seek.mp4'].includes(url.pathname)) {
+        const body = url.pathname === '/fixture/seek.mp4'
+          ? gunzipSync(readFileSync(resolve('tests/fixtures/media/seek.mp4.gz')))
+          : readFileSync(resolve('tests/fixtures/media', url.pathname.split('/').pop()!))
+        const range = /^bytes=(\d+)-(\d+)$/.exec(route.request().headers().range ?? '')
+        if (!range) return route.fulfill({ body })
+        const from = Number(range[1])
+        const to = Math.min(body.length - 1, Number(range[2]))
+        return route.fulfill({ status: 206, body: body.subarray(from, to + 1), headers: {
+          'content-range': 'bytes ' + from + '-' + to + '/' + body.length,
+        } })
+      }
+      // The FKN shell imports package.json's main module into its own document.
+      if (dir === 'dist' && url.pathname === '/') {
+        const { main } = JSON.parse(readFileSync('dist/package.json', 'utf8'))
+        return route.fulfill({ contentType: 'text/html', headers: { 'Content-Security-Policy': policy },
+          body: `<!doctype html><html><head><style>body{color:#15181c;background:#f3f4f6;font-size:15px}</style></head>
+            <body><script type="module" src="/${main}"></script></body></html>` })
+      }
+      const file = url.pathname === '/' ? '/index.html' : url.pathname
+      return route.fulfill({ path: resolve(dir, '.' + file), headers: dir === 'dist' ? { 'Content-Security-Policy': policy } : {} })
+    }
+    if (route.request().isNavigationRequest()) return route.fulfill({ contentType: 'text/html', body: '<main>Embedded page</main>' })
+    return route.fulfill({ json: {} })
+  })
+  await page.routeWebSocket('wss://irc-ws.chat.twitch.tv/**', ws => {
+    ws.onMessage(value => {
+      if (String(value).startsWith('NICK')) ws.send(':tmi.twitch.tv 001 guest :ready\r\n')
+      if (String(value).startsWith('JOIN')) ws.send('@room-id=1 :tmi.twitch.tv ROOMSTATE #twitchdev\r\n')
+    })
+  })
+}

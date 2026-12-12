@@ -10,6 +10,11 @@ if (!targets.length || targets.some(path => path !== 'sign-in' && !/^(?:live|cli
   throw Error('Pass sign-in or a public target such as live/channel or video/123')
 }
 
+const media = process.env.TALLY_TEST_MEDIA
+const host = process.env.TALLY_TEST_SITE ?? 'https://tally.fkn.app'
+if (!/^https:\/\/(?:tally\.fkn\.app|[a-z0-9-]+\.tally-mvb\.pages\.dev)$/.test(host)) throw Error('Choose a Tally deployment')
+if (media && (targets.length !== 1 || targets[0] === 'sign-in')) throw Error('A media check takes one watch target')
+
 const files = (page, origin, directory) => page.route(origin + '/**', request => {
   const { pathname } = new URL(request.request().url())
   const path = resolve(directory, pathname === '/' ? 'index.html' : '.' + pathname)
@@ -22,7 +27,7 @@ const open = async (page, path) => {
   const options = { waitUntil: 'domcontentloaded', timeout: 15_000 }
   if (mode !== '--fkn') {
     if (mode === '--local') await files(page, 'https://localhost', 'build')
-    const origin = mode === '--local' ? 'https://localhost' : 'https://tally.fkn.app'
+    const origin = mode === '--local' ? 'https://localhost' : host
     await page.goto(origin + '/#/' + (path === 'sign-in' ? '' : path), options)
     return page
   }
@@ -39,7 +44,6 @@ const open = async (page, path) => {
   const input = app.getByLabel('Channel or Twitch link')
   await input.fill(kind === 'live' ? id : kind === 'video' ? 'twitch.tv/videos/' + id : 'clips.twitch.tv/' + id)
   await input.press('Enter')
-  await expect(app.getByTitle('Twitch player')).toHaveAttribute('src', /\.sdbx\.app&parent=fkn\.app/)
   return app
 }
 
@@ -94,7 +98,7 @@ const checkLogin = async (app, page) => {
   console.log(extension ? 'Opened Twitch and cancelled sign-in' : 'Dismissed FKN setup and returned to guest mode')
 }
 
-// Read the embedded player directly so optimistic writes to the FKN handle cannot pass this test.
+// Inspect the decoded video instead of inferring success from a button or slider.
 const checkRewind = async (app, measure) => {
   await expect.poll(async () => (await measure()).seconds, { timeout: 22_000 }).toBeGreaterThan(12)
   const before = await measure()
@@ -121,15 +125,18 @@ try {
         await checkLogin(app, page)
         continue
       }
-      const player = app.frameLocator('iframe[title="Twitch player"]')
-      const video = player.locator('video').first()
-      await video.waitFor({ state: 'attached', timeout: 15_000 })
+      const player = app.getByRole('region', { name: 'Tally player' })
+      const video = player.locator('video')
+      await expect(video).toBeVisible()
+      await expect(player.locator('iframe')).toHaveCount(0)
       if (kind === 'live') await expect(app.getByText('Sign in to chat', { exact: true })).toBeVisible({ timeout: 14_000 })
-      const play = player.locator('[data-a-target="player-overlay-play-button"]')
-      // Twitch draws Play before it attaches the handler. Wait for channel details before clicking.
-      await player.locator('a[href*="twitch.tv/"][target="_blank"]').first().waitFor({ state: 'visible', timeout: 8_000 })
-      await play.click({ timeout: 6_000 })
+      if (media) {
+        await player.getByRole('button', { name: 'Open video link' }).click({ timeout: 17_000 })
+        await player.getByLabel('Direct video URL').fill(media)
+      }
+      await player.getByRole('button', { name: 'Play', exact: true }).click({ timeout: 17_000 })
       const measure = () => video.evaluate(element => ({
+        local: element.currentSrc.startsWith('blob:'),
         seconds: element.currentTime,
         width: element.videoWidth,
         frames: element.getVideoPlaybackQuality().totalVideoFrames,
@@ -137,10 +144,10 @@ try {
       const start = await measure()
       await expect.poll(async () => {
         const sample = await measure()
-        return sample.width > 0 && sample.seconds > start.seconds + 1 && sample.frames > start.frames + 12
+        return sample.local && sample.width > 0 && sample.seconds > start.seconds + 1 && sample.frames > start.frames + 12
       }, { timeout: 20_000 }).toBe(true)
-      console.log(kind, await measure())
-      if (extension && kind === 'live') await checkRewind(app, measure)
+      console.log(kind, media ? 'explicit media' : 'resolved source', await measure())
+      if (await player.getByRole('button', { name: 'Live', exact: true }).count()) await checkRewind(app, measure)
     } catch (error) {
       console.error(kind, error.name, kind === 'sign-in' ? 'Sign-in check failed' : 'Playback did not advance')
       process.exitCode = 1

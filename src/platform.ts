@@ -1,4 +1,4 @@
-import { attachFrame, isExtensionExposed, waitForExtensionExposure, isLocatorInvalid, isLocatorUnsupported, isPermissionDenied } from '@fkn/lib'
+import { attachFrame, fetch, isExtensionExposed, waitForExtensionExposure, isLocatorInvalid, isLocatorUnsupported, isPermissionDenied } from '@fkn/lib'
 
-// Sign-in and live rewind load FKN's frame implementation on demand.
-export default { attachFrame, isExtensionExposed, waitForExtensionExposure, isLocatorInvalid, isLocatorUnsupported, isPermissionDenied }
+// Keep the FKN client out of the initial guest browsing bundle.
+export default { attachFrame, fetch, isExtensionExposed, waitForExtensionExposure, isLocatorInvalid, isLocatorUnsupported, isPermissionDenied }
