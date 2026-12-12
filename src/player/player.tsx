@@ -7,6 +7,7 @@ import type { Target } from '../routes'
 import { route } from '../routes'
 import { syncPlayback } from '../party'
 import type { PlaybackFailure, StreamControls } from './engine'
+import type { PlayerAudio } from './audio'
 import type { Source } from './source'
 import { startPlayback } from './engine'
 import { sourceLink, watchPoster, watchSource } from './source'
@@ -19,6 +20,7 @@ export type DirectVideo = { kind: 'direct', source: Source, sequence: number }
 type Props = {
   target: Target | DirectVideo
   party: Party
+  audio: PlayerAudio
   theater: boolean
   toggleTheater: () => void
   watchLink: ComponentChildren
@@ -27,7 +29,7 @@ type Props = {
 const load = async () => (await import('../platform')).default.fetch
 
 /** One native surface per selected target. The player never passes an external resource URL to the browser. */
-export const Player = ({ target, party, theater, toggleTheater, watchLink }: Props) => {
+export const Player = ({ target, party, audio, theater, toggleTheater, watchLink }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
   const active = useRef<AbortController | undefined>(undefined)
   const [source, setSource] = useState<Source>()
@@ -69,6 +71,7 @@ export const Player = ({ target, party, theater, toggleTheater, watchLink }: Pro
 
   useEffect(() => {
     const video = element.current!
+    audio.apply(video)
     resolve()
     return () => {
       active.current?.abort()
@@ -160,7 +163,7 @@ export const Player = ({ target, party, theater, toggleTheater, watchLink }: Pro
       if (video.paused) void video.play().catch(() => {})
       else video.pause()
     }} />
-    {phase === 'active' && stream && <Controls video={element.current!} stream={stream}
+    {phase === 'active' && stream && <Controls video={element.current!} stream={stream} audio={audio}
       theater={theater} toggleTheater={toggleTheater} />}
     {(phase === 'resolving' || phase === 'loading') && <span class="buffering" role="status" aria-label="Loading video" />}
     {phase === 'ready' && source && <button class="center-play" onClick={() => void play(source)}

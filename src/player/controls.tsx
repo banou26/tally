@@ -1,4 +1,5 @@
 import type { StreamControls, TrackSetting } from './engine'
+import type { PlayerAudio } from './audio'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Maximize, Minimize, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
 import { clock, replayTargets, seekWindow } from '../replay'
@@ -50,12 +51,13 @@ const snapshot = (video: HTMLVideoElement, stream: StreamControls) => {
 type Props = {
   video: HTMLVideoElement
   stream: StreamControls
+  audio: PlayerAudio
   theater: boolean
   toggleTheater: () => void
 }
 
 /** Keep the main watch page independent of playback events. All clock and control state stays here. */
-export const Controls = ({ video, stream, theater, toggleTheater }: Props) => {
+export const Controls = ({ video, stream, audio, theater, toggleTheater }: Props) => {
   const [state, setState] = useState(() => snapshot(video, stream))
   const [full, setFull] = useState(false)
   const [options, setOptions] = useState(false)
@@ -81,20 +83,11 @@ export const Controls = ({ video, stream, theater, toggleTheater }: Props) => {
     setTracks(available)
   }
   const [hidden, setHidden] = useState(false)
-  const audible = useRef(video.volume || 0.5)
   const toggle = () => {
     if (video.paused) void video.play().catch(() => setState(snapshot(video, stream)))
     else video.pause()
   }
-  const volume = (value: number) => {
-    if (video.volume) audible.current = video.volume
-    video.volume = clamp(value, 0, 1)
-    video.muted = !video.volume
-  }
-  const mute = () => {
-    if (!video.volume) volume(audible.current)
-    else video.muted = !video.muted
-  }
+  const mute = () => audio.toggle(video)
   const fullscreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
     else void video.parentElement?.requestFullscreen?.().catch(() => {})
@@ -135,7 +128,7 @@ export const Controls = ({ video, stream, theater, toggleTheater }: Props) => {
     const wheel = (e: WheelEvent) => {
       if (e.ctrlKey || !e.deltaY || e.target !== video) return
       e.preventDefault()
-      volume(video.volume - Math.sign(e.deltaY) * 0.05)
+      audio.step(video, -Math.sign(e.deltaY))
       show()
     }
     const key = (e: KeyboardEvent) => {
@@ -146,8 +139,8 @@ export const Controls = ({ video, stream, theater, toggleTheater }: Props) => {
         case 'f': fullscreen(); break
         case 'arrowleft': rewind(); break
         case 'arrowright': seek(video.currentTime + 10); break
-        case 'arrowup': volume(video.volume + 0.05); break
-        case 'arrowdown': volume(video.volume - 0.05); break
+        case 'arrowup': audio.step(video, 1); break
+        case 'arrowdown': audio.step(video, -1); break
         default: return
       }
       e.preventDefault()
@@ -174,7 +167,7 @@ export const Controls = ({ video, stream, theater, toggleTheater }: Props) => {
       surface.removeEventListener('wheel', wheel)
       document.removeEventListener('fullscreenchange', changed)
     }
-  }, [video, stream])
+  }, [video, stream, audio])
 
   useEffect(() => {
     if (!options) return
@@ -264,7 +257,7 @@ export const Controls = ({ video, stream, theater, toggleTheater }: Props) => {
           {silent ? <VolumeX /> : state.volume < 0.5 ? <Volume1 /> : <Volume2 />}
         </button>
         <input type="range" aria-label="Volume" min="0" max="1" step="0.01" value={silent ? 0 : state.volume}
-          onInput={event => volume(event.currentTarget.valueAsNumber)} />
+          onInput={event => audio.set(video, event.currentTarget.valueAsNumber)} />
         {stream.live && preview === undefined ? <button class="edge" data-live={!state.behind || undefined} disabled={state.live === undefined}
           onClick={goLive} aria-label={state.behind ? 'Go live' : 'Live'}>
           {state.behind ? time + ' · Go live' : 'LIVE'}

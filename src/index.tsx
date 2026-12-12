@@ -10,6 +10,7 @@ import { defaults } from './chat/preferences'
 import type { Recording, Channel } from './twitch'
 import { recordingPosition } from './media'
 import { Player } from './player/player'
+import { playerAudio } from './player/audio'
 import type { DirectVideo } from './player/player'
 import { sourceLink } from './player/source'
 import { Together } from './together'
@@ -67,6 +68,7 @@ const App = () => {
     else location.hash = next
   }
   const [watch] = useState(() => watchParty(select))
+  const [audio] = useState(playerAudio)
   const [showChat, setShowChat] = useState(true)
   const [prefs, setPrefs] = useState(defaults)
   const [lists, setLists] = useState<Partial<Record<'live' | 'following', Channel[]>>>({})
@@ -135,7 +137,7 @@ const App = () => {
         {selected && <main class={watchClass}>
           <article>
             <Player target={selected} key={selected.kind === 'direct' ? selected.sequence : selected.kind + '/' + selected.id}
-              party={watch.party} theater={prefs.theater}
+              party={watch.party} audio={audio} theater={prefs.theater}
               toggleTheater={() => setPrefs(old => ({ ...old, theater: !old.theater }))}
               watchLink={selected.kind !== 'direct' && <WatchLink target={selected} small />} />
             <div class="toolbar">

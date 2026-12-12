@@ -90,6 +90,17 @@ test('autoplay denied with sound retries muted once and leaves the player usable
   await expect(video(page)).toHaveJSProperty('paused', false)
 })
 
+test('muted autoplay is local to that video and never replaces the viewer’s sound choice', async ({ page }) => {
+  await autoplay(page, 'muted')
+  await expect.poll(() => frames(page)).toBeGreaterThan(5)
+  await expect(video(page)).toHaveJSProperty('muted', true)
+  await page.evaluate(() => Reflect.set(window, 'allowPlayback', true))
+  await channel(page, 'bobross').click()
+  await expect.poll(() => lookups(page)).toEqual(['twitchdev', 'bobross'])
+  await expect.poll(() => frames(page)).toBeGreaterThan(5)
+  await expect(video(page)).toHaveJSProperty('muted', false)
+})
+
 test('a browser that denies both autoplay attempts can still start with a gesture', async ({ page }) => {
   await autoplay(page, 'gesture')
   const resume = page.getByRole('button', { name: 'Resume playback' })
