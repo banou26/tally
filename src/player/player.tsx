@@ -11,25 +11,23 @@ import type { PlayerAudio } from './audio'
 import type { Source } from './source'
 import { startPlayback } from './engine'
 import { sourceLink, watchPoster, watchSource } from './source'
-import { Controls } from './controls'
+import { Controls, type PlayerSettings } from './controls'
 import './player.css'
 
 /** Standalone media lives only in the active tab and never becomes a public Twitch target. */
 export type DirectVideo = { kind: 'direct', source: Source, sequence: number }
 
-type Props = {
+type Props = PlayerSettings & {
   target: Target | DirectVideo
   party: Party
   audio: PlayerAudio
-  theater: boolean
-  toggleTheater: () => void
   watchLink: ComponentChildren
 }
 
 const load = async () => (await import('../platform')).default.fetch
 
 /** One native surface per selected target. The player never passes an external resource URL to the browser. */
-export const Player = ({ target, party, audio, theater, toggleTheater, watchLink }: Props) => {
+export const Player = ({ target, party, audio, prefs, change, watchLink }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
   const active = useRef<AbortController | undefined>(undefined)
   const [source, setSource] = useState<Source>()
@@ -156,15 +154,16 @@ export const Player = ({ target, party, audio, theater, toggleTheater, watchLink
     ? phase === 'offline' ? 'Channel is offline' : phase === 'stalled' ? 'Stream stopped updating' : 'Stream unavailable'
     : phase === 'unavailable' ? 'No direct video available' : 'Couldn’t load video'
   const manual = !live && (phase === 'unavailable' || (source && source !== published.current))
+  const clickable = phase === 'active' && prefs.clickVideo
   return <section class="player" tabIndex={0} aria-label="Tally player">
-    <video ref={element} aria-label="Video" playsInline poster={poster} preload="metadata" onClick={event => {
-      if (phase !== 'active') return
-      const video = event.currentTarget
-      if (video.paused) void video.play().catch(() => {})
-      else video.pause()
-    }} />
+    <video ref={element} aria-label="Video" playsInline poster={poster} preload="metadata" data-clickable={clickable || undefined}
+      onClick={clickable ? event => {
+        const video = event.currentTarget
+        if (video.paused) void video.play().catch(() => {})
+        else video.pause()
+      } : undefined} />
     {phase === 'active' && stream && <Controls video={element.current!} stream={stream} audio={audio}
-      theater={theater} toggleTheater={toggleTheater} />}
+      prefs={prefs} change={change} />}
     {(phase === 'resolving' || phase === 'loading') && <span class="buffering" role="status" aria-label="Loading video" />}
     {phase === 'ready' && source && <button class="center-play" onClick={() => void play(source)}
       aria-label="Play" title="Play"><Play fill="currentColor" /></button>}

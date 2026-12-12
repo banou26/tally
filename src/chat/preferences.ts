@@ -13,6 +13,9 @@ export const defaults = {
   highlight: '',
   blocked: '',
   theater: false,
+  autoTheater: false,
+  clickVideo: true,
+  scrollVolume: true,
   anonymous: false,
 }
 

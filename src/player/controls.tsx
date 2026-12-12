@@ -1,5 +1,6 @@
 import type { StreamControls, TrackSetting } from './engine'
 import type { PlayerAudio } from './audio'
+import type { Preferences } from '../chat/preferences'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Maximize, Minimize, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
 import { clock, replayTargets, seekWindow } from '../replay'
@@ -48,16 +49,22 @@ const snapshot = (video: HTMLVideoElement, stream: StreamControls) => {
   }
 }
 
-type Props = {
+const choices = {
+  clickVideo: 'Click video to play or pause',
+  scrollVolume: 'Scroll to adjust volume',
+  autoTheater: 'Start in theater mode',
+}
+type Options = Pick<Preferences, keyof typeof choices | 'theater'>
+export type PlayerSettings = { prefs: Options, change: (patch: Partial<Options>) => void }
+
+type Props = PlayerSettings & {
   video: HTMLVideoElement
   stream: StreamControls
   audio: PlayerAudio
-  theater: boolean
-  toggleTheater: () => void
 }
 
 /** Keep the main watch page independent of playback events. All clock and control state stays here. */
-export const Controls = ({ video, stream, audio, theater, toggleTheater }: Props) => {
+export const Controls = ({ video, stream, audio, prefs, change }: Props) => {
   const [state, setState] = useState(() => snapshot(video, stream))
   const [full, setFull] = useState(false)
   const [options, setOptions] = useState(false)
@@ -125,9 +132,19 @@ export const Controls = ({ video, stream, audio, theater, toggleTheater }: Props
     const trackEvents = ['addtrack', 'removetrack', 'change']
     for (const event of trackEvents) video.textTracks.addEventListener(event, refreshTracks)
     const changed = () => setFull(document.fullscreenElement === surface)
+    let distance = 0
+    let lastScroll = 0
     const wheel = (e: WheelEvent) => {
-      if (e.ctrlKey || !e.deltaY || e.target !== video) return
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.target !== video || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
       e.preventDefault()
+      // A trackpad can emit dozens of tiny deltas for a single wheel step.
+      if (e.deltaMode === WheelEvent.DOM_DELTA_PIXEL) {
+        if (e.timeStamp - lastScroll > 250 || Math.sign(distance) !== Math.sign(e.deltaY)) distance = 0
+        lastScroll = e.timeStamp
+        distance += e.deltaY
+        if (Math.abs(distance) < 50) return
+        distance = 0
+      }
       audio.step(video, -Math.sign(e.deltaY))
       show()
     }
@@ -151,7 +168,7 @@ export const Controls = ({ video, stream, audio, theater, toggleTheater }: Props
     surface.addEventListener('pointermove', show)
     surface.addEventListener('focusin', show)
     surface.addEventListener('keydown', key)
-    surface.addEventListener('wheel', wheel, { passive: false })
+    if (prefs.scrollVolume) surface.addEventListener('wheel', wheel, { passive: false })
     document.addEventListener('fullscreenchange', changed)
     refresh()
     refreshTracks()
@@ -167,7 +184,7 @@ export const Controls = ({ video, stream, audio, theater, toggleTheater }: Props
       surface.removeEventListener('wheel', wheel)
       document.removeEventListener('fullscreenchange', changed)
     }
-  }, [video, stream, audio])
+  }, [video, stream, audio, prefs.scrollVolume])
 
   useEffect(() => {
     if (!options) return
@@ -183,7 +200,7 @@ export const Controls = ({ video, stream, audio, theater, toggleTheater }: Props
     document.addEventListener('pointerdown', outside)
     document.addEventListener('focusin', outside)
     document.addEventListener('keydown', escape)
-    menu.current?.querySelector('select')?.focus({ preventScroll: true })
+    menu.current?.querySelector<HTMLElement>('select, input')?.focus({ preventScroll: true })
     return () => {
       document.removeEventListener('pointerdown', outside)
       document.removeEventListener('focusin', outside)
@@ -199,11 +216,10 @@ export const Controls = ({ video, stream, audio, theater, toggleTheater }: Props
   const played = preview === undefined || end <= start ? state.played : 100 * (pos - start) / (end - start)
   const time = stream.live ? end - pos >= 1 ? '-' + clock(end - pos) : 'Live'
     : clock(pos - start) + ' / ' + clock(end - start)
-  const settings = tracks.length > 0 || !stream.live
   return <>
     {state.waiting && <span class="buffering" role="status" aria-label="Buffering" />}
     {state.paused && <button class="center-play" onClick={toggle} aria-label="Resume playback"><Play fill="currentColor" /></button>}
-    {options && settings && <div class="player-settings" ref={menu} role="group" aria-label="Playback options">
+    {options && <div class="player-settings" ref={menu} role="group" aria-label="Playback options">
       {tracks.map(track => <label key={track.label}>{track.label}
         <select aria-label={track.label} value={track.selected} onChange={event => {
           track.choose(Number(event.currentTarget.value))
@@ -219,6 +235,9 @@ export const Controls = ({ video, stream, audio, theater, toggleTheater }: Props
           {rates.map(n => <option key={n} value={n}>{n === 1 ? 'Normal' : n + '×'}</option>)}
         </select>
       </label>}
+      {(Object.keys(choices) as (keyof typeof choices)[]).map(key =>
+        <label key={key}>{choices[key]}<input type="checkbox" checked={prefs[key]}
+          onChange={event => change({ [key]: event.currentTarget.checked })} /></label>)}
     </div>}
     <div class="controls" data-quiet={hidden && !options && !state.paused && preview === undefined || undefined}>
       <input type="range" aria-label="Playback position" aria-valuetext={time} min={start} max={end} step="0.1"
@@ -263,14 +282,15 @@ export const Controls = ({ video, stream, audio, theater, toggleTheater }: Props
           {state.behind ? time + ' · Go live' : 'LIVE'}
         </button> : <span class="playtime">{time}</span>}
         <span class="spacer" />
-        {settings && <button ref={button} aria-label="Player settings" title="Player settings"
-          aria-expanded={options} onClick={() => setOptions(!options)}><Settings /></button>}
+        <button ref={button} aria-label="Player settings" title="Player settings"
+          aria-expanded={options} onClick={() => setOptions(!options)}><Settings /></button>
         {document.pictureInPictureEnabled && <button class="pip" title="Picture in picture" aria-label="Picture in picture"
           onClick={() => {
             if (document.pictureInPictureElement === video) void document.exitPictureInPicture().catch(() => {})
             else void video.requestPictureInPicture().catch(() => {})
           }}><PictureInPicture2 /></button>}
-        <button class="theater-toggle" aria-label="Theater mode" title="Theater mode" aria-pressed={theater} onClick={toggleTheater}><RectangleHorizontal /></button>
+        <button class="theater-toggle" aria-label="Theater mode" title="Theater mode" aria-pressed={prefs.theater}
+          onClick={() => change({ theater: !prefs.theater })}><RectangleHorizontal /></button>
         {document.fullscreenEnabled && <button aria-label={full ? 'Exit fullscreen' : 'Fullscreen'} onClick={fullscreen}>
           {full ? <Minimize /> : <Maximize />}</button>}
       </div>

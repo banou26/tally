@@ -78,6 +78,7 @@ const App = () => {
   const [error, setError] = useState('')
   const target = fromRoute(hash)
   const selected = direct ?? archive ?? target
+  const playerKey = selected && (selected.kind === 'direct' ? selected.sequence : selected.kind + '/' + selected.id)
   const mediaTitle = direct?.source.type === 'hls' ? 'HLS stream' : 'MP4 video'
   const watchClass = ['watch', prefs.left && 'left', prefs.theater && 'theater', !showChat && 'hide-chat'].filter(Boolean).join(' ')
   const following = hash === '#/following'
@@ -96,6 +97,10 @@ const App = () => {
   useLayoutEffect(() => {
     document.title = direct ? mediaTitle + ' · Tally' : target ? target.id + ' · Tally' : 'Tally'
   }, [hash, direct])
+  // A manual theater toggle lasts for this selection, including seeks and reconnects.
+  useLayoutEffect(() => {
+    if (playerKey) setPrefs(old => old.theater === old.autoTheater ? old : { ...old, theater: old.autoTheater })
+  }, [playerKey])
   const open = () => {
     const next = targetOf(input)
     if (next) select(route(next))
@@ -136,9 +141,8 @@ const App = () => {
           remember={(list, rows) => setLists(old => ({ ...old, [list]: rows }))} /> : <Featured />)}
         {selected && <main class={watchClass}>
           <article>
-            <Player target={selected} key={selected.kind === 'direct' ? selected.sequence : selected.kind + '/' + selected.id}
-              party={watch.party} audio={audio} theater={prefs.theater}
-              toggleTheater={() => setPrefs(old => ({ ...old, theater: !old.theater }))}
+            <Player target={selected} key={playerKey} party={watch.party} audio={audio}
+              prefs={prefs} change={patch => setPrefs(old => ({ ...old, ...patch }))}
               watchLink={selected.kind !== 'direct' && <WatchLink target={selected} small />} />
             <div class="toolbar">
               <span class="channel-icon"><TvMinimal size={23} /></span>

@@ -16,13 +16,15 @@ Twitch handles account requests inside its own pages. Tally never reads or store
 
 ## Playback
 
-- Opening a channel from Browse, Following, search, the sidebar or a direct channel link starts playback. An offline or unavailable channel keeps its chat open. **Retry** asks Twitch again.
+- Opening a channel from Browse, Following, search, the sidebar or a direct channel link starts playback. Selecting the same channel while watching a recording with live chat returns to live and keeps chat connected.
+- Tally retries a temporary lookup failure once. If a live playlist stops advancing and playback runs out of video, Tally refreshes the stream once. An unchanged stream, offline channel or access refusal keeps chat open and offers **Retry**.
 - Tally uses [FKN fetch](https://docs.fkn.dev/guides/fetch/) for watch metadata, posters, playlists, segments and MP4 ranges. FKN uses the browser extension when available and otherwise its cloud transport. Media requests omit account credentials. The browser video element receives only a local object URL.
 - The HLS engine and its worker load on demand. Live controls follow the latest continuous playlist window. Click the rewind icon for up to ten seconds back or **Go live** to catch up and resume. Pause stops new segment reads once the frame is available. Live playlists keep updating. If a long pause leaves a gap, **Play** resumes at the earliest available segment.
 - Drag the progress bar to preview a time, then release to seek once or press **Escape** to cancel. The arrow keys seek immediately. Opening another timestamp in the same recording, including with Back and Forward, reuses the active player.
 - Public recordings use HLS and support Twitch timestamp links. Public clips play from the highest available supported MP4 rendition. On a playback refusal, use **Retry** or **Open on Twitch**. The header also accepts standalone HTTPS links ending in `.m3u8` or `.mp4`. Media addresses stay out of routes, history and room messages.
 - Tally requests progressive MP4 in 512 KiB ranges and loads the demuxer only for a longer file. A non-range response is limited to 16 MiB. The streaming paths need MediaSource and a browser-supported codec.
-- Click the video or press **K** or **Space** to toggle playback. With the player focused, **M** toggles mute and **F** toggles fullscreen. Use the wheel over the video for volume. **Player settings** offers quality, audio and captions when provided. Recordings and clips support 0.5× to 2× playback. Theater and picture-in-picture controls depend on the viewport and browser.
+- Click the video or press **K** or **Space** to toggle playback. With the player focused, **M** toggles mute, **F** toggles fullscreen and the up and down arrows adjust volume. Your chosen volume and mute carry over to the next channel in this tab. A browser’s autoplay mute applies to one video.
+- In **Player settings**, choose whether a click toggles playback, scrolling changes volume and each new selection starts in theater mode. Keyboard controls and automatic playback work independently. Quality, audio tracks and captions appear when available. Recordings and clips support 0.5× to 2× playback. Theater and picture-in-picture controls depend on the viewport and browser.
 
 ### Authorized media delivery
 
