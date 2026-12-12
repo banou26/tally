@@ -1,5 +1,5 @@
 import { render } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { fromRoute, route, targetOf, twitchLink } from './routes'
 import type { Target } from './routes'
 import origins from './origins.json'
@@ -85,7 +85,7 @@ const App = () => {
     window.addEventListener('hashchange', change)
     return () => window.removeEventListener('hashchange', change)
   }, [])
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.title = direct ? mediaTitle + ' · Tally' : target ? target.id + ' · Tally' : 'Tally'
   }, [hash, direct])
   const open = () => {

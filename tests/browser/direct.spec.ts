@@ -44,11 +44,21 @@ test('switching from a channel to a direct URL preserves only the public channel
   await serve(page)
   await page.goto('/#/live/twitchdev')
   await expect(page.getByRole('log')).toBeVisible()
+  await expect(page).toHaveTitle('twitchdev · Tally')
+  await page.evaluate(() => {
+    const firstRender = new MutationObserver(() => {
+      if (document.querySelector('h1')?.textContent !== 'MP4 video') return
+      Reflect.set(window, 'firstMediaTitle', document.title)
+      firstRender.disconnect()
+    })
+    firstRender.observe(document.body, { childList: true, subtree: true, characterData: true })
+  })
   const field = page.getByRole('textbox', { name: /Channel or Twitch link/ })
   await field.fill('https://media.test/tiles.mp4?example=unsaved')
   await field.press('Enter')
   await expect(page.getByRole('heading', { name: 'MP4 video' })).toBeVisible()
   await expect(page.locator('.chat')).toHaveCount(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'firstMediaTitle'))).toBe('MP4 video · Tally')
   expect(await page.evaluate(() => JSON.stringify([location.href, history.state, document.title]))).not.toMatch(/media\.test|unsaved|twitchdev/)
   await page.goBack()
   await expect(page).toHaveURL(/#\/live\/twitchdev$/)
