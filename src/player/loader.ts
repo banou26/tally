@@ -1,7 +1,7 @@
 import { LoadStats } from 'hls.js'
 import type { Loader, LoaderCallbacks, LoaderConfiguration, LoaderContext } from 'hls.js'
 import type { mediaRequest } from './request'
-import { readBytes } from './request'
+import { mediaLength, readBytes } from './request'
 
 /** Use the same FKN request path for playlists, media and byte ranges. Each load owns its deadline. */
 export const streamLoader = (request: ReturnType<typeof mediaRequest>) => class implements Loader<LoaderContext> {
@@ -71,7 +71,7 @@ export const streamLoader = (request: ReturnType<typeof mediaRequest>) => class 
       stats.loading.first = performance.now()
       clearTimeout(this.timeout)
       this.timeout = setTimeout(deadline, Math.max(1, total - (stats.loading.first - stats.loading.start)))
-      stats.total = Number(response.headers.get('content-length')) || 0
+      stats.total = mediaLength(response) ?? 0
       const binary = context.responseType === 'arraybuffer'
       const bytes = await readBytes(response, signal, (binary ? 24 : 2) * 1024 * 1024, loaded => {
         stats.loaded = loaded
@@ -82,8 +82,9 @@ export const streamLoader = (request: ReturnType<typeof mediaRequest>) => class 
       const result = context.responseType === 'json' ? JSON.parse(data as string) : data
       stats.total = stats.loaded = bytes.byteLength
       stats.loading.end = performance.now()
-      this.finish()
       callbacks.onProgress?.(stats, context, data, response)
+      if (signal.aborted) return
+      this.finish()
       callbacks.onSuccess({ url, code: response.status, data: result }, stats, context, response)
     }).catch(error => {
       if (!this.pending || signal.aborted) return

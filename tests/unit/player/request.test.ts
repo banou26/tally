@@ -49,6 +49,69 @@ it('rejects oversize media even when the length is unknown or inaccurate', async
   }
 })
 
+it('delivers multi-chunk media in order without retaining completed chunks until EOF', async () => {
+  const first = new Uint8Array([1, 2])
+  const second = new Uint8Array([3, 4])
+  const stream = new ReadableStream({
+    start(c) { c.enqueue(first); c.enqueue(second); c.close() },
+  })
+  const response = new Response(stream, { headers: { 'content-length': '4' } })
+  const counts: number[] = []
+  const bytes = await readBytes(response, signal, 10, size => {
+    counts.push(size)
+    if (size === 2) first.fill(0)
+  })
+  expect([...new Uint8Array(bytes)]).toEqual([1, 2, 3, 4])
+  expect(counts).toEqual([2, 4])
+})
+
+it('rejects incomplete or excessive plain response bodies but measures encoded bodies after decoding', async () => {
+  for (const length of ['3', '6']) {
+    const response = new Response('test', { headers: { 'content-length': length } })
+    await expect(readBytes(response, signal, 10)).rejects.toThrow()
+    expect(response.body?.locked).toBe(false)
+  }
+  const encoded = new Response('text', { headers: { 'content-encoding': 'gzip', 'content-length': '21' } })
+  expect(new TextDecoder().decode(await readBytes(encoded, signal, 10))).toBe('text')
+})
+
+it('stops a stalled wait for the response head and discards any late body', async () => {
+  vi.useFakeTimers()
+  const controller = new AbortController()
+  const later = Promise.withResolvers<Response>()
+  const rejected = vi.fn()
+  const read = mediaRequest(() => later.promise, allowed)(url, controller.signal).catch(rejected)
+  controller.abort()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(rejected).toHaveBeenCalledWith(controller.signal.reason)
+  const cancel = vi.fn()
+  later.resolve(new Response(new ReadableStream({ cancel })))
+  await vi.advanceTimersByTimeAsync(0)
+  await read
+  expect(cancel).toHaveBeenCalledOnce()
+})
+
+it('reports an upstream refusal even when closing its body never settles', async () => {
+  vi.useFakeTimers()
+  const cancel = vi.fn(() => new Promise<void>(() => {}))
+  const response = new Response(new ReadableStream({ cancel }), { status: 403 })
+  const rejected = vi.fn()
+  void mediaRequest(async () => response, allowed)(url, signal).catch(rejected)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(cancel).toHaveBeenCalledOnce()
+  expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ status: 403 }))
+})
+
+it('does not deliver an unsolicited partial response as a complete resource', async () => {
+  const cancel = vi.fn()
+  const partial = new Response(new ReadableStream({ cancel }), {
+    status: 206, headers: { 'content-range': 'bytes 2-8/1000' },
+  })
+  const read = mediaRequest(async () => partial, allowed)
+  await expect(read(url, signal)).rejects.toThrow('range')
+  expect(cancel).toHaveBeenCalledOnce()
+})
+
 it('cancels an unfinished FKN response when playback changes', async () => {
   const cancel = vi.fn()
   const response = new Response(new ReadableStream({ cancel }))
@@ -110,4 +173,18 @@ it.each(['abort', 'destroy', 'timeout'])('settles %s only once and ignores a lat
   expect(cb.onSuccess).not.toHaveBeenCalled()
   expect(cb.onError).not.toHaveBeenCalled()
   expect(cancel).toHaveBeenCalledOnce()
+})
+
+it.each(['abort', 'destroy'] as const)('respects %s during the last progress notification', async action => {
+  vi.useFakeTimers()
+  const Loader = streamLoader(mediaRequest(async () => new Response('#EXTM3U'), allowed))
+  const loader = new Loader()
+  const cb = callbacks()
+  cb.onProgress.mockImplementation(() => loader[action]())
+  loader.load(context, config, cb)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(cb.onProgress).toHaveBeenCalledOnce()
+  expect(cb.onSuccess).not.toHaveBeenCalled()
+  expect(cb.onError).not.toHaveBeenCalled()
+  expect(cb.onAbort).toHaveBeenCalledTimes(action === 'abort' ? 1 : 0)
 })

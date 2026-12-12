@@ -44,6 +44,15 @@ for (const code of [200, 206]) {
   })
 }
 
+it('uses the decoded MP4 size for a complete content-encoded response', async () => {
+  const controller = new AbortController()
+  const response = new Response(clip, { headers: { 'content-length': '1000', 'content-encoding': 'br' } })
+  const video = player()
+  await attachMp4(video, url, transport(async () => response), 0, controller.signal, vi.fn())
+  expect(video.src).toMatch(/^blob:/)
+  controller.abort()
+})
+
 it('never clears a newer source or applies an older initial position after teardown', async () => {
   const video = player()
   const controller = new AbortController()

@@ -12,13 +12,12 @@ const read = async (request: Request, url: string, signal: AbortSignal, start: n
   const partial = response.status === 206
   const length = partial ? Number(response.headers.get('content-range')?.split('/')[1]) : undefined
   if (partial && (!Number.isSafeInteger(length) || !length || (total !== undefined && length !== total))) {
-    await response.body?.cancel().catch(() => {})
+    void response.body?.cancel().catch(() => {})
     throw Error('Missing or changed MP4 size.')
   }
   const bytes = await readBytes(response, deadline, partial ? end - start : clipLimit)
-  const size = length ?? Number(response.headers.get('content-length') ?? bytes.byteLength)
-  if (bytes.byteLength !== (partial ? Math.min(end, size) - start : size)) throw Error('Incomplete MP4 response.')
-  return { bytes, size }
+  if (length !== undefined && bytes.byteLength !== Math.min(end, length) - start) throw Error('Incomplete MP4 response.')
+  return { bytes, size: length ?? bytes.byteLength }
 }
 
 const mount = (video: HTMLVideoElement, source: Blob | MediaSource, position: number, signal: AbortSignal) => {
