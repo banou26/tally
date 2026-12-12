@@ -13,13 +13,23 @@ const mediaHost = (url: URL) => /\.(?:jtvnw\.net|ttvnw\.net|twitchcdn\.net|twitc
 const publicUrl = (url: URL) => url.protocol === 'https:' && !url.username && !url.password && !url.port
   && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(url.hostname) && !/\.(?:local|localdomain|localhost|internal|lan|home|arpa)$/i.test(url.hostname)
 
-/** Only a direct media link supplied by the viewer or the broadcaster can select a second origin. */
-export const sourceLink = (value: string): Source | undefined => {
+const mediaType = (mime: string | null) => {
+  const value = mime?.split(';')[0]?.trim().toLowerCase()
+  if (value === 'video/mp4') return 'mp4'
+  if (value && /^(?:audio|application)\/(?:x-|vnd\.apple\.)?mpegurl$/.test(value)) return 'hls'
+}
+
+/** Parse a direct HTTPS media address. Only a publisher's declared MIME type can replace the suffix. */
+export const sourceLink = (value: string, mime: string | null = null): Source | undefined => {
   const url = URL.parse(value)
   if (!url || !publicUrl(url) || watchHosts.has(url.hostname) || url.hostname === 'player.twitch.tv') return
   url.hash = ''
-  if (/\.m3u8$/i.test(url.pathname)) return { type: 'hls', url: url.href }
-  if (/\.mp4$/i.test(url.pathname)) return { type: 'mp4', url: url.href }
+  const suffix = /\.m3u8$/i.test(url.pathname) ? 'hls' : /\.mp4$/i.test(url.pathname) ? 'mp4' : undefined
+  const declared = mediaType(mime)
+  if (mime && !declared && mime !== 'application/octet-stream') return
+  if (declared && suffix && declared !== suffix) return
+  const type = declared ?? suffix
+  if (type) return { type, url: url.href }
 }
 
 /** Resolve an authorized media origin by public target ID, never by viewer identity. */
@@ -32,39 +42,97 @@ export const channelSource = (target: Target, origin: string): Source => {
   return source
 }
 
-/** Off-origin HLS references stay within the Twitch media hosts or the explicit source's own origin. */
+/** Limit HLS requests to the source origin and its own media delivery hosts. */
 export const sourceRequest = (send: MediaFetch, source: Source) => {
   const base = new URL(source.url)
-  return mediaRequest(send, url => url.origin === base.origin || (mediaHost(base) && mediaHost(url)))
+  return mediaRequest(send, url => {
+    if (url.origin === base.origin) return true
+    // Mux places the master, variants and fragments on three different hosts.
+    if (source.type === 'hls' && base.hostname === 'stream.mux.com') {
+      return /^(?:manifest|chunk)-[a-z0-9.-]+\.mux\.com$/.test(url.hostname)
+    }
+    return mediaHost(base) && mediaHost(url)
+  })
+}
+
+const published = (value: unknown, base: string, mime: unknown = null) => {
+  if (!value || typeof value !== 'string') return
+  const link = URL.parse(value, base)
+  if (link && mediaHost(link)) return sourceLink(link.href, typeof mime === 'string' ? mime : null)
+}
+
+const alternate = (header: string | null, base: string) => {
+  for (const link of header?.split(/,\s*(?=<)/) ?? []) {
+    const parts = /^\s*<([^>]+)>(.*)$/.exec(link)
+    if (!parts) continue
+    const attributes = parts[2]!
+    if (!/;\s*rel\s*=\s*(?:"alternate"|alternate)\s*(?:;|$)/i.test(attributes)) continue
+    const mime = /;\s*type\s*=\s*"?([^;"\s]+)/i.exec(attributes)?.[1]
+    const source = published(parts[1], base, mime)
+    if (source) return source
+  }
+}
+
+// Follow the page's video or primary object, never arbitrary recommendations in the same document.
+const structuredVideo = (value: unknown, base: string, depth = 0): Source | undefined => {
+  if (depth > 5 || !value || typeof value !== 'object') return
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const source = structuredVideo(entry, base, depth + 1)
+      if (source) return source
+    }
+    return
+  }
+  const item = value as Record<string, unknown>
+  const type = item['@type']
+  if (type === 'VideoObject' || (Array.isArray(type) && type.includes('VideoObject'))) {
+    const source = published(item.contentUrl, base, item.encodingFormat)
+    if (source) return source
+  }
+  for (const key of ['@graph', 'mainEntity', 'video']) {
+    const source = structuredVideo(item[key], base, depth + 1)
+    if (source) return source
+  }
 }
 
 const publishedSource = (markup: string, base: string) => {
-  // A disconnected template keeps scripts and subresources inert while reading published video tags.
+  // Keep scripts and subresources inert while reading the public watch page.
   const template = document.createElement('template')
   template.innerHTML = markup
-  const rawPoster = template.content.querySelector('meta[property="og:image"]')?.getAttribute('content')
+  const page = template.content
+  const rawPoster = page.querySelector('meta[property="og:image"]')?.getAttribute('content')
   const cover = rawPoster && URL.parse(rawPoster, base)
   const poster = cover && publicUrl(cover) && mediaHost(cover) ? cover.href : undefined
-  const accepted = (value: string | null) => {
-    const link = value && URL.parse(value, base)
-    if (link && mediaHost(link)) return sourceLink(link.href)
-  }
-  for (const node of template.content.querySelectorAll(
-    'meta[property="og:video"],meta[property="og:video:url"],meta[property="og:video:secure_url"],' +
-    'meta[name="twitter:player:stream"],link[type*="mpegurl" i],video[src],video source[src]',
-  )) {
-    const source = accepted(node.getAttribute('content') ?? node.getAttribute('href') ?? node.getAttribute('src'))
+  const nodes = page.querySelectorAll('video[src],video source[src],link[rel~="alternate"],meta[name="twitter:player:stream"]')
+  for (const node of nodes) {
+    const address = node.getAttribute('content') ?? node.getAttribute('href') ?? node.getAttribute('src')
+    const source = published(address, base, node.getAttribute('type'))
     if (source) return { source, poster }
   }
-  for (const script of template.content.querySelectorAll('script[type="application/ld+json"]')) {
+  // Open Graph's type belongs to the preceding video, even on pages with several renditions.
+  let candidates: string[] = []
+  const firstVideo = (mime?: string) => {
+    for (const url of candidates) {
+      const source = published(url, base, mime)
+      if (source) return source
+    }
+  }
+  for (const node of page.querySelectorAll('meta[property^="og:video"]')) {
+    const key = node.getAttribute('property')
+    const value = node.getAttribute('content')
+    if (!value) continue
+    if (key === 'og:video' || key === 'og:video:url' || key === 'og:video:type') {
+      const source = firstVideo(key === 'og:video:type' ? value : undefined)
+      if (source) return { source, poster }
+      candidates = key === 'og:video:type' ? [] : [value]
+    } else if (key === 'og:video:secure_url') candidates.unshift(value)
+  }
+  const video = firstVideo()
+  if (video) return { source: video, poster }
+  for (const script of page.querySelectorAll('script[type="application/ld+json"]')) {
     try {
-      const data = JSON.parse(script.textContent ?? '')
-      const objects = Array.isArray(data) ? data : data?.['@graph'] ?? [data]
-      for (const entry of objects) {
-        if (entry?.['@type'] !== 'VideoObject' || typeof entry.contentUrl !== 'string') continue
-        const source = accepted(entry.contentUrl)
-        if (source) return { source, poster }
-      }
+      const source = structuredVideo(JSON.parse(script.textContent ?? ''), base)
+      if (source) return { source, poster }
     } catch {
       // A page may contain unrelated or incomplete structured data.
     }
@@ -79,6 +147,11 @@ export const watchSource = async (target: Target, send: MediaFetch, signal: Abor
   const request = mediaRequest(send, url => watchHosts.has(url.hostname))
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(12_000)])
   const { response, url } = await request(twitchLink(target), deadline)
+  const source = alternate(response.headers.get('link'), url)
+  if (source) {
+    void response.body?.cancel().catch(() => {})
+    return { source, poster: undefined }
+  }
   const data = await readBytes(response, deadline, 1024 * 1024)
   return publishedSource(new TextDecoder().decode(data), url)
 }
@@ -90,7 +163,7 @@ export const watchPoster = async (address: string, send: MediaFetch, signal: Abo
   const { response } = await request(address, deadline)
   const type = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()
   if (!type || !['image/jpeg', 'image/png', 'image/avif', 'image/webp'].includes(type)) {
-    await response.body?.cancel()
+    void response.body?.cancel().catch(() => {})
     return
   }
   const bytes = await readBytes(response, deadline, 3 * 1024 * 1024)

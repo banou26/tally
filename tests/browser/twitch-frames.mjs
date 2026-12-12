@@ -97,6 +97,9 @@ const media = async (address, init) => {
   window.mediaVisits.push({ hostname, pathname, range })
   if (init.credentials !== 'omit' || init.redirect !== 'manual') throw Error('Unexpected fetch options')
   if (hostname === 'www.twitch.tv' || hostname === 'clips.twitch.tv') {
+    if (window.published) return new Response(window.published.markup || '<title>Twitch</title>', {
+      headers: { Link: window.published.header },
+    })
     if (window.structured) return new Response(
       '<meta property="og:image" content="https://static-cdn.jtvnw.net/cover.png">' +
       '<meta property="og:video" content="https://unrelated.test/injected.mp4"><img src="https://unrelated.test/unwanted.png">' +
@@ -114,7 +117,7 @@ const media = async (address, init) => {
     return new Response(Uint8Array.from(png, c => c.charCodeAt(0)), { headers: { 'content-type': 'image/png' } })
   }
   if (window.refuseVideo) return new Response(null, { status: 403 })
-  if (pathname.endsWith('/master.m3u8')) return new Response([
+  if (pathname.endsWith('/master.m3u8') || pathname.endsWith('/delivery')) return new Response([
     '#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=95000,RESOLUTION=192x108', 'tiles.m3u8',
     '#EXT-X-STREAM-INF:BANDWIDTH=210000,RESOLUTION=384x216', 'second.m3u8',
   ].join('\n'))
@@ -122,7 +125,7 @@ const media = async (address, init) => {
     const text = await (await fetch('/fixture/tiles.m3u8', init)).text()
     return new Response(window.livePlaylist ? text.replace('#EXT-X-ENDLIST', '') : text)
   }
-  if (pathname.endsWith('.mp4')) {
+  if (pathname.endsWith('.mp4') || pathname.endsWith('/movie/clip42')) {
     if (window.slowPart) return new Promise((resolve, reject) => {
       init.signal.addEventListener('abort', () => { window.partCancelled = true; reject(init.signal.reason) })
     })

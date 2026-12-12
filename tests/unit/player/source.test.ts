@@ -56,3 +56,26 @@ it('releases poster data when the viewer starts watching and discards non-images
   stop.abort()
   expect(revoke).toHaveBeenCalledWith(output)
 })
+
+it('allows Mux manifests and segments only when the supplied stream uses its playback origin', async () => {
+  const send = vi.fn(async () => new Response('media'))
+  const read = sourceRequest(send, sourceLink('https://stream.mux.com/live.m3u8')!)
+  const signal = controller().signal
+  await read('https://manifest-demo.fastly.mux.com/live.m3u8', signal)
+  await read('https://chunk-demo.fastly.mux.com/part.m4s', signal)
+  expect(send).toHaveBeenCalledTimes(2)
+  for (const bad of ['https://chunk-demo.mux.com.example/part', 'https://fakemux.com/part', 'https://api.mux.com/info']) {
+    await expect(read(bad, signal)).rejects.toThrow()
+  }
+  const other = sourceRequest(send, sourceLink('https://media.example/master.m3u8')!)
+  await expect(other('https://chunk-demo.fastly.mux.com/part.m4s', signal)).rejects.toThrow()
+  expect(send).toHaveBeenCalledTimes(2)
+})
+
+it('distinguishes media types when a publisher supplies the format and ignores HTML', () => {
+  expect(sourceLink(origin + '/delivery', 'application/vnd.apple.mpegurl; codecs=avc1')?.type).toBe('hls')
+  expect(sourceLink(origin + '/file', 'video/mp4')?.type).toBe('mp4')
+  expect(sourceLink(origin + '/example.mp4', 'text/html')).toBeUndefined()
+  expect(sourceLink(origin + '/example.mp4', 'application/vnd.apple.mpegurl')).toBeUndefined()
+  expect(sourceLink(origin + '/file')).toBeUndefined()
+})
