@@ -19,8 +19,8 @@ const pages = {
   '/directory/following/live': tile('/studio', 'Our show', 'Following Dev', '12 viewers'),
   '/search': '<div data-test-selector="search-result-live-channel__name"><a href="/twitchdev">Found</a></div>',
   '/twitchdev/videos': '<div data-a-target="video-tower-card-0">' + tile('/videos/400', 'Last broadcast', 'Studio', '1:42:05') + '</div>',
-  '/twitchdev/clips': '<div><a href="/twitchdev/clip/Demo"><h4 title="A moment">A moment</h4></a>' +
-    '<a href="/twitchdev/clip/Demo"><img alt="A moment"><span class="tw-media-card-stat">0:20</span></a></div>',
+  '/twitchdev/clips': '<div data-a-target="portrait-clips-card-0"><div><div><a href="/twitchdev/clip/Demo">' +
+    '<img width="150" height="200" loading="lazy" alt="A moment"></a></div></div><p title="A moment">A moment</p></div>',
   '/popout/twitchdev/chat': '<label>Chat on Twitch<input></label><button>Send</button>',
   '/Demo': '<button>Share clip</button>',
 }
@@ -90,6 +90,15 @@ const attachFrame = async ({ iframe, cookies, domains }) => {
       if (window.stalled) return new Promise(() => {})
       if (!Object.hasOwn(pages, pathname)) throw Error('Unexpected Twitch page')
       doc.body.innerHTML = loggedIn + '<main>' + pages[pathname] + '</main>'
+      if (pathname === '/twitchdev/clips') {
+        const image = doc.querySelector('main img')
+        const observer = new doc.defaultView.IntersectionObserver(([entry]) => {
+          if (!entry.isIntersecting) return
+          observer.disconnect()
+          doc.defaultView.setTimeout(() => { image.src = 'https://static-cdn.jtvnw.net/portrait.jpg' }, 160)
+        })
+        observer.observe(image)
+      }
     },
     currentUrl: async () => current,
     locator: selector => locator(() => doc, selector),

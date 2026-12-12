@@ -458,6 +458,7 @@ test('open a selected recording with live chat and use Twitch clip controls in t
   await page.getByText('Return to live').click()
   await expect(page.getByTitle('Twitch player')).toHaveAttribute('src', /channel=twitchdev/)
   await page.getByRole('button', { name: 'Clips' }).click()
+  await expect(page.locator('.library .tile img')).toHaveAttribute('src', /static-cdn\.jtvnw\.net/)
   await page.getByText('A moment').click()
   await page.getByRole('button', { name: 'Clip options' }).click()
   await expect(page.frameLocator('iframe[title="Twitch clip"]').getByText('Share clip')).toBeVisible()

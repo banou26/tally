@@ -61,7 +61,7 @@ it('stops on disconnect, before requesting more card data', async () => {
   expect(nth).not.toHaveBeenCalled()
 })
 
-const clipView = (mode: 'empty' | 'delayed' | 'missing' | 'placeholder') => {
+const clipView = (mode: 'empty' | 'delayed' | 'missing' | 'placeholder' | 'portrait' | 'no-image') => {
   vi.useFakeTimers()
   const remove = vi.fn()
   vi.spyOn(auth, 'directoryFrame').mockReturnValue({ remove } as unknown as HTMLIFrameElement)
@@ -73,6 +73,10 @@ const clipView = (mode: 'empty' | 'delayed' | 'missing' | 'placeholder') => {
     locator: (selector: string) => {
       if (selector === 'main') return { count: async () => 1 }
       if (selector.includes('clip.svg')) return { count: async () => Number(mode === 'empty') }
+      const portrait = mode === 'portrait' || mode === 'no-image'
+      const pending = portrait && (mode === 'no-image' || Date.now() - start < 195)
+      if (selector.includes('img:not')) return { count: async () => Number(pending) }
+      if (portrait) return directory(['/studio/clip/Portrait'], pending ? '' : undefined).frame.locator(selector)
       const ready = Date.now() - start >= 6200 && (mode === 'delayed' || mode === 'placeholder')
       const hrefs = ready ? ['/studio/clip/Demo'] : mode === 'placeholder' ? [''] : []
       return directory(hrefs).frame.locator(selector)
@@ -101,4 +105,14 @@ it('reports a load error for missing Twitch markup so the viewer can retry', asy
   const { result, remove } = clipView('missing')
   await Promise.all([expect(result).rejects.toThrow(), vi.advanceTimersByTimeAsync(16_000)])
   expect(remove).toHaveBeenCalledOnce()
+})
+
+it.each(['portrait', 'no-image'] as const)('waits briefly for lazy clips and returns usable %s links', async mode => {
+  const { result, remove } = clipView(mode)
+  await vi.advanceTimersByTimeAsync(900)
+  expect(remove).toHaveBeenCalledOnce()
+  expect(await result).toMatchObject([{
+    target: { kind: 'clip', id: 'Portrait' },
+    thumbnail: mode === 'portrait' ? 'https://static-cdn.jtvnw.net/stream.jpg' : '',
+  }])
 })

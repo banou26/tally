@@ -34,6 +34,7 @@ const site = 'https://www.twitch.tv'
 const mediaHosts = origins['Thumbnails, clips and Twitch emotes']
 const readOptions = { reason: 'Show Twitch channels and videos in Tally', timeout: 1800 }
 const preview = 'a[data-a-target="preview-card-image-link"]'
+const clipLink = 'a:is([href*="/clip/"], [href^="https://clips.twitch.tv/"])'
 const emptyList = {
   // The same graphic offers an all-time link when the chosen period alone is empty.
   clips: 'main img[src*="/pinned-clips/clip.svg"] + div:not(:has(a[href*="range=all"])) strong',
@@ -71,7 +72,7 @@ const cardSelector = (view: Listing | Library) => {
   if (view.kind === 'search') return 'main :is(' + liveResult + ', ' + offlineResult + ')'
   if (view.kind === 'videos') return 'main [data-a-target^="video-tower-card-"] article'
   // The preview link carries the duration and its image alt carries the title, even without a card wrapper.
-  if (view.kind === 'clips') return 'main a:is([href*="/clip/"], [href^="https://clips.twitch.tv/"]):has(img)'
+  if (view.kind === 'clips') return 'main ' + clipLink + ':has(img)'
   return 'main article:has(' + preview + ')'
 }
 
@@ -111,6 +112,14 @@ const readCard = async (card: Card, view: Listing | Library): Promise<Channel | 
 /** Read visible card fields with FKN's site-data permission, in small batches to bound bridge traffic. */
 export const readCards = async (frame: Frame, view: Listing | Library, signal: AbortSignal) => {
   signal.throwIfAborted()
+  if (view.kind === 'clips') {
+    // Portrait cards attach the image URL after entering the viewport. Never hold a list for offscreen rows.
+    const pending = frame.locator('main ' + clipLink + ' img:not([src]):not([srcset])')
+    for (const ms of [120, 180, 260]) {
+      if (!await pending.count()) break
+      await delay(ms, signal)
+    }
+  }
   const cards = frame.locator(cardSelector(view))
   const limit = Math.min(24, await cards.count())
   const rows = new Map<string, Channel | Recording>()

@@ -184,7 +184,8 @@ button[aria-pressed=true] { border-color: var(--accent); color: var(--accent) }
   left: 0;
   width: 1280px;
   height: 900px;
-  clip-path: inset(100%);
+  /* Twitch's portrait clips only load previews when the frame intersects the viewport. */
+  opacity: 0;
   pointer-events: none;
 }
 .library .tile { display: block; margin-bottom: 8px }
