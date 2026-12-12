@@ -35,6 +35,8 @@ npm run build
 node tests/live/playback.mjs clip/IncredulousAbstemiousFennelImGlitch
 ```
 
+Use `--site` before the targets to check the hosted site. To test FKN before a release, run `npm run build:npm` and pass `--fkn`. That check opens the real FKN shell in an empty browser profile, serves `dist/` inside that browser as `tally.test`, and allows the declared Twitch and emote connections for that test. It does not publish or install a package.
+
 ## Distribution
 
-`build/` is the static site. Its `/.well-known/fkn.json` declares embedding policy. `dist/` is a private, unsigned package assembled from the same sources. The generated package manifest and Privacy view use the same network inventory. FKN release signing generates the root `fkn.json` only after a package identity and signing keys are registered. CI only verifies builds. There is no publishing workflow.
+`build/` is the static site. Its `/.well-known/fkn.json` declares embedding policy. `dist/` is a private, unsigned package assembled from the same sources. FKN supplies its own HTML document, so the package entry adds the app root and styles first. The generated package manifest and Privacy view use the same network inventory. FKN release signing generates the root `fkn.json` only after a package identity and signing keys are registered. CI only verifies builds. There is no publishing workflow.

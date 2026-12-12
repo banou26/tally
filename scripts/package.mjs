@@ -6,10 +6,26 @@ const { name, version, description, keywords, homepage, repository } = JSON.pars
 const network = Object.values(JSON.parse(read('src/origins.json'))).flat()
 const { embed } = JSON.parse(read('public/.well-known/fkn.json'))
 const html = read('dist/index.html')
-const main = html.match(/<script type="module"[^>]* src="\/(index-[\w-]+\.js)"/)?.[1]
-if (!main || !existsSync(join('dist', main))) throw Error('Missing package entry')
+const entry = html.match(/<script type="module"[^>]* src="\/(index-[\w-]+\.js)"/)?.[1]
+if (!entry || !existsSync(join('dist', entry))) throw Error('Missing package entry')
 if (network.length > 128 || network.length !== new Set(network).size) throw Error('Invalid network list')
 if (/<script(?![^>]* src="\/)[^>]*>/.test(html)) throw Error('Package scripts must be local files')
+
+// FKN supplies the document. Install the same styles and mount point as the website before importing the app.
+const styles = Array.from(html.matchAll(/<link rel="stylesheet"[^>]* href="\/(assets\/[\w-]+\.css)"/g), match => match[1])
+if (!styles.length) throw Error('Missing package styles')
+const main = 'main.js'
+writeFileSync(join('dist', main), `for (const path of ${JSON.stringify(styles)}) {
+  const link = document.createElement('link')
+  link.rel = 'stylesheet'
+  link.href = new URL(path, import.meta.url).href
+  document.head.append(link)
+}
+const root = document.createElement('div')
+root.id = 'app'
+document.body.append(root)
+await import('./${entry}')
+`)
 const manifest = { name, version, private: true, description, keywords, homepage, repository, type: 'module', main, fkn: { network, embed, url: homepage + '/' } }
 writeFileSync('dist/package.json', JSON.stringify(manifest, null, 2) + '\n')
 

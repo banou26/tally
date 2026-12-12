@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import origins from '../../src/origins.json' with { type: 'json' }
 
@@ -9,6 +10,12 @@ const serve = async (page: Page, dir = 'build') => {
   await page.route('**/*', async route => {
     const url = new URL(route.request().url())
     if (url.host === 'tally.test') {
+      // The FKN shell imports package.json's main module into its own document.
+      if (dir === 'dist' && url.pathname === '/') {
+        const { main } = JSON.parse(readFileSync('dist/package.json', 'utf8'))
+        return route.fulfill({ contentType: 'text/html', headers: { 'Content-Security-Policy': policy },
+          body: `<!doctype html><html><body><script type="module" src="/${main}"></script></body></html>` })
+      }
       const file = url.pathname === '/' ? '/index.html' : url.pathname
       return route.fulfill({ path: resolve(dir, '.' + file), headers: dir === 'dist' ? { 'Content-Security-Policy': policy } : {} })
     }
@@ -267,6 +274,7 @@ test('a framed package includes the outer parent and offers a usable link withou
     body: '<iframe width="920" height="680" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads" src="https://tally.test/#/video/123"></iframe>' }))
   await page.goto('https://fkn.app/local-test')
   const tenant = page.frameLocator('iframe').first()
+  await expect(tenant.locator('header')).toHaveCSS('display', 'grid')
   await expect(tenant.getByTitle('Twitch player')).toHaveAttribute('src', /parent=tally.test&parent=fkn.app/)
   await tenant.getByRole('button', { name: 'Twitch link' }).click()
   await expect(tenant.getByLabel('Watch URL')).toHaveValue('https://www.twitch.tv/videos/123')
