@@ -36,7 +36,7 @@ const open = async (page, path) => {
     return page
   }
   // The real shell and its worker load the private build from a browser-only .test origin.
-  await files(page, 'https://tally.test', 'dist')
+  await files(page, 'https://tally.test', process.env.TALLY_TEST_PACKAGE ?? 'dist')
   await page.goto('https://fkn.app/app/https:tally.test', options)
   await page.getByText(/tally\.test wants to connect to \d+ sites/).waitFor()
   await page.getByRole('button', { name: 'Allow all', exact: true }).click()

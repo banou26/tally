@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 import origins from '../../src/origins.json' with { type: 'json' }
 
 /** Run the built app with browser-only fixtures, including the FKN tenant document and its CSP. */
-export const serve = async (page: Page, dir = 'build', realClient = false) => {
+export const serve = async (page: Page, dir = 'build', realClient = false, mediaDir = 'tests/fixtures/media') => {
   const policy = ["default-src 'self' data: blob: " + Object.values(origins).flat().map(host => 'https://' + host).join(' ') + ' wss://irc-ws.chat.twitch.tv',
     "script-src 'self'", "style-src 'self' 'unsafe-inline'", "object-src 'none'"].join('; ')
   // Only intercept network traffic. Local object URLs must reach the browser's media decoder.
@@ -18,7 +18,7 @@ export const serve = async (page: Page, dir = 'build', realClient = false) => {
       if (['/fixture/tiles.mp4', '/fixture/tiles.m3u8', '/fixture/seek.mp4', '/fixture/silence.m4a', '/fixture/silence.m3u8'].includes(url.pathname)) {
         const body = url.pathname === '/fixture/seek.mp4'
           ? gunzipSync(readFileSync(resolve('tests/fixtures/media/seek.mp4.gz')))
-          : readFileSync(resolve('tests/fixtures/media', url.pathname.split('/').pop()!))
+          : readFileSync(resolve(mediaDir, url.pathname.split('/').pop()!))
         const range = /^bytes=(\d+)-(\d+)$/.exec(route.request().headers().range ?? '')
         if (!range) return route.fulfill({ body })
         const from = Number(range[1])

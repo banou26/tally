@@ -1,0 +1,117 @@
+// Rebuild the four catalog images from the app, its own icon and a local sample broadcast.
+import { chromium } from '@playwright/test'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { serve } from '../tests/browser/fixture.ts'
+import { dusk } from './dusk.mjs'
+
+const sendChat = (socket, phone) => {
+  const people = [
+    ['PinePress', '#3ddcb6'], ['softOchre', '#ff9359'], ['TidalSketch', '#80a3ff'],
+    ['OwlInks', '#c089ff'], ['PocketMap', '#f07fb6'], ['ashOnPaper', '#e8c274'],
+  ]
+  const lines = [
+    'Got my sketchbook!', 'Same here', 'Are you painting from a photo today?',
+    'This one is from memory', 'I missed the first layer', 'The sky started out all pink',
+    'That blue is perfect', 'Can we see the brush again?', 'It’s a flat brush on its side',
+    'I never thought to use it for pines', 'That little cabin!', 'The lights just came on',
+    'It feels so quiet here', 'How do you get the tree shapes?', 'Start at the top and work down',
+    'The colors on the water are lovely', 'I keep spotting little details', 'Three birds!',
+    'Where?', 'Just to the left of the sun', 'Oh I see them now',
+    'I want to sit on that dock', 'The reflection makes it feel like summer', 'Is this part of the lake series?',
+    'Yes, third painting so far', 'I tried the sunrise one last week', 'How did it go?',
+    'It’s on my wall now', 'I love that', 'Should we paint a night sky next time?',
+    'Definitely', 'With a full moon please', 'And more of those stars',
+  ]
+  const send = line => socket.send(line + '\r\n')
+  socket.onMessage(command => {
+    if (command.startsWith('NICK')) send(':tmi.twitch.tv 001 guest :ready')
+    if (!command.startsWith('JOIN')) return
+    send('@room-id=1 :tmi.twitch.tv ROOMSTATE #tallystudio')
+    lines.slice(phone ? -17 : 0).forEach((line, i) => {
+      const [name, color] = people[[0, 2, 3, 1, 5, 3, 0, 4, 2, 1, 3][i % 11]]
+      send(`@id=m${i};color=${color};display-name=${name} :${name}!x@y PRIVMSG #tallystudio :${line}`)
+    })
+  })
+}
+
+// Feed the illustration to the real HLS path. No stream, account, or network is used.
+const sample = (image, cwd) => {
+  const result = spawnSync('ffmpeg', [
+    '-hide_banner', '-loglevel', 'error', '-f', 'image2pipe', '-i', 'pipe:0', '-vf', 'tpad=stop_mode=clone:stop_duration=24,fps=4',
+    '-t', '24', '-c:v', 'libx264', '-threads', '3', '-preset', 'veryfast', '-crf', '12', '-g', '8', '-pix_fmt', 'yuv420p',
+    '-f', 'hls', '-hls_segment_type', 'fmp4', '-hls_flags', 'single_file', '-hls_segment_filename', 'tiles.mp4',
+    '-hls_time', '2', '-hls_list_size', '0', 'tiles.m3u8',
+  ], { input: image, cwd, timeout: 45_000 })
+  if (result.error) throw result.error
+  if (result.status !== 0) throw Error(result.stderr.toString())
+}
+
+const image = svg => 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64')
+const scene = image(dusk)
+const icon = image(readFileSync('src/favicon.svg'))
+const styles = `<style>
+  body { margin:0; background:#15132e; overflow:hidden; color:white; text-align:center }
+  main { position:absolute; inset:0; display:grid; justify-items:center; align-content:center; gap:20px }
+  img { position:absolute; width:100%; height:100%; object-fit:cover; top:0; left:0 }
+  main img { position:static; width:222px; height:222px }
+  strong { font:900 134px/1 system-ui,sans-serif; letter-spacing:-6px }
+</style>`
+
+const browser = await chromium.launch({ headless: true, chromiumSandbox: true, args: ['--mute-audio'] })
+const tmp = mkdtempSync(join(tmpdir(), 'tally-art-'))
+try {
+  const canvas = await browser.newPage({ viewport: { width: 2560, height: 1440 } })
+  const save = async (file, page) => {
+    const png = await page.screenshot({ animations: 'disabled' })
+    const base64 = await canvas.evaluate(async data => {
+      const img = new Image()
+      img.src = 'data:image/png;base64,' + data
+      await img.decode()
+      const output = document.createElement('canvas')
+      output.width = img.width
+      output.height = img.height
+      output.getContext('2d').drawImage(img, 0, 0)
+      return output.toDataURL('image/webp', 0.93).split(',')[1]
+    }, png.toString('base64'))
+    writeFileSync(join(tmp, file + '.webp'), Buffer.from(base64, 'base64'))
+  }
+
+  await canvas.setContent(styles + `<img src="${scene}">`)
+  sample(await canvas.screenshot(), tmp)
+  await canvas.setViewportSize({ width: 2560, height: 826 })
+  await canvas.setContent(styles + `<img src="${scene}" style="opacity:.54;object-position:50% 54%"><main><img src="${icon}"></main>`)
+  await save('background', canvas)
+  await canvas.setViewportSize({ width: 900, height: 1350 })
+  await canvas.setContent(styles + `<img src="${scene}" style="object-position:63% center">
+    <main style="bottom:66%;gap:12px"><img style="width:182px;height:182px" src="${icon}"><strong>Tally</strong></main>`)
+  await save('cover', canvas)
+
+  for (const [name, width, height, scale] of [['watch', 1920, 1080, 2], ['phone', 384, 960, 4]]) {
+    const page = await browser.newPage({
+      viewport: { width, height }, deviceScaleFactor: scale, reducedMotion: 'reduce', serviceWorkers: 'block',
+    })
+    page.setDefaultTimeout(12_000)
+    await serve(page, 'build', false, tmp)
+    await page.addInitScript(() => { window.channelPage = true })
+    await page.routeWebSocket(/irc-ws\.chat\.twitch\.tv/, socket => sendChat(socket, name === 'phone'))
+    await page.goto('https://tally.test/#/live/tallystudio')
+    await page.getByText('And more of those stars').waitFor()
+    await page.waitForFunction(() => {
+      const video = document.querySelector('.player video')
+      return video?.videoWidth === 2560 && video.currentTime > 0 && !video.paused && document.querySelector('.edge')
+    })
+    await page.locator('.player').hover()
+    await save(name, page)
+    await page.close()
+  }
+  mkdirSync('store', { recursive: true })
+  for (const name of ['background', 'cover', 'watch', 'phone']) {
+    writeFileSync('store/' + name + '.webp', readFileSync(join(tmp, name + '.webp')))
+  }
+} finally {
+  await browser.close()
+  rmSync(tmp, { recursive: true, force: true })
+}

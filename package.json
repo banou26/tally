@@ -17,6 +17,7 @@
     "test": "vp test run tests/unit",
     "build": "vp build",
     "build:npm": "vp build --mode package && node scripts/package.mjs",
+    "store-art": "node scripts/store-art.mjs",
     "test:browser": "playwright test",
     "gate": "npm run type-check && npm run lint && npm test && npm run build && npm run build:npm && npm pack ./dist --dry-run && npm run test:browser"
   },
@@ -30,9 +31,11 @@
     "preact": "11.0.0-beta.0"
   },
   "devDependencies": {
+    "@fkn/package-manifest": "0.1.18",
     "@playwright/test": "1.61.1",
     "@preact/preset-vite": "2.10.5",
     "@types/node": "24.13.3",
+    "tldts": "7.6.8",
     "typescript": "7.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@0.3.3",
     "vite-plugin-node-polyfills": "0.28.0",

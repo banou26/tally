@@ -79,3 +79,7 @@ The `party` check uses a public recording longer than 20 seconds and two separat
 ## Distribution
 
 `build/` is the static site. Its `/.well-known/fkn.json` declares embedding policy. `dist/` is a private, unsigned package from the same code. FKN supplies its own HTML document, so the package entry adds the app root and stylesheet before starting. The root package manifest for signing requires a registered identity and keys. CI verifies builds only.
+
+The package build checks its file digests, content types, network and embedding rules, icon and store images with `@fkn/package-manifest`. The browser gate decodes the packaged artwork and checks its dimensions. The site does not ship the catalog images. To refresh them, run `npm run build` and `npm run store-art` with Playwright Chromium and FFmpeg with libx264 installed. This captures the built app at desktop and phone sizes using local HLS and fictional chat. Review the four WebPs in `store/` before committing them.
+
+To check an archive, run `npm pack ./dist`, install the resulting tarball in an empty temporary directory with `npm install --offline --ignore-scripts`, and set `TALLY_TEST_PACKAGE` to that installation's `node_modules/@banou/tally` directory when running the `--fkn` check. This serves only the local files for a test session in fkn.app. It does not sign or publish anything.
