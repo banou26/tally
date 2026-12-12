@@ -38,11 +38,13 @@ const Activity = ({ social, target }: { social: Social, target: Target }) => {
 /** Keeps one party across navigation. Social sharing is requested separately for each selection. */
 export const Together = ({ target, watch }: { target: Target | undefined, watch: ReturnType<typeof watchParty> }) => {
   const dialog = useRef<HTMLDialogElement>(null)
+  const next = useRef<HTMLSelectElement>(null)
   const { party } = watch
   const [state, setState] = useState(party.getState)
   const [error, setError] = useState('')
   const [social, setSocial] = useState<Social>()
   const [copied, setCopied] = useState(false)
+  const [changing, setChanging] = useState(false)
   const hash = target && route(target)
 
   useLayoutEffect(() => { watch.select(hash) }, [hash])
@@ -70,6 +72,17 @@ export const Together = ({ target, watch }: { target: Target | undefined, watch:
     setError('')
     void party.join(invite)
   }
+  const handoff = async (id?: string) => {
+    if (changing || state.status !== 'active') return
+    setChanging(true)
+    setError('')
+    try {
+      if (id) await party.transferLeader(id)
+      else await party.reclaimLeader()
+    } catch {
+      if (party.invite() === state.invite) setError('Couldn’t change the leader. Try again.')
+    } finally { setChanging(false) }
+  }
   return <>
     <button type="button" class="party" title="Watch together" aria-label="Watch together" onClick={open}>
       <Users size={19} />{state.status === 'active' ? 'Party · ' + state.members.length : <span>Watch together</span>}
@@ -91,6 +104,15 @@ export const Together = ({ target, watch }: { target: Target | undefined, watch:
               setError('Select and copy the code.')
             }
           }}>{copied ? 'Copied' : 'Copy invite'}</button>
+          {state.isLeader && state.members.length > 1 && <div class="party-lead">
+            <select aria-label="New leader" ref={next} disabled={changing}>
+              {state.members.filter(id => id !== state.self).map(id =>
+                <option value={id} key={id}>{defaultName(id)}</option>)}
+            </select>
+            <button type="button" disabled={changing} onClick={() => void handoff(next.current!.value)}>Pass control</button>
+          </div>}
+          {state.isOwner && !state.isLeader && <button type="button" disabled={changing}
+            onClick={() => void handoff()}>Take back control</button>}
           <button type="button" onClick={() => void party.leave()}>Leave party</button>
         </> : state.status === 'joining' ?
           <button type="button" onClick={() => void party.leave()}>Cancel connection</button> :

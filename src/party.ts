@@ -30,18 +30,23 @@ export const syncPlayback = (party: Party, hash: string, video: HTMLVideoElement
   const clock = party.use(defineFeature('tally-clock', ({ onActive, onEnd, onLeaderChange, onMessage, send }) => {
     let link: PlaybackLink | undefined
     let localRate: number | undefined
+    let leaderRate: number | undefined
     const stop = () => {
       link?.dispose()
       link = undefined
       if (localRate !== undefined) video.playbackRate = localRate
       localRate = undefined
+      leaderRate = undefined
     }
     const report = () => {
       if (!link || !party.isLeader() || video.seeking) return
       send({ hash, paused: video.paused, time: video.currentTime, rate: video.playbackRate, at: Date.now() })
     }
     const connect = () => {
-      stop()
+      // A handoff keeps the shared speed, but drops any temporary drift correction.
+      link?.dispose()
+      if (party.isLeader() && leaderRate !== undefined) video.playbackRate = leaderRate
+      leaderRate = undefined
       link = linkMedia(video)
       link.onReport(report)
       // A viewer may start playback well after the leader paused.
@@ -60,6 +65,7 @@ export const syncPlayback = (party: Party, hash: string, video: HTMLVideoElement
       const at = measured ? toLocalTime(value.at, measured.offset) : now
       if (Math.abs(now - at) > 5000) return
       localRate ??= video.playbackRate
+      leaderRate = value.rate
       link.follow({ ...value, at })
     }, { ...fresh, leaderOnly: true })
     return stop
