@@ -7,10 +7,10 @@ import { checkParty } from './party.mjs'
 const targets = process.argv.slice(2)
 const mode = targets[0]?.startsWith('--') ? targets.shift() : '--local'
 if (!['--local', '--site', '--fkn'].includes(mode)) throw Error('Choose --local, --site or --fkn')
-const liveTarget = path => /^(?:live|click|history)\/[a-z0-9_]{1,25}$/.test(path)
+const liveTarget = path => /^(?:live|click|history|phone)\/[a-z0-9_]{1,25}$/.test(path)
 if (!targets.length || targets.some(path => !['sign-in', 'direct'].includes(path) && !liveTarget(path)
   && !/^(?:clip\/[\w-]+|(?:video|party)\/\d{1,24})$/.test(path))) {
-  throw Error('Pass sign-in, direct, click/turtlesandchill, history/channel, live/channel, video/123, party/123 or clip/slug')
+  throw Error('Pass sign-in, direct, click/turtlesandchill, history/channel, phone/channel, live/channel, video/123, party/123 or clip/slug')
 }
 
 const media = process.env.TALLY_TEST_MEDIA
@@ -54,16 +54,20 @@ const open = async (page, path) => {
 const extension = process.env.TALLY_TEST_EXTENSION
 if (extension && targets.some(path => path.startsWith('party/'))) throw Error('The party check uses two independent guest profiles')
 const launch = async () => {
-  const options = { headless: true, args: ['--mute-audio'], chromiumSandbox: true, timeout: 12_000 }
+  const options = {
+    headless: true, args: ['--mute-audio'], chromiumSandbox: true, timeout: 12_000,
+    executablePath: process.env.CHROMIUM_BIN || undefined,
+  }
   if (!extension) return chromium.launch(options)
   if (targets.length !== 1) throw Error('Pass one target at a time when testing the FKN extension')
   // The full Chromium build can load the official unpacked FKN extension in a fresh temporary profile.
   const context = await chromium.launchPersistentContext('', {
     ...options,
-    ...(process.env.CHROMIUM_BIN ? { executablePath: process.env.CHROMIUM_BIN } : { channel: 'chromium' }),
+    channel: options.executablePath ? undefined : 'chromium',
     ignoreDefaultArgs: ['--disable-extensions'],
     args: [...options.args, '--enable-unsafe-extension-debugging'],
     viewport: { width: 1440, height: 900 },
+    hasTouch: targets[0].startsWith('phone/'),
   })
   try {
     const cdp = await context.browser().newBrowserCDPSession()
@@ -209,13 +213,23 @@ const check = async (page, path) => {
       (request.resourceType() === 'document' && /(^|\.)twitch\.tv$/.test(hostname))) embedRequests++
   })
   const fromSidebar = kind === 'click' || kind === 'history'
-  const app = await open(page, fromSidebar ? '' : path)
+  const app = await open(page, fromSidebar || kind === 'phone' ? '' : path)
   if (kind === 'sign-in') return checkLogin(app, page)
   if (fromSidebar) {
     const link = app.getByRole('navigation', { name: 'Channels' }).locator('a[href="#/live/' + id + '"]')
     await expect(link).toBeVisible()
     await link.click()
     await expect(link).toHaveAttribute('aria-current', 'page')
+  } else if (kind === 'phone') {
+    // Let the real broker connect before tapping. Its folded handle can cover the search target.
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(app.locator('.streams .tile').first()).toBeVisible({ timeout: 20_000 })
+    const search = app.getByRole('search')
+    await search.getByRole('button', { name: 'Search', exact: true }).tap()
+    const field = search.getByRole('combobox')
+    await expect(field).toBeFocused()
+    await field.fill(id)
+    await field.press('Enter')
   } else if (kind === 'direct') {
     const field = app.getByLabel('Channel or Twitch link')
     await field.fill(media)
@@ -254,7 +268,23 @@ const check = async (page, path) => {
     expect(embedRequests).toBe(0)
   }
   console.log(kind, media ? 'explicit media' : 'resolved source', await measure())
-  if (kind === 'history') {
+  if (kind === 'phone') {
+    const playing = await video.elementHandle()
+    const bar = player.locator('.controls')
+    await expect(bar).toHaveAttribute('data-quiet', 'true', { timeout: 6500 })
+    await video.tap()
+    await expect(bar).not.toHaveAttribute('data-quiet', 'true')
+    await expect(video).toHaveJSProperty('paused', false)
+    await app.getByRole('button', { name: 'Hide chat', exact: true }).tap()
+    await app.getByRole('button', { name: 'Show chat', exact: true }).tap()
+    await app.getByRole('link', { name: 'Browse', exact: true }).tap()
+    await app.getByRole('button', { name: 'Return to channel' }).tap()
+    await expect(app.getByRole('log')).toBeVisible()
+    expect(await playing.evaluate(v => v.isConnected && !v.paused)).toBe(true)
+    expect(await app.locator('#app').evaluate(el => el.ownerDocument.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    expect(embedRequests).toBe(0)
+    console.log('Phone search, chat, Browse and return kept one player', await measure())
+  } else if (kind === 'history') {
     await checkHistory(app, measure)
     expect(embedRequests).toBe(0)
   } else if (kind === 'click') {
@@ -276,7 +306,9 @@ let browser
 try {
   browser = await launch()
   for (const path of targets) {
-    const page = extension ? browser.pages()[0] : await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    const page = extension ? browser.pages()[0] : await browser.newPage({
+      viewport: { width: 1440, height: 900 }, hasTouch: path.startsWith('phone/'),
+    })
     page.setDefaultTimeout(8_000)
     let timer
     try {

@@ -81,6 +81,7 @@ Use `tests/live/playback.mjs` after a build to check the local site, an existing
 
 ```sh
 node tests/live/playback.mjs --local click/turtlesandchill
+node tests/live/playback.mjs --site phone/turtlesandchill
 node tests/live/playback.mjs --site live/turtlesandchill
 node tests/live/playback.mjs --site history/turtlesandchill
 node tests/live/playback.mjs --local video/335921245 clip/IncredulousAbstemiousFennelImGlitch
@@ -91,6 +92,8 @@ TALLY_TEST_MEDIA=https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8 node tests/li
 ```
 
 Choose a currently live channel. The `click` check opens the sidebar link and verifies that video frames and the live window continue advancing without further interaction. The `live` check opens a channel directly and tests rewind when there is enough history. Twitch checks never accept a supplied media URL. The last command plays a separate [public HLS example](https://github.com/video-dev/hls.js/#getting-started) from the header. Sign-in checks stop at Twitch’s form or dismiss extension setup. No credentials or chat messages are entered.
+
+The `phone` check taps Search with the real FKN bar present, opens a live channel, reveals the player controls, toggles chat and returns from Browse. It checks that the same video stays connected and playing on a 390-pixel-wide touch screen. Set `CHROMIUM_BIN` to choose an installed Chromium executable with or without the extension. For this check inside the FKN shell, Chrome 159 delivered taps correctly on macOS. Playwright’s Chromium 149 headless shell sometimes placed the mouse event following a tap 48 pixels above it.
 
 The longer `history` check uses a low rendition when available. It waits for retained video, rewinds 40 seconds, checks that newer video continues to arrive while behind and returns live. Choose an uninterrupted broadcast with enough available history.
 

@@ -113,6 +113,48 @@ test('a pending Home request reserves space without offering a temporary set of 
 
 test.describe('phone search', () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 720 } })
+  test('the folded FKN bar leaves search clear and the Docked bar reserves its own space', async ({ page }) => {
+    await directory(page)
+    await expect(page.locator('.streams .tile').first()).toBeVisible()
+    const root = page.locator('html')
+    const search = page.getByRole('search')
+    const input = search.getByRole('combobox')
+    const button = search.getByRole('button', { name: 'Search', exact: true })
+    const header = page.locator('.topbar')
+    await expect(header).toHaveCSS('height', '50px')
+    await page.evaluate(() => {
+      const handle = document.createElement('div')
+      handle.id = 'folded-bar'
+      handle.style.cssText = 'position:fixed;top:0;left:50%;transform:translateX(-50%);width:56px;height:var(--fkn-cover-height,0px);z-index:999'
+      document.body.append(handle)
+    })
+    for (const [width, cover] of [[320, 24], [390, 24], [591, 24], [1024, 16], [1440, 18]] as const) {
+      await page.setViewportSize({ width, height: 720 })
+      await root.evaluate((el, height) => el.style.setProperty('--fkn-cover-height', height + 'px'), cover)
+      if (width <= 590) {
+        expect((await button.boundingBox())!.y).toBeGreaterThanOrEqual(cover)
+        await button.tap()
+        await expect(input).toBeFocused()
+      }
+      expect((await input.boundingBox())!.y).toBeGreaterThanOrEqual(cover)
+      await input.tap()
+      await expect(input).toBeFocused()
+      await input.press('Escape')
+    }
+    await root.evaluate(el => {
+      el.style.removeProperty('--fkn-cover-height')
+      el.style.setProperty('--fkn-inset-top', '48px')
+      el.style.marginTop = '48px'
+    })
+    await expect(header).toHaveCSS('height', '50px')
+    expect((await header.boundingBox())!.y).toBe(48)
+    const rail = page.getByRole('navigation', { name: 'Channels' })
+    expect((await rail.boundingBox())!.y).toBe(98)
+    await root.evaluate(el => { el.style.removeProperty('--fkn-inset-top'); el.style.removeProperty('margin-top') })
+    expect((await header.boundingBox())!.y).toBe(0)
+    expect((await rail.boundingBox())!.y).toBe(50)
+  })
+
   test('a visible button opens the field and a second tap can edit the current query', async ({ page }) => {
     await directory(page)
     await expect(page.locator('.streams .tile').first()).toContainText('Studio0')

@@ -23,7 +23,10 @@
   --accent: #bf94ff;
   --primary: #9147ff;
   --primary-hover: #772ce8;
-  --header: 50px;
+  /* Auto-hide covers the top of the page. Docked reserves its own strip instead. */
+  --cover-gap: max(0px, var(--fkn-cover-height, 0px) - 4px);
+  --header-row: 50px;
+  --header: calc(var(--header-row) + var(--cover-gap));
   --top: calc(var(--header) + var(--fkn-inset-top, 0px));
 }
 :root[data-theme="light"] {
@@ -84,6 +87,7 @@ button.primary:hover:not(:disabled), a.primary:hover { background: var(--primary
   align-items: center;
   gap: 16px;
   padding-inline: 10px;
+  padding-top: var(--cover-gap);
   height: var(--header);
   box-shadow: 0 1px 4px #0006;
   background: var(--panel);
@@ -239,7 +243,7 @@ output { color: var(--accent); font-size: 24px; letter-spacing: 2px }
   .topbar .open { flex: 1; margin-left: auto; justify-content: flex-end }
   .open:not(.searching) :is(.search-box, .search-submit) { display: none }
   .open:not(.searching) .start-search { display: grid; width: 32px; height: 36px }
-  .topbar .open.searching { position: absolute; left: 6px; right: 6px; height: var(--header); background: var(--panel); z-index: 2 }
+  .topbar .open.searching { position: absolute; inset: var(--cover-gap) 6px auto; height: var(--header-row); background: var(--panel); z-index: 2 }
   .open.searching .cancel-search { display: grid; margin-right: 6px }
   .suggestions { max-height: 55dvh; width: 100%; left: 0 }
   .topbar > nav { flex: none; gap: 4px }

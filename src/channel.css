@@ -52,6 +52,7 @@
 .theater.hide-chat:not(.left) .exit-theater { right: 48px }
 .theater .video-wrap:has(.controls) .exit-theater { display: none }
 .theater .video-wrap:not(:has(.controls)) .stream-overlay { padding-right: 54px }
+.theater .stream-overlay { padding-top: max(15px, var(--fkn-cover-height, 0px) + 3px) }
 .channel-about { margin: 18px 20px; padding: 20px; background: var(--panel); border-radius: 5px; overflow-wrap: anywhere; white-space: pre-line; line-height: 1.6 }
 .channel-about h2 { font-size: 18px; margin-bottom: 10px }
 .recording .tabs { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-bottom: 16px }
