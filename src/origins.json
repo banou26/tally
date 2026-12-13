@@ -1,5 +1,6 @@
 {
   "Twitch sign-in, browsing, playback and chat": ["clips.twitch.tv", "www.twitch.tv", "twitch.tv"],
+  "Your clips and available downloads": ["dashboard.twitch.tv"],
   "Public channel and category listings, playback information": ["gql.twitch.tv"],
   "Live playback through FKN": ["usher.ttvnw.net", "*.playlist.ttvnw.net", "*.hls.ttvnw.net"],
   "Recording playback": ["d2nvs31859zcd8.cloudfront.net"],

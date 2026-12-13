@@ -8,10 +8,10 @@ const targets = process.argv.slice(2)
 const mode = targets[0]?.startsWith('--') ? targets.shift() : '--local'
 if (!['--local', '--site', '--fkn'].includes(mode)) throw Error('Choose --local, --site or --fkn')
 const liveTarget = path => /^(?:live|click|history|phone|picture)\/[a-z0-9_]{1,25}$/.test(path)
-const accountFixtures = ['following', 'recheck', 'second-tab', 'chat', 'actions', 'stories']
+const accountFixtures = ['following', 'recheck', 'second-tab', 'chat', 'actions', 'stories', 'creator-clips']
 if (!targets.length || targets.some(path => !['sign-in', 'direct', ...accountFixtures].includes(path) && !liveTarget(path)
   && !/^(?:clip\/[\w-]+|(?:video|party)\/\d{1,24})$/.test(path))) {
-  throw Error('Pass sign-in, following, recheck, second-tab, chat, actions, stories, direct, click/turtlesandchill, history/channel, phone/channel, picture/channel, live/channel, video/123, party/123 or clip/slug')
+  throw Error('Pass sign-in, following, recheck, second-tab, chat, actions, stories, creator-clips, direct, click/turtlesandchill, history/channel, phone/channel, picture/channel, live/channel, video/123, party/123 or clip/slug')
 }
 
 const media = process.env.TALLY_TEST_MEDIA
@@ -239,6 +239,7 @@ const checkPicture = async (player, video, measure) => {
 const check = async (page, path) => {
   const [kind, id] = path.split('/')
   if (kind === 'chat') return (await import('./chat.mjs')).checkChat(page)
+  if (kind === 'creator-clips') return (await import('./creator-clips.mjs')).checkCreatorClips(page)
   if (kind === 'actions' || kind === 'stories') return (await import('./actions.mjs')).checkActions(page, kind === 'stories')
   if (['following', 'recheck', 'second-tab'].includes(kind)) return (await import('./following.mjs')).checkFollowing(page, open, kind)
   if (kind === 'party') {

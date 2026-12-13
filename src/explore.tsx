@@ -8,7 +8,7 @@ import { Genres, inGroup, type Genre } from './genres'
 import { Loading } from './loading'
 import './language.css'
 
-type Props = { view: Exclude<View, { kind: 'following' }>, directory: ReturnType<typeof useDirectory>, connected: boolean, preview: boolean }
+type Props = { view: Exclude<View, { kind: 'following' | 'clips' }>, directory: ReturnType<typeof useDirectory>, connected: boolean, preview: boolean }
 
 const list = new Intl.ListFormat('en')
 const names = new Intl.DisplayNames('en', { type: 'language' })

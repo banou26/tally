@@ -14,6 +14,7 @@ import type { WatchDetails } from './player/details'
 import { viewOf, searchLink, useDirectory, useChannel } from './directory'
 import { Explore } from './explore'
 import { Following } from './following-view'
+import { CreatorClips } from './creator-clips'
 import { Chat } from './chat/panel'
 import { defaults } from './chat/preferences'
 import type { Recording } from './twitch'
@@ -37,6 +38,7 @@ const Privacy = () => <main class="privacy">
   </div>)}</dl>
   <p>Twitch handles sign-in through the FKN extension. With your permission, Tally reads the visible profile, channel lists, playback progress, follow status, notification settings and chat balances. Tally applies your follow and notification choices through the connected channel controls.</p>
   <p>This tab remembers whether to reconnect after a reload. Disconnect clears that choice and your lists in Tally. You stay signed in to Twitch.</p>
+  <p>My clips reads titles, thumbnails and clip links from your Creator Dashboard. Choosing a download uses Twitch’s own control for the selected format. Download links stay in the dashboard.</p>
   <p>Tally requests public playback data, live playlists and video segments through FKN. Twitch serves the stream from hosts under ttvnw.net. Playback links stay out of the address bar and room messages.</p>
   <p>Chat and Enter submit your message through the connected channel’s chat. Tally keeps drafts in this tab. Chat history, including any removed text you choose to keep, closes with the channel.</p>
   <p>Watch Together shares the leader’s Twitch link, position, speed and pause state with the room through FKN. Live streams use broadcast timestamps when available. Entered media links and their timing stay private. Social shares a link only when you choose to share. Anyone with a room invite can join.</p>
@@ -83,7 +85,7 @@ const App = () => {
   const mediaTitle = direct?.source.type === 'hls' ? 'HLS stream' : 'MP4 video'
   const watchClass = compact ? 'watch mini' :
     ['watch', prefs.left && 'left', prefs.theater && 'theater', !showChat && 'hide-chat'].filter(Boolean).join(' ')
-  const directory = useDirectory(view, session, disconnect)
+  const directory = useDirectory(view?.kind === 'clips' ? undefined : view, session, disconnect)
   const channel = target?.kind === 'live' ? target.id : undefined
   const active = playing === playerKey && !!playerKey
   const current = useChannel(channel, !directory.rail.live?.length)
@@ -231,7 +233,8 @@ const App = () => {
         openStories={openStories} stories={directory.stories}
         lists={rail} shortcuts={current?.shortcuts.length ? current.shortcuts : directory.guest} reselect={archive ? returnLive : undefined} />}
       <div class="content">
-        {view?.kind === 'following' ? session ?
+        {view?.kind === 'clips' ? <CreatorClips key={view.tab} tab={view.tab} session={session} signIn={chatSignIn} /> :
+          view?.kind === 'following' ? session ?
           <Following key={view.tab} tab={view.tab} directory={directory} remember={setArchiveLabel} /> : <main class="directory">
           <h1>Following</h1>
           <button class="primary" {...chatSignIn}>Sign in to see followed channels</button>

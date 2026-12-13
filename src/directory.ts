@@ -7,12 +7,15 @@ import { channels, followingTabs } from './twitch'
 import { accountRail, appendFollowing, followingPage, type AccountRail, type FollowingPage } from './following'
 
 /** Navigation outside the media player. A private media link can never be a search route. */
-export type View = { kind: 'home' | 'browse' | 'live' } | { kind: 'following', tab: FollowingTab } | { kind: 'search', query: string } | { kind: 'game', slug: string }
+export type View = { kind: 'home' | 'browse' | 'live' } | { kind: 'following', tab: FollowingTab } |
+  { kind: 'search', query: string } | { kind: 'game', slug: string } | { kind: 'clips', tab: 'created' | 'channel' }
 
 export const viewOf = (hash: string): View | undefined => {
   if (!hash || hash === '#/') return { kind: 'home' }
   if (hash === '#/directory') return { kind: 'browse' }
   if (hash === '#/directory/all') return { kind: 'live' }
+  if (hash === '#/clips/created') return { kind: 'clips', tab: 'created' }
+  if (hash === '#/clips/channel') return { kind: 'clips', tab: 'channel' }
   if (hash === '#/following') return { kind: 'following', tab: 'overview' }
   if (hash.startsWith('#/following/')) {
     const tab = hash.slice('#/following/'.length)

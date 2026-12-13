@@ -80,6 +80,10 @@ it('waits for confirmation, then attaches account pages on the same browser sess
   const next = {} as HTMLIFrameElement
   expect(await session.attach(next)).toBe(frame)
   expect(attach).toHaveBeenLastCalledWith(expect.objectContaining({ iframe: next, cookies: 'native', domains: ['www.twitch.tv'] }))
+  await session.attach(next, undefined, 'clips')
+  expect(attach).toHaveBeenLastCalledWith(expect.objectContaining({ iframe: next, cookies: 'native', domains: ['dashboard.twitch.tv'] }))
+  await session.attach(next)
+  expect(attach).toHaveBeenLastCalledWith(expect.objectContaining({ domains: ['www.twitch.tv'] }))
   expect(Object.keys(session).sort()).toEqual(['attach', 'disconnect', 'signal'])
 })
 

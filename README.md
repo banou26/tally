@@ -37,6 +37,8 @@ Twitch handles account requests inside its own pages. Tally never reads or store
 
 Choose **Open stories** in the sidebar or user menu to open the connected viewer in Tally. This requests permission to open Stories on your Following page. Twitch handles the stories and their read state. A no-new-stories hint still lets you open available stories. Closing the viewer restores the original stream’s audio setting.
 
+Choose **My clips** from the user menu to see clips you created or clips of your channel. Tally requests access to the Creator Dashboard only for these lists. **Download** checks the selected clip’s available formats. Choosing a format uses Twitch’s own download link in the browser. Cancel or press **Escape** to close the options.
+
 On a channel, the filled heart means you already follow it. Tally checks that specific channel even when it is missing from the first page of your list. If the check fails, **Retry** checks again. **More channel options** also lets you refresh the status. The signed-in sidebar starts collapsed while watching.
 
 - Choose **Follow** to follow a channel. Pressing the filled heart asks you to confirm before unfollowing.
@@ -83,7 +85,7 @@ Serve all variants and segments from the same origin. The player also recognizes
 - Type a message in **Stream Chat** and press **Chat** or Enter. With your permission Tally enters the text in the connected editor, checks the channel and text, then submits once. An existing draft, commands, channel rules, a refusal or an uncertain result leave the draft available for review. **Back to chat** returns to the feed. **Open chat editor** opens the connected editor directly.
 - **Share** copies the public Tally link. If clipboard access is unavailable you can select the link yourself.
 - Watch Together shares the leader’s public selection. The leader can pass control to another member, and the owner can take it back. Each viewer resolves their own media. Recordings and clips follow the leader’s position, pause state and speed. Live streams synchronize only where both playlists carry matching broadcast timestamps. Manually entered media stays independent.
-- Social sharing is opt-in for the selected Twitch link and ends on navigation, playback ending or permission withdrawal. Tally does not provide general downloads or change Twitch access rules.
+- Social sharing is opt-in for the selected Twitch link and ends on navigation, playback ending or permission withdrawal. Downloads are limited to formats Twitch offers in **My clips**.
 
 ## Verify
 
@@ -112,6 +114,7 @@ TALLY_TEST_EXTENSION=/path/to/extension/build node tests/live/playback.mjs --loc
 TALLY_TEST_EXTENSION=/path/to/extension/build node tests/live/playback.mjs --local recheck
 TALLY_TEST_EXTENSION=/path/to/extension/build node tests/live/playback.mjs --local second-tab
 TALLY_TEST_EXTENSION=/path/to/extension/build node tests/live/playback.mjs --local stories
+TALLY_TEST_EXTENSION=/path/to/extension/build node tests/live/playback.mjs --local creator-clips
 TALLY_TEST_EXTENSION=/path/to/extension/build node tests/live/playback.mjs --local actions
 TALLY_TEST_EXTENSION=/path/to/extension/build node tests/live/playback.mjs --local chat
 TALLY_TEST_MEDIA=https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8 node tests/live/playback.mjs --local direct
@@ -121,7 +124,7 @@ Choose a currently live channel. The `click` check opens the sidebar link and ve
 
 The `phone` check taps Search with the real FKN bar present, opens a live channel, reveals the player controls, toggles chat and returns from Browse. It checks that the same video stays connected and playing on a 390-pixel-wide touch screen. Set `CHROMIUM_BIN` to choose an installed Chromium executable with or without the extension. For this check inside the FKN shell, Chrome 159 delivered taps correctly on macOS. Playwright’s Chromium 149 headless shell sometimes placed the mouse event following a tap 48 pixels above it.
 
-The `following`, `recheck`, `second-tab`, `stories`, `actions` and `chat` checks run only with a local build and an unpacked extension in a temporary profile. They use fictional pages to check manual and automatic sign-in completion, the five Following views, the Stories viewer, the notification picker, cancellation, following, unfollowing, and submission to plain and formatted local editors. The `second-tab` check finishes sign-in on a separate page and verifies that Tally leaves it open.
+The `following`, `recheck`, `second-tab`, `stories`, `actions`, `creator-clips` and `chat` checks run only with a local build and an unpacked extension in a temporary profile. They use fictional pages to check manual and automatic sign-in completion, the five Following views, the Stories viewer, the notification picker, cancellation, following, unfollowing, and submission to plain and formatted local editors. The `second-tab` check finishes sign-in on a separate page and verifies that Tally leaves it open. The `creator-clips` check verifies a single browser download of a local test file after choosing a format.
 
 The optional `picture` check waits up to 90 seconds for a real simultaneous broadcast. It requires both videos to advance and the same main player to return at its original audio setting. It times out if the channel offers no preview during the observation.
 

@@ -1,0 +1,95 @@
+import { expect, test, type Page } from '@playwright/test'
+import { serve } from './fixture'
+
+const setup = async (page: Page, mode = 'open', start = '/#/clips/created', dir = 'dist') => {
+  await serve(page, dir)
+  await page.route(/\/assets\/platform-[\w-]+\.js$/, route => route.fulfill({
+    path: 'tests/browser/creator-frames.mjs', contentType: 'text/javascript',
+  }))
+  await page.route('https://tally.test/assets/twitch-frames.mjs', route => route.fulfill({
+    path: 'tests/browser/twitch-frames.mjs', contentType: 'text/javascript',
+  }))
+  await page.addInitScript(mode => {
+    Object.assign(window, { fixtureReturning: true, channelPage: true, clipMode: mode })
+    if (mode !== 'guest') sessionStorage.setItem('tally.reconnect', '1')
+  }, mode)
+  await page.goto(start)
+  if (mode !== 'guest') await expect(page.getByRole('link', { name: 'Following', exact: true })).toBeVisible()
+}
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const options = (page: Page) => button(page, 'Download options for River at dawn')
+const clipActions = (page: Page) => page.evaluate(() => Reflect.get(window, 'clipActions') ?? [])
+const pick = (page: Page) => button(page, 'Download Landscape')
+
+test('My clips checks the selected row and only uses an offered native download after confirmation', async ({ page }) => {
+  await setup(page, 'open', '/#/live/lake', 'build')
+  const video = await page.locator('.main-video').elementHandle()
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+  expect(await clipActions(page)).toEqual([])
+  await button(page, 'User menu').click()
+  await page.getByRole('link', { name: 'My clips' }).click()
+  await expect(page.getByRole('heading', { name: 'Clips', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'River at dawn' })).toHaveAttribute('href', '#/clip/RiverAtDawn')
+  await expect(page.getByText('Unrelated')).toHaveCount(0)
+  await expect(page.locator('iframe[title="My clips"]')).toHaveCount(0)
+  expect(await clipActions(page)).toEqual(['open created'])
+  await options(page).click()
+  await expect(pick(page)).toBeVisible()
+  await expect(button(page, 'Download Portrait')).toHaveCount(0)
+  expect(await clipActions(page)).toEqual(['open created', 'open created', 'Share River at dawn'])
+  await expect(page.locator('a[href*="delivery="]')).toHaveCount(0)
+  await pick(page).click()
+  await expect(page.locator('iframe[title="My clips"]')).toHaveCount(0)
+  expect(await clipActions(page)).toEqual(['open created', 'open created', 'Share River at dawn', 'Download Landscape'])
+  expect(await video!.evaluate(node => node.isConnected && !(node as HTMLVideoElement).paused)).toBe(true)
+  expect(await page.evaluate(() => [{ ...sessionStorage }, localStorage.length])).toEqual([{ 'tally.reconnect': '1' }, 0])
+})
+
+test('the signed-out page and a declined list read do not open a creator document', async ({ page }) => {
+  await setup(page, 'guest')
+  await expect(page.getByRole('button', { name: 'Sign in to see your clips' })).toBeVisible()
+  expect(await clipActions(page)).toEqual([])
+  await page.evaluate(() => Reflect.set(window, 'clipMode', 'denied-storage'))
+  await button(page, 'Sign in to see your clips').click()
+  await expect(page.getByText('Twitch access declined.')).toBeVisible()
+  await expect(page.locator('iframe[title="My clips"]')).toHaveCount(0)
+  expect(await clipActions(page)).toEqual([])
+})
+
+test('a narrow creator library switches to an empty tab and cancels pending permission', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 })
+  await setup(page, 'pending')
+  await options(page).click()
+  await expect.poll(() => page.evaluate(() => Reflect.has(window, 'resolveOffer'))).toBe(true)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await page.getByRole('link', { name: 'Clips of My Channel' }).click()
+  await page.evaluate(() => Reflect.get(window, 'resolveOffer')())
+  await expect(page.getByText('No clips.')).toBeVisible()
+  await expect(page.locator('iframe[title="My clips"]')).toHaveCount(0)
+  expect(await clipActions(page)).toEqual(['open created', 'open created', 'open channel'])
+})
+
+for (const mode of ['wrong-host', 'ambiguous', 'denied-interaction']) {
+  test('the manager refuses a missing or ambiguous download (' + mode + ')', async ({ page }) => {
+    await setup(page, mode)
+    await options(page).click()
+    await expect(page.getByText(mode === 'denied-interaction' ? 'Twitch access declined.' : 'Download unavailable.')).toBeVisible()
+    await expect(pick(page)).toHaveCount(0)
+    await expect(page.locator('iframe[title="My clips"]')).toHaveCount(0)
+    expect(await clipActions(page)).toEqual(['open created', 'open created', ...mode === 'denied-interaction' ? [] : ['Share River at dawn']])
+  })
+}
+
+for (const event of ['expireOffer', 'removeOffer']) {
+  test('changing the active page or withdrawing the offer cancels the download (' + event + ')', async ({ page }) => {
+    await setup(page)
+    await options(page).click()
+    await expect(pick(page)).toBeVisible()
+    await page.evaluate(event => Reflect.get(window, event)(), event)
+    await pick(page).click()
+    await expect(page.getByText('Download unavailable.')).toBeVisible()
+    await expect(page.locator('iframe[title="My clips"]')).toHaveCount(0)
+    expect(await clipActions(page)).toEqual(['open created', 'open created', 'Share River at dawn'])
+  })
+}

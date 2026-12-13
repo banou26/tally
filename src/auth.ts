@@ -6,7 +6,6 @@ type Client = typeof platform
 
 const twitch = 'https://www.twitch.tv'
 const login = twitch + '/login'
-const domains = ['www.twitch.tv']
 const signedOut = '[data-a-target="login-button"], [data-a-target="signup-button"], [data-a-target="passport-login-button"]'
 const avatar = '[data-a-target="user-menu-toggle"] img'
 
@@ -62,8 +61,8 @@ export const accountStatus = async (frame: Frame) => {
 }
 
 // Twitch sign-in and account requests must stay on the same attached browser session.
-const attach = (client: Client, iframe: HTMLIFrameElement, onClose?: () => void) =>
-  client.attachFrame({ iframe, cookies: 'native', domains, onClose })
+const attach = (client: Client, iframe: HTMLIFrameElement, onClose?: () => void, area: 'viewer' | 'clips' = 'viewer') =>
+  client.attachFrame({ iframe, cookies: 'native', domains: [area === 'clips' ? 'dashboard.twitch.tv' : 'www.twitch.tv'], onClose })
 
 /** Give Twitch desktop dimensions for a short read. The caller removes this document on completion. */
 export const directoryFrame = (title: string) => {
@@ -122,9 +121,9 @@ const twitchSession = (client: Client) => {
   return {
     signal,
     disconnect: () => controller.abort(),
-    attach: async (iframe: HTMLIFrameElement, onClose?: () => void) => {
+    attach: async (iframe: HTMLIFrameElement, onClose?: () => void, area?: 'viewer' | 'clips') => {
       signal.throwIfAborted()
-      const frame = await attach(client, iframe, onClose)
+      const frame = await attach(client, iframe, onClose, area)
       signal.throwIfAborted()
       return frame
     },

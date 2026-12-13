@@ -1,0 +1,30 @@
+.creator-clips .directory-tabs { flex-wrap: wrap; row-gap: 8px }
+.clip-control { height: 34px; width: 110px; border-radius: 20px }
+.clip-rows { list-style: none; margin: 0 0 90px; padding: 0; border-top: 1px solid var(--line) }
+.clip-rows li {
+  display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) auto;
+  padding: 12px 8px; border-bottom: 1px solid var(--line); gap: 12px;
+}
+.clip-rows li:hover { background: var(--subtle) }
+.clip-rows .clip-label {
+  display: grid; grid-template-columns: min(30%, 144px) minmax(0, 1fr); align-items: center;
+  gap: 16px; color: inherit; text-decoration: none;
+}
+.clip-rows .preview { border-radius: 4px }
+.clip-rows a:hover strong { color: var(--accent) }
+.clip-rows a :is(strong,span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.clip-rows strong { font-size: 16px }
+.clip-rows a span { color: var(--muted); margin-top: 3px }
+.clip-rows button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px }
+.clip-options { background: var(--button); padding: 6px 12px; border-radius: 20px }
+.clip-formats { grid-column: 1/-1; display: flex; flex-wrap: wrap; justify-content: end; gap: 10px }
+.clip-formats .shimmer { width: min(166px, 100%); height: 30px }
+@container (max-width: 540px) {
+  .clip-options span { display: none }
+  .clip-options { padding: 8px }
+  .clip-rows li { padding-inline: 0; gap: 6px }
+  .clip-rows .clip-label { gap: 10px }
+  .clip-control { width: 34px }
+  .clip-rows strong { font-size: 14px }
+  .clip-formats button { flex: 1 1 auto }
+}
