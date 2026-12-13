@@ -74,13 +74,14 @@ export type PlayerSettings = {
 
 type Props = PlayerSettings & {
   video: HTMLVideoElement
+  picture?: HTMLVideoElement
   stream: StreamControls
   audio: PlayerAudio
   hasPreview: boolean
 }
 
 /** Keep the main watch page independent of playback events. All clock and control state stays here. */
-export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbient, minimize, restore, hasPreview,
+export const Controls = ({ video, picture, stream, audio, prefs, change, ambient, onAmbient, minimize, restore, hasPreview,
   onLowLatency, keepPlaying, onKeepPlaying }: Props) => {
   const mini = useRef(minimize)
   mini.current = restore ?? minimize
@@ -356,8 +357,9 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
         {minimize && !full && <button class="mini-mode" title="Mini player (I)" aria-label="Mini player" onClick={minimize}><Minimize2 /></button>}
         {document.pictureInPictureEnabled && !restore && <button class="pip" title="Picture in picture" aria-label="Picture in picture"
           onClick={() => {
-            if (document.pictureInPictureElement === video) void document.exitPictureInPicture().catch(() => {})
-            else void video.requestPictureInPicture().catch(() => {})
+            const floating = document.pictureInPictureElement
+            if (floating && video.parentElement?.contains(floating)) void document.exitPictureInPicture().catch(() => {})
+            else void (picture ?? video).requestPictureInPicture().catch(() => {})
           }}><PictureInPicture2 /></button>}
         {!restore && !full && <button class="theater-toggle" aria-label="Theater mode" title="Theater mode (Alt + T)" aria-pressed={prefs.theater}
           onClick={() => change({ theater: !prefs.theater })}><RectangleHorizontal /></button>}

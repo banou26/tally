@@ -214,7 +214,7 @@ export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambie
         audio={audio} onPicture={setPicture} gestures={gestures} />}
     {overlay}
     {phase === 'active' && stream && <Controls video={element.current!} stream={stream} audio={audio}
-      hasPreview={live && !!source?.preview}
+      picture={picture} hasPreview={live && !!source?.preview}
       minimize={share ? minimize : undefined} restore={restore}
       onLowLatency={onLowLatency} keepPlaying={keepPlaying} onKeepPlaying={onKeepPlaying}
       prefs={prefs} change={change} ambient={ambient} onAmbient={onAmbient} />}

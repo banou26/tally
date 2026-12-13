@@ -18,6 +18,17 @@ type Props = {
   gestures: VideoGestures
 }
 
+const visible = (main: HTMLVideoElement) =>
+  !document.hidden || (!!document.pictureInPictureElement && main.parentElement?.contains(document.pictureInPictureElement))
+
+// A browser can replace the video in an existing PiP window without a second user gesture.
+// Never open a window automatically, or take it from an unrelated player.
+const movePicture = (from: HTMLVideoElement, to: HTMLVideoElement) => {
+  if (document.pictureInPictureElement === from && to.isConnected) {
+    void to.requestPictureInPicture().catch(() => {})
+  }
+}
+
 /** The main clock, quality controls and rewind history run continuously, including during a handoff. */
 export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve, gestures }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
@@ -50,12 +61,11 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
     const refresh = () => {
       const now = stream.broadcast
       if (now?.kind === 'live') refused.current = false
-      const visible = !document.hidden && document.pictureInPictureElement !== main
       const starting = !main.played.length && now?.kind === 'break'
       const playing = !main.paused && !main.ended && (starting || (!main.seeking && main.readyState >= 2))
       const edge = stream.window()?.end
       // A viewer who has rewound, selected another audio track or turned on captions keeps the primary.
-      if (!stream.live || !playing || !visible || refused.current || edge == null || (!starting && edge - main.currentTime > 6) ||
+      if (!stream.live || !playing || !visible(main) || refused.current || edge == null || (!starting && edge - main.currentTime > 6) ||
         Array.from(main.textTracks).some(t => t.mode === 'showing') ||
         stream.settings?.().some(t => t.label === 'Audio track')) return finish()
       if (now?.kind === 'break') {
@@ -79,8 +89,14 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       finish()
     }
     const unsubscribe = stream.onChange?.(refresh)
-    for (const name of ['play', 'playing', 'pause', 'ended', 'seeking', 'seeked', 'enterpictureinpicture', 'leavepictureinpicture']) {
+    for (const name of ['play', 'playing', 'pause', 'ended', 'seeking', 'seeked']) {
       main.addEventListener(name, refresh, { signal: watch.signal })
+    }
+    // Chromium briefly has no PiP owner between leave and enter. Let the switch
+    // finish before deciding a background tab can release its decoder.
+    const afterSwitch = () => setTimeout(() => { if (!watch.signal.aborted) refresh() }, 0)
+    for (const name of ['enterpictureinpicture', 'leavepictureinpicture']) {
+      main.parentElement?.addEventListener(name, afterSwitch, { capture: true, signal: watch.signal })
     }
     main.textTracks.addEventListener('change', refresh, { signal: watch.signal })
     document.addEventListener('visibilitychange', refresh, { signal: watch.signal })
@@ -113,7 +129,7 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
     // A slow lookup never holds up the already playing broadcast.
     let timer = window.setTimeout(() => fail('Lookup timed out'), main.buffered.length ? 1500 : 1000)
     const show = (hasAudio: boolean, offset: number) => {
-      if (signal.aborted || refused.current || main.paused || document.hidden) return
+      if (signal.aborted || refused.current || main.paused || !visible(main)) return
       clearTimeout(timer)
       report({ state: 'alternate_playing', audio: hasAudio, offset, switchMs: Math.round(performance.now() - start) })
       setSound(hasAudio)
@@ -128,6 +144,7 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       }).catch(error => fail('Picture unavailable', error))
     return () => {
       clearTimeout(timer)
+      movePicture(video, main)
       stop.abort()
       video.pause()
       video.removeAttribute('src')
@@ -139,9 +156,12 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
   }, [active, resolve, stream, main, channel])
 
   useLayoutEffect(() => {
-    if (!active || !ready || !large || !element.current) return
-    onPicture(element.current)
-    const restore = sound ? audio.transfer(main, element.current) : undefined
+    const video = element.current
+    if (!active || !ready || !video) return
+    if (!large) return movePicture(video, main)
+    movePicture(main, video)
+    onPicture(video)
+    const restore = sound ? audio.transfer(main, video) : undefined
     return () => {
       restore?.()
       onPicture(undefined)

@@ -49,7 +49,6 @@ export const startPreview = (
   if (source.type !== 'hls' || !url || url.origin + url.pathname !== liveRoot + channel + '.m3u8') return fail('Channel mismatch')
   video.muted = true
   video.defaultMuted = true
-  video.disablePictureInPicture = true
   const request = sourceRequest(send, source)
   const hls = new LiveHls({
     loader: streamLoader(async (...args) => {
@@ -152,9 +151,20 @@ export const startPreview = (
   })
   for (const name of ['playing', 'resize', 'seeked', 'timeupdate']) video.addEventListener(name, verify, { signal })
   for (const name of ['ended', 'error']) video.addEventListener(name, () => fail('Playback stopped'), { signal })
-  for (const name of ['pause', 'waiting']) video.addEventListener(name, () => {
-    if (presented) fail('Playback interrupted')
+  video.addEventListener('pause', () => {
+    if (!presented) return
+    if (document.pictureInPictureElement === video && !video.ended && !video.error) main.pause()
+    else fail('Playback interrupted')
   }, { signal })
+  // The next segment can land just after the last decoded frame. A brief refill
+  // should not discard the live picture for the rest of a long break.
+  let waiting: number | undefined
+  const resumed = () => { clearTimeout(waiting); waiting = undefined }
+  video.addEventListener('waiting', () => {
+    if (presented) waiting ??= window.setTimeout(() => fail('Playback interrupted'), 500)
+  }, { signal })
+  video.addEventListener('playing', resumed, { signal })
+  signal.addEventListener('abort', resumed, { once: true })
   video.addEventListener('loadedmetadata', () => {
     rate()
     void video.play().catch(() => fail('Autoplay unavailable'))
