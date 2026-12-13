@@ -3,14 +3,25 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import { mountAccount } from '../fixtures/channel-account.mjs'
 
-const editor = rich => '<!doctype html><meta charset="utf-8"><div role="alert" style="width:1px;height:1px"></div>' +
+const editor = visit => '<!doctype html><meta charset="utf-8"><div role="alert" style="width:1px;height:1px"></div>' +
   '<button data-a-target="chat-badge-carousel-badge-icon"></button>' +
   '<div role="textbox" contenteditable="true" data-a-target="chat-input"' +
-  (rich ? ' data-slate-editor="true"><div data-slate-node="element"><span data-slate-zero-width="z">\uFEFF</span></div>' : '>') +
+  (visit === 2 ? ' data-slate-editor="true"><div data-slate-node="element"><span data-slate-zero-width="z">\uFEFF</span></div>' : '>') +
   '</div><button data-a-target="chat-send-button" disabled>Chat</button>' +
   `<script>
     const box = document.querySelector('[role=textbox]')
     const post = document.querySelector('[data-a-target=chat-send-button]')
+    if (${visit} === 3) {
+      const badge = document.querySelector('[data-a-target=chat-badge-carousel-badge-icon]')
+      badge.remove()
+      badge.onclick = () => {
+        const panel = document.createElement('div')
+        panel.setAttribute('role', 'dialog')
+        panel.textContent = 'Global Badge, Channel Badge, Name Color'
+        document.body.append(panel)
+      }
+      setTimeout(() => box.before(badge), 600)
+    }
     box.addEventListener('input', () => {
       if (box.hasAttribute('data-slate-editor') && !box.querySelector('[data-slate-node]')) return
       box.textContent = box.textContent.replaceAll('\\uFEFF', '')
@@ -70,7 +81,7 @@ export const checkChat = async page => {
       }
       if (url.pathname === '/popout/fixturechat/chat') {
         if (!await page.getByTitle('Twitch chat', { exact: true }).isVisible()) return route.abort()
-        return route.fulfill({ contentType: 'text/html', body: editor(++mounted === 2) })
+        return route.fulfill({ contentType: 'text/html', body: editor(++mounted) })
       }
     }
     if (url.origin !== 'https://localhost') return route.abort()
@@ -105,4 +116,13 @@ export const checkChat = async page => {
     expect(accepted).toBe(i)
   }
   console.log('FKN entered and submitted exactly one local test message in each synthetic chat editor')
+  await draft.fill('Keep this draft')
+  await page.getByRole('button', { name: 'Chat identity', exact: true }).click()
+  const native = page.frameLocator('iframe[title="Twitch chat"]')
+  await expect(native.getByRole('dialog')).toHaveText('Global Badge, Channel Badge, Name Color', { timeout: 8000 })
+  await page.getByRole('button', { name: 'Back to chat' }).click()
+  await expect(draft).toHaveValue('Keep this draft')
+  expect(accepted).toBe(2)
+  expect(mounted).toBe(3)
+  console.log('One identity press opened the delayed badge picker without touching the draft')
 }
