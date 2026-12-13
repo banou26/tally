@@ -155,3 +155,9 @@ The `party` check uses a public recording longer than 20 seconds and two separat
 The package build checks its file digests, content types, network and embedding rules, icon and store images with `@fkn/package-manifest`. The browser gate decodes the packaged artwork and checks its dimensions. The site does not ship the catalog images. To refresh them, run `npm run build` and `npm run store-art` with Playwright Chromium and FFmpeg with libx264 installed. This captures the built app at desktop and phone sizes using local HLS, a fictional desktop account and simulated chat. Review the four WebPs in `store/` before committing them.
 
 To check an archive, run `npm pack ./dist`, install the resulting tarball in an empty temporary directory with `npm install --offline --ignore-scripts`, and set `TALLY_TEST_PACKAGE` to that installation's `node_modules/@banou/tally` directory when running the `--fkn` check. This serves only the local files for a test session in fkn.app. It does not sign or publish anything.
+
+### Cloud sign-in compatibility check
+
+Production builds use the extension. The isolated `cloud-check` mode tries FKN’s persistent cloud attachment when the extension is absent. A saved connection rechecks the same backend on reload. The browser tests use fictional accounts.
+
+The live check needs a memory-capped runner and a fresh headless browser. Build with `npm run build -- --mode cloud-check`, then run `node tests/live/cloud-login.mjs firefox`. The check opens the Twitch form without entering credentials, observes it for 26 seconds and closes it. It ends early at 24 frames because the current cloud renderer can create nested frames continuously. Run `npm run build` afterward to restore the regular site build.

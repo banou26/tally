@@ -3,7 +3,8 @@ import type platform from './platform'
 import { delay } from './delay'
 import { desktopTwitch } from './routes'
 
-type Client = typeof platform
+export type Backend = 'native' | 'cloud'
+type Client = typeof platform & { backend: Backend }
 
 const twitch = 'https://www.twitch.tv'
 const login = twitch + '/login'
@@ -11,11 +12,13 @@ const signedOut = '[data-a-target="login-button"], [data-a-target="signup-button
 const avatar = '[data-a-target="user-menu-toggle"] img'
 
 /** Only explicit viewer actions may show FKN's extension setup. Dismissing it leaves playback alone. */
-export const nativeClient = async (prompt: boolean, signal: AbortSignal) => {
+export const accountClient = async (restore: Backend | undefined, signal: AbortSignal): Promise<Client | undefined> => {
   const client = (await import('./platform')).default
   signal.throwIfAborted()
-  if (client.isExtensionExposed()) return client
-  if (!prompt) {
+  // Restoring must never silently switch Twitch accounts when extension availability changes.
+  if (restore === 'cloud') return client.cloudLogin ? { ...client, backend: 'cloud' } : undefined
+  if (client.isExtensionExposed()) return { ...client, backend: 'native' }
+  if (restore || client.cloudLogin) {
     // FKN's normal exposure wait offers installation on timeout. A tab restore must stay silent.
     await new Promise<void>(resolve => {
       const done = () => {
@@ -29,11 +32,13 @@ export const nativeClient = async (prompt: boolean, signal: AbortSignal) => {
       client.extensionEvents.addEventListener('statuschange', changed)
       signal.addEventListener('abort', done, { once: true })
     })
-    return !signal.aborted && client.isExtensionExposed() ? client : undefined
+    signal.throwIfAborted()
+    if (client.isExtensionExposed()) return { ...client, backend: 'native' }
+    return restore ? undefined : { ...client, backend: 'cloud' }
   }
   try {
     await client.waitForExtensionExposure()
-    return client
+    return { ...client, backend: 'native' }
   } catch {
     return
   }
@@ -62,8 +67,12 @@ export const accountStatus = async (frame: Frame) => {
 }
 
 // Twitch sign-in and account requests must stay on the same attached browser session.
-const attach = (client: Client, iframe: HTMLIFrameElement, onClose?: () => void, area: 'viewer' | 'clips' = 'viewer') =>
-  client.attachFrame({ iframe, cookies: 'native', domains: [area === 'clips' ? 'dashboard.twitch.tv' : 'www.twitch.tv'], onClose })
+const attach = (client: Client, iframe: HTMLIFrameElement, onClose?: () => void, area: 'viewer' | 'clips' = 'viewer') => {
+  const options = { iframe, domains: [area === 'clips' ? 'dashboard.twitch.tv' : 'www.twitch.tv'], onClose }
+  return client.backend === 'cloud'
+    ? client.cloudLogin!({ ...options, cookies: 'persistent' })
+    : client.attachFrame({ ...options, cookies: 'native' })
+}
 
 /** Give Twitch desktop dimensions for a short read. The caller removes this document on completion. */
 export const directoryFrame = (title: string) => {
@@ -120,7 +129,7 @@ const twitchSession = (client: Client) => {
   const controller = new AbortController()
   const { signal } = controller
   return {
-    signal,
+    signal, backend: client.backend,
     disconnect: () => controller.abort(),
     attach: async (iframe: HTMLIFrameElement, onClose?: () => void, area?: 'viewer' | 'clips') => {
       signal.throwIfAborted()

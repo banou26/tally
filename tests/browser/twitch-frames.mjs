@@ -55,9 +55,9 @@ const locator = (scope, selector) => {
   return { nth, first: () => nth(0), count: async () => matches().length }
 }
 
-const attachFrame = async ({ iframe, cookies, domains }) => {
+const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
   if (window.fixtureDenied) throw Object.assign(Error(), { name: 'PermissionDeniedError' })
-  if (!iframe || cookies !== 'native') throw Error('Use an inline native attachment')
+  if (!iframe || cookies !== (cloud ? 'persistent' : 'native')) throw Error('Wrong attachment backend')
   if (domains.join(',') !== 'www.twitch.tv') throw Error('Unexpected host')
   const doc = iframe.contentDocument
   const accountFrame = iframe.title === 'Channel controls'
@@ -370,6 +370,7 @@ const media = async (address, init) => {
 export default {
   fetch: media,
   attachFrame,
+  cloudLogin: window.cloudTrial ? options => attachFrame(options, true) : undefined,
   extensionEvents: window.extensionEvents = new EventTarget(),
   isExtensionExposed: () => {
     window.checkedExtension = true

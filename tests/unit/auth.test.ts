@@ -20,9 +20,9 @@ const fixture = () => {
   } as unknown as Frame
   const attach = vi.fn<(_options: AttachFrameOptions) => Promise<Frame>>(async () => frame)
   const lib = {
-    attachFrame: attach, isLocatorInvalid: () => false,
+    backend: 'native', attachFrame: attach, isLocatorInvalid: () => false,
     isLocatorUnsupported: () => false, isPermissionDenied: (error: unknown) => error instanceof Error && error.name === 'PermissionDeniedError',
-  } as unknown as typeof platform
+  } as unknown as typeof platform & { backend: 'native' }
   return { lib, frame, attach, iframe, show: (next: string, path = 'https://www.twitch.tv/') => {
     url = path
     state = next
@@ -84,7 +84,7 @@ it('waits for confirmation, then attaches account pages on the same browser sess
   expect(attach).toHaveBeenLastCalledWith(expect.objectContaining({ iframe: next, cookies: 'native', domains: ['dashboard.twitch.tv'] }))
   await session.attach(next)
   expect(attach).toHaveBeenLastCalledWith(expect.objectContaining({ domains: ['www.twitch.tv'] }))
-  expect(Object.keys(session).sort()).toEqual(['attach', 'disconnect', 'signal'])
+  expect(Object.keys(session).sort()).toEqual(['attach', 'backend', 'disconnect', 'signal'])
 })
 
 it('reconnect checks an ordinary Twitch page and stops on a guest state', async () => {

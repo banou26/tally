@@ -1,31 +1,33 @@
-import type { Session } from './auth'
+import type { Backend, Session } from './auth'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { RefreshCw, X } from 'lucide-preact'
-import { connect, directoryFrame, nativeClient } from './auth'
+import { connect, directoryFrame, accountClient } from './auth'
 
 const flag = 'tally.reconnect'
 // This preference is only a request to recheck Twitch. No account data crosses tabs.
+const backend = (value: string | null): Backend | undefined =>
+  value === '1' ? 'native' : value === 'cloud' ? 'cloud' : undefined
 const shared = () => {
-  try { return localStorage.getItem(flag) === '1' } catch { return false }
+  try { return backend(localStorage.getItem(flag)) } catch { return undefined }
 }
 const returning = () => {
-  if (shared()) return true
-  try { return sessionStorage.getItem(flag) === '1' } catch { return false }
+  try { return shared() ?? backend(sessionStorage.getItem(flag)) } catch { return undefined }
 }
-const rememberTab = (enabled: boolean) => {
+const rememberTab = (value?: string) => {
   try {
-    if (enabled) sessionStorage.setItem(flag, '1')
+    if (value) sessionStorage.setItem(flag, value)
     else sessionStorage.removeItem(flag)
   } catch {
     // Browser storage is optional, including inside the FKN shell.
   }
 }
-const remember = (enabled: boolean) => {
+const remember = (source?: Backend) => {
+  const value = source === 'native' ? '1' : source
   try {
-    if (enabled) localStorage.setItem(flag, '1')
+    if (value) localStorage.setItem(flag, value)
     else localStorage.removeItem(flag)
-    rememberTab(false)
-  } catch { rememberTab(enabled) }
+    rememberTab()
+  } catch { rememberTab(value) }
 }
 
 const warm = () => { void import('./platform').catch(() => {}) }
@@ -94,14 +96,14 @@ export const useAccount = (clearLists: () => void) => {
   const recheck = useRef<(() => void) | undefined>(undefined)
   const [verification, setVerification] = useState<Verification>('idle')
   const [session, setSession] = useState<Session>()
-  const [busy, setBusy] = useState(returning)
+  const [busy, setBusy] = useState(() => !!returning())
   const [restoring, setRestoring] = useState(busy)
   const [register, setRegister] = useState(false)
   const [error, setError] = useState(false)
 
   const disconnect = () => {
     session?.disconnect()
-    remember(false)
+    remember()
     clearLists()
     setSession(undefined)
   }
@@ -118,23 +120,23 @@ export const useAccount = (clearLists: () => void) => {
   }
 
   const accept = (account: Session) => {
-    remember(true)
+    remember(account.backend)
     setSession(account)
     finish()
   }
 
   const start = async (reconnect = false, signup = false) => {
-    if (pending.current || session) return
+    if (pending.current || (session && !reconnect)) return
     const controller = new AbortController()
     pending.current = controller
     const { signal } = controller
-    const sharedCheck = reconnect && shared()
+    const sharedCheck = reconnect ? shared() : undefined
     setError(false)
     setBusy(true)
     setRestoring(reconnect)
     setRegister(signup)
     try {
-      const client = await nativeClient(!reconnect, signal)
+      const client = await accountClient(reconnect ? returning() : undefined, signal)
       if (!client) return
       signal.throwIfAborted()
       const check = async () => {
@@ -150,8 +152,8 @@ export const useAccount = (clearLists: () => void) => {
       let connected = await check()
       signal.throwIfAborted()
       // A tab can disconnect while this one is waiting for the extension.
-      if (sharedCheck && !shared()) return
-      if (!connected && reconnect) return remember(false)
+      if (sharedCheck && shared() !== sharedCheck) return
+      if (!connected && reconnect) return remember()
       if (!connected) {
         const frame = document.createElement('iframe')
         frame.title = 'Twitch sign-in'
@@ -175,8 +177,15 @@ export const useAccount = (clearLists: () => void) => {
       if (event.key !== flag && event.key !== null) return
       // Same-origin frames also emit events for their tab-only storage.
       try { if (event.storageArea !== localStorage) return } catch { return }
-      if (shared()) {
-        if (!session && !pending.current) void start(true)
+      const next = shared()
+      if (next) {
+        if (session?.backend === next) return
+        if (session) {
+          session.disconnect()
+          clearLists()
+          setSession(undefined)
+        }
+        if (!pending.current) void start(true)
       } else if (session || pending.current) {
         finish()
         disconnect()
@@ -193,9 +202,8 @@ export const useAccount = (clearLists: () => void) => {
     window.addEventListener('keydown', close)
     window.addEventListener('pagehide', finish)
     if (busy) {
-      // Migrate the former tab-only preference only after Twitch confirms the viewer.
-      rememberTab(false)
       void start(true)
+      rememberTab()
     }
     return () => {
       window.removeEventListener('keydown', close)
