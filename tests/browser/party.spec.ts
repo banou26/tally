@@ -208,9 +208,10 @@ test('ending a local break preview leaves the party on the primary video and its
     const clock = '#EXT-X-PROGRAM-DATE-TIME:' + start + '\n'
     const ad = '#EXT-X-DATERANGE:ID="pause",CLASS="twitch-stitched-ad",START-DATE="' + start + '",DURATION=24\n'
     const live = media.replaceAll('2.000000,', '2.000000,live')
+      .replace('#EXTINF:', clock + '#EXTINF:')
     for (const viewer of [page, guest]) {
       await viewer.addInitScript(() => Reflect.set(window, 'channelPage', true))
-      const body = viewer === guest ? live.replace('#EXTINF:', clock + '#EXTINF:') :
+      const body = viewer === guest ? live :
         media.replace('#EXTINF:', ad + clock + '#EXTINF:').replaceAll('2.000000,', '2.000000,commercial')
       await viewer.route('**/fixture/tiles.m3u8', route => route.fulfill({ body }))
     }
