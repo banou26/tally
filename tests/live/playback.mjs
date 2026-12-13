@@ -7,10 +7,10 @@ import { checkParty } from './party.mjs'
 const targets = process.argv.slice(2)
 const mode = targets[0]?.startsWith('--') ? targets.shift() : '--local'
 if (!['--local', '--site', '--fkn'].includes(mode)) throw Error('Choose --local, --site or --fkn')
-const liveTarget = path => /^(?:live|click|history|phone)\/[a-z0-9_]{1,25}$/.test(path)
-if (!targets.length || targets.some(path => !['sign-in', 'direct', 'following'].includes(path) && !liveTarget(path)
+const liveTarget = path => /^(?:live|click|history|phone|picture)\/[a-z0-9_]{1,25}$/.test(path)
+if (!targets.length || targets.some(path => !['sign-in', 'direct', 'following', 'chat', 'actions'].includes(path) && !liveTarget(path)
   && !/^(?:clip\/[\w-]+|(?:video|party)\/\d{1,24})$/.test(path))) {
-  throw Error('Pass sign-in, following, direct, click/turtlesandchill, history/channel, phone/channel, live/channel, video/123, party/123 or clip/slug')
+  throw Error('Pass sign-in, following, chat, actions, direct, click/turtlesandchill, history/channel, phone/channel, picture/channel, live/channel, video/123, party/123 or clip/slug')
 }
 
 const media = process.env.TALLY_TEST_MEDIA
@@ -52,8 +52,8 @@ const open = async (page, path) => {
 }
 
 const extension = process.env.TALLY_TEST_EXTENSION
-if (targets.includes('following') && (mode !== '--local' || !extension || targets.length !== 1)) {
-  throw Error('Use --local following by itself with TALLY_TEST_EXTENSION')
+if (targets.some(target => ['following', 'chat', 'actions'].includes(target)) && (mode !== '--local' || !extension || targets.length !== 1)) {
+  throw Error('Use --local for a single fixture check with TALLY_TEST_EXTENSION')
 }
 if (extension && targets.some(path => path.startsWith('party/'))) throw Error('The party check uses two independent guest profiles')
 const launch = async () => {
@@ -140,7 +140,7 @@ const checkRewind = async (app, measure) => {
 // Let a real stream advance beyond its first playlist, then watch well behind it before returning live.
 const checkHistory = async (app, measure) => {
   const player = app.getByRole('region', { name: 'Tally player' })
-  const video = player.locator('video')
+  const video = player.locator('video[aria-label="Video"]')
   const chat = await app.getByRole('log').elementHandle()
   const hover = () => player.hover({ position: { x: 18, y: 12 } })
   const liveWindow = () => player.getByLabel('Playback position').evaluate(input => ({
@@ -195,8 +195,45 @@ const checkHistory = async (app, measure) => {
   console.log('Live, rewound, still behind and live again in seconds', held.seconds, back.seconds, later.seconds, (await measure()).seconds)
 }
 
+// Observe an ordinary broadcast. Only count a complete switch and return with two moving local pictures.
+const checkPicture = async (player, video, measure) => {
+  const original = await video.elementHandle()
+  const inset = player.getByRole('button', { name: 'Swap pictures', exact: true })
+  const preview = player.locator('video[aria-label="Live preview"]')
+  const audio = () => video.evaluate(v => [v.muted, v.volume])
+  const before = await audio()
+  if (!await inset.isVisible()) console.log('Waiting up to 90 seconds for a simultaneous live preview')
+  await expect(inset).toBeVisible({ timeout: 90_000 })
+  const both = () => player.evaluate(surface => Array.from(surface.querySelectorAll('video'), v => ({
+    width: v.videoWidth, height: v.videoHeight, full: v.clientWidth === surface.clientWidth,
+    frames: v.getVideoPlaybackQuality().totalVideoFrames, playing: !v.paused, muted: v.muted,
+    local: v.currentSrc.startsWith('blob:'),
+  })))
+  const initial = await both()
+  expect(initial).toHaveLength(2)
+  expect(initial[0].full).toBe(false)
+  expect(initial[1]).toMatchObject({ full: true, muted: true, local: true, playing: true })
+  expect(initial[1].height).toBeGreaterThan(0)
+  expect(initial[1].height).toBeLessThanOrEqual(360)
+  await expect.poll(async () => {
+    const items = await both()
+    return items.length === 2 && items.every((item, i) => item.playing && item.local && item.frames > initial[i].frames + 12)
+  }).toBe(true)
+  console.log('Simultaneous playback', await both())
+  await expect(preview).toHaveCount(0, { timeout: 210_000 })
+  await expect(inset).toHaveCount(0)
+  const last = await measure()
+  await expect.poll(async () => (await measure()).frames, { timeout: 12_000 }).toBeGreaterThan(last.frames + 24)
+  expect(await both()).toMatchObject([{ full: true, playing: true, local: true }])
+  expect(await original.evaluate(v => v.isConnected)).toBe(true)
+  expect(await audio()).toEqual(before)
+  console.log('Original video restored', await measure())
+}
+
 const check = async (page, path) => {
   const [kind, id] = path.split('/')
+  if (kind === 'chat') return (await import('./chat.mjs')).checkChat(page)
+  if (kind === 'actions') return (await import('./actions.mjs')).checkActions(page)
   if (kind === 'following') return (await import('./following.mjs')).checkFollowing(page, open)
   if (kind === 'party') {
     const guest = await page.context().browser().newPage({ viewport: { width: 1440, height: 900 } })
@@ -217,7 +254,7 @@ const check = async (page, path) => {
       (request.resourceType() === 'document' && /(^|\.)twitch\.tv$/.test(hostname))) embedRequests++
   })
   const fromSidebar = kind === 'click' || kind === 'history'
-  const app = await open(page, fromSidebar || kind === 'phone' ? '' : path)
+  const app = await open(page, fromSidebar || kind === 'phone' ? '' : kind === 'picture' ? 'live/' + id : path)
   if (kind === 'sign-in') return checkLogin(app, page)
   if (fromSidebar) {
     const link = app.getByRole('navigation', { name: 'Channels' }).locator('a[href="#/live/' + id + '"]')
@@ -241,7 +278,7 @@ const check = async (page, path) => {
     await expect(field).toHaveValue('')
   }
   const player = app.getByRole('region', { name: 'Tally player' })
-  const video = player.locator('video')
+  const video = player.locator('video[aria-label="Video"]')
   await expect(video).toBeVisible()
   if (live) {
     await expect(app.getByRole('heading', { name: id, exact: true })).toBeVisible()
@@ -272,11 +309,14 @@ const check = async (page, path) => {
     expect(embedRequests).toBe(0)
   }
   console.log(kind, media ? 'explicit media' : 'resolved source', await measure())
-  if (kind === 'phone') {
+  if (kind === 'picture') {
+    await checkPicture(player, video, measure)
+    expect(embedRequests).toBe(0)
+  } else if (kind === 'phone') {
     const playing = await video.elementHandle()
     const bar = player.locator('.controls')
     await expect(bar).toHaveAttribute('data-quiet', 'true', { timeout: 6500 })
-    await video.tap()
+    await player.tap()
     await expect(bar).not.toHaveAttribute('data-quiet', 'true')
     await expect(video).toHaveJSProperty('paused', false)
     await app.getByRole('button', { name: 'Hide chat', exact: true }).tap()
@@ -317,7 +357,8 @@ try {
     let timer
     try {
       await Promise.race([check(page, path), new Promise((_, reject) => {
-        timer = setTimeout(() => reject(Error('Check timed out')), path.startsWith('history/') ? 180_000 : 120_000)
+        const limit = path.startsWith('picture/') ? 350_000 : path.startsWith('history/') ? 180_000 : 120_000
+        timer = setTimeout(() => reject(Error('Check timed out')), limit)
       })])
     } catch (error) {
       console.error(path.split('/')[0], error.name, path === 'sign-in' ? 'Sign-in check failed' : 'Playback check failed')

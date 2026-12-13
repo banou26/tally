@@ -61,11 +61,19 @@ for (const mode of ['plain', 'rich', 'placeholder']) {
 }
 
 test('waits for the editor before acting and preserves the draft on rejection', async ({ page }) => {
+  await page.addInitScript(() => Reflect.set(window, 'holdAccount', true))
   const draft = await connect(page, 'rejected')
+  await expect.poll(() => page.evaluate(() => Reflect.has(window, 'resumeAccount'))).toBe(true)
   await page.evaluate(() => Reflect.set(window, 'delayChat', true))
   await post(page).click()
   await expect.poll(() => page.evaluate(() => Reflect.has(window, 'mountChat'))).toBe(true)
   await expect(page.getByText('Opening chat…')).toBeVisible({ timeout: 1200 })
+  // Resolve the unrelated, read-only balance lookup while the real editor is still loading.
+  await page.evaluate(() => {
+    Reflect.set(window, 'holdAccount', false)
+    Reflect.get(window, 'resumeAccount')()
+  })
+  await expect(page.getByTitle('Bits balance')).toHaveCount(1)
   expect(await sends(page)).toBe(0)
   await page.evaluate(() => Reflect.get(window, 'mountChat')())
   await expect(chat(page).getByText('Message rejected')).toBeVisible()

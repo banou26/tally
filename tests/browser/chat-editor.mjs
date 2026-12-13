@@ -4,6 +4,8 @@ import base from './twitch-frames.mjs'
 const attach = async options => {
   const frame = await base.attachFrame(options)
   const { iframe } = options
+  // A channel balance read uses the same popout address in a separate document.
+  if (iframe.title !== 'Twitch chat') return frame
   const doc = iframe.contentDocument
   let room
   const mode = window.editorMode
