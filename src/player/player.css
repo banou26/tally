@@ -103,10 +103,13 @@
   .player .playtime { font-size: 12px }
   .player-message { gap: 8px }
 }
+@container (max-width: 410px) {
+  .player .player-settings { padding: 7px 10px; gap: 3px }
+  .player-settings input[type=checkbox] { margin-block: 1px }
+}
 @container (max-width: 370px) {
   .player .control-row button { padding-inline: 4px }
   .player .control-row .edge, .player .playtime { margin-inline: 2px; font-size: 12px }
-  .player .player-settings { padding: 8px; gap: 6px }
   .player-message > svg { display: none }
   .player-message form input { flex: 1 1 100% }
 }

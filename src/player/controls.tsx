@@ -4,6 +4,7 @@ import type { Preferences } from '../chat/preferences'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Maximize, Minimize, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
 import { clock, replayTargets, seekWindow } from '../replay'
+import { AmbientSettings, type AmbientOptions } from './ambient'
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(n, hi))
 const rates = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
@@ -55,7 +56,12 @@ const choices = {
   autoTheater: 'Start in theater mode',
 }
 type Options = Pick<Preferences, keyof typeof choices | 'theater'>
-export type PlayerSettings = { prefs: Options, change: (patch: Partial<Options>) => void }
+export type PlayerSettings = {
+  prefs: Options
+  change: (patch: Partial<Options>) => void
+  ambient: AmbientOptions
+  onAmbient: (next: AmbientOptions) => void
+}
 
 type Props = PlayerSettings & {
   video: HTMLVideoElement
@@ -64,7 +70,7 @@ type Props = PlayerSettings & {
 }
 
 /** Keep the main watch page independent of playback events. All clock and control state stays here. */
-export const Controls = ({ video, stream, audio, prefs, change }: Props) => {
+export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbient }: Props) => {
   const [state, setState] = useState(() => snapshot(video, stream))
   const [full, setFull] = useState(false)
   const [options, setOptions] = useState(false)
@@ -240,6 +246,7 @@ export const Controls = ({ video, stream, audio, prefs, change }: Props) => {
       {(Object.keys(choices) as (keyof typeof choices)[]).map(key =>
         <label key={key}>{choices[key]}<input type="checkbox" checked={prefs[key]}
           onChange={event => change({ [key]: event.currentTarget.checked })} /></label>)}
+      <AmbientSettings options={ambient} change={onAmbient} />
     </div>}
     <div class="controls" data-quiet={hidden && !options && !state.paused && preview === undefined || undefined}>
       <input type="range" aria-label="Playback position" aria-valuetext={time} min={start} max={end} step="0.1"

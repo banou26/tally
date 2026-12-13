@@ -11,6 +11,7 @@ import type { Recording, Channel } from './twitch'
 import { recordingPosition } from './media'
 import { Player } from './player/player'
 import { playerAudio } from './player/audio'
+import { ambientDefaults } from './player/ambient'
 import type { DirectVideo } from './player/player'
 import { sourceLink } from './player/source'
 import { Together } from './together'
@@ -69,6 +70,7 @@ const App = () => {
   }
   const [watch] = useState(() => watchParty(select))
   const [audio] = useState(playerAudio)
+  const [ambient, setAmbient] = useState(ambientDefaults)
   const [showChat, setShowChat] = useState(true)
   const [prefs, setPrefs] = useState(defaults)
   const [lists, setLists] = useState<Partial<Record<'live' | 'following', Channel[]>>>({})
@@ -142,6 +144,7 @@ const App = () => {
         {selected && <main class={watchClass}>
           <article>
             <Player target={selected} key={playerKey} party={watch.party} audio={audio}
+              ambient={ambient} onAmbient={setAmbient}
               prefs={prefs} change={patch => setPrefs(old => ({ ...old, ...patch }))}
               watchLink={selected.kind !== 'direct' && <WatchLink target={selected} small />} />
             <div class="toolbar">
