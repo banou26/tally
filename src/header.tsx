@@ -19,6 +19,7 @@ const Logo = () => <a class="brand" href="#/" aria-label="Tally home" title="Tal
 type Props = {
   view?: View
   connected: boolean
+  loading: boolean
   avatar?: string
   disconnect: () => void
   openStories: () => void
@@ -138,7 +139,7 @@ const commands = [
   ['↑ or ↓', 'Adjust volume'], ['M', 'Mute'], ['I', 'Mini player'], ['Alt + T', 'Theater mode'], ['F', 'Fullscreen'], ['Esc', 'Exit theater'],
 ]
 
-export const Header = ({ view, known, games, connected, avatar, disconnect, openStories, open, children, light, toggleTheme, keepPlaying, togglePlaying }: Props) => {
+export const Header = ({ view, known, games, connected, loading, avatar, disconnect, openStories, open, children, light, toggleTheme, keepPlaying, togglePlaying }: Props) => {
   const keys = useRef<HTMLDialogElement>(null)
   const browse = view && ['browse', 'live', 'game'].includes(view.kind)
   return <header class="topbar">
@@ -160,7 +161,8 @@ export const Header = ({ view, known, games, connected, avatar, disconnect, open
     <nav aria-label="Your account">
       {children}
       <Menu name="User menu" className="profile-menu" icon={connected && avatar ?
-        <Avatar name="Twitch" src={avatar} size={30} /> : <UserRound size={20} />}>
+        <Avatar name="Twitch" src={avatar} size={30} /> : connected && loading ?
+          <span class="shimmer loading-avatar" aria-hidden="true" /> : <UserRound size={20} />}>
         {connected && <>
           <button type="button" onClick={openStories}><CircleDashed size={18} />Open stories</button>
           <a href="#/following/channels"><Users size={18} />Followed channels</a>

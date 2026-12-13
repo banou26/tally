@@ -5,6 +5,7 @@ import { Menu } from './ui'
 import { compactCount, viewerCount } from './catalog'
 import { Categories, Channels, Featured, usePreviewFallback } from './featured'
 import { Genres, inGroup, type Genre } from './genres'
+import { Loading } from './loading'
 import './language.css'
 
 type Props = { view: Exclude<View, { kind: 'following' }>, directory: ReturnType<typeof useDirectory>, connected: boolean, preview: boolean }
@@ -83,9 +84,6 @@ export const Explore = ({ view, directory, connected, preview }: Props) => {
   const languages = canFilter ? directory.languages : []
   const loading = pending && (!data || !!languages.length)
   const empty = <p class="no-results" role="status">No results found.</p>
-  const waiting = <div role="status" class="skeletons" aria-label="Loading channels">
-    {Array.from({ length: 8 }, (_, i) => <div key={i} />)}
-  </div>
   const error = <p class="no-results" role="status">{directory.denied ? 'Twitch access declined.' : 'Couldn’t load this list.'} <button onClick={retry}>Retry</button></p>
   const front = view.kind === 'home'
   if (front) {
@@ -93,7 +91,7 @@ export const Explore = ({ view, directory, connected, preview }: Props) => {
     const live = channels.filter(row => row.live)
     const chosen = data?.shortcuts.filter(row => row.live && row.thumbnail) ?? []
     return <main class="directory discovery">
-      {failed && connected ? error : loading ? waiting : <>
+      {failed && connected ? error : loading ? <Loading label="Loading channels" kind="home" /> : <>
         <Featured rows={chosen.length >= 5 ? chosen : live.length > 1 ? live : channels} preview={preview} />
         {data ? <Channels rows={channels.slice(0, 12)} shelf heading={<a href="#/directory/all">Live on Twitch</a>} /> : <>
           <h1 class="small">Channels to <span>explore</span></h1>
@@ -109,10 +107,13 @@ export const Explore = ({ view, directory, connected, preview }: Props) => {
   const browse = view.kind === 'browse' || view.kind === 'live'
   const game = view.kind === 'game' && data?.games[0]
   const search = view.kind === 'search'
+  const categories = view.kind === 'browse' || (search && tab !== 'channels')
   return <main class="directory">
     {game ? <div class="game-heading">
       <img alt="" referrerPolicy="no-referrer" src={game.cover} />
       <div><h1>{game.name}</h1>{game.viewers && <strong>{compactCount(game.viewers)} viewers</strong>}</div>
+    </div> : loading && view.kind === 'game' ? <div class="game-heading" aria-hidden="true">
+      <span class="shimmer loading-cover" /><span class="shimmer loading-heading" />
     </div> : <h1>{browse ? 'Browse' : search ? view.query : 'Category'}</h1>}
     {browse && <Genres value={genre} choose={next => { setTerm(''); setGenre(next) }} />}
     {browse && <nav class="directory-tabs">
@@ -138,8 +139,9 @@ export const Explore = ({ view, directory, connected, preview }: Props) => {
       <Sort onChange={setSort} />
     </div>}
     {!!languages.length && <h2 class="language-heading" aria-live="polite">Channels in <span>{list.format(languages.map(label))}</span></h2>}
-    {loading ? waiting : failed ? error : <>
-      {(view.kind === 'browse' || (search && tab !== 'channels') || (genre && view.kind === 'live' && !languages.length && !rows.length)) && <>
+    {loading ? <Loading kind={categories ? 'games' : 'streams'} label={categories ? 'Loading categories' : 'Loading channels'}
+      heading={search || (view.kind === 'game' && !languages.length)} /> : failed ? error : <>
+      {(categories || (genre && view.kind === 'live' && !languages.length && !rows.length)) && <>
         {search && games.length > 0 && <h2>Categories</h2>}
         <Categories games={games} />
       </>}

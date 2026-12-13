@@ -7,6 +7,7 @@ import { followingTabs } from './twitch'
 import { Categories, Channels, GameLink } from './featured'
 import { Avatar, CopyLink, Menu } from './ui'
 import { channelHref, route, shareLink } from './routes'
+import { Loading } from './loading'
 import './following.css'
 
 type Props = {
@@ -154,9 +155,7 @@ export const Following = ({ tab, directory, remember }: Props) => {
     <h1>Following</h1>
     {shortcuts.length > 0 && <Shortcuts channels={shortcuts} />}
     <FollowingTabs tab={tab} />
-    {pending && <div role="status" class="skeletons" aria-label="Loading Following">
-      {Array.from({ length: 8 }, (_, i) => <div key={i} />)}
-    </div>}
+    {pending && <Loading label="Loading Following" heading kind={live ? 'streams' : tab === 'channels' ? 'people' : tab} />}
     {live && !!rows.length && <Channels rows={rows} heading="Live channels" />}
     {!!following?.recommended?.length && <Channels rows={following.recommended} heading="Recommended channels" />}
     {(tab === 'overview' || tab === 'videos') && <>

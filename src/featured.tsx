@@ -90,14 +90,15 @@ const Expand = ({ open, toggle }: { open: boolean, toggle: () => void }) => <div
   </button>
 </div>
 
-// Sidebar changes can resize a row without changing the viewport. Keep hidden cards out of the tab order.
-const useColumns = (games = false) => {
+/** Size cards and their placeholders together, including when the sidebar changes width. */
+export const useColumns = (kind: 'games' | 'streams' | 'shelf') => {
+  const games = kind === 'games'
   const ref = useRef<HTMLDivElement>(null)
   const [columns, setColumns] = useState(games ? 7 : 4)
   useLayoutEffect(() => {
     const update = () => {
       const width = ref.current!.clientWidth + 10
-      if (!games) setColumns(Math.min(7, Math.max(1, Math.floor(width / 273))))
+      if (!games) setColumns(Math.min(kind === 'shelf' ? 6 : 7, Math.max(1, Math.floor(width / 273))))
       else if (width < 660) setColumns(Math.min(4, Math.max(2, Math.floor(width / 110))))
       else setColumns(Math.min(12, Math.floor(width / 165)))
     }
@@ -105,15 +106,14 @@ const useColumns = (games = false) => {
     const observer = new ResizeObserver(update)
     observer.observe(ref.current!)
     return () => observer.disconnect()
-  }, [games])
-  return { ref, columns }
+  }, [kind])
+  return { ref, columns, limit: kind === 'shelf' && columns === 1 ? 3 : columns }
 }
 
 /** A shelf is one responsive row initially, with extra channels available on request. */
 export const Channels = ({ rows, heading, shelf = false }: { rows: Channel[], heading?: ComponentChildren, shelf?: boolean }) => {
   const [open, setOpen] = useState(false)
-  const { ref, columns } = useColumns()
-  const limit = columns === 1 ? 3 : columns
+  const { ref, columns, limit } = useColumns(shelf ? 'shelf' : 'streams')
   return <section class="channel-section">
     {heading && <h2>{heading}</h2>}
     <div ref={ref} class="tiles streams" style={{ '--cols': columns }}>
@@ -125,7 +125,7 @@ export const Channels = ({ rows, heading, shelf = false }: { rows: Channel[], he
 
 export const Categories = ({ games, shelf = false }: { games: Category[], shelf?: boolean }) => {
   const [open, setOpen] = useState(false)
-  const { ref, columns } = useColumns(true)
+  const { ref, columns } = useColumns('games')
   return <section class="category-section">
     {shelf && <h2><a href="#/directory">Categories</a> we think you’ll like</h2>}
     <div class="games" ref={ref} style={{ '--games': columns }}>{(shelf && !open ? games.slice(0, columns) : games).map(g =>

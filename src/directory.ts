@@ -156,7 +156,10 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
   const matches = filter && [...new Map([...base?.channels ?? [], ...selected?.data?.channels ?? []]
     .map(row => [row.login, row])).values()].filter(row => row.language && filter.includes(row.language))
   const data = matches ? { ...base ?? selected?.data ?? empty, channels: matches } : base
-  const guest = home?.shortcuts?.length ? home.shortcuts : shortcuts
+  const pending = matches ? !selected && !matches.length : !!view && !present
+  // The first read supplies both the sidebar and local suggestions. Keep known rows on later reads.
+  const loadingLists = pending && !data && !lists && (!!session || (!home && view?.kind !== 'following'))
+  const guest = home?.shortcuts?.length ? home.shortcuts : loadingLists ? [] : shortcuts
   const rail = session ? { live: lists?.live, following: lists?.following } : { live: home?.channels }
   const following = present?.following
   const members = [...lists?.following ?? [], ...lists?.members ?? []]
@@ -184,7 +187,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
     clearStoryHint: () => setAccount(old => old?.stories ? { ...old, stories: undefined } : old),
     revoke: () => { setAccount(undefined); setPage(undefined) },
     isFollowing: (login?: string) => !!login && members.some(row => row.login === login),
-    pending: matches ? !selected && !matches.length : !!view && !present,
+    pending, loadingLists,
     failed: matches ? !!selected && !selected.data && !matches.length : present?.failed, denied: present?.denied,
     loadingMore: present?.loadingMore, more: () => setRequest({ more: following?.next }),
     retry: () => filter ? setLanguages([...filter]) : setRequest({}),

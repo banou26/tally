@@ -6,6 +6,7 @@ import type { LibraryCard } from './library'
 import { recordings } from './twitch'
 import { publicRecordings } from './library'
 import { route } from './routes'
+import { Loading } from './loading'
 import './library.css'
 
 type LibraryProps = {
@@ -50,7 +51,7 @@ const RecordingList = ({ kind, login, session, expire, remember, select }: Libra
     })
     return () => controller.abort()
   }, [kind, login, session, attempt])
-  if (!result) return <div class="skeletons" role="status" aria-label="Loading videos"><div /><div /><div /></div>
+  if (!result) return <Loading kind="library" label="Loading videos" />
   if (typeof result === 'string') return <p role="status">{result} <button onClick={() => setAttempt(n => n + 1)}>Retry</button></p>
   if (!result.length) return <p role="status">{kind === 'videos' ? 'No broadcasts.' : 'No clips.'}</p>
   return <div class="tiles">{result.map(item => <div class="library-card" key={item.target.id}>

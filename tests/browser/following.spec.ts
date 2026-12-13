@@ -175,6 +175,25 @@ test('an empty category list stays empty, never borrowing the public catalog', a
   expect(await visits(page)).toEqual(['/directory', '/directory/following/games'])
 })
 
+test('only a pending account read substitutes the avatar and Following cards', async ({ page }) => {
+  await page.addInitScript(() => Reflect.set(window, 'stalled', true))
+  await setup(page, '/#/following/games')
+  const account = page.getByRole('button', { name: 'User menu' })
+  const loading = page.getByRole('status', { name: 'Loading Following' })
+  await expect(loading.locator('.loading-cover').first()).toBeVisible()
+  await expect(account.locator('.loading-avatar')).toBeVisible()
+  await expect(loading.locator('a, button, video, img')).toHaveCount(0)
+  await page.evaluate(() => {
+    Reflect.set(window, 'stalled', false)
+    Reflect.set(window, 'fixtureAvatar', '')
+  })
+  await tabs(page).getByText('Channels').click()
+  await expect(page.locator('.person')).toHaveCount(2)
+  await expect(page.locator('.shimmer')).toHaveCount(0)
+  await account.click()
+  await expect(page.getByRole('button', { name: 'Disconnect' })).toBeVisible()
+})
+
 test('changing views abandons a pending list without losing the original mini player', async ({ page }) => {
   await setup(page, '/#/live/studio')
   const video = await page.locator('.player video').elementHandle()

@@ -12,7 +12,7 @@
   background: none;
   box-shadow: inset 0 -2px var(--accent);
 }
-.library .tiles, .library .skeletons {
+.library .tiles, .library .loading-grid {
   grid-template-columns: repeat(auto-fill, minmax(min(235px, 100%), 1fr));
   margin-top: 16px;
 }

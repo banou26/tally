@@ -86,9 +86,14 @@ test('switching guest shelves ignores a late response and small screens keep car
   const delayed = Promise.withResolvers<object>()
   const { calls, shelf } = await open(page, name => name === 'TallyBroadcasts' ? delayed.promise : { clips: rows([clip]) })
   try {
+    await shelf.scrollIntoViewIfNeeded()
+    await expect(shelf).toBeInViewport({ ratio: 1 })
     await shelf.getByRole('button', { name: 'Recent broadcasts' }).click()
     await expect.poll(() => calls).toEqual(['TallyBroadcasts'])
-    await expect(shelf.getByRole('status')).toBeVisible()
+    const loading = shelf.getByRole('status', { name: 'Loading videos' })
+    await expect(loading.locator('.loading-cover').first()).toBeVisible()
+    await expect(loading.locator('a, button, img, video')).toHaveCount(0)
+    expect(await shelf.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
     await shelf.getByRole('button', { name: 'Clips' }).click()
     await expect(shelf).toContainText('A moment at sunset')
   } finally { delayed.resolve({ videos: rows([video]) }) }

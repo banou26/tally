@@ -214,7 +214,7 @@ const App = () => {
     return () => window.removeEventListener('keydown', key)
   }, [!!selected, compact])
   return <>
-    <Header view={view} connected={!!session} avatar={directory.avatar} disconnect={disconnect} openStories={openStories}
+    <Header view={view} loading={directory.loadingLists} connected={!!session} avatar={directory.avatar} disconnect={disconnect} openStories={openStories}
       known={[...directory.known, ...current?.channels ?? []]} games={directory.games} open={open}
       keepPlaying={keepPlaying} togglePlaying={() => setKeepPlaying(value => !value)}
       light={light} toggleTheme={() => setLight(v => !v)}>
@@ -227,7 +227,7 @@ const App = () => {
       directory.clearStoryHint()
     }} />}
     <div class="layout">
-      {hash !== '#/privacy' && !(selected && prefs.theater) && <Rail connected={!!session} current={target} currentProfile={extra}
+      {hash !== '#/privacy' && !(selected && prefs.theater) && <Rail loading={directory.loadingLists} connected={!!session} current={target} currentProfile={extra}
         openStories={openStories} stories={directory.stories}
         lists={rail} shortcuts={current?.shortcuts.length ? current.shortcuts : directory.guest} reselect={archive ? returnLive : undefined} />}
       <div class="content">

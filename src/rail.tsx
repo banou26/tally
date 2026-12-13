@@ -15,6 +15,7 @@ import './rail.css'
 
 type Props = {
   connected: boolean
+  loading: boolean
   stories?: StoryHint
   openStories: () => void
   current: Target | undefined
@@ -67,7 +68,7 @@ const FollowSort = ({ order, choose }: { order: Order, choose: (order: Order) =>
 }
 
 /** The rail stays mounted on channel changes so a manual width and its scroll position survive. */
-export const Rail = ({ connected, stories, openStories, current, currentProfile, lists, shortcuts, reselect }: Props) => {
+export const Rail = ({ connected, loading, stories, openStories, current, currentProfile, lists, shortcuts, reselect }: Props) => {
   const bar = useRef<HTMLElement>(null)
   const [override, setOverride] = useState<Partial<Record<'browse' | 'watch', boolean>>>({})
   const [width, setWidth] = useState(window.innerWidth)
@@ -186,13 +187,17 @@ export const Rail = ({ connected, stories, openStories, current, currentProfile,
       rows[rows.indexOf(event.target) + move]?.focus()
     }}>
     <div class="rail-heading">
-      {expanded && <h2>{title}</h2>}
+      {expanded && (loading ? <span class="shimmer loading-heading" aria-hidden="true" /> : <h2>{title}</h2>)}
       <button type="button" class="icon-button" aria-label={label} title={label} aria-expanded={expanded}
         onClick={() => setOverride(old => ({ ...old, [mode]: !expanded }))}>
         {expanded ? <ArrowLeftFromLine size={19} /> : <ArrowRightFromLine size={19} />}
       </button>
     </div>
-    {connected ? <>
+    {loading ? expanded && <div aria-hidden="true">
+      {Array.from({ length: 6 }, (_, i) => <div class="loading-rail" key={i}>
+        <span class="shimmer loading-avatar" /><span class="shimmer" />
+      </div>)}
+    </div> : connected ? <>
       <StoryButton hint={stories} expanded={expanded} open={openStories} />
       {!expanded && <a class="rail-videos" href="#/following/videos" title="Followed videos"
         aria-label="Followed videos"><History size={18} /></a>}

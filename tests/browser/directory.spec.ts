@@ -95,21 +95,103 @@ test('a partial home response falls back to live channel cards without inventing
   await expect(page.getByText('No live channels.')).toHaveCount(0)
 })
 
-test('a pending Home request reserves space without offering a temporary set of channels', async ({ page }) => {
-  await directory(page, '/#/privacy')
-  let release!: () => void
-  const wait = new Promise<void>(resolve => { release = resolve })
+const delayCatalog = async (page: Page) => {
+  const { promise, resolve } = Promise.withResolvers<void>()
   await page.route('https://gql.twitch.tv/gql', async route => {
-    await wait
+    await promise
     await route.fallback()
   })
+  return resolve
+}
+
+test('a pending Home request reserves the carousel and full shelves without temporary channel links', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.setViewportSize({ width: 2534, height: 1355 })
+  const { calls } = await directory(page, '/#/privacy')
+  const release = await delayCatalog(page)
   await page.getByRole('link', { name: 'Tally home' }).click()
+  const loading = page.getByRole('status', { name: 'Loading channels' })
+  const rail = page.getByRole('navigation', { name: 'Channels' })
+  const slots = loading.locator('.loading-shelf')
+  const cover = slots.first().locator('.loading-cover').first()
   try {
-    await expect(page.getByRole('status', { name: 'Loading channels' })).toBeVisible({ timeout: 1500 })
-    await expect(page.locator('.streams .tile')).toHaveCount(0)
-    await expect(page.getByRole('navigation', { name: 'Channels' })).toBeVisible()
+    await expect(loading).toBeVisible()
+    await expect(rail.locator('.rail-row')).toHaveCount(0)
+    await expect(rail.locator('.shimmer').first()).toBeVisible()
+    await rail.getByRole('button', { name: 'Collapse sidebar' }).click()
+    await expect(rail.getByRole('button', { name: 'Expand sidebar' })).toBeVisible()
+    await expect(loading.locator('svg')).toHaveCount(2)
+    await expect(loading.locator('img, video, button, a, iframe, [tabindex]')).toHaveCount(0)
+    await expect(slots).toHaveCount(3)
+    await expect(slots.first().locator('.loading-cover')).toHaveCount(6)
+    await expect(slots.first().locator('.loading-avatar')).toHaveCount(6)
+    await expect(slots.first().locator('.loading-lines > *')).toHaveCount(18)
+    await expect(slots.nth(1)).toHaveCSS('border-top-width', '1px')
+    const picture = (await cover.boundingBox())!
+    expect(picture.width / picture.height).toBeCloseTo(16 / 9)
+    expect(picture).toMatchObject({ x: 292, width: 325 })
+    await expect(cover).not.toHaveCSS('animation-name', 'none')
+    await page.keyboard.press('/')
+    await expect(page.getByRole('combobox')).toBeFocused()
+    await page.getByRole('combobox').fill('TwitchDev')
+    await expect(page.getByRole('option', { name: /^TwitchDev/ })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups') ?? [])).toEqual([])
+    release()
+    const first = page.locator('.streams .tile').first()
+    await expect(first).toContainText('Studio0')
+    expect(await first.locator('.preview').boundingBox()).toEqual(picture)
+    await expect(loading).toHaveCount(0)
+    expect(calls).toEqual(['TallyHome'])
   } finally { release() }
-  await expect(page.locator('.streams .tile').first()).toContainText('Studio0')
+})
+
+test('loading respects theme and reduced motion, fits narrow screens and keeps cached rows on refresh', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await directory(page, '/#/privacy')
+  const release = await delayCatalog(page)
+  await page.getByRole('link', { name: 'Tally home' }).click()
+  const cover = page.getByRole('status', { name: 'Loading channels' }).locator('.loading-cover').first()
+  try {
+    await expect(cover).toHaveCSS('animation-name', 'none')
+    const dark = await cover.evaluate(el => getComputedStyle(el).backgroundColor)
+    await page.getByRole('button', { name: 'User menu' }).click()
+    await page.getByRole('button', { name: 'Dark Theme' }).click()
+    await page.keyboard.press('Escape')
+    await expect(cover).not.toHaveCSS('background-color', dark)
+    for (const width of [820, 390, 280]) {
+      await page.setViewportSize({ width, height: 844 })
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      await expect(cover).toBeInViewport()
+    }
+    await expect(page.locator('.loading-shelf').first().locator('.loading-cover')).toHaveCount(3)
+    const picture = await cover.boundingBox()
+    release()
+    await expect(page.locator('.streams .tile').first()).toContainText('Studio0')
+    expect(await page.locator('.streams .preview').first().boundingBox()).toEqual(picture)
+  } finally { release() }
+  const refresh = await delayCatalog(page)
+  try {
+    await page.getByRole('link', { name: 'Browse' }).click()
+    await expect(page.locator('.category').first()).toBeVisible()
+    await expect(page.locator('.shimmer')).toHaveCount(0)
+  } finally { refresh() }
+})
+
+test('loading categories reserve portrait artwork while the filters remain usable', async ({ page }) => {
+  await directory(page, '/#/privacy')
+  const release = await delayCatalog(page)
+  await page.getByRole('link', { name: 'Browse' }).click()
+  try {
+    const cover = page.getByRole('status', { name: 'Loading categories' }).locator('.loading-cover').first()
+    await expect(cover).toBeVisible()
+    const art = (await cover.boundingBox())!
+    expect(art.width / art.height).toBeCloseTo(3 / 4)
+    await page.getByLabel('Filter categories').fill('Music')
+    release()
+    await expect(page.locator('.category')).toContainText('Music')
+    expect(await page.locator('.box-art').boundingBox()).toEqual(art)
+  } finally { release() }
 })
 
 test.describe('phone search', () => {
