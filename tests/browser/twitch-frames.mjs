@@ -52,7 +52,7 @@ const attachFrame = async ({ iframe, cookies, domains }) => {
       window.twitchVisits ??= []
       window.twitchVisits.push([url, cookies])
       current = url
-      if (pathname === '/login') {
+      if (pathname === '/login' || pathname === '/signup') {
         doc.body.innerHTML = login
         doc.querySelector('[data-a-target="passport-login-button"]').onclick = () => {
           connected = true
@@ -105,6 +105,9 @@ const attachFrame = async ({ iframe, cookies, domains }) => {
 // Only the fixture fetch reaches /fixture. A browser media request to a provider fails the routing check.
 const media = async (address, init) => {
   const { hostname, pathname, searchParams } = new URL(address)
+  if (hostname === 'www.twitch.tv' && pathname === '/') {
+    return new Response(window.catalogPage ? '<script>var clientId="' + 'a'.repeat(30) + '"</script>' : '<title>Twitch</title>')
+  }
   const headers = new Headers(init.headers)
   const range = headers.get('range')
   window.mediaVisits ??= []

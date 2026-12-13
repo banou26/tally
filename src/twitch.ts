@@ -16,6 +16,13 @@ export type Channel = {
   title: string
   game: string
   viewers: string
+  avatar?: string
+  color?: string
+  description?: string
+  tags?: string[]
+  gameSlug?: string
+  verified?: boolean
+  startedAt?: string
 }
 
 /** A recording or clip that Twitch lists on the selected channel. */

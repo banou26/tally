@@ -1,6 +1,7 @@
 {
   "Twitch sign-in, browsing, playback and chat": ["clips.twitch.tv", "www.twitch.tv", "twitch.tv"],
-  "Live playback through FKN": ["gql.twitch.tv", "usher.ttvnw.net", "*.playlist.ttvnw.net", "*.hls.ttvnw.net"],
+  "Public channel and category listings, playback information": ["gql.twitch.tv"],
+  "Live playback through FKN": ["usher.ttvnw.net", "*.playlist.ttvnw.net", "*.hls.ttvnw.net"],
   "Recording playback": ["d2nvs31859zcd8.cloudfront.net"],
   "Clip playback": ["d1ndex63qxojbr.cloudfront.net"],
   "Live chat": ["irc-ws.chat.twitch.tv"],

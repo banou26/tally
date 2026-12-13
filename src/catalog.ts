@@ -1,0 +1,214 @@
+import type { Channel } from './twitch'
+import { readBytes, responseHead } from './player/request'
+import { targetOf } from './routes'
+
+/** Public catalog metadata. Playback and account access remain separate. */
+export type Category = { name: string, slug: string, cover: string, viewers: string, tags: string[] }
+export type Catalog = {
+  channels: Channel[], games: Category[], shortcuts: Channel[]
+  badges?: ReadonlyMap<string, { url: string, title: string }>
+  profile?: Channel
+}
+export type Selection = { kind: 'home' } | { kind: 'game', slug: string } | { kind: 'search', query: string }
+  | { kind: 'channel', login: string, badges: boolean, rail: boolean }
+
+/** Keep these stable when recommendations refresh or the public directory cannot load. */
+export const shortcuts: Channel[] = [
+  ['TwitchDev', 'Software and Game Development'], ['TurtlesAndChill', 'Aquariums'], ['BobRoss', 'Art'],
+  ['Monstercat', 'Music'], ['GamesDoneQuick', 'Speedrunning'], ['MarineMammalRescue', 'Marine wildlife'],
+  ['CritterVision', 'Wildlife'], ['AdamsOneStopFishShop', 'Aquariums'], ['AlveusSanctuary', 'Animal sanctuary'],
+].map(([name, game]) => ({
+  login: name!.toLowerCase(), name: name!, game: game!, thumbnail: '', live: false, title: '', viewers: '',
+}))
+
+/** Use only channel logins with Twitch's public thumbnail CDN. */
+export const previewURL = (login: string, width = 640) =>
+  'https://static-cdn.jtvnw.net/previews-ttv/live_user_' + login + '-' + width + 'x' + width * 9 / 16 + '.jpg'
+
+const profile = 'login displayName description profileImageURL(width: 70) primaryColorHex roles { isPartner }'
+const game = 'name displayName slug boxArtURL(width: 188, height: 250)'
+const cover = game + ' viewersCount tags(tagType: CONTENT) { localizedName }'
+const stream = `viewersCount createdAt title type language isMature game { ${game} } freeformTags { name }`
+const live = `edges { node { ${stream} broadcaster { ${profile} } } }`
+const details = `${profile} stream { ${stream} }`
+const badgeFields = 'setID version title imageURL(size: DOUBLE)'
+const views = {
+  home: `query TallyHome($logins: [String!]!) {
+    streams(first: 30) { ${live} }
+    games(first: 30) { edges { node { ${cover} } } }
+    art: game(slug: "art") { ${cover} }
+    music: game(slug: "music") { ${cover} }
+    makers: game(slug: "makers-and-crafting") { ${cover} }
+    dj: game(slug: "djs") { ${cover} }
+    users(logins: $logins) { ${details} }
+  }`,
+  game: `query TallyCategory($slug: String!) {
+    game(slug: $slug) { ${cover} streams(first: 30) { ${live} } }
+  }`,
+  search: `query TallySearch($query: String!) {
+    searchFor(userQuery: $query, platform: "web") {
+      channels { edges { item { ... on User { ${details} } } } }
+      games { edges { item { ... on Game { ${cover} } } } }
+    }
+  }`,
+  channel: `query TallyChannel($login: String!, $badges: Boolean!, $global: Boolean!, $rail: Boolean!, $logins: [String!]!) {
+    user(login: $login) { ${details} broadcastBadges @include(if: $badges) { ${badgeFields} } }
+    badges @include(if: $global) { ${badgeFields} }
+    streams(first: 12) @include(if: $rail) { ${live} }
+    users(logins: $logins) @include(if: $rail) { ${details} }
+  }`,
+}
+
+type Badge = { setID: string, version: string, imageURL: string, title: string }
+type Game = {
+  name?: string, displayName?: string, slug?: string, boxArtURL?: string, viewersCount?: number
+  tags?: { localizedName?: string }[]
+}
+type Broadcaster = {
+  login?: string, displayName?: string, description?: string, profileImageURL?: string, primaryColorHex?: string,
+  roles?: { isPartner?: boolean }, stream?: Stream | null
+}
+type Stream = {
+  broadcaster?: Broadcaster, game?: Game, title?: string, viewersCount?: number, type?: string, isMature?: boolean,
+  createdAt?: string, language?: string, freeformTags?: { name?: string }[]
+}
+type Rows<T> = { edges?: { node?: T, item?: T }[] }
+type Directory = {
+  streams?: Rows<Stream>, games?: Rows<Game>, users?: Broadcaster[], game?: Game & { streams?: Rows<Stream> },
+  art?: Game, music?: Game, makers?: Game, dj?: Game
+  searchFor?: { channels?: Rows<Broadcaster>, games?: Rows<Game> }
+  badges?: Badge[]
+  user?: Broadcaster & { broadcastBadges?: Badge[] }
+}
+
+const string = (value: unknown, limit = 140) => typeof value === 'string' ? value.trim().slice(0, limit) : ''
+const image = (value?: string) => {
+  const url = URL.parse(string(value, 512))
+  return url?.origin === 'https://static-cdn.jtvnw.net' && !url.username && !url.password ? url.href : ''
+}
+
+const count = (value?: number) => value != null && Number.isSafeInteger(value) && value >= 0
+  ? value + (value === 1 ? ' viewer' : ' viewers') : ''
+/** Exclude age-restricted wagering categories from public recommendations and library lists. */
+export const eligible = (category?: Pick<Game, 'slug'>) => !/casino|gambling|slots|poker|sports[- ]betting/i.test(category?.slug ?? '')
+
+/** Short counts in cards, with the original upstream text available to assistive technology. */
+export const compactCount = (value: string) => {
+  const n = Number(value.split(' ')[0])
+  if (!Number.isFinite(n) || n < 1000) return value.split(' ')[0]!
+  return n >= 1e6 ? Number((n / 1e6).toFixed(1)) + 'M' : Number((n / 1000).toFixed(1)) + 'K'
+}
+
+const category = (item?: Game): Category[] => {
+  const name = string(item?.displayName) || string(item?.name)
+  const slug = string(item?.slug)
+  const cover = image(item?.boxArtURL)
+  const tags = item?.tags?.map(t => string(t?.localizedName, 55)).filter(Boolean) ?? []
+  return name && slug && cover && eligible(item) ? [{ name, slug, cover, viewers: count(item?.viewersCount), tags }] : []
+}
+const channel = (user?: Broadcaster, video = user?.stream): Channel[] => {
+  const login = string(user?.login).toLowerCase()
+  if (targetOf(login)?.kind !== 'live' || !/^[a-z0-9_]{1,25}$/.test(login) || video?.isMature ||
+    /\b18\s*\+/.test(video?.title ?? '') || !eligible(video?.game)) return []
+  const live = video != null && video.type === 'live'
+  const tint = string(user?.primaryColorHex)
+  const tags = Array.isArray(video?.freeformTags) ? video.freeformTags.map(t => string(t?.name, 34)).filter(Boolean) : []
+  return [{
+    name: string(user?.displayName, 60) || login, login, live, thumbnail: live ? previewURL(login) : '',
+    title: string(video?.title, 200), game: string(video?.game?.displayName) || string(video?.game?.name),
+    viewers: live ? count(video?.viewersCount) : '', avatar: image(user?.profileImageURL),
+    gameSlug: string(video?.game?.slug), tags: [...new Set(tags)].slice(0, 10),
+    startedAt: string(video?.createdAt, 38), description: string(user?.description, 500),
+    verified: user?.roles?.isPartner === true, color: /^[a-f\d]{6}$/i.test(tint) ? '#' + tint : undefined,
+  }]
+}
+
+/** Extract display fields only, omitting malformed cards and duplicate channels. */
+export const parseCatalog = (data: Directory): Catalog => {
+  const users = data.searchFor?.channels?.edges?.flatMap(row => channel(row?.item))
+  const streams = data.game?.streams ?? data.streams
+  const rows = streams?.edges?.flatMap(row => channel(row?.node?.broadcaster, row?.node)).filter(c => c.live)
+  const games = data.game ? category(data.game)
+    : (data.searchFor?.games ?? data.games)?.edges?.flatMap(row => category(row?.node ?? row?.item)) ?? []
+  games.push(...[data.art, data.music, data.makers, data.dj].flatMap(category))
+  const badges = new Map<string, { url: string, title: string }>()
+  for (const item of [...data.badges ?? [], ...data.user?.broadcastBadges ?? []]) {
+    const url = image(item?.imageURL)
+    if (!/^https:\/\/static-cdn\.jtvnw\.net\/badges\/v1\/[a-z0-9-]+\/[124]$/i.test(url)) continue
+    if (!item.setID || !item.version) continue
+    badges.set(item.setID + '/' + item.version, { url, title: string(item.title) })
+  }
+  return {
+    channels: [...new Map((users ?? rows ?? []).map(c => [c.login, c])).values()],
+    games: [...new Map(games.map(g => [g.slug, g])).values()],
+    shortcuts: data.users?.flatMap(u => channel(u)) ?? [],
+    profile: data.user ? channel(data.user)[0] : undefined,
+    badges: badges.size ? badges : undefined,
+  }
+}
+
+// One anonymous web client identifier for this page. No cookies or viewer credentials accompany catalog reads.
+let publicClient: string | undefined
+const client = async (signal: AbortSignal) => {
+  if (publicClient) return publicClient
+  const { default: transport } = await import('./platform')
+  signal.throwIfAborted()
+  const response = await responseHead(transport.fetch('https://www.twitch.tv/', {
+    credentials: 'omit', redirect: 'manual', signal,
+  }), signal)
+  if (!response.ok) {
+    void response.body?.cancel().catch(() => {})
+    throw Error('Directory unavailable.')
+  }
+  const doc = new TextDecoder().decode(await readBytes(response, signal, 1024 * 1024))
+  const id = /\bclientId\s*=\s*"([a-z0-9]{30})"/.exec(doc)?.[1]
+  if (!id) throw Error('Directory unavailable.')
+  return publicClient = id
+}
+
+/** Twitch permits the browser to read its public catalog directly. Only the web page requires FKN. */
+export const publicQuery = async <T>(query: string, variables: Record<string, unknown>, cancel: AbortSignal): Promise<T> => {
+  const signal = AbortSignal.any([cancel, AbortSignal.timeout(12_000)])
+  const id = await client(signal)
+  signal.throwIfAborted()
+  const response = await fetch('https://gql.twitch.tv/gql', {
+    method: 'POST', signal, credentials: 'omit', redirect: 'error',
+    headers: { 'Client-ID': id, 'Content-Type': 'text/plain;charset=UTF-8' },
+    body: JSON.stringify({ query, variables }),
+  })
+  if (!response.ok) {
+    if (response.status === 400 || response.status === 401) publicClient = undefined
+    void response.body?.cancel().catch(() => {})
+    throw Error('Directory unavailable.')
+  }
+  // CORS can expose the compressed length but hide Content-Encoding. Bound the decoded bytes directly.
+  const bytes = await readBytes(new Response(response.body), signal, 1024 * 1024)
+  const { data } = JSON.parse(new TextDecoder().decode(bytes))
+  if (!data) throw Error('Directory unavailable.')
+  return data
+}
+
+let globalBadges: Badge[] | undefined
+
+/** Keep a partial category response usable when the public service omits its live shelf. */
+export const catalog = async (view: Selection, cancel: AbortSignal): Promise<Catalog> => {
+  const logins = shortcuts.map(s => s.login)
+  const variables = view.kind === 'home' ? { logins } : view.kind === 'channel'
+    ? { login: view.login, badges: view.badges, global: view.badges && !globalBadges, rail: view.rail, logins }
+    : view.kind === 'game' ? { slug: view.slug } : { query: view.query }
+  const data = await publicQuery<Directory>(views[view.kind], variables, cancel)
+  if (view.kind === 'channel' && view.badges) {
+    if (data.badges?.length) globalBadges = data.badges
+    else data.badges = globalBadges
+    if (data.user?.login?.toLowerCase() !== view.login) delete data.user
+  }
+  const result = parseCatalog(data)
+  if (view.kind === 'home' && !result.channels.length) {
+    result.channels = result.shortcuts.filter(c => c.live)
+    if (!result.channels.length) throw Error('Directory unavailable.')
+  }
+  if ((view.kind === 'game' && !data.game?.streams) || (view.kind === 'search' && !data.searchFor)) {
+    throw Error('Directory unavailable.')
+  }
+  return result
+}

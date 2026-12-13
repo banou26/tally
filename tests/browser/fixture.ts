@@ -42,7 +42,7 @@ export const serve = async (page: Page, dir = 'build', realClient = false, media
   await page.routeWebSocket('wss://irc-ws.chat.twitch.tv/**', ws => {
     ws.onMessage(value => {
       if (String(value).startsWith('NICK')) ws.send(':tmi.twitch.tv 001 guest :ready\r\n')
-      if (String(value).startsWith('JOIN')) ws.send('@room-id=1 :tmi.twitch.tv ROOMSTATE #twitchdev\r\n')
+      if (String(value).startsWith('JOIN ')) ws.send('@room-id=1 :tmi.twitch.tv ROOMSTATE ' + String(value).slice(5).trim() + '\r\n')
     })
   })
 }
