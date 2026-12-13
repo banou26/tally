@@ -23,7 +23,7 @@ Tally reads public directory data, badges and images directly from Twitch in the
 
 Choose **Log In**, **Sign Up** or **Sign in to chat**. FKN offers its extension when needed. Tally uses [`attachFrame`](https://docs.fkn.dev/guides/frames/) with `cookies: 'native'` to check for an existing Twitch session and open the requested Twitch form for a guest.
 
-Twitch handles account requests inside its own pages. Tally never reads or stores your password, browser cookies or account tokens. With permission, Tally reads the profile image and visible cards on the Twitch pages you open. Your account lists stay in memory. The tab remembers a reconnect flag and checks Twitch again on reload. Choose **Disconnect** in the user menu to clear the flag and lists. You stay signed in to Twitch.
+Twitch handles account requests inside its own pages. Tally never reads or stores your password, browser cookies or account tokens. With permission, Tally reads your profile image, visible directory cards, follow status, notification preference and the balances displayed in chat. Your account lists stay in memory. The tab remembers a reconnect flag and checks Twitch again on reload. Choose **Disconnect** in the user menu to clear the flag and lists. You stay signed in to Twitch.
 
 ### Following
 
@@ -32,25 +32,31 @@ Twitch handles account requests inside its own pages. Tally never reads or store
 - **Videos** separates Continue Watching from Latest videos. When Twitch displays a percentage and duration, clicking the thumbnail resumes at an approximate position. Use the card menu to start from the beginning or copy a link without that progress.
 - **Categories** opens the categories followed on Twitch. **Channels** includes offline channels and a filter for the loaded names. **Show more** reads another batch of up to 24 cards when the page has more to show.
 
-Follow and subscription actions open a handoff to the selected channel on Twitch. A framed app provides the link to copy. Twitch handles confirmation and any changes to the account.
+On a channel, the filled heart means you already follow it. Tally checks that specific channel even when it is missing from the first page of your list. If the check fails, **Retry** checks again. **More channel options** also lets you refresh the status. The signed-in sidebar starts collapsed while watching.
+
+- Choose **Follow** to follow a channel. Pressing the filled heart asks you to confirm before unfollowing.
+- Use the bell to select **Personalized**, **Always**, **Go Live Only** or **Off**. Tally requests permission for the relevant interaction and checks the channel's updated controls before showing the change.
+- Bits and Channel Points balances are read-only. Anonymous chat hides them. Tally does not offer purchases, subscriptions or gifting.
 
 ## Playback
 
 - Opening a channel from Browse, Following, search, the sidebar or a direct channel link starts playback. Selecting the same channel while watching a recording with live chat returns to live and keeps chat connected.
-- Tally retries a temporary lookup failure once. If a live playlist stops advancing and playback runs out of video, Tally refreshes the stream once. An unchanged stream, offline channel or access refusal keeps chat open and offers **Retry**.
+- Tally retries a temporary lookup failure once. If a live playlist stops advancing and playback runs out of video, Tally refreshes the stream once. An unchanged stream, offline channel or access refusal keeps chat open and offers **Retry**. When a broadcast finishes, **Stream ended** replaces the last frame.
 - Tally uses [FKN fetch](https://docs.fkn.dev/guides/fetch/) for watch metadata, posters, playlists, segments and MP4 ranges. FKN uses the browser extension when available and otherwise its cloud transport. Media requests omit account credentials. The browser video element receives only a local object URL.
 - The HLS engine and its worker load on demand. Live controls cover the continuous playlist and can reach up to a minute back using video still buffered and seekable in the browser. Rewind moves back up to ten seconds per click. **Go live** catches up and resumes. Pause stops new segment reads once the frame is available. Live playlists keep updating. If a long pause leaves a gap, **Play** resumes at the earliest available segment.
 - Drag the progress bar to preview a time, then release to seek once or press **Escape** to cancel. The arrow keys seek immediately. Opening another timestamp in the same recording, including with Back and Forward, reuses the active player.
-- Public recordings use HLS and support Twitch timestamp links. Public clips play from the highest available supported MP4 rendition. On a playback refusal, use **Retry** or **Open on Twitch**. The header also accepts standalone HTTPS links ending in `.m3u8` or `.mp4`. Media addresses stay out of routes, history and room messages.
+- Public recordings use HLS and support Twitch timestamp links. Public clips play from the highest available supported MP4 rendition. If playback fails, try **Retry**. The header also accepts standalone HTTPS links ending in `.m3u8` or `.mp4`. Media addresses stay out of routes, history and room messages.
 - Tally requests progressive MP4 in 512 KiB ranges and loads the demuxer only for a longer file. A non-range response is limited to 16 MiB. The streaming paths need MediaSource and a browser-supported codec.
 - Click the video or press **K** or **Space** to toggle playback. On touch screens, the first tap reveals hidden controls. Double-click or press **F** for fullscreen. **M** toggles mute and the up and down arrows adjust volume. Your chosen volume and mute carry over to the next channel in this tab. A browser’s autoplay mute applies to one video.
 - **Alt + T** opens theater mode. The player shows the stream information over the picture and keeps chat alongside. **Esc** exits. **I** switches between the channel and its mini player. Opening Browse, Following, a category or search results also keeps a playing public stream in the corner. Turn off **Keep playing in Browse** in the user menu to stop that handoff.
 - In **Player settings**, choose whether a click toggles playback, scrolling changes volume and each new selection starts in theater mode. Keyboard controls and automatic playback work independently. Quality, audio tracks and captions appear when available. Recordings and clips support 0.5× to 2× playback. Theater and picture-in-picture controls depend on the viewport and browser.
+- Under **Player settings** > **Advanced**, **Low Latency** keeps a live broadcast closer to the current moment. Turning it off allows extra buffering. Neither choice moves a paused or rewound viewer. **Mini Player** controls the same setting as **Keep playing in Browse**. **Video Stats** shows resolution, frames, dropped frames and buffer size, plus live latency, bitrate, throughput and codecs when available.
+- During a live break, Tally can show Twitch’s [Picture-by-Picture](https://help.twitch.tv/s/article/picture-by-picture-ads?language=en_US) feed in the main area. The live picture is muted and limited to 360p. The original video keeps its audio controls and plays above chat on large screens or in a small inset when space is limited. Click the smaller picture to swap them. Normal playback returns automatically. If a live preview is unavailable the original player stays full size.
 - **Ambient mode** lights the margins using samples from the same video. Set the area, color treatment and spread in **Player settings**. It starts off and respects reduced motion. The user menu switches between dark and light themes and lists keyboard shortcuts.
 
 ### Authorized media delivery
 
-Tally reads the public web playback configuration from the selected Twitch page as data. It runs no Twitch scripts or embedded player. The player requests guest playback for that selection only. An explicit grant allows the player to request HLS or MP4 and lasts only in memory. A refusal stops playback. This depends on Twitch’s current web page format and covers public content only.
+Tally reads the public web playback configuration from the selected Twitch page as data. It runs no Twitch scripts or embedded player. The player requests guest playback for that selection only. A simultaneous picture requires its own grant for the same channel during a marked break. Pausing, hiding the page, switching to the mini player or leaving the stream releases that picture. An explicit grant allows the player to request HLS or MP4 and lasts only in memory. A refusal stops playback. This depends on Twitch’s current web page format and covers public content only.
 
 The playback operation and live playlists use the current second in their request headers so a cached playlist cannot freeze the live window. Segment and byte-range requests stay unchanged. On pages without a playback operation, Tally also understands media links in HTTP or HTML alternates, video elements, social metadata and structured video data.
 
@@ -67,9 +73,10 @@ Serve all variants and segments from the same origin. The player also recognizes
 ## Chat and sharing
 
 - Public chat uses the browser’s WebSocket. **Retry chat** reconnects without reloading the video. Chat can switch sides, reverse order, alternate row colors, show timestamps, highlight first messages, pin highlights, filter words and optionally retain removed text. Chat is limited to 300 rows.
-- Click a name in chat or **Recent chatters** to see its current badges, open the channel or insert a mention. Reply previews use visible messages from this channel. **Chat identity** opens Twitch chat and requests the badge and name color picker when available. If the shortcut is unavailable, use the controls inside Twitch chat.
+- Click a name in chat or **Recent chatters** to see its current badges, open the channel or insert a mention. Reply previews use visible messages from this channel. **Chat identity** opens the badge and name color picker in the chat pane when available.
 - Tally’s emote picker loads BetterTTV, 7TV and FrankerFaceZ independently and includes Twitch emotes seen in visible chat. Tab and Shift+Tab move through available matches, with emotes before names. Type `@` to complete names only or `:` for emotes. Escape restores the original text.
-- Switch to **Twitch chat** to write and send. To bring a Tally draft into Twitch, choose **Copy and open Twitch chat**, paste it and send there. If the browser declines clipboard access, copy the selected text yourself and choose **Open Twitch chat**. Your draft stays in the Tally tab for the current channel.
+- Type a message in **Stream Chat** and press **Chat** or Enter. With your permission Tally enters the text in the connected editor, checks the channel and text, then submits once. An existing draft, commands, channel rules, a refusal or an uncertain result leave the draft available for review. **Back to chat** returns to the feed. **Open chat editor** opens the connected editor directly.
+- **Share** copies the public Tally link. If clipboard access is unavailable you can select the link yourself.
 - Watch Together shares the leader’s public selection. The leader can pass control to another member, and the owner can take it back. Each viewer resolves their own media. Recordings and clips follow the leader’s position, pause state and speed. Live streams synchronize only where both playlists carry matching broadcast timestamps. Manually entered media stays independent.
 - Social sharing is opt-in for the selected Twitch link and ends on navigation, playback ending or permission withdrawal. Tally does not provide general downloads or change Twitch access rules.
 
@@ -91,19 +98,24 @@ node tests/live/playback.mjs --local click/turtlesandchill
 node tests/live/playback.mjs --site phone/turtlesandchill
 node tests/live/playback.mjs --site live/turtlesandchill
 node tests/live/playback.mjs --site history/turtlesandchill
+node tests/live/playback.mjs --local picture/bobross
 node tests/live/playback.mjs --local video/335921245 clip/IncredulousAbstemiousFennelImGlitch
 node tests/live/playback.mjs --local party/335921245
 node tests/live/playback.mjs --local sign-in
 TALLY_TEST_EXTENSION=/path/to/extension/build node tests/live/playback.mjs --fkn sign-in
 TALLY_TEST_EXTENSION=/path/to/extension/build node tests/live/playback.mjs --local following
+TALLY_TEST_EXTENSION=/path/to/extension/build node tests/live/playback.mjs --local actions
+TALLY_TEST_EXTENSION=/path/to/extension/build node tests/live/playback.mjs --local chat
 TALLY_TEST_MEDIA=https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8 node tests/live/playback.mjs --local direct
 ```
 
-Choose a currently live channel. The `click` check opens the sidebar link and verifies that video frames and the live window continue advancing without further interaction. The `live` check opens a channel directly and tests rewind when there is enough history. Twitch checks never accept a supplied media URL. The last command plays a separate [public HLS example](https://github.com/video-dev/hls.js/#getting-started) from the header. Sign-in checks stop at Twitch’s form or dismiss extension setup. No credentials or chat messages are entered.
+Choose a currently live channel. The `click` check opens the sidebar link and verifies that video frames and the live window continue advancing without further interaction. The `live` check opens a channel directly and tests rewind when there is enough history. Twitch checks never accept a supplied media URL. The last command plays a separate [public HLS example](https://github.com/video-dev/hls.js/#getting-started) from the header. Sign-in checks stop at Twitch’s form or dismiss extension setup. They leave account details and real chat untouched.
 
 The `phone` check taps Search with the real FKN bar present, opens a live channel, reveals the player controls, toggles chat and returns from Browse. It checks that the same video stays connected and playing on a 390-pixel-wide touch screen. Set `CHROMIUM_BIN` to choose an installed Chromium executable with or without the extension. For this check inside the FKN shell, Chrome 159 delivered taps correctly on macOS. Playwright’s Chromium 149 headless shell sometimes placed the mouse event following a tap 48 pixels above it.
 
-The `following` check runs only with the local build and an unpacked extension in a temporary profile. It serves fictional Twitch pages inside the native attachment, grants the read request for this test session, verifies each tab and disconnects.
+The `following`, `actions` and `chat` checks run only with a local build and an unpacked extension in a temporary profile. They use fictional pages to check the five Following views, the notification picker, cancellation, following, unfollowing, and submission to plain and formatted local editors.
+
+The optional `picture` check waits up to 90 seconds for a real simultaneous broadcast. It requires both videos to advance and the same main player to return at its original audio setting. It times out if the channel offers no preview during the observation.
 
 The longer `history` check uses a low rendition when available. It waits for retained video, rewinds 40 seconds, checks that newer video continues to arrive while behind and returns live. Choose an uninterrupted broadcast with enough available history.
 
@@ -113,6 +125,6 @@ The `party` check uses a public recording longer than 20 seconds and two separat
 
 `build/` is the static site. Its `/.well-known/fkn.json` declares embedding policy. `dist/` is a private, unsigned package from the same code. FKN supplies its own HTML document, so the package entry adds the app root and stylesheet before starting. The root package manifest for signing requires a registered identity and keys. CI verifies builds only.
 
-The package build checks its file digests, content types, network and embedding rules, icon and store images with `@fkn/package-manifest`. The browser gate decodes the packaged artwork and checks its dimensions. The site does not ship the catalog images. To refresh them, run `npm run build` and `npm run store-art` with Playwright Chromium and FFmpeg with libx264 installed. This captures the built app at desktop and phone sizes using local HLS and fictional chat. Review the four WebPs in `store/` before committing them.
+The package build checks its file digests, content types, network and embedding rules, icon and store images with `@fkn/package-manifest`. The browser gate decodes the packaged artwork and checks its dimensions. The site does not ship the catalog images. To refresh them, run `npm run build` and `npm run store-art` with Playwright Chromium and FFmpeg with libx264 installed. This captures the built app at desktop and phone sizes using local HLS, a fictional desktop account and simulated chat. Review the four WebPs in `store/` before committing them.
 
 To check an archive, run `npm pack ./dist`, install the resulting tarball in an empty temporary directory with `npm install --offline --ignore-scripts`, and set `TALLY_TEST_PACKAGE` to that installation's `node_modules/@banou/tally` directory when running the `--fkn` check. This serves only the local files for a test session in fkn.app. It does not sign or publish anything.

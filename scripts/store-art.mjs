@@ -119,10 +119,26 @@ try {
     })
     page.setDefaultTimeout(12_000)
     await serve(page, 'build', false, tmp)
-    await page.addInitScript(() => { window.channelPage = true; window.catalogPage = true })
+    // Show the desktop account controls and the guest phone view using local fixtures only.
+    const portrait = 'https://static-cdn.jtvnw.net/jtv_user_pictures/paint.png'
+    await page.route(portrait, route => route.fulfill({ contentType: 'image/svg+xml', body: dusk }))
+    await page.addInitScript(({ name, portrait }) => {
+      window.channelPage = true
+      window.catalogPage = true
+      if (name === 'watch') {
+        window.fixtureReturning = true
+        window.fixtureFollows = { tallystudio: 'off' }
+        window.fixtureAvatar = portrait
+        sessionStorage.setItem('tally.reconnect', '1')
+      }
+    }, { name, portrait })
     await directory(page)
     await page.routeWebSocket(/irc-ws\.chat\.twitch\.tv/, socket => sendChat(socket, name === 'phone'))
     await page.goto('https://tally.test/#/live/tallystudio')
+    if (name === 'watch') {
+      await page.getByRole('button', { name: 'Notifications: Off' }).waitFor()
+      await page.getByTitle('Channel Points balance').waitFor()
+    }
     await page.getByText('And more of those stars').waitFor()
     await page.getByText('Painting the last light at Pine Lake').waitFor()
     await page.evaluate(() => document.fonts.ready.then(() => true))
