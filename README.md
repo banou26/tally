@@ -31,7 +31,7 @@ Twitch handles account requests inside its own pages. Tally never reads or store
 ### Following
 
 - **Overview** groups live channels, recommendations and recordings. The circles above the tabs open followed streams that are live.
-- **Live** shows followed live channels. The sidebar uses the same connected directory. Use its sort menu to switch between **Recommended for You** (Twitch’s order), descending viewer count and channel name.
+- **Live** shows followed live channels. The sidebar uses the same connected directory. Use the arrows beside **Followed Channels** to switch between **Recommended for You** (Twitch’s order), descending viewer count and channel name. In the compact sidebar, the arrows sit below the heart.
 - **Videos** separates Continue Watching from Latest videos. When Twitch displays a percentage and duration, clicking the thumbnail resumes at an approximate position. Use the card menu to start from the beginning or copy a link without that progress.
 - **Categories** opens the categories followed on Twitch. **Channels** includes offline channels and a filter for the loaded names. **Show more** reads another batch of up to 24 cards when the page has more to show.
 

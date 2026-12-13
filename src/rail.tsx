@@ -35,6 +35,28 @@ const orders = {
 type Order = keyof typeof orders
 type Row = Pick<Channel, 'login'> & Partial<Channel>
 
+// The compact picker sits outside the scrollport. Follow its button while the rail scrolls.
+const alignSort = (heading: HTMLElement | null) => {
+  if (!heading) return
+  const panel = heading.parentElement!
+  const button = panel.previousElementSibling!
+  const rail = panel.closest('.channel-rail')!
+  const place = () => {
+    if (!rail.hasAttribute('data-collapsed')) return
+    const top = Math.min(button.getBoundingClientRect().top, innerHeight - panel.offsetHeight - 6)
+    panel.style.setProperty('--sort-top', top + 'px')
+  }
+  place()
+  const observer = new ResizeObserver(place)
+  observer.observe(rail)
+  observer.observe(panel)
+  rail.addEventListener('scroll', place)
+  return () => {
+    observer.disconnect()
+    rail.removeEventListener('scroll', place)
+  }
+}
+
 const FollowSort = ({ order, choose }: { order: Order, choose: (order: Order) => void }) => {
   const picker = useRef<HTMLDivElement>(null)
   return <div class="rail-sort" ref={picker} onKeyDown={event => {
@@ -51,7 +73,7 @@ const FollowSort = ({ order, choose }: { order: Order, choose: (order: Order) =>
     buttons[next]?.focus()
   }}>
     <Menu name="Sort followed channels" icon={<ArrowUpDown size={19} strokeWidth={2.5} aria-hidden="true" />}>
-      <strong>Sort by</strong>
+      <strong ref={alignSort}>Sort by</strong>
       {(Object.keys(orders) as Order[]).map(value => {
         const Icon = orders[value].icon
         return <button key={value} type="button" aria-pressed={order === value} data-dismiss onClick={() => {
@@ -113,8 +135,9 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
     if (!connected || !rail?.clientHeight) return
     const active = rail.querySelector<HTMLElement>('.rail-row[aria-current]')
     if (!active) return
+    const top = active.offsetTop - parseFloat(getComputedStyle(active).scrollMarginTop)
     const bottom = active.offsetTop + active.offsetHeight
-    if (active.offsetTop < rail.scrollTop) rail.scrollTop = active.offsetTop
+    if (top < rail.scrollTop) rail.scrollTop = top
     else if (bottom > rail.scrollTop + rail.clientHeight) rail.scrollTop = bottom - rail.clientHeight
   }, [connected, current?.id, expanded, index])
   const row = (item: Row) => {
@@ -157,7 +180,7 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
       </button>}
     </>
   }
-  const sort = expanded && follows.length > 1 && <FollowSort order={order} choose={setOrder} />
+  const sort = <FollowSort order={order} choose={setOrder} />
   const group = (title: string, url: string, entries: Channel[], Icon: typeof Heart, limit?: number, tools?: ComponentChildren) =>
     <section aria-label={title}>
       <div class="rail-section-head">
@@ -193,19 +216,22 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
         {expanded ? <ArrowLeftFromLine size={19} /> : <ArrowRightFromLine size={19} />}
       </button>
     </div>
-    {loading ? expanded && <div aria-hidden="true">
-      {Array.from({ length: 6 }, (_, i) => <div class="loading-rail" key={i}>
-        <span class="shimmer loading-avatar" /><span class="shimmer" />
-      </div>)}
-    </div> : connected ? <>
+    {connected && <>
       <StoryButton hint={stories} expanded={expanded} open={openStories} />
       {!expanded && <a class="rail-videos" href="#/following/videos" title="Followed videos"
         aria-label="Followed videos"><History size={18} /></a>}
       {watching && row(watching)}
       {group('Followed Channels', '#/following', follows, Heart, 12, sort)}
-      {(!expanded || !!live.length) && group('Live Channels', '#/directory/all', live, Video, 6)}
-    </> : list(title, live.length ? live : picks)}
-    {(connected || !!live.length) && !!picks.length && group('Channel shortcuts', '#/', picks, Star)}
+      {!loading && (!expanded || !!live.length) && group('Live Channels', '#/directory/all', live, Video, 6)}
+    </>}
+    {loading ? expanded && <div aria-hidden="true">
+      {Array.from({ length: 6 }, (_, i) => <div class="loading-rail" key={i}>
+        <span class="shimmer loading-avatar" /><span class="shimmer" />
+      </div>)}
+    </div> : <>
+      {!connected && list(title, live.length ? live : picks)}
+      {(connected || !!live.length) && !!picks.length && group('Channel shortcuts', '#/', picks, Star)}
+    </>}
     {preview && <div id="channel-hint" role="tooltip" style={{ '--y': hint.y + 'px' }}>
       <div><strong>{preview.name || preview.login}</strong>
         {preview.live && <span class="live-dot">{preview.viewers || 'Live'}</span>}</div>
