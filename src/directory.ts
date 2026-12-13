@@ -105,6 +105,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
   return {
     data, rail, guest, pending: !!view && !present, failed: present?.failed, denied: present?.denied,
     retry: () => setAttempt(n => n + 1),
+    games: [...new Map([...data?.games ?? [], ...home?.games ?? []].map(game => [game.slug, game])).values()],
     known: [...(lists.following ?? []), ...(lists.live ?? []), ...(page?.data?.channels ?? []), ...guest, ...(home?.channels ?? [])],
   }
 }

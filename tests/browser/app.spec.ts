@@ -23,6 +23,7 @@ for (const dir of ['build', 'dist']) {
     await page.evaluate(() => history.back())
     await expect(page).toHaveURL(/#\/video\/123\?t=180s$/)
     await expect(page.locator('.external a')).toHaveAttribute('href', 'https://www.twitch.tv/videos/123?t=180s')
+    await page.getByRole('button', { name: 'User menu' }).click()
     await page.getByRole('link', { name: 'Privacy' }).click()
     for (const host of Object.values(origins).flat()) await expect(page.locator('dl')).toContainText(host)
   })

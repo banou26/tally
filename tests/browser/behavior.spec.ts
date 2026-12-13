@@ -78,6 +78,17 @@ test('a click in the player menu keeps it open until focus leaves the group', as
 
 test.describe('touch controls', () => {
   test.use({ hasTouch: true })
+  test('a tap on a quiet picture wakes controls before a second tap pauses', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 820 })
+    await open(page)
+    const bar = page.locator('.controls')
+    await expect(bar).toHaveAttribute('data-quiet', 'true')
+    await video(page).tap()
+    await expect(bar).not.toHaveAttribute('data-quiet', 'true')
+    await expect(video(page)).toHaveJSProperty('paused', false, { timeout: 1000 })
+    await video(page).tap()
+    await expect(video(page)).toHaveJSProperty('paused', true, { timeout: 1000 })
+  })
   test('stationary taps reveal hidden controls without pausing when click is off', async ({ page }) => {
     await serve(page)
     await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
@@ -121,6 +132,8 @@ test('theater startup applies to each new selection and allows a temporary exit'
   await expect(theater).toHaveAttribute('aria-pressed', 'true')
   await settings(page).click()
   await automatic.uncheck()
+  await page.keyboard.press('Escape')
+  await expect(page.getByLabel('Channel or Twitch link')).toBeHidden()
   await page.keyboard.press('Escape')
   await next('twitchdev')
   await expect(theater).toHaveAttribute('aria-pressed', 'false')

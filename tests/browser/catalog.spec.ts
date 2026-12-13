@@ -10,6 +10,8 @@ test('the private FKN package includes decodable store images without loading th
   await page.goto('/')
   await expect(page.getByRole('link', { name: 'Tally home' })).toBeVisible()
   expect(art).toEqual([])
+  await expect.poll(() => page.evaluate(async () => (await document.fonts.load('600 14px Inter')).length)).toBeGreaterThan(0)
+  expect(readFileSync('dist/inter-license.txt', 'utf8')).toContain('SIL OPEN FONT LICENSE')
   const { fkn, version, private: unpublished } = JSON.parse(readFileSync('dist/package.json', 'utf8'))
   expect(unpublished).toBe(true)
   expect(version).toBe('0.0.0')

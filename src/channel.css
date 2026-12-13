@@ -1,0 +1,95 @@
+.channel-info, .identity, .channel-actions, .channel-actions > button, .statistics, .viewers, .stream-tags, .channel-tools {
+  display: flex; gap: 8px; align-items: center;
+}
+.watch article { container-type: inline-size }
+.channel-info { padding: 17px 20px 12px; align-items: flex-start; justify-content: space-between; gap: 15px }
+.identity { min-width: 0; gap: 15px; align-items: flex-start }
+.channel-copy { min-width: 0; overflow-wrap: anywhere }
+.channel-copy h1 { margin: 0; font-size: 18px; line-height: 24px; font-weight: 700; letter-spacing: -.25px }
+.stream-title { font-weight: 600; line-height: 21px; margin-block: 2px; font-size: 14px }
+.profile-image { position: relative; flex: none; margin: 3px }
+.profile-image[data-live] .avatar { outline: 2px solid var(--channel, var(--primary)); outline-offset: 2px }
+.profile-image .live-label { position: absolute; bottom: -8px; left: 50%; transform: translateX(-50%); box-shadow: 0 0 0 2px var(--base) }
+.stream-tags { flex-wrap: wrap; margin-top: 4px; font-size: 13px; gap: 6px 10px }
+.channel-tools { flex-direction: column; align-items: flex-end; flex: none; gap: 6px }
+.channel-actions > button, .action-dialog a { align-items: center; justify-content: center; border-radius: 24px; min-height: 32px; padding: 6px 12px; font-size: 13px; font-weight: 650; white-space: nowrap }
+.channel-actions > button { gap: 6px }
+.channel-actions .follow[aria-label="Unfollow"], .stream-overlay .channel-actions .follow { width: 34px; height: 34px; padding: 0 }
+.statistics { gap: 6px; font-size: 13px; font-variant-numeric: tabular-nums; min-height: 30px }
+.statistics time { margin-inline: 4px }
+.viewers { color: #ff8280; font-weight: 650; gap: 4px }
+:root[data-theme="light"] .viewers { color: #b9090c }
+.external a, .external button { display: flex; background: transparent; align-items: center; justify-content: center; color: inherit; width: 30px; height: 30px; border-radius: 5px; padding: 0 }
+.external a:hover, .external button:hover { background: var(--subtle) }
+.action-dialog { text-align: center; color: var(--text); font-size: 14px; font-weight: 400 }
+.action-dialog p { overflow-wrap: anywhere }
+.action-dialog a { display: flex; gap: 8px; text-decoration: none }
+.stream-overlay {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  background: linear-gradient(#000c, #0006 65%, transparent);
+  color: #fff;
+  padding: 20px 40px 42px 20px;
+  pointer-events: none;
+  text-shadow: 0 1px 2px #0009;
+}
+.stream-overlay > * { pointer-events: auto }
+.stream-overlay .channel-tools { flex-direction: row; gap: 14px; align-items: center }
+.stream-overlay .avatar { outline: none !important }
+.stream-overlay .identity { gap: 10px }
+.stream-overlay .channel-copy h1, .stream-overlay .stream-title, .stream-overlay .stream-tags { font-size: 15px; line-height: 20px; margin: 0 }
+.stream-overlay .stream-title { font-weight: 500; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical }
+.stream-overlay .stream-tags a { color: #fff }
+.stream-overlay .channel-actions > button:not(.primary) { background: #49494fde; color: white }
+.stream-overlay .channel-actions > button:not(.primary):hover { background: #606067 }
+.stream-overlay .action-dialog { text-shadow: none }
+.player:has(.controls[data-quiet]) .stream-overlay:not(:focus-within):not(:has(dialog[open])) { opacity: 0; visibility: hidden }
+@media (prefers-reduced-motion: no-preference) { .stream-overlay { transition: opacity .15s } }
+.hide-chat:has(.show-chat) .stream-overlay { padding-right: 55px }
+.left.hide-chat:has(.show-chat) .stream-overlay { padding-left: 55px }
+.theater .exit-theater { position: absolute; top: 10px; right: 10px; z-index: 4; color: #fff; background: #0009 }
+.theater.hide-chat:not(.left) .exit-theater { right: 48px }
+.theater .video-wrap:has(.controls) .exit-theater { display: none }
+.theater .video-wrap:not(:has(.controls)) .stream-overlay { padding-right: 54px }
+.channel-about { margin: 18px 20px; padding: 20px; background: var(--panel); border-radius: 5px; overflow-wrap: anywhere; white-space: pre-line; line-height: 1.6 }
+.channel-about h2 { font-size: 18px; margin-bottom: 10px }
+.recording .tabs { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-bottom: 16px }
+.recording { padding: 0 20px 12px }
+.recording p { margin-bottom: 8px; overflow-wrap: anywhere }
+@container (max-width: 890px) {
+  .channel-actions > button { padding-inline: 9px }
+  .channel-actions button.gift span, .channel-actions button.gift svg:last-child { display: none }
+  .stream-overlay { padding: 15px 15px 32px }
+}
+@container (max-width: 680px) {
+  .channel-info { padding: 12px 14px; gap: 10px }
+  .channel-info.toolbar { display: block }
+  .toolbar .channel-tools { flex-direction: row; align-items: center; justify-content: space-between; margin-top: 12px }
+  .profile-image .avatar { width: 45px !important; height: 45px !important }
+  .channel-copy h1 { font-size: 16px; line-height: 20px }
+  .stream-title { font-size: 13px; line-height: 18px }
+  .stream-overlay .channel-actions button span, .stream-overlay .channel-actions button svg:last-child { display: none }
+  .channel-tools, .channel-actions { gap: 5px }
+  .channel-about { padding: 14px; margin-inline: 12px }
+}
+@container (max-width: 575px) {
+  .theater .video-wrap:has(.controls) .exit-theater { display: grid }
+  .theater .stream-overlay { padding-right: 52px }
+  .theater.hide-chat:not(.left) .stream-overlay { padding-right: 91px }
+}
+@container (max-width: 510px) {
+  .channel-actions button span, .channel-actions button svg:last-child, .stream-overlay .live-label { display: none }
+  .channel-actions > button { padding: 5px; width: 30px; height: 30px; min-height: 0 }
+  .identity { gap: 8px }
+  .stream-overlay .profile-image { display: none }
+  .stream-overlay .channel-copy h1 { font-size: 14px }
+  .stream-overlay .stream-title, .stream-overlay .stream-tags { font-size: 12px; line-height: 16px }
+  .toolbar .channel-tools { flex-wrap: wrap }
+}
+@container (max-width: 370px) {
+  .stream-overlay .stream-title, .stream-overlay .stream-tags { display: none }
+  .stream-overlay .identity { max-width: 36cqw }
+  .channel-tools .statistics { gap: 2px }
+  .stream-overlay .channel-copy h1 { text-overflow: ellipsis; white-space: nowrap; overflow: hidden }
+}

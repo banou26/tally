@@ -1,0 +1,29 @@
+.featured-media .cover .live-label { z-index: 1 }
+.featured-media:has(.live-preview) .cover > svg:last-child { display: none }
+.live-preview, .live-preview video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.live-preview video { object-fit: cover; opacity: 0 }
+.live-preview video[data-playing] { opacity: 1 }
+.preview-controls {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  padding: 22px 8px 8px;
+  color: white;
+  background: linear-gradient(transparent, #000b);
+  gap: 4px;
+}
+.preview-controls .icon-button { color: inherit; pointer-events: auto; filter: drop-shadow(0 1px 2px #0008) }
+.preview-controls .icon-button:hover:not(:disabled) { background: #ffffff30 }
+.preview-controls [role=status] { font-size: 13px; margin-left: 4px }
+@media (prefers-reduced-motion: no-preference) {
+  .preview-loading { animation: preview-spin .9s linear infinite }
+  .live-preview video { transition: opacity .14s }
+}
+@keyframes preview-spin { to { transform: rotate(1turn) } }

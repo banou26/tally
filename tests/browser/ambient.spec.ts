@@ -23,7 +23,10 @@ test.beforeEach(async ({ page }) => {
       return Reflect.apply(draw, this, args)
     }
   })
-  await page.goto('/#/video/123')
+  // Start inside the recording. The first fragment begins after zero and can trigger
+  // a separate startup seek. Check the playback clock before measuring canvas reads.
+  await page.goto('/#/video/123?t=2s')
+  await expect.poll(() => video(page).evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(2.35)
   await expect.poll(() => frames(page)).toBeGreaterThan(4)
   await settings(page).click()
 })

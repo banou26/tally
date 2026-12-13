@@ -34,6 +34,7 @@ const web = {
 }
 writeFileSync('dist/app.webmanifest', JSON.stringify(web, null, 2) + '\n')
 const images = [listing.background, listing.cover, ...listing.screenshots]
+copyFileSync('public/inter-license.txt', 'dist/inter-license.txt')
 mkdirSync('dist/store', { recursive: true })
 for (const path of images) copyFileSync(path, join('dist', path))
 const manifest = {
@@ -45,7 +46,7 @@ writeFileSync('dist/package.json', JSON.stringify(manifest, null, 2) + '\n')
 const files = readdirSync('dist', { recursive: true, withFileTypes: true })
   .filter(file => file.isFile()).map(file => join(file.parentPath, file.name).slice(5))
 for (const file of files) {
-  if (!/\.(?:css|js|html|json|svg)$/.test(file) && file !== 'app.webmanifest' && !images.includes(file)) {
+  if (!/\.(?:css|js|html|json|svg|woff2)$/.test(file) && file !== 'inter-license.txt' && file !== 'app.webmanifest' && !images.includes(file)) {
     throw Error('Unexpected package file ' + file)
   }
 }

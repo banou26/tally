@@ -90,7 +90,7 @@ export const Together = ({ target, watch }: { target: Target | undefined, watch:
   }
   return <>
     <button type="button" class="party" title="Watch together" aria-label="Watch together" onClick={open}>
-      <Users size={19} />{state.status === 'active' ? 'Party · ' + state.members.length : <span>Watch together</span>}
+      <Users size={20} />{state.status === 'active' && <span>{state.members.length}</span>}
     </button>
     <dialog ref={dialog} aria-labelledby="party-title">
       <form onSubmit={event => {

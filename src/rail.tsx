@@ -1,83 +1,106 @@
-import type { Session } from './auth'
-import type { Target } from './routes'
 import type { Channel } from './twitch'
-
-import { ArrowLeftFromLine, ArrowRightFromLine, CodeXml, Gamepad2, Headphones, Heart, Palette, Radio, Turtle } from 'lucide-preact'
-import { useState } from 'preact/hooks'
-
+import type { Target } from './routes'
+import { useEffect, useState } from 'preact/hooks'
+import { ArrowLeftFromLine, ArrowRightFromLine, Heart, Radio, Star } from 'lucide-preact'
 import { route } from './routes'
+import { compactCount } from './catalog'
+import { Avatar } from './ui'
 import './rail.css'
 
 type Props = {
-  session: Session | undefined
+  connected: boolean
   current: Target | undefined
   lists: Partial<Record<'following' | 'live', Channel[]>>
+  shortcuts: Channel[]
   reselect?: () => void
 }
 
-const shortcuts = [
-  { name: 'TwitchDev', icon: CodeXml, color: '#58428d' },
-  { name: 'TurtlesAndChill', icon: Turtle, color: '#21675a' },
-  { name: 'BobRoss', icon: Palette, color: '#924835' },
-  { name: 'Monstercat', icon: Headphones, color: '#335e87' },
-  { name: 'GamesDoneQuick', icon: Gamepad2, color: '#775124' },
-].map(item => ({ ...item, login: item.name.toLowerCase() }))
-
-type Entry = Channel | typeof shortcuts[number]
-
-/** A session-only channel sidebar, with independent widths for browsing and watching. */
-export const Rail = ({ session, current, lists, reselect }: Props) => {
-  const [open, setOpen] = useState({ browse: true, watch: false })
+/** The rail stays mounted on channel changes so a manual width and its scroll position survive. */
+export const Rail = ({ connected, current, lists, shortcuts, reselect }: Props) => {
+  const [override, setOverride] = useState<Partial<Record<'browse' | 'watch', boolean>>>({})
+  const [width, setWidth] = useState(window.innerWidth)
+  const [more, setMore] = useState(false)
+  const [moreFollows, setMoreFollows] = useState(false)
+  const [hint, setHint] = useState<{ login: string, y: number }>()
   const mode = current ? 'watch' : 'browse'
-  const expanded = open[mode]
+  const expanded = override[mode] ?? width >= (current ? 1340 : 1061)
+  useEffect(() => {
+    const resize = () => { setWidth(window.innerWidth); setHint(undefined) }
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [])
+  useEffect(() => { setHint(undefined) }, [current?.id, expanded])
+  useEffect(() => {
+    if (!hint) return
+    const dismiss = (event: KeyboardEvent) => { if (event.key === 'Escape') setHint(undefined) }
+    window.addEventListener('keydown', dismiss)
+    return () => window.removeEventListener('keydown', dismiss)
+  }, [!!hint])
   const label = expanded ? 'Collapse sidebar' : 'Expand sidebar'
-
-  const row = (item: Entry) => {
+  const follows = lists.following ?? []
+  const live = (lists.live ?? []).filter(row => !follows.some(f => row.login === f.login))
+  const picks = shortcuts.filter(row => ![...live, ...follows].some(c => row.login === c.login))
+  const preview = !expanded && hint && [...follows, ...live, ...picks].find(row => row.login === hint.login)
+  const row = (item: Channel) => {
     const name = item.name || item.login
-    const live = 'viewers' in item
     const active = current?.kind === 'live' && current.id === item.login
-    const detail = live ? [name, item.game, item.viewers].filter(Boolean).join(' · ') : name
+    const detail = [name, item.game, item.viewers].filter(Boolean).join(' · ')
+    const show = (link: HTMLAnchorElement) => {
+      if (expanded) return
+      const rect = link.getBoundingClientRect()
+      setHint({ login: item.login, y: rect.top + rect.height / 2 })
+    }
     return <a key={item.login} class="rail-row" href={route({ kind: 'live', id: item.login })}
-      aria-current={active ? 'page' : undefined}
-      onClick={active && reselect ? event => {
-        if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.defaultPrevented) return
+      aria-current={active ? 'page' : undefined} aria-label={detail} title={expanded ? detail : undefined}
+      aria-describedby={preview && preview.login === item.login ? 'channel-hint' : undefined}
+      onPointerEnter={event => { if (event.pointerType === 'mouse') show(event.currentTarget) }}
+      onFocus={event => show(event.currentTarget)} onPointerLeave={() => setHint(undefined)} onBlur={() => setHint(undefined)}
+      onClick={active && reselect ? e => {
+        if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return
         reselect()
-      } : undefined}
-      title={detail} aria-label={detail}>
-      {'icon' in item
-        ? <span class="rail-avatar" style={{ background: item.color }}><item.icon size={18} aria-hidden="true" /></span>
-        : item.thumbnail
-          ? <img class="rail-avatar" src={item.thumbnail} loading="lazy" alt="" referrerPolicy="no-referrer" />
-          : <span class="rail-avatar">{name[0]}</span>}
+      } : undefined}>
+      <Avatar name={name} src={item.avatar} size={30} />
       {expanded && <>
-        <span class="rail-info">
-          <strong>{name}</strong>
-          {live && item.game && <small>{item.game}</small>}
-        </span>
-        {live && <span class="rail-count">{item.viewers.split(/\s/)[0]}</span>}
+        <span class="rail-info"><strong>{name}</strong>{item.game && <small>{item.game}</small>}</span>
+        {item.live && <span class="rail-count live-dot">{item.viewers && compactCount(item.viewers)}</span>}
       </>}
     </a>
   }
-
-  const group = (title: string, url: string, entries: Channel[] | undefined, Icon: typeof Heart) => (
-    <section aria-label={title}>
-      <h3 title={title}><a href={url} aria-label={title}>{expanded ? title : <Icon size={17} />}</a></h3>
-      {entries?.map(row)}
-      {entries?.length === 0 && expanded && <p>No live channels</p>}
+  const group = (title: string, url: string, entries: Channel[], Icon: typeof Heart, limit = 10) => {
+    const following = Icon === Heart
+    const extended = following ? moreFollows : more
+    const toggle = following ? setMoreFollows : setMore
+    return <section aria-label={title}>
+      <h3><a href={url} aria-label={title} title={title}>{expanded ? title : <Icon size={18} />}</a></h3>
+      {entries.slice(0, extended || !expanded ? entries.length : limit).map(row)}
+      {entries.length > limit && expanded && <button class="rail-more" onClick={() => toggle(!extended)}>
+        {extended ? 'Show less' : 'Show more'}
+      </button>}
     </section>
-  )
-
-  return <nav class="channel-rail" aria-label="Channels" data-collapsed={!expanded || undefined}>
+  }
+  const title = connected ? 'For You' : live.length ? 'Live Channels' : 'Channel shortcuts'
+  const initial = connected ? [] : live.length ? live : picks
+  return <nav class="channel-rail" aria-label="Channels" data-collapsed={!expanded || undefined} onScroll={() => setHint(undefined)}>
     <div class="rail-heading">
-      {expanded && <h2>{session ? 'For You' : 'Channel shortcuts'}</h2>}
-      <button type="button" aria-label={label} title={label} aria-expanded={expanded}
-        onClick={() => setOpen({ ...open, [mode]: !expanded })}>
-        {expanded ? <ArrowLeftFromLine size={18} /> : <ArrowRightFromLine size={18} />}
+      {expanded && <h2>{title}</h2>}
+      <button type="button" class="icon-button" aria-label={label} title={label} aria-expanded={expanded}
+        onClick={() => setOverride(old => ({ ...old, [mode]: !expanded }))}>
+        {expanded ? <ArrowLeftFromLine size={19} /> : <ArrowRightFromLine size={19} />}
       </button>
     </div>
-    {session ? <>
-      {group('Followed channels', '#/following', lists.following, Heart)}
-      {group('Live channels', '#/', lists.live?.filter(item => !lists.following?.some(row => row.login === item.login)), Radio)}
-    </> : shortcuts.map(row)}
+    {connected ? <>
+      {group('Followed Channels', '#/following', follows, Heart, 7)}
+      {!!live.length && group('Live Channels', '#/directory/all', live, Radio)}
+    </> : <>
+      {initial.slice(0, more ? initial.length : 10).map(row)}
+      {initial.length > 10 && expanded && <button class="rail-more" onClick={() => setMore(!more)}>{more ? 'Show less' : 'Show more'}</button>}
+    </>}
+    {(connected || !!live.length) && !!picks.length && group('Channel shortcuts', '#/', picks, Star)}
+    {preview && <div id="channel-hint" role="tooltip" style={{ '--y': hint.y + 'px' }}>
+      <div><strong>{preview.name}</strong>
+        {preview.live && <span class="live-dot">{preview.viewers || 'Live'}</span>}</div>
+      {preview.title && <p>{preview.title}</p>}
+      {preview.game && <small>{preview.game}</small>}
+    </div>}
   </nav>
 }

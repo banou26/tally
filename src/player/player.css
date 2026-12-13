@@ -1,4 +1,5 @@
 .player {
+  color-scheme: dark;
   position: relative;
   display: grid;
   place-items: center;
@@ -55,11 +56,25 @@
   position: absolute;
   inset: auto 0 0;
   display: grid;
-  padding: 38px 16px 10px;
-  gap: 6px;
+  padding: 38px 14px 10px;
+  gap: 2px;
   background: linear-gradient(transparent, #000d);
 }
 .player .controls[data-quiet]:not(:focus-within) { opacity: 0; pointer-events: none }
+.player:has(.controls[data-quiet]):not(:focus-within) video { cursor: none }
+.player .hover-time {
+  position: absolute;
+  bottom: 67px;
+  padding: 4px 7px;
+  color: #101014;
+  background: #fff;
+  border-radius: 4px;
+  transform: translateX(-50%);
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
 .player .control-row, .player .control-row button { display: flex; align-items: center; justify-content: center; gap: 5px }
 .player .control-row button { border: none; padding: 6px; background: transparent; color: #fff }
 .player .control-row button:hover:not(:disabled), .player .control-row button[aria-pressed=true] { background: #ffffff32 }
@@ -71,27 +86,42 @@
   height: 20px;
   touch-action: none;
   appearance: none;
-  background: linear-gradient(to right, #9147ff var(--played), #ffffff94 var(--played) var(--loaded), #ffffff47 var(--loaded)) center / 100% 5px no-repeat;
+  background: linear-gradient(to right, #9147ff var(--played), #ffffff94 var(--played) var(--loaded), #ffffff47 var(--loaded)) center / 100% 4px no-repeat;
 }
+.player .controls > input[type=range]:is(:hover,:focus-visible) { background-size: 100% 6px }
 .player .controls > input::-webkit-slider-thumb { appearance: none; border: 0; background: #a970ff; height: 12px; width: 12px; border-radius: 50% }
-.player .control-row input[type=range] { width: min(78px, 10cqw) }
+.player .control-row input[type=range] { width: min(80px, 10cqw) }
+.settings-backdrop { position: absolute; inset: 0 }
 .player .player-settings {
-  z-index: 1;
+  z-index: 4;
   position: absolute;
   inset: auto 10px 70px auto;
   display: grid;
-  gap: 10px;
+  gap: 4px;
   width: min(285px, calc(100% - 20px));
   max-height: calc(100% - 80px);
-  padding: 12px;
-  background: #18181bf7;
+  padding: 8px;
+  background: #18181bfa;
   border-radius: 6px;
   box-shadow: 0 4px 18px #0008;
   overflow: auto;
   overscroll-behavior: contain;
 }
-.player-settings label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 600 }
-.player-settings select { max-width: 55%; padding: 5px 6px; text-overflow: ellipsis }
+.player-settings label {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px;
+  min-height: 30px; padding: 3px 7px; font-weight: 500; border-radius: 4px; cursor: pointer;
+}
+.player-settings label:hover { background: #ffffff12 }
+.player-settings select { max-width: 55%; padding: 4px 6px; text-overflow: ellipsis; color: #fff; background: #35353b }
+.player-settings input[type=checkbox] {
+  appearance: none; flex: none; width: 32px; height: 18px; padding: 3px; margin: 0;
+  border: 1px solid #dedee3; border-radius: 12px; color: #dedee3; background: transparent; cursor: pointer;
+}
+.player-settings input[type=checkbox]::after {
+  content: ''; display: block; width: 10px; height: 10px; border-radius: 50%; background: currentColor;
+}
+.player-settings input[type=checkbox]:checked { color: #151518; background: #bf94ff; border-color: #bf94ff }
+.player-settings input[type=checkbox]:checked::after { margin-left: auto }
 .player .control-row button[aria-expanded=true] { background: #ffffff32 }
 .player .control-row .edge, .player .playtime { margin-inline: 6px; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap }
 .player .control-row .edge[data-live] { background: #eb0400; font-size: 11px; font-weight: 700; padding: 3px 6px; border-radius: 4px; opacity: 1 }
@@ -105,9 +135,11 @@
 }
 @container (max-width: 410px) {
   .player .player-settings { padding: 7px 10px; gap: 3px }
+  .player-settings label { min-height: 0; padding: 0 }
   .player-settings input[type=checkbox] { margin-block: 1px }
 }
 @container (max-width: 370px) {
+  .player .control-row .mini-mode { display: none }
   .player .control-row button { padding-inline: 4px }
   .player .control-row .edge, .player .playtime { margin-inline: 2px; font-size: 12px }
   .player-message > svg { display: none }

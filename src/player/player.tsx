@@ -9,6 +9,7 @@ import { syncPlayback } from '../party'
 import type { PlaybackFailure, StreamControls } from './engine'
 import type { PlayerAudio } from './audio'
 import type { Source } from './source'
+import type { WatchDetails } from './details'
 import { startPlayback } from './engine'
 import { sourceLink, watchPoster, watchSource } from './source'
 import { Controls, type PlayerSettings } from './controls'
@@ -23,13 +24,20 @@ type Props = PlayerSettings & {
   party: Party
   audio: PlayerAudio
   watchLink: ComponentChildren
+  overlay?: ComponentChildren
+  details: (info: WatchDetails) => void
+  activity: (playing: boolean) => void
+  handoff: (video?: HTMLVideoElement) => void
 }
 
 const load = async () => (await import('../platform')).default.fetch
 
 /** One native surface per selected target. The player never passes an external resource URL to the browser. */
-export const Player = ({ target, party, audio, prefs, change, ambient, onAmbient, watchLink }: Props) => {
+export const Player = ({ target, party, audio, prefs, change, ambient, onAmbient, watchLink, overlay, details, activity,
+  minimize, restore, handoff }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
+  const singleClick = useRef<number | undefined>(undefined)
+  const gesture = useRef<'pointer' | 'tap' | 'wake'>('pointer')
   const active = useRef<AbortController | undefined>(undefined)
   const [source, setSource] = useState<Source>()
   const published = useRef<Source | undefined>(undefined)
@@ -55,7 +63,7 @@ export const Player = ({ target, party, audio, prefs, change, ambient, onAmbient
     setPhase('resolving')
     void load().then(async send => {
       signal.throwIfAborted()
-      const item = await watchSource(target, send, signal)
+      const item = await watchSource(target, send, signal, info => { if (!signal.aborted) details(info) })
       if (signal.aborted) return
       published.current = item.source
       if (item.source && (live || retry || item.autoplay)) return play(item.source, stalledAt)
@@ -73,12 +81,14 @@ export const Player = ({ target, party, audio, prefs, change, ambient, onAmbient
     audio.apply(video)
     resolve()
     return () => {
+      clearTimeout(singleClick.current)
       active.current?.abort()
       video.pause()
       video.removeAttribute('src')
       video.load()
     }
   }, [])
+  useEffect(() => activity(phase === 'active'), [phase])
 
   // The engine takes the initial timestamp. Subsequent links and history navigation reuse its buffers.
   useEffect(() => {
@@ -96,6 +106,12 @@ export const Player = ({ target, party, audio, prefs, change, ambient, onAmbient
 
   const share = source && source === published.current && target.kind !== 'direct'
     ? route(target) : undefined
+  // Only an active, publicly resolved target can move into Browse. Never carry a pasted replacement.
+  useEffect(() => {
+    if (!stream || !share || !minimize) return
+    handoff(element.current!)
+    return () => handoff()
+  }, [stream, share, !!minimize])
   useEffect(() => {
     if (!stream || !share || (stream.live && !stream.program)) return
     const video = element.current!
@@ -159,12 +175,33 @@ export const Player = ({ target, party, audio, prefs, change, ambient, onAmbient
   return <section class="player" tabIndex={0} aria-label="Tally player">
     {phase === 'active' && ambient.enabled && <Ambient video={element.current!} options={ambient} />}
     <video ref={element} aria-label="Video" playsInline poster={poster} preload="metadata" data-clickable={clickable || undefined}
-      onClick={clickable ? event => {
+      onPointerDown={event => {
+        // Record the hidden bar before the player's pointer listener reveals it.
+        gesture.current = event.pointerType !== 'touch' ? 'pointer'
+          : event.currentTarget.parentElement?.querySelector('.controls[data-quiet]') ? 'wake' : 'tap'
+      }}
+      onDblClick={() => {
+        clearTimeout(singleClick.current)
+        if (restore || gesture.current !== 'pointer' || !document.fullscreenEnabled) return
+        if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+        else void element.current?.parentElement?.requestFullscreen?.().catch(() => {})
+      }}
+      onClick={restore ?? (clickable ? event => {
+        if (gesture.current === 'wake') return
         const video = event.currentTarget
-        if (video.paused) void video.play().catch(() => {})
-        else video.pause()
-      } : undefined} />
+        const paused = video.paused
+        const toggle = () => {
+          if (paused) void video.play().catch(() => {})
+          else video.pause()
+        }
+        // Keep the first click of a fullscreen gesture from pausing and putting a button under the pointer.
+        clearTimeout(singleClick.current)
+        if (!document.fullscreenEnabled || !event.detail || gesture.current === 'tap') toggle()
+        else if (event.detail === 1) singleClick.current = window.setTimeout(toggle, 240)
+      } : undefined)} />
+    {overlay}
     {phase === 'active' && stream && <Controls video={element.current!} stream={stream} audio={audio}
+      minimize={share ? minimize : undefined} restore={restore}
       prefs={prefs} change={change} ambient={ambient} onAmbient={onAmbient} />}
     {(phase === 'resolving' || phase === 'loading') && <span class="buffering" role="status" aria-label="Loading video" />}
     {phase === 'ready' && source && <button class="center-play" onClick={() => void play(source)}

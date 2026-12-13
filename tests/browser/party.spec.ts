@@ -111,6 +111,7 @@ test('joining a party on the same live channel leaves the guest recording withou
       await expect(member.locator('.edge')).toBeVisible()
     }
     await guest.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect(guest.getByRole('button', { name: 'Disconnect', exact: true })).toBeVisible()
     await guest.getByRole('button', { name: 'Recent broadcasts' }).click()
     await guest.getByText('Watch with live chat').click()
     await expect(guest.getByLabel('Playback position')).toBeVisible()

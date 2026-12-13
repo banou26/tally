@@ -1,8 +1,8 @@
 import type { StreamControls, TrackSetting } from './engine'
 import type { PlayerAudio } from './audio'
 import type { Preferences } from '../chat/preferences'
-import { useEffect, useRef, useState } from 'preact/hooks'
-import { Maximize, Minimize, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { Maximize, Minimize, Minimize2, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
 import { clock, replayTargets, seekWindow } from '../replay'
 import { AmbientSettings, type AmbientOptions } from './ambient'
 
@@ -61,6 +61,8 @@ export type PlayerSettings = {
   change: (patch: Partial<Options>) => void
   ambient: AmbientOptions
   onAmbient: (next: AmbientOptions) => void
+  minimize?: () => void
+  restore?: () => void
 }
 
 type Props = PlayerSettings & {
@@ -70,7 +72,9 @@ type Props = PlayerSettings & {
 }
 
 /** Keep the main watch page independent of playback events. All clock and control state stays here. */
-export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbient }: Props) => {
+export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbient, minimize, restore }: Props) => {
+  const mini = useRef(minimize)
+  mini.current = restore ?? minimize
   const [state, setState] = useState(() => snapshot(video, stream))
   const [full, setFull] = useState(false)
   const [options, setOptions] = useState(false)
@@ -79,6 +83,7 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
   const [tracks, setTracks] = useState<TrackSetting[]>([])
   const drag = useRef<{ id: number, start: number, end: number, left: number, width: number } | undefined>(undefined)
   const [preview, setPreview] = useState<number>()
+  const [hover, setHover] = useState<number>()
   const pointerTime = (x: number) => {
     const { left, width, start, end } = drag.current!
     return start + clamp((x - left) / width, 0, 1) * (end - start)
@@ -155,8 +160,17 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
       show()
     }
     const key = (e: KeyboardEvent) => {
-      if (e.altKey || e.ctrlKey || e.metaKey || (e.target as Element).closest('button,input,select')) return
+      if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
+        (e.target as Element).closest?.('button,input,select,textarea,a,[contenteditable=true],[role=log],dialog') ||
+        document.querySelector('dialog[open], .player-settings, .chat-panel, .emote-picker, .flyout')) return
+      if (e.repeat && ['k', ' ', 'f', 'i', 'm'].includes(e.key.toLowerCase())) return
+      // Directory scrolling stays with the page unless the viewer focuses the mini player.
+      if (surface.closest('.mini') && !surface.contains(e.target as Node) && e.key.toLowerCase() !== 'i') return
       switch (e.key.toLowerCase()) {
+        case 'i':
+          if (!mini.current || document.fullscreenElement) return
+          mini.current()
+          break
         case 'k': case ' ': toggle(); break
         case 'm': mute(); break
         case 'f': fullscreen(); break
@@ -174,7 +188,7 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
     surface.addEventListener('pointerdown', show)
     surface.addEventListener('pointermove', show)
     surface.addEventListener('focusin', show)
-    surface.addEventListener('keydown', key)
+    document.addEventListener('keydown', key)
     if (prefs.scrollVolume) surface.addEventListener('wheel', wheel, { passive: false })
     document.addEventListener('fullscreenchange', changed)
     refresh()
@@ -188,20 +202,24 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
       surface.removeEventListener('pointerdown', show)
       surface.removeEventListener('pointermove', show)
       surface.removeEventListener('focusin', show)
-      surface.removeEventListener('keydown', key)
+      document.removeEventListener('keydown', key)
       surface.removeEventListener('wheel', wheel)
       document.removeEventListener('fullscreenchange', changed)
     }
   }, [video, stream, audio, prefs.scrollVolume])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!options) return
     const outside = (event: Event) => {
       const node = event.target as Node
+      // A pointer press on the settings trigger can focus its containing player before the click.
+      if (event.type === 'focusin' && node === video.parentElement) return
       if (!menu.current?.contains(node) && !button.current?.contains(node)) setOptions(false)
     }
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
       setOptions(false)
       button.current?.focus()
     }
@@ -214,7 +232,7 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
       document.removeEventListener('focusin', outside)
       document.removeEventListener('keydown', escape)
     }
-  }, [options])
+  }, [options, video])
 
   const silent = state.muted || state.volume === 0
   const icon = state.paused ? <Play fill="currentColor" /> : <Pause fill="currentColor" />
@@ -224,9 +242,11 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
   const played = preview === undefined || end <= start ? state.played : 100 * (pos - start) / (end - start)
   const time = stream.live ? end - pos >= 1 ? '-' + clock(end - pos) : 'Live'
     : clock(pos - start) + ' / ' + clock(end - start)
+  const tip = preview === undefined ? hover : played / 100
   return <>
     {state.waiting && <span class="buffering" role="status" aria-label="Buffering" />}
     {state.paused && <button class="center-play" onClick={toggle} aria-label="Resume playback"><Play fill="currentColor" /></button>}
+    {options && <div class="settings-backdrop" aria-hidden="true" />}
     {options && <div class="player-settings" ref={menu} tabIndex={-1} role="group" aria-label="Playback options">
       {tracks.map(track => <label key={track.label}>{track.label}
         <select aria-label={track.label} value={track.selected} onChange={event => {
@@ -249,6 +269,10 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
       <AmbientSettings options={ambient} change={onAmbient} />
     </div>}
     <div class="controls" data-quiet={hidden && !options && !state.paused && preview === undefined || undefined}>
+      {tip !== undefined && !options && end > start && <span aria-hidden="true" class="hover-time"
+        style={{ left: 'clamp(50px, ' + tip * 100 + '%, 100% - 50px)' }}>
+        {stream.live ? (1 - tip) * (end - start) < 1 ? 'Live' : '-' + clock((1 - tip) * (end - start)) : clock(tip * (end - start))}
+      </span>}
       <input type="range" aria-label="Playback position" aria-valuetext={time} min={start} max={end} step="0.1"
         disabled={end <= start} value={pos}
         style={{ '--played': played + '%', '--loaded': state.loaded + '%' }}
@@ -266,7 +290,12 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
         }}
         onPointerMove={event => {
           if (drag.current?.id === event.pointerId) setPreview(pointerTime(event.clientX))
+          else if (event.pointerType === 'mouse') {
+            const { left, width } = event.currentTarget.getBoundingClientRect()
+            if (width) setHover(clamp((event.clientX - left) / width, 0, 1))
+          }
         }}
+        onPointerLeave={() => setHover(undefined)}
         onPointerUp={event => {
           if (drag.current?.id === event.pointerId) finishDrag(event.pointerId, pointerTime(event.clientX))
         }}
@@ -291,15 +320,16 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
           {state.behind ? time + ' · Go live' : 'LIVE'}
         </button> : <span class="playtime">{time}</span>}
         <span class="spacer" />
-        <button ref={button} aria-label="Player settings" title="Player settings"
-          aria-expanded={options} onClick={() => setOptions(!options)}><Settings /></button>
-        {document.pictureInPictureEnabled && <button class="pip" title="Picture in picture" aria-label="Picture in picture"
+        {!restore && <button ref={button} aria-label="Player settings" title="Player settings"
+          aria-expanded={options} onClick={() => setOptions(!options)}><Settings /></button>}
+        {minimize && !full && <button class="mini-mode" title="Mini player (I)" aria-label="Mini player" onClick={minimize}><Minimize2 /></button>}
+        {document.pictureInPictureEnabled && !restore && <button class="pip" title="Picture in picture" aria-label="Picture in picture"
           onClick={() => {
             if (document.pictureInPictureElement === video) void document.exitPictureInPicture().catch(() => {})
             else void video.requestPictureInPicture().catch(() => {})
           }}><PictureInPicture2 /></button>}
-        <button class="theater-toggle" aria-label="Theater mode" title="Theater mode" aria-pressed={prefs.theater}
-          onClick={() => change({ theater: !prefs.theater })}><RectangleHorizontal /></button>
+        {!restore && !full && <button class="theater-toggle" aria-label="Theater mode" title="Theater mode (Alt + T)" aria-pressed={prefs.theater}
+          onClick={() => change({ theater: !prefs.theater })}><RectangleHorizontal /></button>}
         {document.fullscreenEnabled && <button aria-label={full ? 'Exit fullscreen' : 'Fullscreen'} onClick={fullscreen}>
           {full ? <Minimize /> : <Maximize />}</button>}
       </div>

@@ -5,7 +5,7 @@ for (const dir of ['build', 'dist']) {
   test(dir + ' opens a direct video from the header without a channel or public link', async ({ page }) => {
     await serve(page, dir)
     await page.goto('/')
-    const field = page.getByRole('textbox', { name: /Channel or Twitch link/ })
+    const field = page.getByRole('combobox', { name: /Channel or Twitch link/ })
     const open = async (url: string) => {
       await field.fill(url)
       await field.press('Enter')
@@ -36,7 +36,8 @@ for (const dir of ['build', 'dist']) {
     expect(await first?.evaluate(v => (v as HTMLVideoElement).paused && !v.getAttribute('src'))).toBe(true)
     await page.getByRole('link', { name: 'Browse', exact: true }).click()
     await expect(player).toHaveCount(0)
-    await expect(page.locator('main.discovery')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Browse', exact: true })).toBeVisible()
+    await expect(page).toHaveURL(/#\/directory$/)
   })
 }
 
@@ -53,7 +54,7 @@ test('switching from a channel to a direct URL preserves only the public channel
     })
     firstRender.observe(document.body, { childList: true, subtree: true, characterData: true })
   })
-  const field = page.getByRole('textbox', { name: /Channel or Twitch link/ })
+  const field = page.getByRole('combobox', { name: /Channel or Twitch link/ })
   await field.fill('https://media.test/tiles.mp4?example=unsaved')
   await field.press('Enter')
   await expect(page.getByRole('heading', { name: 'MP4 video' })).toBeVisible()

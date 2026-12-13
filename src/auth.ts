@@ -92,13 +92,13 @@ export const frameTask = async <T>(signal: AbortSignal, run: () => Promise<T>) =
 }
 
 /** Authenticate through Twitch's own page. A reconnect only checks the existing session and never asks for sign-in. */
-export const connect = async (client: Client, iframe: HTMLIFrameElement, signal: AbortSignal, reconnect = false) => {
+export const connect = async (client: Client, iframe: HTMLIFrameElement, signal: AbortSignal, reconnect = false, signup = false) => {
   const closed = new AbortController()
   const active = AbortSignal.any([signal, closed.signal, AbortSignal.timeout(reconnect ? 18_000 : 600_000)])
   return frameTask(active, async () => {
     const frame = await attach(client, iframe, () => closed.abort())
     active.throwIfAborted()
-    await frame.goto(reconnect ? twitch + '/directory' : login, { waitUntil: 'commit', timeout: 15_000 })
+    await frame.goto(reconnect ? twitch + '/directory' : signup ? twitch + '/signup' : login, { waitUntil: 'commit', timeout: 15_000 })
     while (true) {
       await delay(600, active)
       try {

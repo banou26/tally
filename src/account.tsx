@@ -1,6 +1,6 @@
 import type { Session } from './auth'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { X } from 'lucide-preact'
+import { LogOut, X } from 'lucide-preact'
 import { connect, directoryFrame, nativeClient } from './auth'
 
 const flag = 'tally.reconnect'
@@ -23,6 +23,7 @@ export const useAccount = (clearLists: () => void) => {
   const pending = useRef<AbortController | undefined>(undefined)
   const [session, setSession] = useState<Session>()
   const [busy, setBusy] = useState(false)
+  const [register, setRegister] = useState(false)
   const [error, setError] = useState(false)
 
   const disconnect = () => {
@@ -44,13 +45,14 @@ export const useAccount = (clearLists: () => void) => {
     finish()
   }
 
-  const start = async (reconnect = false) => {
+  const start = async (reconnect = false, signup = false) => {
     if (pending.current || session) return
     const controller = new AbortController()
     pending.current = controller
     const { signal } = controller
     setError(false)
     setBusy(true)
+    setRegister(signup)
     try {
       const client = await nativeClient(!reconnect, signal)
       if (!client) return
@@ -69,7 +71,7 @@ export const useAccount = (clearLists: () => void) => {
         frame.referrerPolicy = 'no-referrer'
         host.current!.append(frame)
         dialog.current!.showModal()
-        connected = await connect(client, frame, signal)
+        connected = await connect(client, frame, signal, false, signup)
       }
       if (!connected || signal.aborted) return
       remember(true)
@@ -103,20 +105,24 @@ export const useAccount = (clearLists: () => void) => {
   }, [])
 
   const signIn = () => start()
-  const controls = session ? <button type="button" title="Disconnect Twitch from Tally" onClick={disconnect}>Disconnect</button> : <>
-    <button type="button" class="primary" {...intent}
-      onClick={busy ? cancel : signIn}>{busy ? 'Cancel' : 'Sign in'}</button>
-    <dialog ref={dialog} class="twitch-auth" aria-label="Sign in to Twitch" onCancel={cancel}>
+  const controls = session ? <button type="button" class="icon-button" title="Disconnect Twitch from Tally" aria-label="Disconnect"
+    onClick={disconnect}><LogOut size={19} /></button> : <>
+    <button type="button" class="login" aria-label={busy ? 'Cancel' : 'Sign in'} {...intent}
+      onClick={busy ? cancel : signIn}>{busy ? 'Cancel' : 'Log In'}</button>
+    {!busy && <button type="button" class="primary signup" {...intent} onClick={() => void start(false, true)}>Sign Up</button>}
+  </>
+  const prompt = !session && <>
+    <dialog ref={dialog} class="twitch-auth" aria-label={register ? 'Sign up for Twitch' : 'Sign in to Twitch'} onCancel={cancel}>
       <div class="twitch-title">
-        <strong>Sign in to Twitch</strong>
+        <strong>{register ? 'Sign up for Twitch' : 'Sign in to Twitch'}</strong>
         <button type="button" aria-label="Close sign-in" onClick={cancel}><X size={18} /></button>
       </div>
       <div class="twitch-host" ref={host} />
     </dialog>
     {error && <div class="signin-error" role="alert">
-      Couldn’t open Twitch. <button onClick={signIn}>Try again</button>
+      Couldn’t open Twitch. <button onClick={() => void start(false, register)}>Try again</button>
       <button type="button" aria-label="Dismiss" onClick={() => setError(false)}><X size={16} /></button>
     </div>}
   </>
-  return { session, controls, disconnect, chatSignIn: { ...intent, disabled: busy, onClick: signIn } }
+  return { session, controls, prompt, disconnect, chatSignIn: { ...intent, disabled: busy, onClick: signIn } }
 }

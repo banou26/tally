@@ -49,7 +49,7 @@ for (const dir of ['build', 'dist']) {
     await page.getByLabel('Quality').selectOption('1')
     await expect(page.getByLabel('Quality')).toHaveValue('1')
     await page.getByRole('button', { name: 'Theater mode' }).click()
-    await expect(page.locator('main.watch')).toHaveClass(/theater/)
+    await expect(page.getByRole('main')).toHaveClass(/theater/)
     await page.getByRole('button', { name: 'Mute', exact: true }).click()
     await expect(page.locator('.player video')).toHaveJSProperty('muted', true)
     await page.getByLabel('Volume', { exact: true }).fill('0.4')

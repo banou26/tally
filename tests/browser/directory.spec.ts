@@ -1,0 +1,332 @@
+import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
+import { serve } from './fixture'
+
+const cdn = 'https://static-cdn.jtvnw.net/'
+const game = (name: string, slug: string, tag: string, viewersCount = 400) => ({
+  displayName: name, slug, tags: [{ localizedName: tag }], viewersCount, boxArtURL: cdn + 'box/' + slug + '.jpg',
+})
+const topics = [game('Art', 'art', 'Creative'), game('Music', 'music', 'Music'), game('League of Legends', 'league-of-legends', 'MOBA', 52000),
+  game('Just Chatting', 'just-chatting', 'IRL'), game('Garden', 'garden', 'Simulation'), game('Puzzles', 'puzzles', 'Strategy')]
+const person = (i: number) => ({
+  login: 'studio' + i, displayName: 'Studio' + i, profileImageURL: cdn + 'profile/' + i + '.jpg', primaryColorHex: '0a9e80',
+  description: 'Drawing on location', roles: { isPartner: i === 0 },
+})
+const stream = (i: number) => ({
+  broadcaster: person(i), title: 'Lake study ' + i, game: topics[i % topics.length], type: 'live',
+  viewersCount: 1234 + i, freeformTags: [{ name: 'Sketch' + i }], createdAt: '2026-10-23T00:00:00Z',
+})
+const edges = (n: number) => Array.from({ length: n }, (_, i) => ({ node: stream(i) }))
+
+const directory = async (page: Page, initial = '/', partial = false) => {
+  await serve(page, 'dist')
+  const calls: string[] = []
+  const sizes: number[] = []
+  await page.addInitScript(() => {
+    Reflect.set(window, 'catalogPage', true)
+    Reflect.set(window, 'channelPage', true)
+  })
+  await page.route('https://static-cdn.jtvnw.net/**', route => route.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"></svg>',
+  }))
+  await page.route('https://gql.twitch.tv/gql', route => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
+    const request = route.request()
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    const { query, variables } = JSON.parse(request.postData()!)
+    expect(request.headers().cookie).toBeUndefined()
+    expect(request.headers().authorization).toBeUndefined()
+    const operation = /query (\w+)/.exec(query)?.[1] ?? ''
+    expect(operation).toMatch(/^Tally/)
+    calls.push(operation)
+    for (const match of query.matchAll(/first:\s*(\d+)/g)) sizes.push(Number(match[1]))
+    const data = operation === 'TallyCategory' ? { game: { ...topics.find(g => g.slug === variables.slug), streams: { edges: edges(3) } } }
+      : operation === 'TallySearch' ? { searchFor: { channels: { edges: [{ item: { ...person(7), stream: stream(7) } }] },
+        games: { edges: [{ item: topics[0] }] } } }
+      : operation === 'TallyChannel' ? {
+        user: { ...person(0), stream: stream(0) },
+        streams: variables.rail ? { edges: edges(6) } : undefined,
+        users: variables.rail ? [{ ...person(7), stream: stream(7) }] : undefined,
+      }
+      : { streams: partial ? null : { edges: edges(12) }, games: { edges: topics.map(node => ({ node })) },
+        users: [{ ...person(5), stream: stream(5) }] }
+    return route.fulfill({ json: { data, errors: partial ? [{ message: 'Streams unavailable.' }] : undefined }, headers })
+  })
+  await page.goto(initial)
+  return { calls, sizes }
+}
+
+test('desktop shelves expand and carry channel details into watch, theater and the correct category', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { sizes, calls } = await directory(page)
+  const shelf = page.locator('.channel-section').first()
+  await expect(shelf.locator('.tile')).toHaveCount(4)
+  await expect(shelf.getByText('1.2K viewers').first()).toBeVisible()
+  await expect(shelf.locator('.verified')).toHaveCount(1)
+  expect(Math.max(...sizes)).toBeLessThanOrEqual(30)
+  await shelf.getByRole('button', { name: 'Show more' }).click()
+  await expect(shelf.locator('.tile')).toHaveCount(12)
+  await shelf.getByRole('button', { name: 'Show less' }).click()
+  await shelf.getByRole('link', { name: /Studio0/ }).click()
+  const info = page.locator('.channel-info')
+  await expect(info).toContainText('Lake study 0')
+  await expect(info).toContainText('1234')
+  await expect(info.locator('time')).toBeVisible()
+  await expect(page.locator('.channel-about')).toContainText('Drawing on location')
+  await expect.poll(() => calls).toContain('TallyChannel')
+  await page.keyboard.press('Alt+t')
+  await expect(page.locator('.stream-overlay')).toContainText('1234 viewers')
+  await page.keyboard.press('Escape')
+  await info.getByRole('link', { name: 'Art', exact: true }).click()
+  await expect(page).toHaveURL(/#\/directory\/game\/art$/)
+  await expect(page.locator('.game-heading')).toContainText('400 viewers')
+  await expect(page.locator('.streams .tile')).toHaveCount(3)
+  expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['studio0'])
+  await page.getByRole('button', { name: 'Close mini player' }).click()
+  await expect(page.locator('.player video')).toHaveCount(0)
+})
+
+test('a partial home response falls back to live channel cards without inventing audience numbers', async ({ page }) => {
+  await directory(page, '/', true)
+  await expect(page.locator('.streams .tile')).toHaveCount(1)
+  await expect(page.locator('.streams .tile')).toContainText('Studio5')
+  await expect(page.locator('.games .category').first()).toBeVisible()
+  await expect(page.getByText('No live channels.')).toHaveCount(0)
+})
+
+test('a pending Home request reserves space without offering a temporary set of channels', async ({ page }) => {
+  await directory(page, '/#/privacy')
+  let release!: () => void
+  const wait = new Promise<void>(resolve => { release = resolve })
+  await page.route('https://gql.twitch.tv/gql', async route => {
+    await wait
+    await route.fallback()
+  })
+  await page.getByRole('link', { name: 'Tally home' }).click()
+  try {
+    await expect(page.getByRole('status', { name: 'Loading channels' })).toBeVisible({ timeout: 1500 })
+    await expect(page.locator('.streams .tile')).toHaveCount(0)
+    await expect(page.getByRole('navigation', { name: 'Channels' })).toBeVisible()
+  } finally { release() }
+  await expect(page.locator('.streams .tile').first()).toContainText('Studio0')
+})
+
+test.describe('phone search', () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 720 } })
+  test('a visible button opens the field and a second tap can edit the current query', async ({ page }) => {
+    await directory(page)
+    await expect(page.locator('.streams .tile').first()).toContainText('Studio0')
+    const search = page.getByRole('search')
+    const trigger = search.getByRole('button', { name: 'Search', exact: true })
+    const input = search.getByRole('combobox')
+    await expect(trigger).toBeVisible({ timeout: 1500 })
+    await expect(input).toBeHidden()
+    await trigger.tap()
+    await expect(input).toBeFocused()
+    await input.fill('Water colors')
+    await search.getByRole('button', { name: 'Open' }).tap()
+    await expect(page.getByRole('heading', { name: 'Water colors' })).toBeVisible()
+    await trigger.tap()
+    await expect(input).toBeFocused()
+    await expect(input).toHaveValue('Water colors')
+    await search.getByRole('button', { name: 'Clear search' }).tap()
+    await expect(input).toHaveValue('')
+    await input.fill('Studio')
+    await page.getByRole('option').first().tap()
+    await expect(page).toHaveURL(/#\/live\/studio7$/)
+    await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
+    await page.keyboard.press('/')
+    await expect(input).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(trigger).toBeFocused()
+  })
+})
+
+test('a failed Home refresh cannot keep stale live markers on cached cards or the sidebar', async ({ page }) => {
+  await directory(page)
+  await expect(page.locator('.streams .tile').first()).toContainText('Studio0')
+  await page.getByRole('button', { name: 'User menu' }).click()
+  await page.getByRole('link', { name: 'Privacy' }).click()
+  await expect(page.getByRole('heading', { name: 'Privacy' })).toBeVisible()
+  await page.route('https://gql.twitch.tv/gql', r => r.fulfill({ status: 503, body: '' }))
+  await page.route(cdn + 'previews-ttv/**', r => r.fulfill({
+    status: r.request().url().includes('bobross') ? 200 : 404, headers: { 'Access-Control-Allow-Origin': '*' },
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="18"/>',
+  }))
+  await page.getByRole('link', { name: 'Tally home' }).click()
+  await expect(page.locator('.streams .tile')).toHaveCount(1)
+  await expect(page.locator('.streams .tile')).toContainText('BobRoss')
+  await expect(page.locator('.rail-row[href="#/live/studio0"]')).toHaveCount(0)
+})
+
+test('card menus in a package offer a copyable Twitch address when popups are unavailable', async ({ page }) => {
+  await directory(page)
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+  await page.route('https://fkn.app/card-test', r => r.fulfill({
+    contentType: 'text/html', body: '<iframe width="1000" height="720" sandbox="allow-same-origin allow-scripts allow-forms allow-modals" src="https://tally.test/"></iframe>',
+  }))
+  await page.goto('https://fkn.app/card-test')
+  const frame = page.frameLocator('iframe').first()
+  await frame.getByRole('button', { name: 'More about Studio0', exact: true }).click()
+  const menu = frame.getByRole('group', { name: 'More about Studio0' })
+  await expect(menu.locator('a[target="_blank"]')).toHaveCount(0)
+  await menu.getByRole('button', { name: 'Copy Twitch link' }).click()
+  await expect(menu.getByLabel('Share link')).toHaveValue('https://www.twitch.tv/studio0')
+  expect(page.context().pages()).toHaveLength(1)
+})
+
+test('direct channel links fill the sidebar from the same read as the current profile', async ({ page }) => {
+  const { calls } = await directory(page, '/#/live/studio0')
+  await expect(page.locator('.channel-about')).toContainText('Drawing on location')
+  const rail = page.getByRole('navigation', { name: 'Channels' })
+  await expect(rail.locator('a[href="#/live/studio2"] img')).toHaveAttribute('src', cdn + 'profile/2.jpg')
+  await expect(rail.locator('a[href="#/live/studio7"] img')).toHaveAttribute('src', cdn + 'profile/7.jpg')
+  expect(calls).toEqual(['TallyChannel'])
+  await expect(page.locator('.toolbar .stream-title')).toContainText('Lake study 0')
+})
+
+test('the collapsed rail identifies a channel on focus and hover without another media request', async ({ page, browserName }) => {
+  await page.setViewportSize({ width: 1024, height: 650 })
+  const { calls } = await directory(page, '/#/live/studio0')
+  const rail = page.getByRole('navigation', { name: 'Channels' })
+  const row = rail.locator('a[href="#/live/studio2"]')
+  await row.hover()
+  const tip = page.getByRole('tooltip')
+  await expect(tip).toBeInViewport({ ratio: 1, timeout: 1500 })
+  await expect(tip).toContainText('Studio2')
+  await expect(tip).toContainText('Lake study 2')
+  await expect(tip).toContainText('League of Legends')
+  expect((await tip.boundingBox())!.x).toBeGreaterThan((await rail.boundingBox())!.width)
+  await page.keyboard.press('Escape')
+  await expect(tip).toHaveCount(0)
+  await page.mouse.move(400, 50)
+  await row.focus()
+  await expect(tip).toBeVisible()
+  // Option + Tab includes anchors in macOS WebKit's default keyboard navigation.
+  await page.keyboard.press(browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab')
+  await expect(rail.locator('a[href="#/live/studio3"]')).toBeFocused()
+  await expect(tip).toContainText('Studio3')
+  await page.getByRole('button', { name: 'Expand sidebar' }).click()
+  await expect(tip).toHaveCount(0)
+  expect(calls).toEqual(['TallyChannel'])
+  expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['studio0'])
+})
+
+test('Browse categories, genre shortcuts, live channel sorting and filters update the actual cards', async ({ page }) => {
+  await directory(page, '/#/directory')
+  await expect(page.getByRole('heading', { name: 'Browse' })).toBeVisible()
+  for (const [name, result] of [['Creative', 'Art'], ['IRL', 'Just Chatting'], ['Music & DJs', 'Music'], ['Esports', 'League of Legends']] as const) {
+    await page.getByRole('button', { name, exact: true }).click()
+    await expect(page.locator('.category')).toHaveCount(1)
+    await expect(page.locator('.category')).toContainText(result)
+  }
+  await page.getByRole('button', { name: 'Games', exact: true }).click()
+  await page.getByLabel('Filter categories').fill('Simulation')
+  await expect(page.locator('.category')).toHaveCount(1)
+  await expect(page.locator('.category')).toContainText('Garden')
+  await page.getByRole('link', { name: 'Live Channels', exact: true }).click()
+  await expect(page.getByLabel('Filter channels')).toBeVisible()
+  await page.getByLabel('Sort by').selectOption('high')
+  await expect(page.getByLabel('Sort by')).toHaveValue('high')
+  await expect(page.locator('.tile').first()).toContainText('Studio11')
+  await page.getByLabel('Filter channels').fill('sketch4')
+  await expect(page.locator('.tile')).toHaveCount(1)
+  await expect(page.locator('.tile')).toContainText('Studio4')
+})
+
+test('search supports local keyboard suggestions, public results and a direct channel click', async ({ page }) => {
+  const { calls } = await directory(page)
+  await expect(page.locator('.streams .tile').first()).toBeVisible()
+  const field = page.getByLabel('Channel or Twitch link')
+  await page.keyboard.press('/')
+  await expect(field).toBeFocused()
+  await field.fill('Studio')
+  await field.press('ArrowDown')
+  await expect(page.getByRole('option').first()).toHaveAttribute('aria-selected', 'true')
+  await field.press('Escape')
+  await expect(page.getByRole('listbox')).toHaveCount(0)
+  expect(calls).toEqual(['TallyHome'])
+  await field.fill('Water colors')
+  await field.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Water colors' })).toBeVisible()
+  await expect(page.locator('.streams .tile')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Categories', exact: true }).click()
+  await expect(page.locator('.category')).toHaveCount(1)
+  await expect(page.locator('.streams .tile')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Channels', exact: true }).click()
+  await page.locator('.streams .tile').click()
+  await expect(page).toHaveURL(/#\/live\/studio7$/)
+  await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
+  expect(calls).toContain('TallySearch')
+})
+
+test('search offers loaded categories and brings keyboard choices into view without sending keystrokes', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 330 })
+  const { calls } = await directory(page)
+  await expect(page.locator('.category').first()).toBeVisible()
+  const input = page.getByRole('combobox', { name: 'Channel or Twitch link' })
+  await input.fill('Studio')
+  await input.press('ArrowUp')
+  await expect(page.getByRole('option', { selected: true })).toBeInViewport({ ratio: 1, timeout: 1200 })
+  await input.fill('Art')
+  await input.press('ArrowDown')
+  await expect(page.getByRole('option', { selected: true })).toHaveText('ArtCategory', { timeout: 1200 })
+  expect(calls).toEqual(['TallyHome'])
+  await input.press('Enter')
+  await expect(page).toHaveURL(/#\/directory\/game\/art$/)
+  await expect(page.locator('.game-heading h1')).toHaveText('Art')
+  expect(calls).toEqual(['TallyHome', 'TallyCategory'])
+  expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups') ?? [])).toEqual([])
+})
+
+test('theme changes stay in memory, support narrow screens and preserve video while toggling the rail', async ({ page }) => {
+  await directory(page)
+  await page.getByRole('button', { name: 'User menu' }).click()
+  await page.getByRole('button', { name: 'Dark Theme' }).click()
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(247, 247, 248)')
+  await page.keyboard.press('Escape')
+  await page.locator('.streams .tile').first().click()
+  const video = await page.locator('.player video').elementHandle()
+  await page.getByRole('button', { name: 'Expand sidebar' }).click()
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click()
+  for (const width of [280, 320, 390, 580, 820, 821, 1061, 1320]) {
+    await page.setViewportSize({ width, height: 850 })
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  }
+  expect(await video?.evaluate(v => v.isConnected)).toBe(true)
+  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
+})
+
+test('phone shows chat before About and keeps the same player in view while reading the profile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await directory(page, '/#/live/studio0')
+  const about = page.locator('.channel-about')
+  await expect(about).toContainText('Drawing on location')
+  const chat = page.getByRole('complementary', { name: 'Stream chat' })
+  const player = page.locator('.player')
+  const video = await player.locator('video').elementHandle()
+  expect((await chat.boundingBox())!.y).toBeLessThan((await about.boundingBox())!.y)
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+  await expect(player).toBeInViewport({ ratio: 0.99 })
+  await expect(about).toBeInViewport()
+  expect(await video?.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
+})
+
+test('following without an attached session never presents the public list as follows', async ({ page }) => {
+  const { calls } = await directory(page, '/#/following')
+  await expect(page.getByRole('heading', { name: 'Following' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Sign in to see followed channels' })).toBeVisible()
+  await expect(page.locator('.streams .tile')).toHaveCount(0)
+  expect(calls).toEqual([])
+})
+
+test('theater still allows joining Twitch chat through the native form', async ({ page }) => {
+  await directory(page, '/#/live/studio0')
+  await page.getByRole('button', { name: 'Theater mode', exact: true }).click()
+  await page.getByRole('button', { name: 'Sign in to chat' }).click()
+  const login = page.getByRole('dialog', { name: 'Sign in to Twitch' })
+  await expect(login).toBeVisible()
+  await page.getByRole('button', { name: 'Close sign-in' }).click()
+  await expect(login).toBeHidden()
+  await expect(page.locator('.watch.theater')).toBeVisible()
+})

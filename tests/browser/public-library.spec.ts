@@ -1,0 +1,99 @@
+import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
+import { serve } from './fixture'
+
+const cdn = 'https://static-cdn.jtvnw.net/'
+const video = {
+  id: '321', title: 'Evening sketch', lengthSeconds: 320, resourceRestriction: null, previewThumbnailURL: cdn + 'art.jpg',
+  viewCount: 1200, publishedAt: '2026-01-01T12:00:00Z', game: { displayName: 'Art', slug: 'art' },
+}
+const clip = { slug: 'LakeView', title: 'A moment at sunset', durationSeconds: 32, thumbnailURL: cdn + 'lake.jpg', viewCount: 1 }
+const rows = (nodes: unknown[]) => ({ edges: nodes.map(node => ({ node })) })
+
+const open = async (page: Page, list: (name: string) => unknown) => {
+  await serve(page, 'dist')
+  await page.addInitScript(() => {
+    Reflect.set(window, 'catalogPage', true)
+    Reflect.set(window, 'channelPage', true)
+  })
+  const calls: string[] = []
+  await page.route(cdn + '**', route => route.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="36"/>',
+  }))
+  await page.route('https://gql.twitch.tv/gql', async route => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
+    const request = route.request()
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    const { query, variables } = JSON.parse(request.postData()!)
+    const name = /query (TallyBroadcasts|TallyClips)\b/.exec(query)?.[1]
+    if (!name) return route.fulfill({ headers, json: { data: {} } })
+    calls.push(name)
+    expect(request.headers().cookie).toBeUndefined()
+    expect(request.headers().authorization).toBeUndefined()
+    expect(variables).toEqual({ login: 'twitchdev' })
+    if (name === 'TallyBroadcasts') expect(query).toContain('resourceRestriction')
+    const user = { login: 'twitchdev', ...await list(name) as object }
+    return route.fulfill({ headers, json: { data: { user } } })
+  })
+  await page.goto('/#/live/twitchdev')
+  await expect(page.locator('.edge')).toBeVisible()
+  return { calls, shelf: page.locator('.library') }
+}
+
+test('guest shelves open on demand, keep the player mounted and only link public media', async ({ page }) => {
+  const hidden = { ...video, id: '123', title: 'Members', resourceRestriction: { type: 'SUB_ONLY' } }
+  const { calls, shelf } = await open(page, name => name === 'TallyBroadcasts' ? { videos: rows([video, hidden]) } : { clips: rows([clip]) })
+  const player = await page.locator('.player video').elementHandle()
+  const chat = await page.getByRole('log').elementHandle()
+  expect(calls).toEqual([])
+  await shelf.getByRole('button', { name: 'Recent broadcasts' }).click()
+  await expect(shelf.locator('.tile')).toHaveCount(1)
+  await expect(shelf.locator('.tile')).toHaveAttribute('href', '#/video/321')
+  await expect(shelf).toContainText('5:20')
+  await expect(shelf).toContainText('1.2K views')
+  await expect(shelf).not.toContainText('Members')
+  expect(await player?.evaluate(v => v.isConnected)).toBe(true)
+  await shelf.getByText('Watch with live chat').click()
+  await expect(page.getByText('Return to live')).toBeVisible()
+  await page.getByText('Last 30 seconds').click()
+  await expect(page.locator('.external a')).toHaveAttribute('href', 'https://www.twitch.tv/videos/321?t=290s')
+  expect(await chat?.evaluate(v => v.isConnected)).toBe(true)
+  await page.getByText('Return to live').click()
+  await shelf.getByRole('button', { name: 'Clips', exact: true }).click()
+  await expect(shelf.locator('.tile')).toHaveAttribute('href', '#/clip/LakeView')
+  await expect(shelf).toContainText('1 view')
+  expect(calls).toEqual(['TallyBroadcasts', 'TallyClips'])
+  await shelf.getByText('A moment at sunset').click()
+  await expect(page).toHaveURL(/#\/clip\/LakeView$/)
+  await expect(page.locator('.channel-info')).toContainText('A moment at sunset')
+  await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
+})
+
+test('a guest library distinguishes missing data from an empty list and retries in place', async ({ page }) => {
+  let count = 0
+  const { shelf } = await open(page, () => ({ clips: count++ ? rows([]) : null }))
+  const player = await page.locator('.player video').elementHandle()
+  await shelf.getByRole('button', { name: 'Clips' }).click()
+  await expect(shelf).not.toContainText('No clips.')
+  await shelf.getByRole('button', { name: 'Retry' }).click()
+  await expect(shelf).toContainText('No clips.')
+  expect(await player?.evaluate(v => v.isConnected)).toBe(true)
+})
+
+test('switching guest shelves ignores a late response and small screens keep cards inside the channel', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 670 })
+  const delayed = Promise.withResolvers<object>()
+  const { calls, shelf } = await open(page, name => name === 'TallyBroadcasts' ? delayed.promise : { clips: rows([clip]) })
+  try {
+    await shelf.getByRole('button', { name: 'Recent broadcasts' }).click()
+    await expect.poll(() => calls).toEqual(['TallyBroadcasts'])
+    await expect(shelf.getByRole('status')).toBeVisible()
+    await shelf.getByRole('button', { name: 'Clips' }).click()
+    await expect(shelf).toContainText('A moment at sunset')
+  } finally { delayed.resolve({ videos: rows([video]) }) }
+  expect(await shelf.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await expect(shelf.locator('.tile')).toHaveAttribute('href', '#/clip/LakeView')
+  await shelf.getByRole('button', { name: 'Clips' }).click()
+  await expect(shelf.locator('.tile')).toHaveCount(0)
+  expect(calls).toEqual(['TallyBroadcasts', 'TallyClips'])
+})
