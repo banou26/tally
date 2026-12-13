@@ -85,7 +85,7 @@ const clipView = (mode: 'empty' | 'delayed' | 'missing' | 'placeholder' | 'portr
     },
   } as unknown as Frame
   const controller = new AbortController()
-  const session = { backend: 'native' as const, signal: controller.signal, attach: async () => frame, disconnect: () => controller.abort() }
+  const session = { backend: 'native' as const, signal: controller.signal, attach: async () => frame, disconnect: () => controller.abort(), signOut: async () => true }
   return { result: recordings(session, { kind: 'clips', login: 'studio' }, controller.signal), remove }
 }
 

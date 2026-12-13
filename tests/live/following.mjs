@@ -8,12 +8,21 @@ export const checkFollowing = async (page, open, mode) => {
   const context = page.context()
   const paths = []
   let connected = mode === 'following'
-  const avatar = '<button data-a-target="user-menu-toggle"><img width="30" height="30" src="' + image('me') + '"></button>'
+  let logouts = 0
+  const guest = '<!doctype html><button data-a-target="passport-login-button">Local sign-in fixture</button>'
+  const avatar = '<button data-a-target="user-menu-toggle" onclick="this.nextElementSibling.hidden = false">' +
+    '<img width="30" height="30" src="' + image('me') + '"></button>' +
+    '<a data-a-target="dropdown-logout" href="/fixture/logout" hidden>Log Out</a>'
   await context.route('https://www.twitch.tv/**', route => {
     const path = new URL(route.request().url()).pathname
     if (mode === 'second-tab' && path === '/fixture/complete') {
       connected = true
       return route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Signed in on a second page</p>' })
+    }
+    if (connected && path === '/fixture/logout') {
+      connected = false
+      logouts++
+      return route.fulfill({ contentType: 'text/html', body: guest })
     }
     if (!connected && (path === '/login' || path === '/directory')) {
       paths.push(path)
@@ -21,7 +30,7 @@ export const checkFollowing = async (page, open, mode) => {
         contentType: 'text/html',
         body: mode === 'second-tab' && path === '/login'
           ? '<!doctype html><a data-a-target="passport-login-button" target="_blank" rel="noopener" href="/fixture/complete">Complete on a second page</a>'
-          : '<!doctype html><button data-a-target="passport-login-button">Local sign-in fixture</button>',
+          : guest,
       })
     }
     if (path !== '/directory' && !Object.hasOwn(pages, path)) return route.abort()
@@ -62,17 +71,19 @@ export const checkFollowing = async (page, open, mode) => {
     await expect(app.getByTitle('Twitch sign-in')).toHaveCount(0)
     await expect(app.getByTitle('Check Twitch session')).toHaveCount(0)
   }
-  let prompt
-  await expect.poll(async () => {
-    prompt = page.frames().find(f => f.url().startsWith('chrome-extension:') && f.parentFrame())
-    return !!prompt && await prompt.getByRole('button', { name: 'Apply', exact: true }).isVisible().catch(() => false)
-  }, { timeout: 15_000 }).toBe(true)
-  const reason = await prompt.locator('body').innerText()
-  expect(reason).toContain('Read data from www.twitch.tv')
-  expect(reason).toContain('Show Twitch channels and videos in Tally')
-  await prompt.getByText('Session', { exact: true }).click()
-  await prompt.getByText('Allow', { exact: true }).last().click()
-  await prompt.getByRole('button', { name: 'Apply', exact: true }).click()
+  const allow = async (...reasons) => {
+    let prompt
+    await expect.poll(async () => {
+      prompt = page.frames().find(f => f.url().startsWith('chrome-extension:') && f.parentFrame())
+      return !!prompt && await prompt.getByRole('button', { name: 'Apply', exact: true }).isVisible().catch(() => false)
+    }, { timeout: 15_000 }).toBe(true)
+    const text = await prompt.locator('body').innerText()
+    for (const reason of reasons) expect(text).toContain(reason)
+    await prompt.getByText('Session', { exact: true }).click()
+    await prompt.getByText('Allow', { exact: true }).last().click()
+    await prompt.getByRole('button', { name: 'Apply', exact: true }).click()
+  }
+  await allow('Read data from www.twitch.tv', 'Show Twitch channels and videos in Tally')
 
   const tabs = app.getByRole('navigation', { name: 'Following views' })
   const choose = label => tabs.getByRole('link', { name: label, exact: true }).click()
@@ -100,19 +111,26 @@ export const checkFollowing = async (page, open, mode) => {
       await page.bringToFront()
     }
     await app.getByRole('button', { name: 'User menu' }).click()
-    await app.getByRole('button', { name: 'Disconnect' }).click()
+    await app.getByRole('button', { name: 'Log Out' }).click()
+    // Tally presses the page's own control only after the extension's interaction sheet is accepted.
+    await allow('www.twitch.tv', 'Log out of Twitch')
     if (fresh) {
-      await expect(fresh.getByText('Sign in to see followed channels')).toBeVisible()
+      await expect(fresh.getByText('Sign in to see followed channels')).toBeVisible({ timeout: 15_000 })
       await expect(fresh.locator('iframe.catalog-source, .quick-follows, .profile-menu img')).toHaveCount(0)
-      console.log('A fresh Tally tab rechecked Twitch automatically and honored Disconnect in the first tab')
+      console.log('A fresh Tally tab rechecked Twitch automatically and honored Log Out in the first tab')
     }
   } finally { await fresh?.close() }
-  await expect(app.getByText('Sign in to see followed channels')).toBeVisible()
+  await expect(app.getByText('Sign in to see followed channels')).toBeVisible({ timeout: 15_000 })
   await expect(app.locator('iframe.catalog-source, .quick-follows, .profile-menu img')).toHaveCount(0)
   const following = '/directory/following'
   const checks = mode === 'second-tab' ? ['/directory', '/login', '/directory']
     : mode === 'recheck' ? ['/directory', '/login', '/directory', '/directory'] : ['/directory']
   expect(paths).toEqual([...checks, ...['/live', '/videos', '/games', '/channels', ''].map(t => following + t),
-    ...fresh ? ['/directory', following + '/live'] : []])
-  console.log('Native FKN read the five local Following views and disconnected')
+    ...fresh ? ['/directory', following + '/live'] : [], '/directory'])
+  expect(logouts).toBe(1)
+  // The session ended at the fixture, so a new sign-in reaches its form instead of reconnecting.
+  await app.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(app.frameLocator('iframe[title="Twitch sign-in"]').getByText(/sign-in fixture|second page/)).toBeVisible({ timeout: 12_000 })
+  await app.getByRole('button', { name: 'Close sign-in', exact: true }).click()
+  console.log('Native FKN read the five local Following views, logged out through the page control and returned to the form')
 }

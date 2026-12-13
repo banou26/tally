@@ -34,6 +34,10 @@ const locator = (scope, selector) => {
   const nth = n => ({
     click: async ({ reason }) => {
       const button = matches()[n]
+      if (button?.ownerDocument?.title === 'Twitch sign-out') {
+        if (reason !== 'Log out of Twitch' || !window.logoutConsent) throw Error('Unapproved sign-out click')
+        return button.click()
+      }
       if (button?.ownerDocument?.title === 'Stories viewer') {
         if (!reason || !window.storyPermission) throw Error('Missing viewer permission')
         return button.click()
@@ -62,9 +66,25 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
   const doc = iframe.contentDocument
   const accountFrame = iframe.title === 'Channel controls'
   const storyFrame = iframe.title === 'Stories viewer'
+  const leavingFrame = iframe.title === 'Twitch sign-out'
+  if (leavingFrame) window.signOutAttachments = (window.signOutAttachments ?? 0) + 1
   let current = ''
   return {
+    clearCookies: async options => {
+      if (!cloud) throw Object.assign(Error(), { name: 'ExtensionOperationUnsupportedError', operation: 'clearCookies' })
+      if (!leavingFrame || options !== undefined || current) throw Error('Unexpected cookie removal')
+      if (window.failLogout) throw Error('The jar did not take the removal')
+      window.cookieClears = (window.cookieClears ?? 0) + 1
+      connected = false
+      window.fixtureReturning = false
+    },
     requestPermissions: async asks => {
+      if (leavingFrame) {
+        if (asks.length !== 1 || asks[0].category !== 'interaction' || asks[0].reason !== 'Log out of Twitch') throw Error('Wrong sign-out request')
+        if (window.holdLogout) await new Promise(resolve => { window.answerLogout = resolve })
+        window.logoutConsent = !window.denyLogout
+        return [{ allow: window.logoutConsent }]
+      }
       if (storyFrame) {
         if (asks.length !== 1 || asks[0].category !== 'interaction' || !asks[0].reason) throw Error('Wrong viewer request')
         if (window.storyCase === 'pending') await new Promise(r => { window.allowStory = r })
@@ -85,6 +105,23 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
     goto: async url => {
       if (!iframe.isConnected) throw Error('Detached')
       const { pathname } = new URL(url)
+      if (leavingFrame) {
+        if (cloud || pathname !== '/directory') throw Error('Wrong sign-out page')
+        if (window.failLogout) throw Error('Navigation failed')
+        current = url
+        doc.title = 'Twitch sign-out'
+        if (!connected) return void (doc.body.innerHTML = login)
+        doc.body.innerHTML = loggedIn + '<button data-a-target="dropdown-logout" hidden>Log Out</button>'
+        const item = doc.querySelector('[data-a-target="dropdown-logout"]')
+        doc.querySelector('[data-a-target="user-menu-toggle"]').onclick = () => { item.hidden = false }
+        item.onclick = () => {
+          window.twitchLogouts = (window.twitchLogouts ?? 0) + 1
+          connected = false
+          window.fixtureReturning = false
+          doc.body.innerHTML = login
+        }
+        return
+      }
       if (storyFrame) {
         const dest = new URL(url)
         if (!connected || dest.origin !== 'https://www.twitch.tv' || dest.pathname !== '/directory/following') throw Error('Wrong story destination')

@@ -87,7 +87,7 @@ const watchSignIn = (signal: AbortSignal, automatic: boolean, check: () => Promi
   return () => void verify(true)
 }
 
-/** One connection for the header and chat. Disconnect clears Tally's state and leaves Twitch signed in. */
+/** One connection for the header and chat. Log Out ends the Twitch session Tally used. Expiry and other tabs only clear Tally's state. */
 export const useAccount = (clearLists: () => void) => {
   const dialog = useRef<HTMLDialogElement>(null)
   const host = useRef<HTMLDivElement>(null)
@@ -99,12 +99,31 @@ export const useAccount = (clearLists: () => void) => {
   const [restoring, setRestoring] = useState(busy)
   const [register, setRegister] = useState(false)
   const [error, setError] = useState(false)
+  const [leaving, setLeaving] = useState(false)
+  const [stillSignedIn, setStillSignedIn] = useState(false)
 
   const disconnect = () => {
     session?.disconnect()
     remember()
     clearLists()
     setSession(undefined)
+    setStillSignedIn(false)
+  }
+
+  const logOut = async () => {
+    if (!session || leaving) return
+    setLeaving(true)
+    setStillSignedIn(false)
+    const frame = directoryFrame('Twitch sign-out')
+    try {
+      if (await session.signOut(frame)) disconnect()
+    } catch {
+      // Another tab or an expired session may have disconnected already.
+      if (!session.signal.aborted) setStillSignedIn(true)
+    } finally {
+      frame.remove()
+      setLeaving(false)
+    }
   }
 
   const finish = () => {
@@ -221,7 +240,7 @@ export const useAccount = (clearLists: () => void) => {
         busy ? 'Cancel' : 'Log In'}</button>
     {!busy && <button type="button" class="primary signup" {...intent} onClick={() => void start(false, true)}>Sign Up</button>}
   </>
-  const prompt = !session && <>
+  const prompt = <>{!session && <>
     <dialog ref={dialog} class="twitch-auth" aria-label={register ? 'Sign up for Twitch' : 'Sign in to Twitch'} onCancel={finish}>
       <div class="twitch-title">
         <strong>{register ? 'Sign up for Twitch' : 'Sign in to Twitch'}</strong>
@@ -239,6 +258,12 @@ export const useAccount = (clearLists: () => void) => {
       Couldn’t open Twitch. <button onClick={() => void start(false, register)}>Try again</button>
       <button type="button" aria-label="Dismiss" onClick={() => setError(false)}><X size={16} /></button>
     </div>}
+  </>}
+    {stillSignedIn && <div class="signin-error" role="alert">
+      Couldn’t log out of Twitch. <button onClick={() => void logOut()}>Try again</button>
+      <button onClick={disconnect}>Disconnect</button>
+      <button type="button" aria-label="Dismiss" onClick={() => setStillSignedIn(false)}><X size={16} /></button>
+    </div>}
   </>
-  return { session, controls, restoring, prompt, disconnect, chatSignIn: { ...intent, disabled: busy, onClick: signIn } }
+  return { session, controls, restoring, prompt, disconnect, logOut, leaving, chatSignIn: { ...intent, disabled: busy, onClick: signIn } }
 }

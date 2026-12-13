@@ -3,34 +3,58 @@ import type platform from '../../src/platform'
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 import { accountStatus, connect } from '../../src/auth'
 
-const fixture = () => {
+const fixture = (backend: 'native' | 'cloud' = 'native') => {
   let url = 'https://www.twitch.tv/login'
   let state = 'login'
+  let menu = false
   const iframe = {} as HTMLIFrameElement
+  // Stands for Twitch's response to a press of its own control.
+  const pressed = vi.fn((_selector: string, _options: { reason?: string }) => {})
   const frame = {
     goto: vi.fn(async () => {}),
     currentUrl: async () => url,
     url: () => 'https://www.twitch.tv/login',
+    requestPermissions: vi.fn(async () => [{ allow: true }]),
+    clearCookies: vi.fn(async () => {}),
     locator: (selector: string) => {
       const visible = () => selector.includes('passport-login-button') ? ['login', 'both'].includes(state)
-        : selector.includes('img') ? ['account', 'both'].includes(state)
-          : selector.includes('/directory') && url === 'https://www.twitch.tv/'
-      return { count: async () => Number(visible()), first: () => ({ isVisible: async () => visible() }) }
+        : selector.includes('dropdown-logout') ? menu
+          : selector.includes('img') ? ['account', 'both'].includes(state)
+            : selector.includes('/directory') && url === 'https://www.twitch.tv/'
+      return { count: async () => Number(visible()), first: () => ({
+        isVisible: async () => visible(),
+        click: async (options: { reason?: string }) => {
+          if (selector.includes('user-menu-toggle')) menu = true
+          pressed(selector, options)
+        },
+      }) }
     },
   } as unknown as Frame
   const attach = vi.fn<(_options: AttachFrameOptions) => Promise<Frame>>(async () => frame)
   const lib = {
-    backend: 'native', attachFrame: attach, isLocatorInvalid: () => false,
+    backend, attachFrame: attach, cloudLogin: attach, isLocatorInvalid: () => false,
     isLocatorUnsupported: () => false, isPermissionDenied: (error: unknown) => error instanceof Error && error.name === 'PermissionDeniedError',
-  } as unknown as typeof platform & { backend: 'native' }
-  return { lib, frame, attach, iframe, show: (next: string, path = 'https://www.twitch.tv/') => {
+  } as unknown as typeof platform & { backend: typeof backend }
+  const show = (next: string, path = 'https://www.twitch.tv/') => {
     url = path
     state = next
-  } }
+  }
+  const signedIn = async () => {
+    show('account')
+    const result = connect(lib, iframe, new AbortController().signal)
+    await vi.advanceTimersByTimeAsync(700)
+    vi.mocked(frame.goto).mockClear()
+    attach.mockClear()
+    return (await result)!
+  }
+  return { lib, frame, attach, iframe, show, pressed, signedIn }
 }
 
 beforeEach(() => vi.useFakeTimers())
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
 
 it('never accepts a guest menu, login page, loading state or a different origin', async () => {
   const { frame, show } = fixture()
@@ -84,7 +108,7 @@ it('waits for confirmation, then attaches account pages on the same browser sess
   expect(attach).toHaveBeenLastCalledWith(expect.objectContaining({ iframe: next, cookies: 'native', domains: ['dashboard.twitch.tv'] }))
   await session.attach(next)
   expect(attach).toHaveBeenLastCalledWith(expect.objectContaining({ domains: ['www.twitch.tv'] }))
-  expect(Object.keys(session).sort()).toEqual(['attach', 'backend', 'disconnect', 'signal'])
+  expect(Object.keys(session).sort()).toEqual(['attach', 'backend', 'disconnect', 'signOut', 'signal'])
 })
 
 it('reconnect checks an ordinary Twitch page and stops on a guest state', async () => {
@@ -161,4 +185,126 @@ it('disconnect stops existing frame operations and refuses new requests', async 
   expect(stop).toHaveBeenCalledOnce()
   expect(attach).toHaveBeenCalledTimes(2)
   expect(frame.goto).toHaveBeenCalledOnce()
+})
+
+const logOutControl = expect.stringContaining('dropdown-logout')
+const asked = [{ category: 'interaction', reason: 'Log out of Twitch' }]
+
+it('logs out through Twitch\u2019s own control with permission, and waits for the guest page', async () => {
+  const { frame, attach, iframe, show, pressed, signedIn } = fixture()
+  const session = await signedIn()
+  pressed.mockImplementation(selector => { if (selector.includes('dropdown-logout')) show('login') })
+  const result = session.signOut(iframe)
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(await result).toBe(true)
+  expect(attach).toHaveBeenCalledWith({ iframe, cookies: 'native', domains: ['www.twitch.tv'], onClose: undefined })
+  expect(frame.goto).toHaveBeenCalledWith('https://www.twitch.tv/directory?no-mobile-redirect=true', expect.objectContaining({ waitUntil: 'commit' }))
+  expect(frame.requestPermissions).toHaveBeenCalledWith(asked)
+  expect(pressed.mock.calls).toEqual([
+    [expect.stringContaining('user-menu-toggle'), expect.objectContaining({ reason: 'Log out of Twitch' })],
+    [logOutControl, expect.objectContaining({ reason: 'Log out of Twitch' })],
+  ])
+  expect(frame.clearCookies).not.toHaveBeenCalled()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('a declined permission presses nothing and reports that Twitch stays signed in', async () => {
+  const { frame, iframe, pressed, signedIn } = fixture()
+  const session = await signedIn()
+  vi.mocked(frame.requestPermissions).mockResolvedValue([{ allow: false }] as never)
+  const result = session.signOut(iframe)
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(await result).toBe(false)
+  expect(pressed).not.toHaveBeenCalled()
+})
+
+it('a Twitch session that already ended needs no permission and no press', async () => {
+  const { frame, iframe, show, pressed, signedIn } = fixture()
+  const session = await signedIn()
+  show('login')
+  const result = session.signOut(iframe)
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(await result).toBe(true)
+  expect(frame.requestPermissions).not.toHaveBeenCalled()
+  expect(pressed).not.toHaveBeenCalled()
+})
+
+it('never presses the control once it reads Log In for a guest', async () => {
+  const { iframe, show, pressed, signedIn } = fixture()
+  const session = await signedIn()
+  pressed.mockImplementation(selector => { if (selector.includes('user-menu-toggle')) show('login') })
+  const result = session.signOut(iframe)
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(await result).toBe(true)
+  expect(pressed).not.toHaveBeenCalledWith(logOutControl, expect.anything())
+})
+
+it('a log out Twitch never confirms ends at the time limit', async () => {
+  const { iframe, pressed, signedIn } = fixture()
+  const session = await signedIn()
+  const limit = new AbortController()
+  vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal)
+  const result = session.signOut(iframe)
+  const failed = expect(result).rejects.toMatchObject({ name: 'TimeoutError' })
+  await vi.advanceTimersByTimeAsync(6000)
+  expect(pressed).toHaveBeenCalledWith(logOutControl, expect.anything())
+  expect(vi.mocked(AbortSignal.timeout).mock.calls).toEqual([[25_000], [25_000], [25_000]])
+  limit.abort(new DOMException('Too slow', 'TimeoutError'))
+  await failed
+  await vi.advanceTimersByTimeAsync(0)
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('counts a press the page navigates under once the guest page shows', async () => {
+  const { iframe, show, pressed, signedIn } = fixture()
+  const session = await signedIn()
+  pressed.mockImplementation(selector => {
+    if (!selector.includes('dropdown-logout')) return
+    show('login')
+    throw Error('The document was replaced')
+  })
+  const result = session.signOut(iframe)
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(await result).toBe(true)
+})
+
+it('a refused press is final', async () => {
+  const { iframe, pressed, signedIn } = fixture()
+  const session = await signedIn()
+  pressed.mockImplementation(selector => {
+    if (selector.includes('dropdown-logout')) throw Object.assign(Error(), { name: 'PermissionDeniedError' })
+  })
+  const failed = expect(session.signOut(iframe)).rejects.toMatchObject({ name: 'PermissionDeniedError' })
+  await vi.advanceTimersByTimeAsync(4000)
+  await failed
+})
+
+it('gives up on an attachment that never arrives', async () => {
+  const { attach, iframe, signedIn } = fixture('cloud')
+  const session = await signedIn()
+  attach.mockReturnValueOnce(new Promise(() => {}))
+  const limit = new AbortController()
+  vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal)
+  const failed = expect(session.signOut(iframe)).rejects.toMatchObject({ name: 'TimeoutError' })
+  limit.abort(new DOMException('Too slow', 'TimeoutError'))
+  await failed
+})
+
+it('on the cloud, clears FKN\u2019s jar without loading Twitch or asking', async () => {
+  const { frame, attach, iframe, pressed, signedIn } = fixture('cloud')
+  const session = await signedIn()
+  expect(await session.signOut(iframe)).toBe(true)
+  expect(attach).toHaveBeenCalledWith({ iframe, cookies: 'persistent', domains: ['www.twitch.tv'], onClose: undefined })
+  expect(frame.clearCookies).toHaveBeenCalledExactlyOnceWith()
+  expect(frame.goto).not.toHaveBeenCalled()
+  expect(frame.requestPermissions).not.toHaveBeenCalled()
+  expect(pressed).not.toHaveBeenCalled()
+})
+
+it('a disconnected session refuses to log out', async () => {
+  const { attach, iframe, signedIn } = fixture()
+  const session = await signedIn()
+  session.disconnect()
+  await expect(session.signOut(iframe)).rejects.toMatchObject({ name: 'AbortError' })
+  expect(attach).not.toHaveBeenCalled()
 })

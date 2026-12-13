@@ -9,7 +9,11 @@ type Client = typeof platform & { backend: Backend }
 const twitch = 'https://www.twitch.tv'
 const login = twitch + '/login'
 const signedOut = '[data-a-target="login-button"], [data-a-target="signup-button"], [data-a-target="passport-login-button"]'
-const avatar = '[data-a-target="user-menu-toggle"] img'
+const menu = '[data-a-target="user-menu-toggle"]'
+const avatar = menu + ' img'
+// Twitch draws this one control as Log Out for an account and as Log In for a guest.
+const logOut = '[data-a-target="dropdown-logout"]'
+const leaving = 'Log out of Twitch'
 
 /** Only explicit viewer actions may show FKN's extension setup. Dismissing it leaves playback alone. */
 export const accountClient = async (restore: Backend | undefined, signal: AbortSignal): Promise<Client | undefined> => {
@@ -66,6 +70,20 @@ export const accountStatus = async (frame: Frame) => {
   }
 }
 
+/** One read after a short wait. Twitch may replace the document between the two checks, which reads as pending. */
+const nextStatus = async (client: Client, frame: Frame, active: AbortSignal) => {
+  await delay(600, active)
+  try {
+    const state = await accountStatus(frame)
+    active.throwIfAborted()
+    return state
+  } catch (error) {
+    active.throwIfAborted()
+    if (client.isPermissionDenied(error) || client.isLocatorInvalid(error) || client.isLocatorUnsupported(error)) throw error
+    return 'pending'
+  }
+}
+
 // Twitch sign-in and account requests must stay on the same attached browser session.
 const attach = (client: Client, iframe: HTMLIFrameElement, onClose?: () => void, area: 'viewer' | 'clips' = 'viewer') => {
   const options = { iframe, domains: [area === 'clips' ? 'dashboard.twitch.tv' : 'www.twitch.tv'], onClose }
@@ -109,18 +127,59 @@ export const connect = async (client: Client, iframe: HTMLIFrameElement, signal:
     active.throwIfAborted()
     await frame.goto(reconnect ? desktopTwitch(twitch + '/directory') : signup ? twitch + '/signup' : login, { waitUntil: 'commit', timeout: 15_000 })
     while (true) {
-      await delay(600, active)
-      try {
-        const state = await accountStatus(frame)
-        active.throwIfAborted()
-        if (state === 'connected') return twitchSession(client)
-        if (reconnect && state === 'guest') return
-      } catch (error) {
-        active.throwIfAborted()
-        if (client.isPermissionDenied(error) || client.isLocatorInvalid(error) || client.isLocatorUnsupported(error)) throw error
-        // Twitch may replace the login document between the two checks.
-      }
+      const state = await nextStatus(client, frame, active)
+      if (state === 'connected') return twitchSession(client)
+      if (reconnect && state === 'guest') return
     }
+  })
+}
+
+/**
+ * End the Twitch session behind a connection, so the next sign-in starts at Twitch's own form.
+ * Resolves false when the viewer declines, and leaves the session as it was.
+ */
+const signOut = (client: Client, iframe: HTMLIFrameElement, signal: AbortSignal) => {
+  // The viewer may take any time to answer FKN's permission card. Only the page work is bounded.
+  const bounded = <T>(run: (active: AbortSignal) => Promise<T>) => {
+    const active = AbortSignal.any([signal, AbortSignal.timeout(25_000)])
+    return frameTask(active, () => run(active))
+  }
+  const settled = async (frame: Frame, active: AbortSignal) => {
+    while (true) {
+      const state = await nextStatus(client, frame, active)
+      if (state !== 'pending') return state
+    }
+  }
+  return frameTask(signal, async () => {
+    const frame = await bounded(() => attach(client, iframe))
+    // FKN clears its own jar without loading Twitch. It never clears the browser's cookies,
+    // so the extension's session can only end through Twitch's own control.
+    if (client.backend === 'cloud') {
+      await frame.clearCookies()
+      return true
+    }
+    const signedIn = await bounded(async active => {
+      await frame.goto(desktopTwitch(twitch + '/directory'), { waitUntil: 'commit', timeout: 15_000 })
+      return await settled(frame, active) === 'connected'
+    })
+    if (!signedIn) return true
+    const [grant] = await frame.requestPermissions([{ category: 'interaction', reason: leaving }])
+    signal.throwIfAborted()
+    if (!grant?.allow) return false
+    return bounded(async active => {
+      if (!await visible(frame, logOut)) await frame.locator(menu).first().click({ reason: leaving, timeout: 2400 })
+      while (!await visible(frame, logOut)) await delay(300, active)
+      let state = await settled(frame, active)
+      // Twitch reloads the page as a guest, possibly under the press itself, so only the guest page
+      // confirms the result. A session that stays connected runs into the time limit.
+      if (state === 'connected') {
+        await frame.locator(logOut).first().click({ reason: leaving, timeout: 2400 }).catch(error => {
+          if (client.isPermissionDenied(error)) throw error
+        })
+      }
+      while (state !== 'guest') state = await settled(frame, active)
+      return true
+    })
   })
 }
 
@@ -131,6 +190,7 @@ const twitchSession = (client: Client) => {
   return {
     signal, backend: client.backend,
     disconnect: () => controller.abort(),
+    signOut: (iframe: HTMLIFrameElement) => signOut(client, iframe, signal),
     attach: async (iframe: HTMLIFrameElement, onClose?: () => void, area?: 'viewer' | 'clips') => {
       signal.throwIfAborted()
       const frame = await attach(client, iframe, onClose, area)
@@ -140,5 +200,5 @@ const twitchSession = (client: Client) => {
   }
 }
 
-/** A confirmed Twitch connection. Disconnect stops in-flight work and refuses further attachments. */
+/** A confirmed Twitch connection. Disconnect stops in-flight work and refuses further attachments. signOut ends Twitch's own session first. */
 export type Session = ReturnType<typeof twitchSession>

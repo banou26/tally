@@ -13,7 +13,8 @@ type Props = {
   connected: boolean
   loading: boolean
   avatar?: string
-  disconnect: () => void
+  logOut: () => void
+  leaving: boolean
   openStories: () => void
   known: Channel[]
   games: Category[]
@@ -131,7 +132,7 @@ const commands = [
   ['↑ or ↓', 'Adjust volume'], ['M', 'Mute'], ['C', 'Captions'], ['I', 'Mini player'], ['Alt + T', 'Theater mode'], ['F', 'Fullscreen'], ['Esc', 'Exit theater'],
 ]
 
-export const Header = ({ view, known, games, connected, loading, avatar, disconnect, openStories, open, children, light, toggleTheme, keepPlaying, togglePlaying }: Props) => {
+export const Header = ({ view, known, games, connected, loading, avatar, logOut, leaving, openStories, open, children, light, toggleTheme, keepPlaying, togglePlaying }: Props) => {
   const keys = useRef<HTMLDialogElement>(null)
   const browse = view && ['browse', 'live', 'game'].includes(view.kind)
   return <header class="topbar">
@@ -152,8 +153,9 @@ export const Header = ({ view, known, games, connected, loading, avatar, disconn
     <SearchBox view={view} known={known} games={games} open={open} />
     <nav aria-label="Your account">
       {children}
-      <Menu name="User menu" className="profile-menu" icon={connected && avatar ?
-        <Avatar name="Twitch" src={avatar} size={30} /> : connected && loading ?
+      <span class="announce" role="status">{leaving && 'Logging out…'}</span>
+      <Menu name="User menu" className="profile-menu" icon={connected && avatar && !leaving ?
+        <Avatar name="Twitch" src={avatar} size={30} /> : connected && (loading || leaving) ?
           <span class="shimmer loading-avatar" aria-hidden="true" /> : <UserRound size={20} />}>
         {connected && <>
           <button type="button" onClick={openStories}><CircleDashed size={18} />Open stories</button>
@@ -166,7 +168,7 @@ export const Header = ({ view, known, games, connected, loading, avatar, disconn
         <button aria-pressed={keepPlaying} onClick={togglePlaying}><Minimize2 size={18} />Keep playing in Browse<span class="switch" /></button>
         <button onClick={() => keys.current?.showModal()}><Keyboard size={18} />Keyboard shortcuts</button>
         <a href="#/privacy" aria-label="Privacy"><ShieldCheck size={18} />Privacy</a>
-        {connected && <><hr /><button title="Disconnect Twitch from Tally" onClick={disconnect}><LogOut size={18} />Disconnect</button></>}
+        {connected && <><hr /><button disabled={leaving} onClick={logOut}><LogOut size={18} />Log Out</button></>}
       </Menu>
     </nav>
     <dialog ref={keys} aria-label="Keyboard shortcuts">

@@ -133,8 +133,8 @@ test('the active account menu clears personal lists, thumbnails and shortcuts wh
   await menu.click()
   const open = page.getByRole('group', { name: 'User menu' })
   await expect(open.getByRole('link', { name: 'Followed videos' })).toHaveAttribute('href', '#/following/videos')
-  await expect(open.getByRole('button', { name: 'Disconnect' })).toBeVisible()
-  await open.getByRole('button', { name: 'Disconnect' }).click()
+  await expect(open.getByRole('button', { name: 'Log Out' })).toBeVisible()
+  await open.getByRole('button', { name: 'Log Out' }).click()
   await expect(page.getByText('Sign in to see followed channels')).toBeVisible()
   await expect(menu.locator('img')).toHaveCount(0)
   await expect(page.locator('.following-video,.quick-follows,.catalog-source')).toHaveCount(0)
@@ -191,7 +191,7 @@ test('only a pending account read substitutes the avatar and Following cards', a
   await expect(page.locator('.person')).toHaveCount(2)
   await expect(page.locator('.shimmer')).toHaveCount(0)
   await account.click()
-  await expect(page.getByRole('button', { name: 'Disconnect' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Log Out' })).toBeVisible()
 })
 
 test('changing views abandons a pending list without losing the original mini player', async ({ page }) => {
@@ -221,6 +221,24 @@ test('an expired Twitch session clears Following and its account menu in place',
   await expect(page.getByText('Sign in to see followed channels')).toBeVisible()
   await expect(page.locator('img[src*="me.png"], .person, .following-video, .quick-follows')).toHaveCount(0)
   expect(await page.evaluate(() => localStorage.getItem('tally.reconnect') ?? sessionStorage.getItem('tally.reconnect'))).toBeNull()
+  expect(await page.evaluate(() => Reflect.get(window, 'signOutAttachments'))).toBeUndefined()
+})
+
+test('the avatar gives way to a progress mark while Twitch logs out, and returns when the viewer declines', async ({ page }) => {
+  await setup(page, '/#/following/channels')
+  const menu = page.getByRole('button', { name: 'User menu' })
+  const announced = page.getByRole('status').filter({ hasText: 'Logging out…' })
+  await expect(menu.locator('img')).toHaveAttribute('src', image('me'))
+  await page.evaluate(() => Object.assign(window, { holdLogout: true, denyLogout: true }))
+  await menu.click()
+  await page.getByRole('button', { name: 'Log Out' }).click()
+  await expect.poll(() => page.evaluate(() => Reflect.has(window, 'answerLogout'))).toBe(true)
+  await expect(menu.locator('.loading-avatar')).toBeVisible()
+  await expect(menu.locator('img')).toHaveCount(0)
+  await expect(announced).toHaveCount(1)
+  await page.evaluate(() => Reflect.get(window, 'answerLogout')())
+  await expect(menu.locator('img')).toHaveAttribute('src', image('me'))
+  await expect(announced).toHaveCount(0)
 })
 
 test('the video shelf retains Twitch’s grouping even when a recent recording has progress', async ({ page }) => {

@@ -29,9 +29,39 @@ test('without an extension, the cloud trial uses a single backend for login, Fol
   await expect(following).toBeVisible()
   await verify()
   await button('User menu').click()
-  await button('Disconnect').click()
+  await button('Log Out').click()
   await expect(button('Sign in')).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('tally.reconnect'))).toBeNull()
+  // FKN's jar is cleared without loading Twitch again, so the next sign-in starts at the form.
+  expect(await page.evaluate(() => [Reflect.get(window, 'cookieClears'), Reflect.get(window, 'twitchLogouts')])).toEqual([1, undefined])
+  // The reload above made the extension available. Without it again, the next sign-in is a cloud one.
+  const pages = await page.evaluate(() => {
+    Reflect.set(window, 'extensionMissing', true)
+    return (Reflect.get(window, 'twitchVisits') as string[][]).length
+  })
+  await button('Sign in').click()
+  await expect(page.frameLocator('iframe[title="Twitch sign-in"]').getByText('Continue')).toBeVisible({ timeout: 5200 })
+  expect(await page.evaluate(() => (Reflect.get(window, 'twitchVisits') as string[][]).slice(-1)))
+    .toEqual([['https://www.twitch.tv/login', 'persistent']])
+  expect(await page.evaluate(() => (Reflect.get(window, 'twitchVisits') as string[][]).length)).toBe(pages + 1)
+})
+
+test('a cloud jar that refuses the removal keeps the viewer connected until they choose', async ({ page }) => {
+  await serve(page)
+  await page.addInitScript(() => Object.assign(window, { cloudTrial: true, extensionMissing: true, failLogout: true }))
+  await page.goto('/')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('Sign in').click()
+  await page.frameLocator('iframe[title="Twitch sign-in"]').getByText('Continue').click({ timeout: 5200 })
+  await expect(page.getByRole('link', { name: 'Following', exact: true })).toBeVisible()
+  await button('User menu').click()
+  await button('Log Out').click()
+  await expect(page.getByRole('alert')).toContainText('Couldn’t log out of Twitch.')
+  await expect(page.getByRole('link', { name: 'Following', exact: true })).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('tally.reconnect'))).toBe('cloud')
+  await page.getByRole('alert').getByRole('button', { name: 'Disconnect' }).click()
+  await expect(button('Sign in')).toBeVisible()
+  expect(await page.evaluate(() => [localStorage.length, Reflect.get(window, 'cookieClears')])).toEqual([0, undefined])
 })
 
 test('the cloud trial does not switch an existing native connection to another account', async ({ page }) => {
