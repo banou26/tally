@@ -30,6 +30,7 @@ export const LivePreview = ({ login }: { login: string }) => {
     let visible = false
     const dismiss = () => {
       clearTimeout(timer)
+      timer = undefined
       stop()
     }
     const observer = new IntersectionObserver(entries => {
@@ -37,16 +38,18 @@ export const LivePreview = ({ login }: { login: string }) => {
       if (!visible) dismiss()
     }, { threshold: 0.25 })
     observer.observe(media)
-    media.addEventListener('pointerenter', event => {
-      if (event.pointerType !== 'mouse' || manual.current || !hoverAllowed()) return
-      clearTimeout(timer)
+    // Removing a dialog or loading a new slide can fire pointerenter under a stationary mouse.
+    media.addEventListener('pointermove', event => {
+      if (event.pointerType !== 'mouse' || event.buttons || timer !== undefined || pending.current || manual.current || !hoverAllowed()) return
       timer = window.setTimeout(() => {
+        timer = undefined
         if (!visible || manual.current || !hoverAllowed()) return
         setPhase(value => value === 'idle' ? 'loading' : value)
       }, 600)
     }, { signal })
     media.addEventListener('pointerleave', () => {
       clearTimeout(timer)
+      timer = undefined
       if (!manual.current) stop()
     }, { signal })
     window.addEventListener('pagehide', dismiss, { signal })

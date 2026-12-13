@@ -41,6 +41,21 @@ test('a brief pass over the carousel makes no media request, and clicking goes s
   expect(await lookups(page)).toEqual(['studio'])
 })
 
+test('uncovering the carousel under a stationary mouse never starts an unrequested preview', async ({ page }) => {
+  await page.clock.install()
+  await open(page)
+  const media = page.locator('.featured-media')
+  await expect(media).toBeInViewport({ ratio: .5 })
+  // When a dialog goes away the browser can synthesize pointerenter without any movement.
+  await media.dispatchEvent('pointerenter', { pointerType: 'mouse' })
+  await page.clock.fastForward(900)
+  await expect(preview(page)).toHaveCount(0)
+  expect(await lookups(page)).toEqual([])
+  await cover(page).hover()
+  await expect.poll(() => frames(page)).toBeGreaterThan(4)
+  expect(await lookups(page)).toEqual(['studio'])
+})
+
 test('a sustained hover previews one muted stream and the picture remains a channel link', async ({ page }) => {
   await open(page)
   await cover(page).hover()
