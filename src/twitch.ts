@@ -21,6 +21,7 @@ export type Channel = {
   avatar?: string
   color?: string
   description?: string
+  language?: string
   tags?: string[]
   gameSlug?: string
   verified?: boolean

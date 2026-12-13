@@ -121,12 +121,14 @@ const channel = (user?: Broadcaster, video = user?.stream): Channel[] => {
   if (targetOf(login)?.kind !== 'live' || !/^[a-z0-9_]{1,25}$/.test(login) || video?.isMature ||
     /\b18\s*\+/.test(video?.title ?? '') || !eligible(video?.game)) return []
   const live = video != null && video.type === 'live'
+  const language = string(video?.language).toUpperCase().replace('-', '_')
   const tint = string(user?.primaryColorHex)
   const tags = Array.isArray(video?.freeformTags) ? video.freeformTags.map(t => string(t?.name, 34)).filter(Boolean) : []
   return [{
     name: string(user?.displayName, 60) || login, login, live, thumbnail: live ? previewURL(login) : '',
     title: string(video?.title, 200), game: string(video?.game?.displayName) || string(video?.game?.name),
     viewers: live ? count(video?.viewersCount) : '', avatar: image(user?.profileImageURL),
+    language: /^(?:[A-Z]{2}|ASL|ZH_HK|OTHER)$/.test(language) ? language : undefined,
     gameSlug: string(video?.game?.slug), tags: [...new Set(tags)].slice(0, 10),
     startedAt: string(video?.createdAt, 38), description: string(user?.description, 500),
     verified: user?.roles?.isPartner === true, color: /^[a-f\d]{6}$/i.test(tint) ? '#' + tint : undefined,
@@ -196,6 +198,18 @@ export const publicQuery = async <T>(query: string, variables: Record<string, un
   const { data } = JSON.parse(new TextDecoder().decode(bytes))
   if (!data) throw Error('Directory unavailable.')
   return data
+}
+
+/** Public stream listings accept a language enum at the root and strings on a game. */
+export const languageCatalog = async (languages: string[], slug: string | undefined, signal: AbortSignal) => {
+  const streams = `streams(first: 30, options: { languages: $languages }) { ${live} }`
+  const data = slug
+    ? await publicQuery<Directory>(`query TallyGameLanguages($slug: String!, $languages: [String!]!) {
+        game(slug: $slug) { ${cover} ${streams} }
+      }`, { slug, languages }, signal)
+    : await publicQuery<Directory>(`query TallyLiveLanguages($languages: [Language!]!) { ${streams} }`, { languages }, signal)
+  if (!Array.isArray((slug ? data.game?.streams : data.streams)?.edges)) throw Error('Directory unavailable.')
+  return parseCatalog(data)
 }
 
 let globalBadges: Badge[] | undefined

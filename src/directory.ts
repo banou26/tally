@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import type { Session } from './auth'
-import { catalog, shortcuts } from './catalog'
+import { catalog, languageCatalog, shortcuts } from './catalog'
 import type { Catalog, Selection } from './catalog'
 import type { Channel, Listing, FollowingTab } from './twitch'
 import { channels, followingTabs } from './twitch'
@@ -61,6 +61,8 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
   const [home, setHome] = useState<Catalog>()
   const [page, setPage] = useState<Page>()
   const [account, setAccount] = useState<AccountLists>()
+  const [languages, setLanguages] = useState<string[]>([])
+  const [shelf, setShelf] = useState<{ key: string, languages: string[], data?: Catalog }>()
   const [request, setRequest] = useState<{ more?: number }>({})
   const key = view && JSON.stringify(view)
   const visible = page?.owner === session ? page : undefined
@@ -136,7 +138,24 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
     })
     return () => controller.abort()
   }, [key, session, request])
-  const data = present?.data ?? (!session && ['home', 'browse', 'live'].includes(view?.kind ?? '') ? home : undefined)
+  const base = present?.data ?? (!session && ['home', 'browse', 'live'].includes(view?.kind ?? '') ? home : undefined)
+  const filter = (view?.kind === 'game' || view?.kind === 'live') && languages.length && !present?.denied ? languages : undefined
+  const selected = filter && shelf?.key === key && shelf?.languages === filter ? shelf : undefined
+  useEffect(() => {
+    if (!key || !filter) return
+    const controller = new AbortController()
+    const slug = view?.kind === 'game' ? view.slug : undefined
+    const show = (data?: Catalog) => {
+      if (!controller.signal.aborted) setShelf({ key, languages: filter, data })
+    }
+    void languageCatalog(filter, slug, controller.signal).then(show, () => show())
+    return () => controller.abort()
+  }, [filter, key])
+
+  // Keep local matches during a refresh. The public service can include recommendations in other languages.
+  const matches = filter && [...new Map([...base?.channels ?? [], ...selected?.data?.channels ?? []]
+    .map(row => [row.login, row])).values()].filter(row => row.language && filter.includes(row.language))
+  const data = matches ? { ...base ?? selected?.data ?? empty, channels: matches } : base
   const guest = home?.shortcuts?.length ? home.shortcuts : shortcuts
   const rail = session ? { live: lists?.live, following: lists?.following } : { live: home?.channels }
   const following = present?.following
@@ -159,14 +178,15 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
     })
   }
   return {
-    data, rail, guest, following, avatar: lists?.avatar, reconcile,
+    data, rail, guest, following, avatar: lists?.avatar, reconcile, languages, setLanguages,
     revoke: () => { setAccount(undefined); setPage(undefined) },
     isFollowing: (login?: string) => !!login && members.some(row => row.login === login),
-    pending: !!view && !present, failed: present?.failed, denied: present?.denied,
+    pending: matches ? !selected && !matches.length : !!view && !present,
+    failed: matches ? !!selected && !selected.data && !matches.length : present?.failed, denied: present?.denied,
     loadingMore: present?.loadingMore, more: () => setRequest({ more: following?.next }),
-    retry: () => setRequest({}),
+    retry: () => filter ? setLanguages([...filter]) : setRequest({}),
     games: [...new Map([...following?.games ?? [], ...data?.games ?? [], ...home?.games ?? []].map(game => [game.slug, game])).values()],
-    known: [...members, ...lists?.live ?? [], ...visible?.data?.channels ?? [], ...guest, ...home?.channels ?? []],
+    known: [...members, ...matches ?? [], ...lists?.live ?? [], ...visible?.data?.channels ?? [], ...guest, ...home?.channels ?? []],
   }
 }
 

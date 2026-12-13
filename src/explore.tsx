@@ -1,11 +1,56 @@
-import { useState } from 'preact/hooks'
-import { ArrowDownWideNarrow, Search } from 'lucide-preact'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { ArrowDownWideNarrow, ChevronDown, Search } from 'lucide-preact'
 import type { View, useDirectory } from './directory'
+import { Menu } from './ui'
 import { compactCount, viewerCount } from './catalog'
 import { Categories, Channels, Featured, usePreviewFallback } from './featured'
 import { Genres, inGroup, type Genre } from './genres'
+import './language.css'
 
 type Props = { view: Exclude<View, { kind: 'following' }>, directory: ReturnType<typeof useDirectory>, connected: boolean, preview: boolean }
+
+const list = new Intl.ListFormat('en')
+const names = new Intl.DisplayNames('en', { type: 'language' })
+const label = (code: string) => code === 'OTHER' ? 'Other' : code === 'ASL' ? 'American Sign Language'
+  : code === 'ZH_HK' ? 'Cantonese' : code === 'TL' ? 'Tagalog' : names.of(code) ?? code
+const normalize = (text: string) => text.normalize('NFD').replace(/\p{Mark}/gu, '').toLowerCase()
+const codes = 'ASL AR BG ZH_HK CA ZH CS DA NL EN FI FR DE EL HI HU ID IT JA KO MS NO PL PT RO RU SK ES SV TL TH TR UK VI OTHER'.split(' ')
+const choice = (code: string) => {
+  const native = code === 'ZH_HK' ? '廣東話' : code.length === 2 ? new Intl.DisplayNames(code, { type: 'language' }).of(code) : ''
+  return { code, search: normalize([code, label(code), native].join(' ')) }
+}
+
+const LanguageOptions = ({ value, choose }: { value: string[], choose: (codes: string[]) => void }) => {
+  // Put selected languages first on open, then keep the list still under the pointer.
+  const [choices] = useState(() => [...value, ...codes.filter(code => !value.includes(code))].map(choice))
+  const input = useRef<HTMLInputElement>(null)
+  const [search, setSearch] = useState('')
+  useLayoutEffect(() => { input.current?.focus({ preventScroll: true }) }, [])
+  const term = normalize(search.trim())
+  const options = choices.filter(option => option.search.includes(term))
+  return <div class="language-options" onKeyDown={e => {
+    if (e.isComposing || !['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return
+    const fields = [...e.currentTarget.querySelectorAll('input')]
+    const index = fields.indexOf(e.target as HTMLInputElement)
+    e.preventDefault()
+    if (e.key === 'Enter') {
+      if (index > 0 || term) fields[index || 1]?.click()
+      else fields[1]?.focus()
+    } else fields[(index + fields.length + (e.key === 'ArrowUp' ? -1 : 1)) % fields.length]?.focus()
+  }}>
+    <label class="language-search"><Search size={16} />
+      <input ref={input} type="search" aria-label="Search languages" placeholder="Search languages"
+        value={search} onInput={e => setSearch(e.currentTarget.value)} />
+    </label>
+    {!term && <label><input type="checkbox" checked={!value.length} onChange={() => choose([])} />All languages</label>}
+    {options.map(({ code }) => <label key={code}>
+      <input type="checkbox" checked={value.includes(code)}
+        onChange={e => choose(e.currentTarget.checked ? [...value, code] : value.filter(item => item !== code))} />
+      {label(code)}
+    </label>)}
+    {!options.length && <p role="status">No languages found.</p>}
+  </div>
+}
 
 const Sort = ({ onChange }: { onChange: (value: string) => void }) =>
   <label class="sorting"><ArrowDownWideNarrow size={17} />Sort by
@@ -34,8 +79,10 @@ export const Explore = ({ view, directory, connected, preview }: Props) => {
   const rows = ordered((data?.channels ?? []).filter(row => match([row.name, row.login, row.title, row.game, ...row.tags ?? []].join(' ')) &&
     (!genre || inGroup(genre, { slug: row.gameSlug || '', tags: row.tags ?? [] }))))
   const games = ordered((data?.games ?? []).filter(game => match([game.name, ...game.tags].join(' ')) && (!genre || inGroup(genre, game))))
-  const loading = pending && !data
-  const empty = <p class="no-results">No results found.</p>
+  const canFilter = view.kind === 'live' || view.kind === 'game'
+  const languages = canFilter ? directory.languages : []
+  const loading = pending && (!data || !!languages.length)
+  const empty = <p class="no-results" role="status">No results found.</p>
   const waiting = <div role="status" class="skeletons" aria-label="Loading channels">
     {Array.from({ length: 8 }, (_, i) => <div key={i} />)}
   </div>
@@ -79,24 +126,29 @@ export const Explore = ({ view, directory, connected, preview }: Props) => {
         </button>)}
     </nav>}
     {!search && <div class="filters">
+      {canFilter && <Menu name="Language" className="language-menu" align="left" groupName="Filter by language"
+        icon={<>Language<ChevronDown size={15} /></>}>
+        <LanguageOptions value={languages} choose={directory.setLanguages} />
+      </Menu>}
       <label class="filter-field"><Search size={17} />
         <input type="search" aria-label={view.kind === 'browse' ? 'Filter categories' : 'Filter channels'}
-          placeholder={view.kind === 'browse' ? 'Search categories or tags' : 'Channel or tag'} value={term}
+          placeholder={view.kind === 'browse' ? 'Search categories or tags' : 'Search tags'} value={term}
           onInput={e => setTerm(e.currentTarget.value)} />
       </label>
       <Sort onChange={setSort} />
     </div>}
+    {!!languages.length && <h2 class="language-heading" aria-live="polite">Channels in <span>{list.format(languages.map(label))}</span></h2>}
     {loading ? waiting : failed ? error : <>
-      {(view.kind === 'browse' || (search && tab !== 'channels') || (genre && view.kind === 'live' && !rows.length)) && <>
+      {(view.kind === 'browse' || (search && tab !== 'channels') || (genre && view.kind === 'live' && !languages.length && !rows.length)) && <>
         {search && games.length > 0 && <h2>Categories</h2>}
         <Categories games={games} />
       </>}
       {view.kind !== 'browse' && tab !== 'categories' && <>
-        {rows.length > 0 && (search || game) && <h2>{search ? 'Channels' : 'Live channels'}</h2>}
+        {rows.length > 0 && !languages.length && (search || game) && <h2>{search ? 'Channels' : 'Live channels'}</h2>}
         <Channels rows={rows} />
       </>}
       {(search ? (!games.length || tab === 'channels') && (!rows.length || tab === 'categories')
-        : view.kind === 'browse' ? !games.length : !rows.length && !(genre && games.length)) && empty}
+        : view.kind === 'browse' ? !games.length : !rows.length && !(genre && games.length && !languages.length)) && empty}
     </>}
   </main>
 }

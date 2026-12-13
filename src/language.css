@@ -1,0 +1,28 @@
+.language-menu .icon-button {
+  display: flex; align-items: center; gap: 8px; width: auto; height: 32px; padding: 0 10px;
+  background: var(--button); border: 1px solid #81818a; font-size: 14px;
+}
+.language-menu .icon-button[aria-expanded=true], .language-menu .icon-button:hover { border-color: var(--text) }
+.language-menu .flyout { width: min(255px, 100cqw); overscroll-behavior: contain; scroll-padding-top: 50px }
+.language-options label {
+  display: flex; align-items: center; gap: 8px; min-height: 36px; border-radius: 4px;
+  cursor: pointer; padding: 4px 6px;
+}
+.language-options label:not(.language-search):is(:focus-within, :hover) { background: var(--hover) }
+.language-options input[type=checkbox] { flex: none; margin: 2px; padding: 0; cursor: pointer }
+.language-options .language-search {
+  position: sticky; top: -8px; background: var(--rail); padding: 8px 0; margin-top: -8px; cursor: text;
+}
+.language-search svg { position: absolute; left: 8px; pointer-events: none }
+.language-options .language-search input { width: 100%; padding-left: 30px }
+.language-options p { padding: 8px 6px; color: var(--muted) }
+.language-heading span { color: var(--accent) }
+.filters .language-menu + .filter-field { flex: 0 1 235px }
+@container (max-width: 670px) {
+  .filters .language-menu + .filter-field { flex: 1 0 128px }
+  .language-menu + .filter-field input { width: 100% }
+  .filters .language-menu ~ .sorting { flex: 1 0 100%; justify-content: flex-end }
+}
+@media (pointer: coarse) {
+  .language-options label, .language-menu .icon-button { min-height: 44px }
+}
