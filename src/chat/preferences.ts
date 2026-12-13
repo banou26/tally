@@ -5,6 +5,7 @@ export const defaults = {
   left: false,
   reverse: false,
   stripes: false,
+  timestamps: false,
   readable: true,
   first: false,
   restore: false,

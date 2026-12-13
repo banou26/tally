@@ -1,18 +1,21 @@
-import type { ButtonHTMLAttributes } from 'preact'
+import type { ButtonHTMLAttributes, ComponentChildren } from 'preact'
 import type { Session } from '../auth'
 import type { EmoteMap } from './emotes'
 import type { Row } from './history'
 import type { Preferences } from './preferences'
 
-import { ArrowDown, ArrowDownUp, ArrowUp, LockKeyhole, Pin, Settings, Smile, X } from 'lucide-preact'
-import { memo } from 'preact/compat'
+import {
+  ArrowDown, ArrowDownUp, ArrowLeftFromLine, ArrowRightFromLine, ArrowUp, LockKeyhole, Pin,
+  Settings, Smile, UserRoundPen, UsersRound, X,
+} from 'lucide-preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { AttachedChat } from '../attached'
 import { joinChat } from './irc'
 import { updateRows } from './history'
-import { complete, draftEmotes, loadEmotes, tokenize } from './emotes'
-import { classify, nameColor } from './preferences'
+import { complete, draftEmotes, loadEmotes } from './emotes'
+import { classify } from './preferences'
+import { Message, RecentChatters, type ChatBadges } from './messages'
 import './chat.css'
 
 type Options = {
@@ -21,9 +24,12 @@ type Options = {
   login: string
   session?: Session
   signIn: ButtonHTMLAttributes<HTMLButtonElement>
+  hide?: () => void
+  badges?: ChatBadges
 }
 const labels = {
   anonymous: 'Anonymous chat', left: 'Chat on the left', reverse: 'Newest first',
+  timestamps: 'Show timestamps',
   stripes: 'Alternate row colors', readable: 'Readable names', restore: 'Show removed messages',
   first: 'Highlight first messages', pinned: 'Pin latest highlight', sound: 'Sound on highlights', theater: 'Theater mode',
 }
@@ -38,16 +44,46 @@ const chime = (context: AudioContext) => {
   note.stop(context.currentTime + 0.2)
 }
 
-const Message = memo(({ row, prefs, emotes }: { row: Row, prefs: Preferences, emotes: EmoteMap }) =>
-  <div class={row.removed ? 'removed' : classify(row, prefs)}>
-    <bdi style={{ color: nameColor(row.color, prefs.readable) }}>{row.displayName}</bdi>{': '}
-    {row.removed && <em>Removed </em>}
-    {(!row.removed || prefs.restore) && <span dir="auto">{tokenize(row.text, row.emotes, emotes).map(token =>
-      typeof token === 'string' ? token :
-        <img class="emote" src={token.url} alt={token.code} title={token.code + ' · ' + token.provider} referrerPolicy="no-referrer" />,
-    )}</span>}
-  </div>,
-)
+type Panel = { kind: 'settings' | 'chatters', trigger: HTMLButtonElement }
+
+const ChatPanel = ({ panel, dismiss, children }: { panel: Panel, dismiss: () => void, children: ComponentChildren }) => {
+  const box = useRef<HTMLDivElement>(null)
+  const title = panel.kind === 'settings' ? 'Chat settings' : 'Recent chatters'
+  const close = () => {
+    dismiss()
+    panel.trigger.focus({ preventScroll: true })
+  }
+  useLayoutEffect(() => {
+    const root = box.current!
+    const outside = (event: Event) => {
+      if (!root.contains(event.target as Node) && !panel.trigger.contains(event.target as Node)) dismiss()
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+    }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('focusin', outside)
+    root.addEventListener('keydown', escape)
+    const focus = root.querySelector<HTMLInputElement>('input[type=search]') ?? root
+    focus.focus({ preventScroll: true })
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('focusin', outside)
+      root.removeEventListener('keydown', escape)
+    }
+  }, [panel])
+  return <div class={'chat-panel ' + panel.kind} ref={box} role="dialog" tabIndex={-1} aria-label={title}>
+    <div class="chat-panel-head">
+      <strong>{title}</strong>
+      <button class="chat-icon" aria-label="Close" title="Close" onClick={close}><X size={18} /></button>
+    </div>
+    {children}
+    {panel.kind === 'settings' && <button class="chat-done" onClick={close}>Done</button>}
+  </div>
+}
 
 const EmotePicker = ({ emotes, select, close }: { emotes: EmoteMap, select: (code: string) => void, close: () => void }) => {
   const field = useRef<HTMLInputElement>(null)
@@ -78,7 +114,9 @@ const EmotePicker = ({ emotes, select, close }: { emotes: EmoteMap, select: (cod
   </div>
 }
 
-const Composer = ({ emotes, rows, open }: { emotes: EmoteMap, rows: Row[], open: () => void }) => {
+const Composer = ({ emotes, rows, open, signIn, ready, tools }: {
+  emotes: EmoteMap, rows: Row[], open: () => void, signIn?: Options['signIn'], ready: boolean, tools: ComponentChildren,
+}) => {
   const [copyError, setCopyError] = useState(false)
   const [draft, setDraft] = useState('')
   const [choosing, setChoosing] = useState(false)
@@ -87,6 +125,8 @@ const Composer = ({ emotes, rows, open }: { emotes: EmoteMap, rows: Row[], open:
   const cycle = useRef<{ start: number, end: number, prefix: string, matches: string[], index: number } | undefined>(undefined)
   const revision = useRef(0)
   const remaining = 500 - [...draft].length
+  const copyingDraft = !!draft.trim() && !copyError
+  const action = copyingDraft ? 'Copy and open Twitch chat' : 'Open Twitch chat'
   const hasEmotes = emotes.size > 0 || rows.some(row => !row.removed && row.emotes.length)
   const edit = (text: string) => {
     revision.current++
@@ -94,10 +134,20 @@ const Composer = ({ emotes, rows, open }: { emotes: EmoteMap, rows: Row[], open:
     setCopyError(false)
   }
 
+  useLayoutEffect(() => {
+    if (signIn) {
+      edit('')
+      setChoosing(false)
+      cycle.current = undefined
+    }
+  }, [!!signIn])
+
   useEffect(() => {
     if (!choosing) return
     const dismiss = (event: PointerEvent) => {
-      if (!box.current?.contains(event.target as Node)) setChoosing(false)
+      const target = event.target
+      if (target instanceof Element && box.current?.contains(target) && target.closest('.emote-picker, .chat-emotes')) return
+      setChoosing(false)
     }
     document.addEventListener('pointerdown', dismiss)
     return () => document.removeEventListener('pointerdown', dismiss)
@@ -150,8 +200,8 @@ const Composer = ({ emotes, rows, open }: { emotes: EmoteMap, rows: Row[], open:
     {choosing && <EmotePicker emotes={draftEmotes(emotes, rows)} select={select} close={close} />}
     <form class="compose" onSubmit={event => {
       event.preventDefault()
-      if (remaining < 0) return
-      if (!draft.trim() || copyError) return open()
+      if (signIn || remaining < 0) return
+      if (!copyingDraft) return open()
       const field = input.current
       const copying = ++revision.current
       const current = () => copying === revision.current && field?.isConnected && field.getClientRects().length > 0
@@ -167,7 +217,11 @@ const Composer = ({ emotes, rows, open }: { emotes: EmoteMap, rows: Row[], open:
       }, failed)
     }}>
       <div class="draft">
-        <input ref={input} aria-label="Message" placeholder="Draft a message" autoComplete="off" value={draft}
+        {!signIn && <button type="button" class="chat-icon" aria-label="Chat identity"
+          title="Manage badges and name color on Twitch" onClick={() => { revision.current++; open() }}>
+          <UserRoundPen size={18} />
+        </button>}
+        <input ref={input} aria-label={signIn ? 'Chat draft' : 'Message'} placeholder="Draft a message" autoComplete="off" value={draft}
           onInput={event => { reset(); edit(event.currentTarget.value) }}
           onBlur={reset} onPointerDown={reset}
           onKeyDown={event => {
@@ -184,19 +238,26 @@ const Composer = ({ emotes, rows, open }: { emotes: EmoteMap, rows: Row[], open:
             }
             if (event.key !== 'Shift') reset()
           }} />
-        {hasEmotes && <button type="button" class="chat-icon" aria-label="Choose emote" title="Choose emote"
+        {hasEmotes && <button type="button" class="chat-icon chat-emotes" aria-label="Choose emote" title="Choose emote"
           aria-expanded={choosing} onClick={() => setChoosing(!choosing)}><Smile size={20} /></button>}
       </div>
-      {remaining < 50 && <small aria-live="polite">{remaining}</small>}
       {copyError && <small role="status">Copy the draft, then open Twitch chat.</small>}
-      <button class="primary" disabled={remaining < 0}>{draft.trim() && !copyError ? 'Copy and open Twitch chat' : 'Open Twitch chat'}</button>
+      <div class="chat-actions">
+        {tools}
+        {remaining < 50 && <small aria-live="polite">{remaining}</small>}
+        {signIn ? ready && <button class="primary" {...signIn}>Sign in to chat</button>
+          : <button class="primary" disabled={remaining < 0} aria-label={action}
+            title={copyingDraft ? 'Copy the draft and open chat on Twitch' : 'Open chat on Twitch'}>
+            {copyingDraft ? 'Copy & open' : 'Open chat'}
+          </button>}
+      </div>
     </form>
   </div>
 }
 
 /** Guest chat stays connected while the viewer opens or closes Twitch's own composer. */
-export const Chat = ({ login, session, signIn, prefs, change }: Options) => {
-  const settings = useRef<HTMLDialogElement>(null)
+export const Chat = ({ login, session, signIn, prefs, change, hide, badges }: Options) => {
+  const [panel, setPanel] = useState<Panel>()
   const feed = useRef<HTMLDivElement>(null)
   const [follow, setFollow] = useState(true)
   const audio = useRef<AudioContext | undefined>(undefined)
@@ -262,59 +323,71 @@ export const Chat = ({ login, session, signIn, prefs, change }: Options) => {
 
   const visible = rows.filter(row => classify(row, prefs) !== 'hidden')
   const pinned = prefs.pinned && visible.findLast(row => !row.removed && classify(row, prefs) === 'highlight')
-  const renderRow = (row: Row) => <Message key={row.id} row={row} prefs={prefs} emotes={emotes} />
+  const parents = visible.some(row => row.replyTo) ? new Map(visible.map(row => [row.id, row])) : undefined
+  const renderRow = (row: Row) => <Message key={row.id} row={row} prefs={prefs} emotes={emotes} badges={badges}
+    parent={row.replyTo ? parents?.get(row.replyTo) : undefined} />
   const order = prefs.reverse ? 'Show newest at bottom' : 'Show newest at top'
+  const toggle = (kind: Panel['kind'], trigger: HTMLButtonElement) => setPanel(panel?.kind === kind ? undefined : { kind, trigger })
+  const tools = <>
+    <button type="button" class="chat-icon chat-order" title={order} aria-label={order} onClick={() => change({ ...prefs, reverse: !prefs.reverse })}>
+      <ArrowDownUp size={17} />
+    </button>
+    <button type="button" class="chat-icon" title="Chat settings" aria-label="Chat settings" aria-haspopup="dialog"
+      aria-expanded={panel?.kind === 'settings'} onClick={event => toggle('settings', event.currentTarget)}>
+      <Settings size={19} />
+    </button>
+  </>
 
   return <aside class="chat" aria-label="Stream chat">
-    <div class="chat-head">
-      <button class="chat-icon" title={order} aria-label={order} onClick={() => change({ ...prefs, reverse: !prefs.reverse })}>
-        <ArrowDownUp size={18} />
-      </button>
-      {auth ? <div class="chat-tabs" role="group" aria-label="Chat view">
-        <button aria-pressed={!writing} onClick={() => setWriting(false)}>Tally</button>
-        <button aria-pressed={writing} onClick={() => setWriting(true)}>Twitch chat</button>
-      </div> : <strong>Stream chat</strong>}
-      <button class="chat-icon" title="Chat settings" aria-label="Chat settings" onClick={() => settings.current?.showModal()}>
-        <Settings size={18} />
-      </button>
-    </div>
-    <dialog ref={settings} aria-label="Chat settings">
-      <form method="dialog">
-        <h2>Chat settings</h2>
-        {(Object.keys(labels) as (keyof typeof labels)[]).map(key =>
-          <label class="toggle" key={key}><input type="checkbox" checked={prefs[key]}
-            onChange={event => change({ ...prefs, [key]: event.currentTarget.checked })} />{labels[key]}</label>)}
-        {(['highlight', 'blocked'] as const).map(key => <label key={key}>
-          {key === 'highlight' ? 'Highlight words' : 'Blocked words'}
-          <input value={prefs[key]} placeholder="Separate with commas" maxLength={300}
-            onInput={event => change({ ...prefs, [key]: event.currentTarget.value })} />
-        </label>)}
-        <button>Done</button>
-      </form>
-    </dialog>
-    {auth && writing && <AttachedChat session={auth} login={login} />}
-    <div class="chat-body" hidden={!!auth && writing}>
-      {pinned && <div class="pin"><Pin size={16} aria-label="Pinned" />{renderRow(pinned)}</div>}
-      <div class="chat-feed">
-        <div class={'messages' + (prefs.stripes ? ' stripes' : '')} ref={feed} role="log" tabIndex={0}
-          aria-label="Messages" onScroll={event => {
-            const el = event.currentTarget
-            setFollow(prefs.reverse ? el.scrollTop < 30 : el.scrollHeight - el.scrollTop - el.clientHeight < 30)
-          }}>
-          {(prefs.reverse ? visible.reverse() : visible).map(renderRow)}
-        </div>
-        {!follow && <button class={'jump-chat' + (prefs.reverse ? ' top' : '')} onClick={() => setFollow(true)}>
-          {prefs.reverse ? <ArrowUp size={16} /> : <ArrowDown size={16} />} Jump to latest
+    <div class="chat-surface">
+      <div class="chat-head">
+        {hide && <button type="button" class="chat-icon" title="Hide chat" aria-label="Hide chat" onClick={hide}>
+          {prefs.left ? <ArrowLeftFromLine size={18} /> : <ArrowRightFromLine size={18} />}
         </button>}
+        {auth ? <div class="chat-tabs" role="group" aria-label="Chat view">
+          <button aria-pressed={!writing} onClick={() => setWriting(false)}>Tally</button>
+          <button aria-pressed={writing} onClick={() => setWriting(true)}>Twitch chat</button>
+        </div> : <strong>Stream Chat</strong>}
+        <button type="button" class="chat-icon" title="Recent chatters" aria-label="Recent chatters" aria-haspopup="dialog"
+          aria-expanded={panel?.kind === 'chatters'} onClick={event => toggle('chatters', event.currentTarget)}>
+          <UsersRound size={19} />
+        </button>
       </div>
-      {notice && <p role="status">{notice}</p>}
-      {status !== 'joined' && <p role="status">{status === 'unavailable' ? <>
-        Guest chat unavailable. <button onClick={() => setAttempt(n => n + 1)}>Retry chat</button>
-      </> : 'Connecting…'}</p>}
-      {auth ? <Composer emotes={emotes} rows={visible} open={() => setWriting(true)} />
-        : (status === 'joined' || status === 'unavailable') && (prefs.anonymous
-          ? <p class="guest"><LockKeyhole size={15} />Anonymous chat</p>
-          : <button class="guest" {...signIn}><LockKeyhole size={15} />Sign in to chat</button>)}
+      {panel && <ChatPanel panel={panel} dismiss={() => setPanel(undefined)}>
+        {panel.kind === 'chatters' ? <RecentChatters rows={visible} readable={prefs.readable} badges={badges} /> : <div class="chat-options">
+          {(Object.keys(labels) as (keyof typeof labels)[]).map(key =>
+            <label class="toggle" key={key}><input type="checkbox" checked={prefs[key]}
+              onChange={event => change({ ...prefs, [key]: event.currentTarget.checked })} />{labels[key]}</label>)}
+          {(['highlight', 'blocked'] as const).map(key => <label key={key}>
+            {key === 'highlight' ? 'Highlight words' : 'Blocked words'}
+            <input value={prefs[key]} placeholder="Separate with commas" maxLength={300}
+              onInput={event => change({ ...prefs, [key]: event.currentTarget.value })} />
+          </label>)}
+        </div>}
+      </ChatPanel>}
+      {auth && writing && <AttachedChat session={auth} login={login} />}
+      <div class="chat-body" hidden={!!auth && writing}>
+        {pinned && <div class="pin"><Pin size={16} aria-label="Pinned" />{renderRow(pinned)}</div>}
+        <div class="chat-feed">
+          <div class={'messages' + (prefs.stripes ? ' stripes' : '')} ref={feed} role="log" tabIndex={0}
+            aria-label="Messages" onScroll={event => {
+              const el = event.currentTarget
+              setFollow(prefs.reverse ? el.scrollTop < 30 : el.scrollHeight - el.scrollTop - el.clientHeight < 30)
+            }}>
+            {(prefs.reverse ? visible.toReversed() : visible).map(renderRow)}
+          </div>
+          {!follow && <button class={'jump-chat' + (prefs.reverse ? ' top' : '')} onClick={() => setFollow(true)}>
+            {prefs.reverse ? <ArrowUp size={16} /> : <ArrowDown size={16} />} Jump to latest
+          </button>}
+        </div>
+        {notice && <p role="status">{notice}</p>}
+        {status !== 'joined' && <p role="status">{status === 'unavailable' ? <>
+          Guest chat unavailable. <button onClick={() => setAttempt(n => n + 1)}>Retry chat</button>
+        </> : 'Connecting…'}</p>}
+        {prefs.anonymous ? <div class="chat-actions"><p class="guest"><LockKeyhole size={15} />Anonymous chat</p>{tools}</div>
+          : <Composer emotes={emotes} rows={visible} ready={status === 'joined' || status === 'unavailable'}
+            signIn={auth ? undefined : signIn} tools={tools} open={() => setWriting(true)} />}
+      </div>
     </div>
   </aside>
 }

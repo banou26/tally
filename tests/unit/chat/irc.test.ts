@@ -77,6 +77,41 @@ it('preserves text and maps inclusive emote ranges to JS slices after emoji and 
   }])
 })
 
+it('retains badge IDs and the reply reference without importing quoted message text', () => {
+  const { join, receive, events } = setup()
+  join()
+  receive('@id=m;badges=moderator/1,subscriber/6,bot-badge/1;badge-info=subscriber/8;mod=1;tmi-sent-ts=1643904084794;' +
+    'reply-parent-msg-id=parent;reply-parent-msg-body=private\\stext :studio!s@s PRIVMSG #studio :Reply')
+  const message = events.at(-1)
+  expect(message).toMatchObject({
+    type: 'message',
+    message: {
+      sentAt: 1643904084794, replyTo: 'parent', text: 'Reply',
+      badges: [
+        { set: 'moderator', version: '1' }, { set: 'subscriber', version: '6', months: 8 },
+        { set: 'bot-badge', version: '1' },
+      ],
+    },
+  })
+  expect(JSON.stringify(message)).not.toContain('private')
+})
+
+it('uses role flags for missing badges without guessing a bot from a login or displaying invalid metadata', () => {
+  const { join, receive, events } = setup()
+  join()
+  receive(
+    '@id=a;mod=1;subscriber=1;badges=bad///,founder/0,founder/1,broken,foo/<svg>;tmi-sent-ts=987x :bluebot!b@b PRIVMSG #studio :hi',
+    '@id=b;badges=vip/1,launch-event/blue-2;reply-parent-msg-id=a\\sb :star!s@s PRIVMSG #studio :hello',
+    '@id=c;mod=1;badges=broadcaster/1 :studio!s@s PRIVMSG #studio :wave',
+  )
+  const rows = events.filter(event => event.type === 'message').map(event => event.message)
+  expect(rows[0]?.badges).toEqual([{ set: 'moderator', version: '1' }, { set: 'founder', version: '0' }])
+  expect(rows[0]?.sentAt).toBeUndefined()
+  expect(rows[1]?.badges).toEqual([{ set: 'vip', version: '1' }, { set: 'launch-event', version: 'blue-2' }])
+  expect(rows[1]?.replyTo).toBeUndefined()
+  expect(rows[2]?.badges).toEqual([{ set: 'broadcaster', version: '1' }])
+})
+
 it('distinguishes a single removal from a user or room clear without importing the deletion text', () => {
   const { join, receive, events } = setup()
   join()

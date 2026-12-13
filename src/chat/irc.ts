@@ -1,6 +1,9 @@
 /** Native emote spans use text.slice(start, end), including after emoji. */
 export type TwitchEmote = { id: string, start: number, end: number }
 
+/** A Twitch badge set and version. Only the separate badge-info tag supplies subscriber tenure. */
+export type ChatBadge = { set: string, version: string, months?: number }
+
 /** A message in the current room. Untagged names and colors fall back to login and an empty string. */
 export type ChatMessage = {
   id: string
@@ -11,6 +14,9 @@ export type ChatMessage = {
   first: boolean
   text: string
   emotes: TwitchEmote[]
+  badges?: ChatBadge[]
+  sentAt?: number
+  replyTo?: string
 }
 
 /** A clear without a viewer applies to the whole room. A deletion can arrive before its message. */
@@ -59,6 +65,25 @@ const parseEmotes = (text: string, value?: string) => {
     }
   }
   return spans.sort((a, b) => a.start - b.start)
+}
+
+const parseBadges = (tags: Tags) => {
+  const badges: ChatBadge[] = []
+  const has = (set: string) => badges.some(badge => badge.set === set)
+  for (const item of tags.badges?.split(',') ?? []) {
+    const match = /^([\w-]{1,80})\/([\w-]{1,80})$/.exec(item)
+    if (!match || has(match[1]!)) continue
+    const badge: ChatBadge = { set: match[1]!, version: match[2]! }
+    if (badge.set === 'subscriber' || badge.set === 'founder') {
+      const info = /(?:^|,)(?:subscriber|founder)\/(\d{1,4})(?:,|$)/.exec(tags['badge-info'] ?? '')
+      if (info) badge.months = Number(info[1])
+    }
+    badges.push(badge)
+    if (badges.length === 6) break
+  }
+  if (tags.mod === '1' && !has('moderator') && !has('broadcaster')) badges.unshift({ set: 'moderator', version: '1' })
+  if (tags.subscriber === '1' && !has('founder') && !has('subscriber')) badges.push({ set: 'subscriber', version: '0' })
+  return badges.length ? badges : undefined
 }
 
 /** Read the public room without account data. Twitch handles sending in its attached chat. */
@@ -165,6 +190,9 @@ export const joinChat = (
         first: tags['first-msg'] === '1',
         text: messageText,
         emotes: parseEmotes(messageText, tags.emotes),
+        badges: parseBadges(tags),
+        sentAt: /^\d{13}$/.test(tags['tmi-sent-ts'] ?? '') ? Number(tags['tmi-sent-ts']) : undefined,
+        replyTo: /^[\w-]{1,128}$/.test(tags['reply-parent-msg-id'] ?? '') ? tags['reply-parent-msg-id'] : undefined,
       },
     })
   }

@@ -14,6 +14,7 @@ const connect = async (page: Page, clipboard: 'allow' | 'deny' | 'slow' = 'allow
   }, clipboard)
   await page.goto('/#/live/twitchdev')
   await page.getByText('Sign in to chat', { exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Chat identity' })).toBeVisible()
   const field = page.getByLabel('Message', { exact: true })
   await field.fill('Draft is still here')
   return field

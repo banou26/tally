@@ -1,0 +1,84 @@
+import type { EmoteMap } from './emotes'
+import type { Row } from './history'
+import type { ChatBadge } from './irc'
+import type { Preferences } from './preferences'
+
+import { Badge, BadgeCheck, Bot, Crown, Diamond, Gem, Gift, Megaphone, MessageSquareReply, Star, Sword, Zap } from 'lucide-preact'
+import { memo } from 'preact/compat'
+import { useState } from 'preact/hooks'
+
+import { tokenize } from './emotes'
+import { classify, nameColor } from './preferences'
+
+/** Public channel artwork supersedes a global match for the same badge set and version. */
+export type ChatBadges = ReadonlyMap<string, { url: string, title: string }>
+
+const symbols: Record<string, [string, typeof Badge, string]> = {
+  moderator: ['Moderator', Sword, '#00a403'],
+  broadcaster: ['Broadcaster', Megaphone, '#e91916'],
+  vip: ['VIP', Gem, '#de1289'],
+  partner: ['Verified', BadgeCheck, '#9147ff'],
+  subscriber: ['Subscriber', Star, '#7c53cc'],
+  founder: ['Founder', Star, '#5a43c4'],
+  premium: ['Prime Gaming', Crown, '#087fe1'],
+  turbo: ['Turbo', Zap, '#7643bb'],
+  'sub-gifter': ['Gift giver', Gift, '#a24bc4'],
+  bits: ['Bits', Diamond, '#6653bf'],
+  'bot-badge': ['Chat bot', Bot, '#008f97'],
+}
+
+const BadgeIcon = ({ badge, badges }: { badge: ChatBadge, badges?: ChatBadges }) => {
+  const [failed, setFailed] = useState('')
+  const { set, months } = badge
+  const image = badges?.get(set + '/' + badge.version)
+  const id = set === 'bot' || set === 'chatbot' ? 'bot-badge' : set
+  const [name, Icon, background] = Object.hasOwn(symbols, id)
+    ? symbols[id]!
+    : [id.replace(/[-_]/g, ' '), Badge, '#53535f'] as const
+  const title = image?.title || (months ? name + ' (' + months + (months === 1 ? ' month)' : ' months)') : name)
+  if (image && image.url !== failed) return <img class="chat-badge" src={image.url} alt={title} title={title}
+    loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(image.url)} />
+  return <span class="chat-badge" style={{ background }} title={title} role="img" aria-label={title}>
+    <Icon size={15} strokeWidth={2.5} aria-hidden="true" />
+  </span>
+}
+
+const Author = ({ row, readable, badges }: { row: Row, readable: boolean, badges?: ChatBadges }) => <>
+  {row.badges?.map(badge => <BadgeIcon key={badge.set} badge={badge} badges={badges} />)}
+  <bdi style={{ color: nameColor(row.color, readable) }}>{row.displayName}</bdi>
+</>
+
+const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', numberingSystem: 'latn' })
+
+/** A reply preview comes from the visible room history. Removed and filtered messages cannot resurface as quotes. */
+export const Message = memo(({ row, parent, prefs, emotes, badges }: {
+  row: Row, parent?: Row, prefs: Preferences, emotes: EmoteMap, badges?: ChatBadges,
+}) => <div class={row.removed ? 'removed' : classify(row, prefs)}>
+  {parent && !parent.removed && !row.removed && <div class="reply-preview">
+    <MessageSquareReply size={15} aria-hidden="true" />Replying to @<bdi>{parent.displayName}</bdi>: {parent.text}
+  </div>}
+  {prefs.timestamps && row.sentAt && <time dateTime={new Date(row.sentAt).toISOString()}>{clock.format(row.sentAt)}</time>}
+  <Author row={row} readable={prefs.readable} badges={badges} />{': '}
+  {row.removed && <em>Removed </em>}
+  {(!row.removed || prefs.restore) && <span class="chat-text" dir="auto">{tokenize(row.text, row.emotes, emotes).map(token =>
+    typeof token === 'string' ? token :
+      <img class="emote" src={token.url} alt={token.code} title={token.code + ' · ' + token.provider} referrerPolicy="no-referrer" />,
+  )}</span>}
+</div>)
+
+/** The latest visible message for each login supplies a current name and badges. */
+export const RecentChatters = ({ rows, readable, badges }: { rows: Row[], readable: boolean, badges?: ChatBadges }) => {
+  const [search, setSearch] = useState('')
+  const authors = new Map<string, Row>()
+  for (const row of rows) if (!row.removed) authors.set(row.login, row)
+  const query = search.trim().toLowerCase()
+  const matches = [...authors.values()].filter(row => row.login.includes(query) || row.displayName.toLowerCase().includes(query))
+    .sort((a, b) => a.displayName.localeCompare(b.displayName))
+  return <div class="chatters-list">
+    <input type="search" aria-label="Find a chatter" placeholder="Find a chatter" value={search}
+      onInput={event => setSearch(event.currentTarget.value)} />
+    {matches.length ? <ul>{matches.map(row =>
+      <li key={row.login}><Author row={row} readable={readable} badges={badges} /></li>)}</ul>
+      : <p role="status">{query ? 'No matches' : 'No recent chatters'}</p>}
+  </div>
+}
