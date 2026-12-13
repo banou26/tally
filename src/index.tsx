@@ -115,6 +115,7 @@ const App = () => {
     },
   })
   const channelInfo = selected && <ChannelInfo details={details} label={label} live={live} overlay={prefs.theater || full}
+    coStream={current?.coStream}
     target={selected.kind === 'direct' ? undefined : selected}
     chat={channel ? { shown: showChat, toggle: () => setShowChat(visible => !visible) } : undefined}
     actions={actions} signIn={() => chatSignIn.onClick()}>

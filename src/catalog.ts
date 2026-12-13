@@ -1,6 +1,7 @@
 import type { Channel } from './twitch'
 import { readBytes, responseHead } from './player/request'
 import { targetOf } from './routes'
+import { coStreamFields, readCoStream, type CoStream } from './co-stream'
 
 /** Public catalog metadata. Playback and account access remain separate. */
 export type Category = { name: string, slug: string, cover: string, viewers: string, tags: string[] }
@@ -8,6 +9,7 @@ export type Catalog = {
   channels: Channel[], games: Category[], shortcuts: Channel[]
   badges?: ReadonlyMap<string, { url: string, title: string }>
   profile?: Channel
+  coStream?: CoStream
 }
 export type Selection = { kind: 'home' } | { kind: 'game', slug: string } | { kind: 'search', query: string }
   | { kind: 'channel', login: string, badges: boolean, rail: boolean }
@@ -52,7 +54,10 @@ const views = {
     }
   }`,
   channel: `query TallyChannel($login: String!, $badges: Boolean!, $global: Boolean!, $rail: Boolean!, $logins: [String!]!) {
-    user(login: $login) { ${details} broadcastBadges @include(if: $badges) { ${badgeFields} } }
+    user(login: $login) {
+      ${profile} stream { ${stream} ${coStreamFields} }
+      broadcastBadges @include(if: $badges) { ${badgeFields} }
+    }
     badges @include(if: $global) { ${badgeFields} }
     streams(first: 12) @include(if: $rail) { ${live} }
     users(logins: $logins) @include(if: $rail) { ${details} }
@@ -69,6 +74,7 @@ type Broadcaster = {
   roles?: { isPartner?: boolean }, stream?: Stream | null
 }
 type Stream = {
+  costreamDetails?: unknown
   broadcaster?: Broadcaster, game?: Game, title?: string, viewersCount?: number, type?: string, isMature?: boolean,
   createdAt?: string, language?: string, freeformTags?: { name?: string }[]
 }
@@ -154,7 +160,12 @@ export const parseCatalog = (data: Directory): Catalog => {
     channels: [...new Map((users ?? rows ?? []).map(c => [c.login, c])).values()],
     games: [...new Map(games.map(g => [g.slug, g])).values()],
     shortcuts: data.users?.flatMap(u => channel(u)) ?? [],
-    profile: data.user ? channel(data.user)[0] : undefined,
+    // A verified channel keeps its identity when the broadcast isn't eligible for a listing.
+    // Discard the listing fields, including its title, image, tags and description.
+    profile: data.user ? channel(data.user)[0] ?? channel({
+      login: data.user.login, displayName: data.user.displayName, roles: data.user.roles,
+    })[0] : undefined,
+    coStream: readCoStream(data.user, eligible),
     badges: badges.size ? badges : undefined,
   }
 }

@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
-import { EllipsisVertical, MessageSquare, RefreshCw, Upload, UserRound } from 'lucide-preact'
+import { EllipsisVertical, MessageSquare, RefreshCw, Upload } from 'lucide-preact'
 import { clock } from './replay'
 import type { WatchDetails } from './player/details'
 import type { Target } from './routes'
@@ -8,6 +8,8 @@ import { channelHref, shareLink } from './routes'
 import { Avatar, CopyLink, Menu, Verified } from './ui'
 import { GameLink, Tags } from './featured'
 import { ChannelActions, type useChannelActions } from './channel-actions'
+import type { CoStream } from './co-stream'
+import { StreamAudience } from './stream-audience'
 import './channel.css'
 
 const Uptime = ({ startedAt }: { startedAt: string }) => {
@@ -27,6 +29,7 @@ type Props = {
   details: WatchDetails & { gameSlug?: string, color?: string }
   label: string
   live: boolean
+  coStream?: CoStream
   overlay?: boolean
   actions: ReturnType<typeof useChannelActions>
   signIn: () => void
@@ -35,7 +38,7 @@ type Props = {
 }
 
 /** Both player layouts use the same selection. Never infer live status from a directory thumbnail. */
-export const ChannelInfo = ({ target, details, label, live, overlay, actions, signIn, chat, children }: Props) => {
+export const ChannelInfo = ({ target, details, label, live, coStream, overlay, actions, signIn, chat, children }: Props) => {
   const login = target?.kind === 'live' ? target.id : details.login
   const name = details.name || label
   const heading = target?.kind === 'live' ? name : details.title || label
@@ -62,7 +65,8 @@ export const ChannelInfo = ({ target, details, label, live, overlay, actions, si
       {children}
       {overlay && live && <span class="live-label">LIVE</span>}
       {!overlay && <div class="statistics">
-        {live && info && <span title="Viewers" class="viewers"><UserRound size={17} />{info}</span>}
+        {live && login && <StreamAudience login={login} viewers={info ?? ''} game={details.game} title={details.title}
+          startedAt={details.startedAt} coStream={coStream} />}
         {live && details.startedAt && <Uptime startedAt={details.startedAt} />}
         {target && <Menu name="Share" icon={<Upload size={19} />}>
           <CopyLink href={shareLink(target)} label="Copy Tally link" />

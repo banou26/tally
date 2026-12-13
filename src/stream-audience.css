@@ -1,0 +1,20 @@
+.stream-audience > button.icon-button {
+  display: inline-flex; width: auto; gap: 5px; padding-inline: 4px; font-weight: 650;
+}
+.stream-audience .flyout {
+  padding: 10px; width: min(460px, 100cqw - 210px); font-size: 14px; font-weight: 500; overflow-wrap: anywhere;
+}
+.stream-audience .flyout p + p { margin-top: 4px }
+.stream-audience .flyout h2 { font-size: inherit; margin-block: 10px 2px }
+.stream-audience .flyout hr { margin: 10px 0 }
+.stream-audience .flyout .audience-row {
+  display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 8px; color: inherit; font: inherit;
+}
+.stream-audience .broadcaster-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.stream-audience .live-dot { margin-left: auto; flex: none }
+.stream-audience .flyout > strong { display: block; padding: 18px 8px 4px }
+@container (max-width: 680px) {
+  .toolbar .statistics:has(.stream-audience) { position: relative; margin-left: auto }
+  .toolbar .stream-audience { position: static }
+  .toolbar .statistics .stream-audience .flyout { width: min(460px, 100cqw - 28px); max-width: none }
+}
