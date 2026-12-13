@@ -28,7 +28,7 @@ export type ChatEvent =
   | { type: 'room', id: string }
   | { type: 'modes', changes: ChatModes }
   | { type: 'message', message: ChatMessage }
-  | { type: 'delete', id: string }
+  | { type: 'delete', id: string, login?: string }
   | { type: 'clear', login?: string, userId?: string }
   | { type: 'notice', text: string }
 
@@ -101,6 +101,34 @@ const parseBadges = (tags: Tags) => {
   if (tags.mod === '1' && !has('moderator') && !has('broadcaster')) badges.unshift({ set: 'moderator', version: '1' })
   if (tags.subscriber === '1' && !has('founder') && !has('subscriber')) badges.push({ set: 'subscriber', version: '0' })
   return badges.length ? badges : undefined
+}
+
+const chatMessage = (id: string, login: string, text: string, tags: Tags): ChatMessage => {
+  const messageText = text.startsWith('\x01ACTION ') && text.endsWith('\x01') ? text.slice(8, -1) : text
+  return {
+    id,
+    login,
+    userId: tags['user-id'] ?? '',
+    displayName: tags['display-name'] || login,
+    color: /^#[0-9a-f]{6}$/i.test(tags.color ?? '') ? tags.color! : '',
+    first: tags['first-msg'] === '1',
+    text: messageText,
+    emotes: parseEmotes(messageText, tags.emotes),
+    badges: parseBadges(tags),
+    sentAt: /^\d{13}$/.test(tags['tmi-sent-ts'] ?? '') ? Number(tags['tmi-sent-ts']) : undefined,
+    replyTo: /^[\w-]{1,128}$/.test(tags['reply-parent-msg-id'] ?? '') ? tags['reply-parent-msg-id'] : undefined,
+  }
+}
+
+/** Historical lines are data only. Never feed them to the live socket's command handler. */
+export const earlierMessage = (line: unknown, channel: string) => {
+  if (typeof line !== 'string' || line.length > 8192 || /[\r\n]/.test(line)) return
+  const item = parseLine(line)
+  if (!item || item.command !== 'PRIVMSG' || item.target !== '#' + channel) return
+  const { tags, login, text } = item
+  if (!login || !loginPattern.test(login) || !text || !tags.id || !/^[\w-]{1,128}$/.test(tags.id) ||
+    tags['rm-deleted'] === '1' || text.length > 1200) return
+  return chatMessage(tags.id, login, text, tags)
 }
 
 /** Read the public room without account data. Twitch handles sending in its attached chat. */
@@ -189,7 +217,7 @@ export const joinChat = (
     }
     if (command === 'CLEARMSG' && tags['target-msg-id']) {
       remember(tags['target-msg-id'])
-      onEvent({ type: 'delete', id: tags['target-msg-id'] })
+      onEvent({ type: 'delete', id: tags['target-msg-id'], login: tags.login?.toLowerCase() })
     }
     if (command === 'CLEARCHAT') {
       onEvent({ type: 'clear', login: text.toLowerCase() || undefined, userId: tags['target-user-id'] || undefined })
@@ -199,23 +227,7 @@ export const joinChat = (
     const id = tags.id
     if (!id || seen.has(id)) return
     remember(id)
-    const messageText = text.startsWith('\x01ACTION ') && text.endsWith('\x01') ? text.slice(8, -1) : text
-    onEvent({
-      type: 'message',
-      message: {
-        id,
-        login,
-        userId: tags['user-id'] ?? '',
-        displayName: tags['display-name'] || login,
-        color: /^#[0-9a-f]{6}$/i.test(tags.color ?? '') ? tags.color! : '',
-        first: tags['first-msg'] === '1',
-        text: messageText,
-        emotes: parseEmotes(messageText, tags.emotes),
-        badges: parseBadges(tags),
-        sentAt: /^\d{13}$/.test(tags['tmi-sent-ts'] ?? '') ? Number(tags['tmi-sent-ts']) : undefined,
-        replyTo: /^[\w-]{1,128}$/.test(tags['reply-parent-msg-id'] ?? '') ? tags['reply-parent-msg-id'] : undefined,
-      },
-    })
+    onEvent({ type: 'message', message: chatMessage(id, login, text, tags) })
   }
 
   const connect = () => {

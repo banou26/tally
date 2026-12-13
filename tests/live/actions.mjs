@@ -51,7 +51,7 @@ export const checkActions = async (page, stories = false) => {
       if (url.pathname !== grid && url.pathname !== card && url.pathname !== '/popout/fixturelake/chat') return route.abort()
       const body = '<!doctype html><meta charset="utf-8"><body><script>(' + mountAccount.toString() +
         ')(document, location.pathname, ' + JSON.stringify(account) +
-        ', change => console.log("Changed fixture: " + change), { confirmUnfollow: true })</script>'
+        ', change => console.log("Changed fixture: " + change), { confirmUnfollow: true, recent: true })</script>'
       return route.fulfill({ contentType: 'text/html', body })
     }
     if (url.origin !== 'https://localhost') return route.abort()
@@ -71,6 +71,7 @@ export const checkActions = async (page, stories = false) => {
   await grant(page, 'Show your follow and channel notification settings')
   await expect(button('Notifications: Off')).toBeEnabled({ timeout: 17_000 })
   await expect(page.getByTitle('Bits balance')).toHaveText('2.6K')
+  await expect(page.getByRole('log').locator('.chat-text')).toHaveText(['Before joining', 'Earlier chatter', 'Last wave'])
   expect(changes).toEqual([])
   if (stories) {
     await button('Open stories').click()

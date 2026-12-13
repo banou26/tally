@@ -14,7 +14,9 @@ import { AttachedChat } from '../attached'
 import { Avatar } from '../ui'
 import type { ChatIntent } from './submit'
 import { joinChat, type ChatModes } from './irc'
-import { updateRows } from './history'
+import { prependHistory, updateRows, type Moderation } from './history'
+import { guestHistory } from './recent'
+import type { Balances } from '../relationship'
 import { complete, draftEmotes, loadEmotes } from './emotes'
 import { classify } from './preferences'
 import { Message, RecentChatters, ViewerCard, type ChatBadges } from './messages'
@@ -29,7 +31,7 @@ type Options = {
   hide?: () => void
   badges?: ChatBadges
   avatar?: string
-  balances?: { bits?: string, points?: string }
+  balances?: Balances
 }
 const labels = {
   anonymous: 'Anonymous chat', left: 'Chat on the left', reverse: 'Newest first',
@@ -282,6 +284,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const latest = useRef(prefs)
   latest.current = prefs
   const [rows, setRows] = useState<Row[]>([])
+  const moderation = useRef<Moderation[]>([])
   const [attempt, setAttempt] = useState(0)
   const [status, setStatus] = useState('connecting')
   const [room, setRoom] = useState('')
@@ -305,10 +308,24 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
     }
   }, [prefs.sound])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    moderation.current = []
     setRows([])
     setFollow(true)
   }, [login])
+  const earlier = auth ? balances?.recent : undefined
+  useLayoutEffect(() => {
+    const controller = new AbortController()
+    const insertEarlier = (messages: Row[]) => {
+      if (controller.signal.aborted) return
+      const allowed = messages.filter(row => classify(row, latest.current) !== 'hidden')
+      const changes = moderation.current.slice()
+      setRows(old => prependHistory(old, allowed, changes))
+    }
+    insertEarlier(earlier ?? [])
+    if (!auth && prefs.guestHistory) void guestHistory(login, controller.signal).then(insertEarlier, () => {})
+    return () => controller.abort()
+  }, [auth, login, earlier, prefs.guestHistory])
   useEffect(() => {
     setNotice('')
     const chat = joinChat(login, event => {
@@ -320,6 +337,11 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
       if (event.type === 'room') return setRoom(event.id)
       if (event.type === 'notice') return setNotice(event.text)
       const current = latest.current
+      if (event.type === 'clear' || event.type === 'delete') {
+        const changes = moderation.current
+        if (changes.length < 100) changes.push(event)
+        else moderation.current = [{ type: 'clear' }]
+      }
       if (event.type === 'message') {
         const kind = classify(event.message, current)
         if (kind === 'hidden') return
@@ -367,7 +389,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const inspect = useCallback((login: string, trigger: HTMLButtonElement) => {
     setPanel({ kind: 'viewer', login, trigger })
   }, [])
-  const pinned = prefs.pinned && visible.findLast(row => !row.removed && classify(row, prefs) === 'highlight')
+  const pinned = prefs.pinned && visible.findLast(row => !row.earlier && !row.removed && classify(row, prefs) === 'highlight')
   const parents = visible.some(row => row.replyTo) ? new Map(visible.map(row => [row.id, row])) : undefined
   const renderRow = (row: Row) => <Message key={row.id} row={row} prefs={prefs} emotes={emotes} badges={badges}
     inspect={inspect} parent={row.replyTo ? parents?.get(row.replyTo) : undefined} />
@@ -412,6 +434,11 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
           {(Object.keys(labels) as (keyof typeof labels)[]).map(key =>
             <label class="toggle" key={key}><input type="checkbox" checked={prefs[key]}
               onChange={event => change({ ...prefs, [key]: event.currentTarget.checked })} />{labels[key]}</label>)}
+          {!auth && <>
+            <label class="toggle"><input type="checkbox" checked={prefs.guestHistory}
+              onChange={event => change({ ...prefs, guestHistory: event.currentTarget.checked })} />Load earlier guest messages</label>
+            <small><a href="https://recent-messages.robotty.de/" target="_blank" rel="noopener noreferrer">Recent Messages</a> receives the channel name to load up to 50 messages.</small>
+          </>}
           {(['highlight', 'blocked'] as const).map(key => <label key={key}>
             {key === 'highlight' ? 'Highlight words' : 'Blocked words'}
             <input value={prefs[key]} placeholder="Separate with commas" maxLength={300}

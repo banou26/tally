@@ -25,6 +25,21 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
       else control.append(count)
     }
     container.append(control)
+    if (options.recent) {
+      const log = doc.createElement('div')
+      log.setAttribute('role', 'log')
+      for (const [name, text] of [['river', 'Before joining'], ['cloud', 'Earlier chatter'], ['wave', 'Last wave']]) {
+        const row = doc.createElement('div')
+        row.dataset.aTarget = 'chat-line-message'
+        row.dataset.aUser = name
+        const body = doc.createElement('span')
+        body.dataset.aTarget = 'chat-line-message-body'
+        body.textContent = text
+        row.append(body)
+        log.append(row)
+      }
+      container.append(log)
+    }
     return
   }
   const match = /^\/popout\/(\w+)\/viewercard\/(\w+)$/.exec(path)

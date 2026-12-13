@@ -3,6 +3,8 @@ import { directoryFrame, frameTask, type Session } from './auth'
 import { accountRail, type AccountRail } from './following'
 import { delay } from './delay'
 import { targetOf } from './routes'
+import { twitchHistory } from './chat/recent'
+import type { ChatMessage } from './chat/irc'
 
 export const levels = {
   personalized: 'Personalized',
@@ -13,7 +15,7 @@ export const levels = {
 
 export type NotificationLevel = keyof typeof levels
 export type Relationship = { following: boolean, notifications?: NotificationLevel }
-export type Balances = { bits?: string, points?: string }
+export type Balances = { bits?: string, points?: string, recent?: ChatMessage[] }
 export type ChannelAction = 'read' | 'follow' | 'unfollow' | 'notifications' | NotificationLevel
 
 const site = 'https://www.twitch.tv'
@@ -25,7 +27,7 @@ const labels: Record<NotificationLevel, string> = {
   live: 'Only receive Go Live notifications',
   off: 'Turn notifications off',
 }
-const reads = { reason: 'Show your follow and channel notification settings', timeout: 1600 }
+const reads = { reason: 'Show your follow and channel notification settings, balances and recent chat', timeout: 1600 }
 
 /** Keep only the numeric labels displayed beside the chat editor. Never open a transaction. */
 export const balanceText = (value: string) =>
@@ -55,7 +57,10 @@ const readBalances = async (frame: Frame, login: string, signal: AbortSignal) =>
     if (performance.now() - first >= 800) return partial
   })
   await checkPage(frame, path, signal)
-  return complete ?? partial
+  if (await frame.locator('[data-a-target="passport-login-button"], [data-a-target="login-button"]').count()) return
+  const recent = await twitchHistory(frame, signal).catch(() => [])
+  await checkPage(frame, path, signal)
+  return { ...(complete ?? partial), recent }
 }
 
 const authorise = async (frame: Frame, category: 'storage' | 'interaction', reason: string, signal: AbortSignal) => {

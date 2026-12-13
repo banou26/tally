@@ -19,6 +19,7 @@ export const defaults = {
   scrollVolume: true,
   liveDuringBreaks: true,
   anonymous: false,
+  guestHistory: false,
 }
 
 /** Chat and player choices for this viewer. Keyword lists use commas between literal phrases. */

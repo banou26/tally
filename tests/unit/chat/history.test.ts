@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { updateRows } from '../../../src/chat/history'
+import { prependHistory, updateRows } from '../../../src/chat/history'
 import type { Row } from '../../../src/chat/history'
 
 const row = (id: string): Row => ({ id, userId: id, login: id, color: '', displayName: id, first: false,
@@ -27,4 +27,20 @@ test('clearing one viewer uses login for untagged rows and preserves other viewe
   const clear = { type: 'clear', userId: '1', login: '1' } as const
   expect(updateRows(rows, clear, false).map(r => r.text)).toEqual(['', '', 'Hello', 'Hello'])
   expect(updateRows(rows, { type: 'clear', userId: '1' }, false).map(r => r.text)).toEqual(['', 'Hello', 'Hello', 'Hello'])
+})
+
+test('history fills the remaining room without evicting live messages, even with duplicate identifiers', () => {
+  const live = Array.from({ length: 299 }, (_, i) => row(String(i)))
+  const recent = prependHistory(live, [row('older'), row('old'), row('old'), row('0')], [])
+  expect(recent).toHaveLength(300)
+  expect(recent[0]).toMatchObject({ id: 'old', earlier: true })
+  expect(recent.slice(1)).toEqual(live)
+})
+
+test('a known live deletion leaves previous messages by the same author in place', () => {
+  const messages = [{ ...row('twitch:1'), login: 'cloud' }, { ...row('new'), login: 'cloud' }]
+  const changed = updateRows(messages, { type: 'delete', id: 'new', login: 'cloud' }, false)
+  expect(changed[0]).toEqual(messages[0])
+  expect(changed[1]).toMatchObject({ removed: true, text: '' })
+  expect(prependHistory([], messages, [{ type: 'clear' }])).toEqual([])
 })
