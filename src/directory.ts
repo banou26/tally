@@ -141,8 +141,26 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
   const rail = session ? { live: lists?.live, following: lists?.following } : { live: home?.channels }
   const following = present?.following
   const members = [...lists?.following ?? [], ...lists?.members ?? []]
+  // A channel-specific result supersedes a partial or stale directory, in both directions.
+  const reconcile = (row: Channel, followed: boolean, reading?: AccountRail) => {
+    if (!session || session.signal.aborted) return
+    setAccount(previous => {
+      const old = previous?.owner === session ? previous : undefined
+      const without = (rows: Channel[]) => rows.filter(item => item.login !== row.login)
+      // The sidebar samples only the first twelve. Retain entries loaded through Show more.
+      const previousRows = old?.following ?? []
+      const latest = reading?.follows
+      const shown = new Set(latest?.map(item => item.login))
+      const source = latest ? [...enrich(latest, previousRows), ...previousRows.filter(item => !shown.has(item.login))] : previousRows
+      const following = !followed ? without(source) : source.some(item => item.login === row.login) ?
+        source.map(item => item.login === row.login ? enrich([item], [row])[0]! : item) : [row, ...source]
+      return { ...old, owner: session, avatar: reading?.avatar ?? old?.avatar, following,
+        members: followed ? old?.members : without(old?.members ?? []) }
+    })
+  }
   return {
-    data, rail, guest, following, avatar: lists?.avatar,
+    data, rail, guest, following, avatar: lists?.avatar, reconcile,
+    revoke: () => { setAccount(undefined); setPage(undefined) },
     isFollowing: (login?: string) => !!login && members.some(row => row.login === login),
     pending: !!view && !present, failed: present?.failed, denied: present?.denied,
     loadingMore: present?.loadingMore, more: () => setRequest({ more: following?.next }),

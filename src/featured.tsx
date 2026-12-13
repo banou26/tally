@@ -1,10 +1,10 @@
 import type { ComponentChildren } from 'preact'
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, EllipsisVertical, ExternalLink, Play, Radio } from 'lucide-preact'
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, EllipsisVertical, Play, Radio, Video } from 'lucide-preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { compactCount, previewURL, shortcuts } from './catalog'
 import type { Category } from './catalog'
 import type { Channel } from './twitch'
-import { route, twitchLink } from './routes'
+import { route } from './routes'
 import { categoryLink, searchLink } from './directory'
 import { Avatar, CopyLink, Menu, Verified } from './ui'
 import { LivePreview } from './player/preview'
@@ -62,7 +62,6 @@ const Cover = ({ row, eager = false }: { row: Channel, eager?: boolean }) => {
 
 const Card = ({ row }: { row: Channel }) => {
   const path = link(row)
-  const twitch = twitchLink({ kind: 'live', id: row.login })
   return <div class="stream-card" style={{ '--tint': row.color }}>
     <a href={path} class="tile" aria-label={[row.name, row.title, row.game, row.viewers].filter(Boolean).join(' · ')}>
       <div class="preview">
@@ -79,10 +78,8 @@ const Card = ({ row }: { row: Channel }) => {
     </a>
     <div class="card-meta"><GameLink row={row} /><Tags tags={row.tags?.slice(0, 3)} /></div>
     <Menu className="card-more" name={'More about ' + row.name} icon={<EllipsisVertical size={18} />}>
-      <CopyLink href={'https://tally.fkn.app/' + path} />
-      {window === window.top ?
-        <a href={twitch} target="_blank" rel="noreferrer"><ExternalLink size={16} />Open on Twitch</a>
-        : <CopyLink href={twitch} label="Copy Twitch link" />}
+      <a href={path}><Video size={16} />View channel</a>
+      <CopyLink href={'https://tally.fkn.app/' + path} label="Copy Tally link" />
     </Menu>
   </div>
 }

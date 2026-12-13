@@ -5,12 +5,14 @@ import type { Row } from './history'
 import type { Preferences } from './preferences'
 
 import {
-  ArrowDown, ArrowDownUp, ArrowLeftFromLine, ArrowRightFromLine, ArrowUp, LockKeyhole, Pin,
-  Settings, Smile, UserRoundPen, UsersRound, X,
+  ArrowDown, ArrowDownUp, ArrowLeft, ArrowLeftFromLine, ArrowRightFromLine, ArrowUp, LockKeyhole, MessageSquareText, Pin,
+  Coins, Diamond, Settings, Smile, UserRoundPen, UsersRound, X,
 } from 'lucide-preact'
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { AttachedChat } from '../attached'
+import { Avatar } from '../ui'
+import type { ChatIntent } from './submit'
 import { joinChat } from './irc'
 import { updateRows } from './history'
 import { complete, draftEmotes, loadEmotes } from './emotes'
@@ -26,6 +28,8 @@ type Options = {
   signIn: ButtonHTMLAttributes<HTMLButtonElement>
   hide?: () => void
   badges?: ChatBadges
+  avatar?: string
+  balances?: { bits?: string, points?: string }
 }
 const labels = {
   anonymous: 'Anonymous chat', left: 'Chat on the left', reverse: 'Newest first',
@@ -114,13 +118,11 @@ const EmotePicker = ({ emotes, select, close }: { emotes: EmoteMap, select: (cod
   </div>
 }
 
-type Editor = 'chat' | 'identity'
-
-const Composer = ({ emotes, rows, open, signIn, ready, tools, insert }: {
-  emotes: EmoteMap, rows: Row[], open: (editor: Editor) => void, signIn?: Options['signIn'], ready: boolean, tools: ComponentChildren,
+const Composer = ({ emotes, rows, open, signIn, ready, tools, insert, avatar }: {
+  emotes: EmoteMap, rows: Row[], open: (intent: ChatIntent) => void, signIn?: Options['signIn'], ready: boolean, tools: ComponentChildren,
   insert: Ref<(text: string) => void>,
+  avatar?: string,
 }) => {
-  const [copyError, setCopyError] = useState(false)
   const [draft, setDraft] = useState('')
   const [choosing, setChoosing] = useState(false)
   const input = useRef<HTMLInputElement>(null)
@@ -128,13 +130,11 @@ const Composer = ({ emotes, rows, open, signIn, ready, tools, insert }: {
   const cycle = useRef<{ start: number, end: number, prefix: string, matches: string[], index: number } | undefined>(undefined)
   const revision = useRef(0)
   const remaining = 500 - [...draft].length
-  const copyingDraft = !!draft.trim() && !copyError
-  const action = copyingDraft ? 'Copy and open Twitch chat' : 'Open Twitch chat'
+  const valid = !!draft.trim() && remaining >= 0
   const hasEmotes = emotes.size > 0 || rows.some(row => !row.removed && row.emotes.length)
   const edit = (text: string) => {
     revision.current++
     setDraft(text)
-    setCopyError(false)
   }
 
   useLayoutEffect(() => {
@@ -204,31 +204,28 @@ const Composer = ({ emotes, rows, open, signIn, ready, tools, insert }: {
     {choosing && <EmotePicker emotes={draftEmotes(emotes, rows)} select={select} close={close} />}
     <form class="compose" onSubmit={event => {
       event.preventDefault()
-      if (signIn || remaining < 0) return
-      if (!copyingDraft) return open('chat')
+      if (signIn || !valid || !input.current) return
       const field = input.current
-      const copying = ++revision.current
-      const current = () => copying === revision.current && field?.isConnected && field.getClientRects().length > 0
-      const failed = () => {
-        if (!current()) return
-        field?.focus()
-        field?.select()
-        setCopyError(true)
-      }
-      if (!navigator.clipboard?.writeText) return failed()
-      void navigator.clipboard.writeText(draft).then(() => {
-        if (current()) open('chat')
-      }, failed)
+      const token = ++revision.current
+      open({
+        kind: 'send', draft: draft.trim(),
+        current: () => field.isConnected && field.value === draft && token === revision.current,
+        clear: () => {
+          edit('')
+          requestAnimationFrame(() => { if (field.isConnected) field.focus({ preventScroll: true }) })
+        },
+      })
     }}>
       <div class="draft">
         {!signIn && <button type="button" class="chat-icon" aria-label="Chat identity"
-          title="Manage badges and name color on Twitch" onClick={() => { revision.current++; open('identity') }}>
-          <UserRoundPen size={18} />
+          title="Chat identity" onClick={() => { revision.current++; open({ kind: 'identity' }) }}>
+          {avatar ? <Avatar name="Twitch" src={avatar} size={20} /> : <UserRoundPen size={18} />}
         </button>}
-        <input ref={input} aria-label={signIn ? 'Chat draft' : 'Message'} placeholder="Draft a message" autoComplete="off" value={draft}
+        <input ref={input} aria-label={signIn ? 'Chat draft' : 'Message'} placeholder="Send a message" autoComplete="off" value={draft}
           onInput={event => { reset(); edit(event.currentTarget.value) }}
           onBlur={reset} onPointerDown={reset}
           onKeyDown={event => {
+            if (event.key === 'Enter' && (event.isComposing || event.repeat)) { event.preventDefault(); return }
             if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return
             const field = event.currentTarget
             if (event.key === 'Tab') {
@@ -245,28 +242,25 @@ const Composer = ({ emotes, rows, open, signIn, ready, tools, insert }: {
         {hasEmotes && <button type="button" class="chat-icon chat-emotes" aria-label="Choose emote" title="Choose emote"
           aria-expanded={choosing} onClick={() => setChoosing(!choosing)}><Smile size={20} /></button>}
       </div>
-      {copyError && <small role="status">Copy the draft, then open Twitch chat.</small>}
       <div class="chat-actions">
         {tools}
         {remaining < 50 && <small aria-live="polite">{remaining}</small>}
         {signIn ? ready && <button class="primary" {...signIn}>Sign in to chat</button>
-          : <button class="primary" disabled={remaining < 0} aria-label={action}
-            title={copyingDraft ? 'Copy the draft and open chat on Twitch' : 'Open chat on Twitch'}>
-            {copyingDraft ? 'Copy & open' : 'Open chat'}
-          </button>}
+          : <button type="submit" class="primary" disabled={!valid}>Chat</button>}
       </div>
     </form>
   </div>
 }
 
 /** Guest chat stays connected while the viewer opens or closes Twitch's own composer. */
-export const Chat = ({ login, session, signIn, prefs, change, hide, badges }: Options) => {
+export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avatar, balances }: Options) => {
   const [panel, setPanel] = useState<Panel>()
   const feed = useRef<HTMLDivElement>(null)
+  const feedSize = useRef({ width: 0, height: 0 })
   const insert = useRef<((text: string) => void) | null>(null)
   const [follow, setFollow] = useState(true)
   const audio = useRef<AudioContext | undefined>(undefined)
-  const [editor, setEditor] = useState<Editor>()
+  const [request, setRequest] = useState<{ session: Session, login: string, intent: ChatIntent }>()
   const latest = useRef(prefs)
   latest.current = prefs
   const [rows, setRows] = useState<Row[]>([])
@@ -276,7 +270,9 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges }: Op
   const [notice, setNotice] = useState('')
   const [emotes, setEmotes] = useState<EmoteMap>(new Map())
   const auth = prefs.anonymous ? undefined : session
-  useEffect(() => { if (!auth) setEditor(undefined) }, [auth])
+  const editor = request && request.session === auth && request.login === login ? request.intent : undefined
+  const openEditor = (intent: ChatIntent) => { if (auth) setRequest({ session: auth, login, intent }) }
+  useLayoutEffect(() => { if (!editor && request) setRequest(undefined) }, [auth, login, request])
 
   useEffect(() => {
     if (!prefs.sound) return
@@ -325,6 +321,18 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges }: Op
   useLayoutEffect(() => {
     if (feed.current && follow) feed.current.scrollTop = prefs.reverse ? 0 : feed.current.scrollHeight
   }, [rows, prefs, emotes, follow, status, notice])
+  useLayoutEffect(() => {
+    const list = feed.current
+    if (!list || !follow) return
+    const sync = () => {
+      feedSize.current = { width: list.clientWidth, height: list.clientHeight }
+      if (list.clientHeight) list.scrollTop = prefs.reverse ? 0 : list.scrollHeight
+    }
+    sync()
+    const resize = new ResizeObserver(sync)
+    resize.observe(list)
+    return () => resize.disconnect()
+  }, [follow, prefs.reverse])
 
   const visible = rows.filter(row => classify(row, prefs) !== 'hidden')
   const viewer = panel?.kind === 'viewer' ? visible.findLast(row => !row.removed && row.login === panel.login) : undefined
@@ -341,9 +349,13 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges }: Op
   const order = prefs.reverse ? 'Show newest at bottom' : 'Show newest at top'
   const toggle = (kind: 'settings' | 'chatters', trigger: HTMLButtonElement) => setPanel(panel?.kind === kind ? undefined : { kind, trigger })
   const tools = <>
-    <button type="button" class="chat-icon chat-order" title={order} aria-label={order} onClick={() => change({ ...prefs, reverse: !prefs.reverse })}>
-      <ArrowDownUp size={17} />
-    </button>
+    {auth && (balances?.bits || balances?.points) ? <div class="chat-balances">
+      {balances.bits && <span role="group" title="Bits balance" aria-label="Bits balance"><Diamond size={17} aria-hidden="true" />{balances.bits}</span>}
+      {balances.points && <span role="group" title="Channel Points balance" aria-label="Channel Points balance"><Coins size={17} aria-hidden="true" />{balances.points}</span>}
+    </div> : <button type="button" class="chat-icon chat-order" title={order} aria-label={order}
+      onClick={() => change({ ...prefs, reverse: !prefs.reverse })}><ArrowDownUp size={17} /></button>}
+    {auth && <button type="button" class="chat-icon" title="Open chat editor" aria-label="Open chat editor"
+      onClick={() => openEditor({ kind: 'editor' })}><MessageSquareText size={18} /></button>}
     <button type="button" class="chat-icon" title="Chat settings" aria-label="Chat settings" aria-haspopup="dialog"
       aria-expanded={panel?.kind === 'settings'} onClick={event => toggle('settings', event.currentTarget)}>
       <Settings size={19} />
@@ -353,13 +365,12 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges }: Op
   return <aside class="chat" aria-label="Stream chat">
     <div class="chat-surface">
       <div class="chat-head">
-        {hide && <button type="button" class="chat-icon" title="Hide chat" aria-label="Hide chat" onClick={hide}>
-          {prefs.left ? <ArrowLeftFromLine size={18} /> : <ArrowRightFromLine size={18} />}
-        </button>}
-        {auth ? <div class="chat-tabs" role="group" aria-label="Chat view">
-          <button aria-pressed={!editor} onClick={() => setEditor(undefined)}>Tally</button>
-          <button aria-pressed={!!editor} onClick={() => setEditor(editor ?? 'chat')}>Twitch chat</button>
-        </div> : <strong>Stream Chat</strong>}
+        {editor ? <button type="button" class="chat-icon" title="Back to chat" aria-label="Back to chat"
+          onClick={() => setRequest(undefined)}><ArrowLeft size={19} /></button> :
+          hide && <button type="button" class="chat-icon" title="Hide chat" aria-label="Hide chat" onClick={hide}>
+            {prefs.left ? <ArrowLeftFromLine size={18} /> : <ArrowRightFromLine size={18} />}
+          </button>}
+        <strong>Stream Chat</strong>
         <button type="button" class="chat-icon" title="Recent chatters" aria-label="Recent chatters" aria-haspopup="dialog"
           aria-expanded={panel?.kind === 'chatters'} onClick={event => toggle('chatters', event.currentTarget)}>
           <UsersRound size={19} />
@@ -383,13 +394,15 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges }: Op
           </label>)}
         </div>}
       </ChatPanel>}
-      {auth && editor && <AttachedChat session={auth} login={login} identity={editor === 'identity'} />}
+      {auth && editor && <AttachedChat session={auth} login={login} intent={editor} close={() => setRequest(undefined)} />}
       <div class="chat-body" hidden={!!auth && !!editor}>
         {pinned && <div class="pin"><Pin size={16} aria-label="Pinned" />{renderRow(pinned)}</div>}
         <div class="chat-feed">
           <div class={'messages' + (prefs.stripes ? ' stripes' : '')} ref={feed} role="log" tabIndex={0}
             aria-label="Messages" onScroll={event => {
               const el = event.currentTarget
+              // Layout can generate a scroll event before ResizeObserver reports the new chat size.
+              if (follow && (el.clientWidth !== feedSize.current.width || el.clientHeight !== feedSize.current.height)) return
               setFollow(prefs.reverse ? el.scrollTop < 30 : el.scrollHeight - el.scrollTop - el.clientHeight < 30)
             }}>
             {(prefs.reverse ? visible.toReversed() : visible).map(renderRow)}
@@ -403,8 +416,9 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges }: Op
           Guest chat unavailable. <button onClick={() => setAttempt(n => n + 1)}>Retry chat</button>
         </> : 'Connecting…'}</p>}
         {prefs.anonymous ? <div class="chat-actions"><p class="guest"><LockKeyhole size={15} />Anonymous chat</p>{tools}</div>
-          : <Composer emotes={emotes} rows={visible} insert={insert} ready={status === 'joined' || status === 'unavailable'}
-            signIn={auth ? undefined : signIn} tools={tools} open={setEditor} />}
+          : <Composer emotes={emotes} rows={visible} insert={insert} avatar={auth ? avatar : undefined}
+            ready={status === 'joined' || status === 'unavailable'}
+            signIn={auth ? undefined : signIn} tools={tools} open={openEditor} />}
       </div>
     </div>
   </aside>

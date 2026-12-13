@@ -4,6 +4,9 @@ import { X } from 'lucide-preact'
 import { connect, directoryFrame, nativeClient } from './auth'
 
 const flag = 'tally.reconnect'
+const returning = () => {
+  try { return sessionStorage.getItem(flag) === '1' } catch { return false }
+}
 const remember = (enabled: boolean) => {
   try {
     if (enabled) sessionStorage.setItem(flag, '1')
@@ -22,7 +25,7 @@ export const useAccount = (clearLists: () => void) => {
   const host = useRef<HTMLDivElement>(null)
   const pending = useRef<AbortController | undefined>(undefined)
   const [session, setSession] = useState<Session>()
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(returning)
   const [register, setRegister] = useState(false)
   const [error, setError] = useState(false)
 
@@ -89,13 +92,9 @@ export const useAccount = (clearLists: () => void) => {
     }
     window.addEventListener('keydown', close)
     window.addEventListener('pagehide', cancel)
-    try {
-      if (sessionStorage.getItem(flag) === '1') {
-        remember(false)
-        void start(true)
-      }
-    } catch {
-      // Keep guest playback available in browsers that disable tab storage.
+    if (busy) {
+      remember(false)
+      void start(true)
     }
     return () => {
       window.removeEventListener('keydown', close)

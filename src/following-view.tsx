@@ -1,4 +1,4 @@
-import { ArrowUpRight, ChevronLeft, ChevronRight, EllipsisVertical, Heart, Play, Search, Video } from 'lucide-preact'
+import { ChevronLeft, ChevronRight, EllipsisVertical, Heart, Play, Search, Video } from 'lucide-preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { useDirectory } from './directory'
 import type { FollowedVideo } from './following'
@@ -6,7 +6,7 @@ import type { Channel, FollowingTab, Recording } from './twitch'
 import { followingTabs } from './twitch'
 import { Categories, Channels, GameLink } from './featured'
 import { Avatar, CopyLink, Menu } from './ui'
-import { route, twitchLink } from './routes'
+import { route } from './routes'
 import './following.css'
 
 type Props = {
@@ -84,20 +84,17 @@ const People = ({ channels }: { channels: Channel[] }) => {
       </label>
     </div>
     {!matches.length && <p class="no-results">No matching channels.</p>}
-    <div class="following-people">{matches.map(channel => {
-      const external = twitchLink({ kind: 'live', id: channel.login })
-      return <div class="person-card" key={channel.login}>
+    <div class="following-people">{matches.map(channel =>
+      <div class="person-card" key={channel.login}>
         <a class="person" href={channelLink(channel.login)}>
           <Avatar name={channel.name} src={channel.avatar} size={50} />
           <strong>{channel.name}</strong>
         </a>
         <div class="person-links">
           {channel.live && <span class="live-label">LIVE</span>}
-          {window === window.top ? <a href={external} target="_blank" rel="noreferrer" title="View on Twitch"
-            aria-label={'View ' + channel.name + ' on Twitch'}><ArrowUpRight size={18} /></a> : <CopyLink href={external} />}
+          <CopyLink href={'https://tally.fkn.app/' + channelLink(channel.login)} />
         </div>
-      </div>
-    })}</div>
+      </div>)}</div>
   </>
 }
 
@@ -130,8 +127,8 @@ const VideoCard = ({ entry, remember }: { entry: FollowedVideo, remember: Props[
       {target.seconds > 0 && <a href={route(start)} onClick={() => remember({ ...entry, target: start })}>
         <Play size={16} />Start from beginning
       </a>}
+      {channel && <a href={channelLink(channel)}><Video size={16} />View channel</a>}
       <CopyLink href={'https://tally.fkn.app/' + route(start)} label="Copy Tally link" />
-      <CopyLink href={twitchLink(start)} label="Copy Twitch link" />
     </Menu>
   </div>
 }

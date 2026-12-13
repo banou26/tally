@@ -18,8 +18,9 @@ export const Verified = () => <svg class="verified" viewBox="0 0 20 20" width="1
 </svg>
 
 /** Escape restores the trigger. Moving outside closes the menu without moving focus back. */
-export const Menu = ({ name, icon, children, align = 'right', className = '' }: {
+export const Menu = ({ name, icon, children, align = 'right', className = '', groupName, disabled, onOpen }: {
   name: string, icon: ComponentChildren, children: ComponentChildren, align?: 'left' | 'right', className?: string,
+  groupName?: string, disabled?: boolean, onOpen?: () => void,
 }) => {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -57,9 +58,9 @@ export const Menu = ({ name, icon, children, align = 'right', className = '' }: 
   }, [open])
   return <div class={'menu-anchor ' + className} ref={root}>
     <button type="button" ref={button} class="icon-button" title={name} aria-label={name}
-      aria-expanded={open} onClick={() => setOpen(v => !v)}>{icon}</button>
-    {open && <div ref={panel} class={'flyout ' + align} role="group" aria-label={name} tabIndex={-1}
-      onClick={e => { if ((e.target as Element).closest('a,button:not([aria-pressed])')) setOpen(false) }}>
+      aria-expanded={open} disabled={disabled} onClick={() => { if (!open) onOpen?.(); setOpen(v => !v) }}>{icon}</button>
+    {open && <div ref={panel} class={'flyout ' + align} role="group" aria-label={groupName ?? name} tabIndex={-1}
+      onClick={e => { if ((e.target as Element).closest('a,button:not([aria-pressed]),button[data-dismiss]')) setOpen(false) }}>
       {children}
     </div>}
   </div>

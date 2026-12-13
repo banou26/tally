@@ -1,5 +1,7 @@
 // The built app imports this client only through Playwright's route for the platform chunk.
 // All account pages in this fixture are same-origin documents with visible controls.
+import { mountAccount } from './channel-account.mjs'
+
 const loggedIn = '<button data-a-target="user-menu-toggle"><img alt="Account" width="24" height="24"></button>'
 const login = '<button data-a-target="user-menu-toggle"><svg></svg></button><button data-a-target="passport-login-button">Continue</button>'
 let connected = false
@@ -31,6 +33,11 @@ const locator = (scope, selector) => {
   const nth = n => ({
     click: async ({ reason }) => {
       const button = matches()[n]
+      if (reason && button?.ownerDocument?.title === 'Channel controls') {
+        if (!window.accountConsent) throw Error('Unapproved interaction')
+        button.click()
+        return
+      }
       if (!reason || button?.getAttribute('aria-label') !== (window.identityTitle ?? 'Chat Identity')) throw Error('Unexpected chat click')
       if (window.denyIdentity) throw Object.assign(Error(), { name: 'PermissionDeniedError' })
       button.click()
@@ -48,15 +55,64 @@ const attachFrame = async ({ iframe, cookies, domains }) => {
   if (!iframe || cookies !== 'native') throw Error('Use an inline native attachment')
   if (domains.join(',') !== 'www.twitch.tv') throw Error('Unexpected host')
   const doc = iframe.contentDocument
+  const accountFrame = iframe.title === 'Channel controls'
   let current = ''
   return {
     requestPermissions: async asks => {
+      if (accountFrame) {
+        if (asks.length !== 1 || !asks[0].reason) throw Error('Unexpected account grant')
+        if (asks[0].category === 'storage') return [{ allow: !window.denyAccountRead }]
+        if (asks[0].category !== 'interaction') throw Error('Unexpected grant')
+        if (window.holdAccountWrite) await new Promise(resolve => { window.resumeWrite = resolve })
+        window.accountConsent = !window.denyAccountWrite
+        return [{ allow: window.accountConsent }]
+      }
       if (asks.length !== 1 || asks[0].category !== 'storage' || !asks[0].reason) throw Error('Unexpected grant')
       return [{ allow: !window.denyDirectory }]
     },
     goto: async url => {
       if (!iframe.isConnected) throw Error('Detached')
       const { pathname } = new URL(url)
+      if (accountFrame) {
+        if (!connected) throw Error('Not connected')
+        current = url
+        doc.title = 'Channel controls'
+        window.accountVisits ??= []
+        window.accountVisits.push(pathname)
+        if (window.holdAccount) await new Promise(resolve => { window.resumeAccount = resolve })
+        if (!iframe.isConnected) throw Error('Detached')
+        if (window.accountExpired) {
+          current = 'https://www.twitch.tv/login'
+          doc.body.innerHTML = login
+          return
+        }
+        window.fixtureFollows ??= { studio: 'off', bluehour: 'always' }
+        if (pathname === '/directory/following/channels' && window.lazyAccount) {
+          const wanted = window.lazyAccount
+          const reveal = new ResizeObserver(() => {
+            if (iframe.clientHeight < (window.lazyHeight ?? 3000)) return
+            reveal.disconnect()
+            if (iframe.isConnected) mountAccount(doc, pathname, window.fixtureFollows, change => {
+              window.accountChanges ??= []
+              window.accountChanges.push(change)
+            })
+          })
+          reveal.observe(iframe)
+          mountAccount(doc, pathname, window.fixtureFollows, () => {}, { hideFromGrid: wanted })
+          return
+        }
+        mountAccount(doc, pathname, window.fixtureFollows, change => {
+          window.accountChanges ??= []
+          window.accountChanges.push(change)
+        }, window.accountOptions)
+        if (pathname === '/directory/following/channels' && window.fixtureAvatar) {
+          doc.querySelector('[data-a-target="user-menu-toggle"] img').src = window.fixtureAvatar
+        }
+        if (pathname === '/directory/following/channels' && window.accountRail) {
+          doc.body.insertAdjacentHTML('afterbegin', window.accountRail)
+        }
+        return
+      }
       window.twitchVisits ??= []
       window.twitchVisits.push([url, cookies])
       current = url

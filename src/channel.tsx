@@ -1,12 +1,13 @@
 import type { ComponentChildren } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
-import { ChevronDown, ExternalLink, Gift, Heart, Star, Upload, UserRound } from 'lucide-preact'
+import { useEffect, useState } from 'preact/hooks'
+import { EllipsisVertical, MessageSquare, RefreshCw, Upload, UserRound } from 'lucide-preact'
 import { clock } from './replay'
 import type { WatchDetails } from './player/details'
 import type { Target } from './routes'
-import { route, twitchLink } from './routes'
+import { route } from './routes'
 import { Avatar, CopyLink, Menu, Verified } from './ui'
 import { GameLink, Tags } from './featured'
+import { ChannelActions, type useChannelActions } from './channel-actions'
 import './channel.css'
 
 const Uptime = ({ startedAt }: { startedAt: string }) => {
@@ -21,56 +22,25 @@ const Uptime = ({ startedAt }: { startedAt: string }) => {
   return <time title="Stream uptime" dateTime={startedAt}>{clock((now - start) / 1000)}</time>
 }
 
-const Actions = ({ login, following, overlay }: { login: string, following: boolean, overlay: boolean }) => {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const [action, setAction] = useState('')
-  const follow = following ? 'Unfollow' : 'Follow'
-  const address = action === follow ? 'https://www.twitch.tv/' + login : 'https://subs.twitch.tv/' + login
-  const handoff = (label: string) => { setAction(label); dialog.current?.showModal() }
-  return <div class="channel-actions">
-    <button type="button" class={'follow ' + (following || overlay ? '' : 'primary')} title={follow + ' on Twitch'} aria-label={follow}
-      onClick={() => handoff(follow)}>
-      <Heart size={18} fill={following || overlay ? 'currentColor' : 'none'} />
-      {!following && !overlay && <span>Follow</span>}
-    </button>
-    <button type="button" class="gift" aria-label="Gift a Sub" onClick={() => handoff('Gift a Sub')}>
-      <Gift size={18} /><span>Gift a Sub</span><ChevronDown size={15} />
-    </button>
-    <button type="button" class="primary subscribe" aria-label="Subscribe" onClick={() => handoff('Subscribe')}>
-      <Star size={18} /><span>Subscribe</span><ChevronDown size={15} />
-    </button>
-    <dialog ref={dialog} aria-label={action + ' on Twitch'} class="action-dialog">
-      <form method="dialog">
-        <h2>{action} on Twitch</h2>
-        <p>{login}</p>
-        {window === window.top ? <a class="primary" target="_blank" rel="noreferrer" href={address}>
-          Open Twitch <ExternalLink size={16} /></a> : <>
-          <input aria-label="Twitch address" readOnly value={address} onFocus={event => event.currentTarget.select()} />
-          <CopyLink href={address} />
-        </>}
-        <button>Cancel</button>
-      </form>
-    </dialog>
-  </div>
-}
-
 type Props = {
   target?: Target
   details: WatchDetails & { gameSlug?: string, color?: string }
   label: string
   live: boolean
   overlay?: boolean
-  following: boolean
-  watchLink: ComponentChildren
+  actions: ReturnType<typeof useChannelActions>
+  signIn: () => void
+  chat?: { shown: boolean, toggle: () => void }
   children?: ComponentChildren
 }
 
 /** Both player layouts use the same selection. Never infer live status from a directory thumbnail. */
-export const ChannelInfo = ({ target, details, label, live, overlay, following, watchLink, children }: Props) => {
+export const ChannelInfo = ({ target, details, label, live, overlay, actions, signIn, chat, children }: Props) => {
   const login = target?.kind === 'live' ? target.id : details.login
   const name = details.name || label
   const heading = target?.kind === 'live' ? name : details.title || label
-  const info = details.viewers?.split(' ')[0]
+  const count = details.viewers?.split(' ')[0]
+  const info = count && /^\d+$/.test(count) ? Number(count).toLocaleString('en-US') : count
   return <div class={overlay ? 'channel-info stream-overlay' : 'channel-info toolbar'} style={{ '--channel': details.color }}>
     <div class="identity">
       <div class="profile-image" data-live={live || undefined}>
@@ -83,12 +53,12 @@ export const ChannelInfo = ({ target, details, label, live, overlay, following, 
         {login && target?.kind !== 'live' && <a href={route({kind: 'live', id: login})}>{name}</a>}
         <div class="stream-tags">
           <GameLink row={{ game: details.game ?? '', gameSlug: details.gameSlug }} />
-          {overlay ? live && info && <span>{info} viewers</span> : <Tags tags={details.tags} />}
+          {overlay ? live && info && <span>{info} {info === '1' ? 'viewer' : 'viewers'}</span> : <Tags tags={details.tags} />}
         </div>
       </div>
     </div>
     <div class="channel-tools">
-      {login && <Actions login={login} following={following} overlay={!!overlay} />}
+      {login && <ChannelActions key={login} login={login} state={actions} signIn={signIn} overlay={!!overlay} />}
       {children}
       {overlay && live && <span class="live-label">LIVE</span>}
       {!overlay && <div class="statistics">
@@ -96,9 +66,14 @@ export const ChannelInfo = ({ target, details, label, live, overlay, following, 
         {live && details.startedAt && <Uptime startedAt={details.startedAt} />}
         {target && <Menu name="Share" icon={<Upload size={19} />}>
           <CopyLink href={'https://tally.fkn.app/' + route(target)} label="Copy Tally link" />
-          <CopyLink href={twitchLink(target)} label="Copy Twitch link" />
+          {target.kind !== 'live' && login && <a href={route({kind: 'live', id: login})}>View channel</a>}
         </Menu>}
-        {watchLink && <div class="external">{watchLink}</div>}
+        {login && chat && <Menu name="More channel options" icon={<EllipsisVertical size={19} />}>
+          <button type="button" onClick={chat.toggle}><MessageSquare size={18} />{chat.shown ? 'Hide chat' : 'Show chat'}</button>
+          {actions.signed && <button type="button" disabled={actions.busy} onClick={() => actions.run('read')}>
+            <RefreshCw size={18} />Refresh channel status
+          </button>}
+        </Menu>}
       </div>}
     </div>
   </div>

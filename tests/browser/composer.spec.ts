@@ -2,86 +2,144 @@ import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { serve } from './fixture'
 
-const connect = async (page: Page, clipboard: 'allow' | 'deny' | 'slow' = 'allow') => {
-  await serve(page, 'dist')
-  await page.addInitScript(mode => {
+const connect = async (page: Page, mode = 'plain') => {
+  await serve(page)
+  await page.route(/\/assets\/platform-[\w-]+\.js$/, route => route.fulfill({
+    path: 'tests/browser/chat-editor.mjs', contentType: 'text/javascript',
+  }))
+  await page.route('https://tally.test/assets/twitch-frames.mjs', route => route.fulfill({
+    path: 'tests/browser/twitch-frames.mjs', contentType: 'text/javascript',
+  }))
+  await page.addInitScript(editor => {
     Reflect.set(window, 'fixtureReturning', true)
     Reflect.set(window, 'channelPage', true)
+    Reflect.set(window, 'editorMode', editor)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => {
-      if (mode === 'deny') throw new DOMException('Not allowed', 'NotAllowedError')
-      if (mode === 'slow') return new Promise<void>(resolve => Reflect.set(window, 'finishCopy', resolve))
+      Reflect.set(window, 'wroteClipboard', true)
     } } })
-  }, clipboard)
+  }, mode)
   await page.goto('/#/live/twitchdev')
   await page.getByText('Sign in to chat', { exact: true }).click()
   await expect(page.getByRole('button', { name: 'Chat identity' })).toBeVisible()
   const field = page.getByLabel('Message', { exact: true })
-  await field.fill('Draft is still here')
+  await field.fill('A field of sunflowers 🌻')
   return field
 }
-const copy = (page: Page) => page.getByRole('button', { name: 'Copy and open Twitch chat' }).click()
+const post = (page: Page) => page.getByRole('button', { name: 'Chat', exact: true })
 const chat = (page: Page) => page.frameLocator('iframe[title="Twitch chat"]')
-const back = (page: Page) => page.getByRole('button', { name: 'Tally', exact: true }).click()
+const back = (page: Page) => page.getByRole('button', { name: 'Back to chat', exact: true }).click()
+const sends = (page: Page) => page.evaluate(() => Reflect.get(window, 'testSends') ?? 0)
 
-test('waits for the composer and preserves the draft after a rejection in the simulated Twitch page', async ({ page }) => {
-  const draft = await connect(page)
-  const player = await page.locator('.player video').elementHandle()
+test('the channel badge carousel opens identity without sending the current draft', async ({ page }) => {
+  const field = await connect(page, 'rich')
+  await page.getByRole('button', { name: 'Chat identity' }).click()
+  await expect(chat(page).getByText('Global badge')).toBeVisible({ timeout: 1700 })
+  await back(page)
+  await expect(field).toHaveValue('A field of sunflowers 🌻')
+  expect(await sends(page)).toBe(0)
+})
+
+for (const mode of ['plain', 'rich', 'placeholder']) {
+  test('Chat uses the visible ' + mode + ' editor once, then returns to the same player and feed', async ({ page }) => {
+    const draft = await connect(page, mode)
+    const player = await page.locator('.player video').elementHandle()
+    const log = await page.getByRole('log').elementHandle()
+    await expect(page.getByText('Stream Chat', { exact: true })).toBeVisible()
+    await expect(page.getByText(/Copy & open|Open chat/)).toHaveCount(0)
+    await expect(page.getByTitle('Twitch chat')).toHaveCount(0)
+    if (mode === 'rich') await draft.press('Enter')
+    else await post(page).click({ timeout: 1500 })
+    await expect.poll(() => sends(page), { timeout: 3500 }).toBe(1)
+    await expect(draft).toHaveValue('')
+    await expect(draft).toBeFocused()
+    await expect(page.getByTitle('Twitch chat')).toHaveCount(0)
+    expect(await page.evaluate(() => Reflect.get(window, 'testDraft'))).toBe('A field of sunflowers 🌻')
+    expect(await page.evaluate(() => Reflect.get(window, 'wroteClipboard'))).toBeUndefined()
+    expect(await player?.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
+    expect(await log?.evaluate(node => node.isConnected)).toBe(true)
+  })
+}
+
+test('waits for the editor before acting and preserves the draft on rejection', async ({ page }) => {
+  const draft = await connect(page, 'rejected')
   await page.evaluate(() => Reflect.set(window, 'delayChat', true))
-  await copy(page)
+  await post(page).click()
   await expect.poll(() => page.evaluate(() => Reflect.has(window, 'mountChat'))).toBe(true)
-  await expect(page.getByText('Opening Twitch…')).toBeVisible({ timeout: 1200 })
+  await expect(page.getByText('Opening chat…')).toBeVisible({ timeout: 1200 })
+  expect(await sends(page)).toBe(0)
   await page.evaluate(() => Reflect.get(window, 'mountChat')())
-  await expect(page.getByText('Opening Twitch…')).toHaveCount(0)
-  const input = chat(page).getByLabel('Chat on Twitch')
-  await expect(input).toHaveValue('')
-  expect(await page.evaluate(() => Reflect.get(window, 'testSends'))).toBeUndefined()
-  await input.fill('Draft is still here')
-  await chat(page).getByRole('button', { name: 'Send' }).click()
   await expect(chat(page).getByText('Message rejected')).toBeVisible()
-  expect(await page.evaluate(() => Reflect.get(window, 'testSends'))).toBe(1)
+  await expect(page.getByText('Check your message', { exact: true })).toBeVisible()
+  expect(await sends(page)).toBe(1)
   await back(page)
-  await expect(draft).toHaveValue('Draft is still here')
-  expect(await player?.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
-  await expect(page.getByTitle('Twitch chat')).toHaveCount(0)
+  await expect(draft).toHaveValue('A field of sunflowers 🌻')
 })
 
-test('a refused clipboard keeps the draft selected and offers the composer without another clipboard write', async ({ page }) => {
-  const draft = await connect(page, 'deny')
-  await copy(page)
-  await expect(page.getByText(/Copy the draft/)).toBeVisible()
-  await expect(draft).toBeFocused()
-  expect(await draft.evaluate((el: HTMLInputElement) => el.value.slice(el.selectionStart!, el.selectionEnd!))).toBe('Draft is still here')
-  await page.getByRole('button', { name: 'Open Twitch chat', exact: true }).click({ timeout: 1300 })
-  await expect(chat(page).getByLabel('Chat on Twitch')).toBeVisible()
-  await back(page)
-  await expect(draft).toHaveValue('Draft is still here')
-})
+for (const mode of ['reused-alert', 'late-rejection']) {
+  test('preserves a cleared message when an empty alert fills in place (' + mode + ')', async ({ page }) => {
+    const field = await connect(page, mode)
+    await post(page).click()
+    await expect(page.getByText('Check your message', { exact: true })).toBeVisible({ timeout: 3000 })
+    await expect(chat(page).getByRole('alert')).toHaveText('Message rejected')
+    await expect(chat(page).getByLabel('Chat on Twitch')).toHaveText('')
+    expect(await page.evaluate(() => Reflect.has(window, 'readAlert'))).toBe(false)
+    await back(page)
+    await expect(field).toHaveValue('A field of sunflowers 🌻')
+    expect(await sends(page)).toBe(1)
+  })
+}
 
-test('a slow clipboard response cannot open chat for an older draft', async ({ page }) => {
-  const draft = await connect(page, 'slow')
-  await copy(page)
-  await draft.fill('Edited')
-  await page.evaluate(() => Reflect.get(window, 'finishCopy')())
-  await expect(page.getByRole('button', { name: 'Tally', exact: true })).toHaveAttribute('aria-pressed', 'true', { timeout: 1400 })
-  await expect(draft).toBeVisible()
-  await expect(page.getByTitle('Twitch chat')).toHaveCount(0)
-})
+for (const mode of ['denied', 'existing', 'changed', 'ambiguous', 'locked', 'hidden', 'redirect', 'signed-out', 'logout', 'identity-changed']) {
+  test('no automatic submission when the chat state is ' + mode, async ({ page }) => {
+    const input = await connect(page, mode)
+    await post(page).click()
+    await expect(page.getByText('Draft saved', { exact: true })).toBeVisible()
+    const frame = chat(page)
+    await expect(frame.getByLabel('Chat on Twitch')).toBeVisible()
+    if (mode === 'existing') {
+      await expect(frame.getByLabel('Chat on Twitch')).toHaveText('Another draft')
+      expect(await page.evaluate(() => Reflect.has(window, 'readExistingDraft'))).toBe(false)
+    }
+    if (['denied', 'signed-out', 'identity-changed', 'existing'].includes(mode)) {
+      expect(await page.evaluate(() => Reflect.get(window, 'testFills') ?? 0)).toBe(0)
+    }
+    expect(await sends(page)).toBe(0)
+    expect(await page.evaluate(() => Reflect.get(window, 'wroteClipboard'))).toBeUndefined()
+    await back(page)
+    await expect(input).toHaveValue('A field of sunflowers 🌻')
+  })
+}
 
-test('a failed attachment can be retried and a pending editor is removed when the channel changes', async ({ page }) => {
+for (const mode of ['uncertain', 'lost']) {
+  test((mode === 'uncertain' ? 'an ' : 'a ') + mode + ' response never triggers a second click', async ({ page }) => {
+    const field = await connect(page, mode)
+    await post(page).click()
+    await expect(page.getByText('Check your message', { exact: true })).toBeVisible()
+    expect(await sends(page)).toBe(1)
+    await back(page)
+    await expect(field).toHaveValue('A field of sunflowers 🌻')
+    expect(await sends(page)).toBe(1)
+  })
+}
+
+test('no accidental submission on a failed attachment, retry or channel change', async ({ page }) => {
   const draft = await connect(page)
   await page.evaluate(() => Reflect.set(window, 'fixtureDenied', true))
-  await copy(page)
+  await post(page).click()
   const panel = page.getByRole('complementary', { name: 'Stream chat' })
-  await expect(panel.getByText(/Couldn’t open Twitch/)).toBeVisible()
+  await expect(panel.getByText(/Couldn’t open chat/)).toBeVisible()
   await back(page)
-  await expect(draft).toHaveValue('Draft is still here')
-  await copy(page)
-  await expect(panel.getByText(/Couldn’t open Twitch/)).toBeVisible()
-  await page.evaluate(() => {
-    Reflect.set(window, 'fixtureDenied', false)
-    Reflect.set(window, 'delayChat', true)
-  })
+  await expect(draft).toHaveValue('A field of sunflowers 🌻')
+  await post(page).click()
+  await expect(panel.getByText(/Couldn’t open chat/)).toBeVisible()
+  await page.evaluate(() => Reflect.set(window, 'fixtureDenied', false))
   await panel.getByText('Retry').click()
+  await expect(chat(page).getByLabel('Chat on Twitch')).toBeVisible()
+  await expect(page.getByText('Draft saved', { exact: true })).toBeVisible()
+  expect(await sends(page)).toBe(0)
+  await back(page)
+  await page.evaluate(() => Reflect.set(window, 'delayChat', true))
+  await post(page).click()
   await expect.poll(() => page.evaluate(() => Reflect.has(window, 'mountChat'))).toBe(true)
   const channel = page.getByLabel('Channel or Twitch link')
   await channel.fill('bobross')
@@ -89,7 +147,36 @@ test('a failed attachment can be retried and a pending editor is removed when th
   await expect(page.getByTitle('Twitch chat')).toHaveCount(0)
   await page.evaluate(() => Reflect.get(window, 'mountChat')())
   await expect(draft).toHaveValue('')
-  expect(await page.evaluate(() => Reflect.get(window, 'testSends'))).toBeUndefined()
+  expect(await sends(page)).toBe(0)
+})
+
+test('returning to the draft cancels an outstanding permission request for a message', async ({ page }) => {
+  const field = await connect(page, 'pending')
+  await post(page).click()
+  await expect.poll(() => page.evaluate(() => Reflect.has(window, 'finishGrant'))).toBe(true)
+  await back(page)
+  await field.fill('A different draft')
+  await page.evaluate(() => Reflect.get(window, 'finishGrant')())
+  await expect(field).toHaveValue('A different draft')
+  await expect(page.getByTitle('Twitch chat')).toHaveCount(0)
+  expect(await sends(page)).toBe(0)
+})
+
+test('only explicit, nonempty messages up to 500 code points open an editor', async ({ page }) => {
+  const field = await connect(page)
+  for (const text of ['', '   ', '🌻'.repeat(501)]) {
+    await field.fill(text)
+    await expect(post(page)).toBeDisabled()
+    await field.press('Enter')
+    await expect(page.getByTitle('Twitch chat')).toHaveCount(0)
+  }
+  await field.fill('🌻'.repeat(500))
+  await expect(post(page)).toBeEnabled()
+  await field.fill('/help')
+  await post(page).click()
+  await expect(page.getByText('Draft saved', { exact: true })).toBeVisible()
+  expect(await sends(page)).toBe(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'testFills') ?? 0)).toBe(0)
 })
 
 test('a failed guest connection can be restarted without reloading the player', async ({ page }) => {

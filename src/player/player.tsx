@@ -23,7 +23,6 @@ type Props = PlayerSettings & {
   target: Target | DirectVideo
   party: Party
   audio: PlayerAudio
-  watchLink: ComponentChildren
   overlay?: ComponentChildren
   details: (info: WatchDetails) => void
   activity: (playing: boolean) => void
@@ -33,7 +32,7 @@ type Props = PlayerSettings & {
 const load = async () => (await import('../platform')).default.fetch
 
 /** One native surface per selected target. The player never passes an external resource URL to the browser. */
-export const Player = ({ target, party, audio, prefs, change, ambient, onAmbient, watchLink, overlay, details, activity,
+export const Player = ({ target, party, audio, prefs, change, ambient, onAmbient, overlay, details, activity,
   minimize, restore, handoff }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
   const singleClick = useRef<number | undefined>(undefined)
@@ -228,7 +227,6 @@ export const Player = ({ target, party, audio, prefs, change, ambient, onAmbient
           else resolve(true)
         }}>Retry</button>}
         {manual && <button class="primary" onClick={() => setChoosing(true)}>Open video link</button>}
-        {watchLink}
       </div>}
     </div>}
   </section>

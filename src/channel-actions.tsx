@@ -1,0 +1,172 @@
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { Bell, BellDot, BellOff, BellRing, Check, ChevronDown, Diamond, Heart, LoaderCircle, Radio, RefreshCw } from 'lucide-preact'
+import type { Session } from './auth'
+import type { AccountRail } from './following'
+import { channelAction, levels, type Balances, type ChannelAction, type NotificationLevel, type Relationship } from './relationship'
+import { Menu } from './ui'
+
+type Result = {
+  login: string
+  owner: Session
+  value?: Relationship
+  busy: boolean
+  message?: string
+  balances?: Balances
+}
+
+type Options = {
+  session?: Session
+  login?: string
+  known: boolean
+  chat: boolean
+  connecting: boolean
+  expire: () => void
+  revoke: () => void
+  record: (state: Relationship, account?: AccountRail) => void
+}
+
+/** Keep a single request per selection across theater, fullscreen and toolbar remounts. */
+export const useChannelActions = ({ session, login, known, chat, connecting, expire, revoke, record }: Options) => {
+  const [result, setResult] = useState<Result>()
+  const work = useRef<AbortController | undefined>(undefined)
+  const readingBalances = useRef(false)
+  const chatAllowed = useRef(chat)
+  chatAllowed.current = chat
+  const current = session && result?.login === login && result?.owner === session ? result : undefined
+  const update = useRef(record)
+  update.current = record
+  const run = (action: ChannelAction) => {
+    if (!session || !login || session.signal.aborted) return
+    if (work.current && !readingBalances.current) return
+    work.current?.abort()
+    readingBalances.current = false
+    const controller = new AbortController()
+    work.current = controller
+    const signal = controller.signal
+    const active = () => !signal.aborted && !session.signal.aborted && work.current === controller
+    let account: AccountRail | undefined
+    let balances = action === 'read' ? undefined : current?.balances
+    let value = current?.value ?? (known ? { following: true } : undefined)
+    const show = (busy: boolean, message?: string) => {
+      if (active()) setResult({ login, owner: session, value, busy, message, balances: chatAllowed.current ? balances : undefined })
+    }
+    show(true)
+    void channelAction(session, login, action, signal, next => {
+      if (!active()) return
+      value = next
+      update.current(next)
+      show(true)
+    }, data => {
+      if (!active()) return
+      account = data
+      if (value) update.current(value, account)
+    }, {
+      allowed: () => chatAllowed.current,
+      ready: next => {
+        if (!active()) return
+        readingBalances.current = true
+        value = next
+        show(false)
+      },
+      show: data => { if (active()) balances = data },
+    }).then(next => {
+      if (!active()) return
+      value = next
+      update.current(next, account)
+      show(false)
+    }).catch(error => {
+      if (!active()) return
+      if (error?.status === 401) return expire()
+      const refused = error?.status === 403 || error?.name === 'PermissionDeniedError'
+      if (refused && (action === 'read' || error.category === 'storage')) {
+        balances = undefined
+        value = undefined
+        revoke()
+      }
+      show(false, refused ? 'Permission declined.' : action === 'read' ? 'Status unavailable.' :
+        action === 'notifications' ? 'Notifications unavailable.' : 'Change not confirmed.')
+    }).finally(() => {
+      if (work.current === controller) work.current = undefined
+    })
+  }
+  useLayoutEffect(() => {
+    setResult(undefined)
+    if (session && login) run('read')
+    return () => {
+      work.current?.abort()
+      work.current = undefined
+    }
+  }, [session, login])
+  useLayoutEffect(() => {
+    if (chat) {
+      if (current?.value && !current.busy && !work.current) run('read')
+      return
+    }
+    if (readingBalances.current) {
+      work.current?.abort()
+      work.current = undefined
+      readingBalances.current = false
+    }
+    setResult(old => old?.balances ? { ...old, balances: undefined } : old)
+  }, [chat])
+  return { signed: !!session, value: current?.value, busy: connecting || (current?.busy ?? !!session), message: current?.message,
+    balances: chat ? current?.balances : undefined, run }
+}
+
+const symbols = { personalized: BellDot, always: BellRing, live: Radio, off: BellOff }
+type Controls = ReturnType<typeof useChannelActions>
+
+/** Follow changes only on a deliberate press. Unfollow also requires a channel-specific confirmation. */
+export const ChannelActions = ({ login, state, signIn, overlay }: {
+  login: string, state: Controls, signIn: () => void, overlay: boolean,
+}) => {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const { signed, value, busy, run, message } = state
+  const followed = !!value?.following
+  const level = value?.notifications
+  const Icon = level ? symbols[level] : Bell
+  const label = followed ? 'Unfollow' : 'Follow'
+  const pending = (signed || busy) && !value
+  return <div class="channel-actions" aria-busy={busy}>
+    {pending ? busy ? <span class="follow-status" role="status" aria-label="Checking follow status"><LoaderCircle size={18} /></span>
+      : <button type="button" class="retry-status" title={message} aria-label="Retry follow status" onClick={() => run('read')}>
+        <RefreshCw size={17} /><span>Retry</span>
+      </button>
+      : <button type="button" class={'follow' + (followed ? '' : ' primary')} title={label} aria-label={label}
+        disabled={busy} onClick={() => {
+          if (!signed) return signIn()
+          if (followed) dialog.current?.showModal()
+          else run('follow')
+        }}>
+        <Heart size={18} fill={followed ? 'currentColor' : 'none'} />
+        {!followed && !overlay && <span>Follow</span>}
+      </button>}
+    {followed && <>
+      <Menu name={level ? 'Notifications: ' + levels[level] : 'Notifications'} groupName="Channel notifications"
+        className="channel-notifications" icon={<><Icon size={18} /><ChevronDown size={15} /></>}
+        disabled={busy} onOpen={() => { if (!level) run('notifications') }}>
+        {busy ? <span role="status">Loading…</span> : !level ?
+          <button type="button" onClick={() => run('notifications')}>Retry notifications</button> :
+          (Object.keys(levels) as NotificationLevel[]).map(mode => {
+            const Symbol = symbols[mode]
+            return <button key={mode} type="button" aria-pressed={mode === level} data-dismiss
+              onClick={() => { if (mode !== level) run(mode) }}><Symbol size={17} />
+              {levels[mode]}{mode === level && <Check size={16} />}</button>
+          })}
+      </Menu>
+      <dialog ref={dialog} aria-label={'Unfollow ' + login + '?'} class="unfollow-dialog">
+        <form method="dialog">
+          <h2>Unfollow {login}?</h2>
+          <div>
+            <button type="submit" autoFocus>Cancel</button>
+            <button type="button" class="primary" onClick={() => { dialog.current?.close(); run('unfollow') }}>Unfollow</button>
+          </div>
+        </form>
+      </dialog>
+    </>}
+    {state.balances?.bits && !overlay && <span class="bits-total">
+      <Diamond size={16} aria-hidden="true" />{state.balances.bits} Bits
+    </span>}
+    {message && <small role="status" class="channel-error">{message}</small>}
+  </div>
+}

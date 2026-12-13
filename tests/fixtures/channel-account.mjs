@@ -1,0 +1,98 @@
+// Synthetic Twitch documents only. The same controls work with the fixture client and a native FKN frame.
+export const mountAccount = (doc, path, account, record, options = {}) => {
+  const button = (parent, attrs, label, click) => {
+    const b = doc.createElement('button')
+    b.textContent = label
+    for (const [k, v] of Object.entries(attrs)) b.setAttribute(k, v)
+    b.onclick = click
+    parent.append(b)
+    return b
+  }
+  const modes = {
+    personalized: 'Receive personalized notifications', always: 'Always receive notifications',
+    live: 'Only receive Go Live notifications', off: 'Turn notifications off',
+  }
+  doc.body.replaceChildren()
+  const container = doc.createElement('main')
+  doc.body.append(container)
+  if (/^\/popout\/\w+\/chat$/.test(path)) {
+    const control = doc.createElement('button')
+    for (const [type, number] of [['bits', options.bits ?? '2.6K'], ['copo', options.points ?? '4.1K']]) {
+      const count = doc.createElement('span')
+      count.setAttribute('data-test-selector', type + '-balance-string')
+      count.textContent = number
+      if (options.late === type) doc.defaultView.setTimeout(() => control.append(count), 300)
+      else control.append(count)
+    }
+    container.append(control)
+    return
+  }
+  const match = /^\/popout\/(\w+)\/viewercard\/(\w+)$/.exec(path)
+  if (match) {
+    if (match[1] !== match[2]) throw Error('Mismatched channel')
+    const name = options.wrongCard ? 'other' : match[1]
+    const render = (initial = false) => {
+      const followed = !initial && Object.hasOwn(account, name)
+      const verb = followed ? 'unfollow' : 'follow'
+      container.innerHTML = '<div data-a-target="viewer-card"><a href="/' + name + '">' + name + '</a></div>'
+      const change = () => {
+        record(verb + ' ' + name)
+        if (options.ignoreChange) return
+        if (followed) delete account[name]
+        else account[name] = 'personalized'
+        render()
+        if (options.rollback) doc.defaultView.setTimeout(() => {
+          if (followed) account[name] = 'off'
+          else delete account[name]
+          render()
+        }, 300)
+      }
+      const toggle = button(container.firstChild, { 'data-a-target': verb + '-button' }, verb, () => {
+        if (!followed || !options.confirmUnfollow) return change()
+        const dialog = doc.createElement('div')
+        dialog.setAttribute('role', 'dialog')
+        container.append(dialog)
+        button(dialog, { 'data-a-target': 'unfollow-confirmation-button' }, 'Unfollow', change)
+      })
+      if (options.ambiguous) toggle.after(toggle.cloneNode(true))
+    }
+    render(!!options.hydrating)
+    if (options.hydrating) doc.defaultView.setTimeout(() => render(), 400)
+    return
+  }
+  if (path !== '/directory/following/channels') throw Error('Unexpected account view')
+  container.innerHTML = '<nav><button data-a-target="user-menu-toggle"><img alt="Account" width="30" height="30"></button></nav>' +
+    '<h4 data-a-target="following-channels-header">Followed channels</h4>'
+  for (const name of Object.keys(account)) {
+    if (options.hideFromGrid === name) continue
+    const div = doc.createElement('div')
+    div.className = 'user-card'
+    div.innerHTML = '<a href="/' + name + '"><strong>' + name + '</strong></a>'
+    container.append(div)
+    button(div, { 'data-a-target': 'unfollow-button' }, 'Unfollow', () => { throw Error('Wrong follow target') })
+    const bell = button(div, { 'aria-expanded': 'false', 'aria-label': 'Modify channel notification preferences' }, '', () => {
+      const popup = doc.createElement('div')
+      doc.body.append(popup)
+      bell.setAttribute('aria-expanded', 'true')
+      for (const [id, label] of Object.entries(modes)) {
+        button(popup, { 'aria-pressed': String(account[name] === id), 'aria-label': label }, id, () => {
+          record(name + ' ' + id)
+          const prior = account[name]
+          if (!options.ignoreChange) account[name] = id
+          popup.remove()
+          bell.setAttribute('aria-expanded', 'false')
+          draw()
+          if (options.rollback) doc.defaultView.setTimeout(() => {
+            account[name] = prior
+            draw()
+          }, 300)
+        })
+      }
+    })
+    const draw = () => {
+      // Use a semantic label instead of bundling an image from another site.
+      bell.title = options.noIcon ? 'Notifications' : modes[account[name]]
+    }
+    draw()
+  }
+}

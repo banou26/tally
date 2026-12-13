@@ -1,23 +1,27 @@
 import { expect, test } from '@playwright/test'
 import { serve } from './fixture'
 
-test('theater hands off channel actions only on request and keeps playing after Escape', async ({ page }) => {
+test('theater handles an unfollow confirmation inline and Escape only closes the dialog', async ({ page }) => {
   await serve(page, 'dist')
-  await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
+  await page.addInitScript(() => {
+    sessionStorage.setItem('tally.reconnect', '1')
+    Reflect.set(window, 'fixtureReturning', true)
+    Reflect.set(window, 'fixtureFollows', { twitchdev: 'off' })
+    Reflect.set(window, 'channelPage', true)
+  })
   await page.goto('/#/live/twitchdev')
   const player = page.getByRole('region', { name: 'Tally player' })
+  await expect(page.getByRole('button', { name: 'Unfollow', exact: true })).toBeEnabled()
   await player.getByRole('button', { name: 'Theater mode', exact: true }).click()
   const video = await player.locator('video').elementHandle()
-  for (const label of ['Follow', 'Gift a Sub', 'Subscribe']) {
-    const host = label === 'Follow' ? 'www.twitch.tv' : 'subs.twitch.tv'
-    const button = player.getByRole('button', { name: label, exact: true })
-    await button.click()
-    const dialog = page.getByRole('dialog', { name: label + ' on Twitch' })
-    await expect(dialog.getByRole('link', { name: 'Open Twitch' })).toHaveAttribute('href', 'https://' + host + '/twitchdev')
-    await page.keyboard.press('Escape')
-    await expect(dialog).toBeHidden()
-    await expect(page.locator('.watch.theater')).toBeVisible()
-  }
+  await player.getByRole('button', { name: 'Unfollow', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Unfollow twitchdev?' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.locator('a')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(page.locator('.watch.theater')).toBeVisible()
+  expect(await page.evaluate(() => Reflect.get(window, 'accountChanges') ?? [])).toEqual([])
   expect(page.context().pages()).toHaveLength(1)
   expect(await video?.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
   expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['twitchdev'])

@@ -40,11 +40,12 @@ const directory = async (page: Page, initial = '/', partial = false) => {
     expect(operation).toMatch(/^Tally/)
     calls.push(operation)
     for (const match of query.matchAll(/first:\s*(\d+)/g)) sizes.push(Number(match[1]))
+    const selected = Number(/^studio(\d+)$/.exec(variables.login ?? '')?.[1] ?? 0)
     const data = operation === 'TallyCategory' ? { game: { ...topics.find(g => g.slug === variables.slug), streams: { edges: edges(3) } } }
       : operation === 'TallySearch' ? { searchFor: { channels: { edges: [{ item: { ...person(7), stream: stream(7) } }] },
         games: { edges: [{ item: topics[0] }] } } }
       : operation === 'TallyChannel' ? {
-        user: { ...person(0), stream: stream(0) },
+        user: { ...person(selected), stream: stream(selected) },
         streams: variables.rail ? { edges: edges(6) } : undefined,
         users: variables.rail ? [{ ...person(7), stream: stream(7) }] : undefined,
       }
@@ -70,12 +71,12 @@ test('desktop shelves expand and carry channel details into watch, theater and t
   await shelf.getByRole('link', { name: /Studio0/ }).click()
   const info = page.locator('.channel-info')
   await expect(info).toContainText('Lake study 0')
-  await expect(info).toContainText('1234')
+  await expect(info).toContainText('1,234')
   await expect(info.locator('time')).toBeVisible()
   await expect(page.locator('.channel-about')).toContainText('Drawing on location')
   await expect.poll(() => calls).toContain('TallyChannel')
   await page.keyboard.press('Alt+t')
-  await expect(page.locator('.stream-overlay')).toContainText('1234 viewers')
+  await expect(page.locator('.stream-overlay')).toContainText('1,234 viewers')
   await page.keyboard.press('Escape')
   await info.getByRole('link', { name: 'Art', exact: true }).click()
   await expect(page).toHaveURL(/#\/directory\/game\/art$/)
@@ -201,7 +202,7 @@ test('a failed Home refresh cannot keep stale live markers on cached cards or th
   await expect(page.locator('.rail-row[href="#/live/studio0"]')).toHaveCount(0)
 })
 
-test('card menus in a package offer a copyable Twitch address when popups are unavailable', async ({ page }) => {
+test('card menus in a package offer an internal channel and a copyable Tally address', async ({ page }) => {
   await directory(page)
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
   await page.route('https://fkn.app/card-test', r => r.fulfill({
@@ -212,8 +213,20 @@ test('card menus in a package offer a copyable Twitch address when popups are un
   await frame.getByRole('button', { name: 'More about Studio0', exact: true }).click()
   const menu = frame.getByRole('group', { name: 'More about Studio0' })
   await expect(menu.locator('a[target="_blank"]')).toHaveCount(0)
-  await menu.getByRole('button', { name: 'Copy Twitch link' }).click()
-  await expect(menu.getByLabel('Share link')).toHaveValue('https://www.twitch.tv/studio0')
+  await expect(menu.getByRole('link', { name: 'View channel' })).toHaveAttribute('href', '#/live/studio0', { timeout: 1200 })
+  await menu.getByRole('button', { name: 'Copy Tally link' }).click()
+  await expect(menu.getByLabel('Share link')).toHaveValue('https://tally.fkn.app/#/live/studio0')
+  expect(page.context().pages()).toHaveLength(1)
+})
+
+test('a stream menu opens the selected channel in Tally without a popup or redirect', async ({ page }) => {
+  await directory(page)
+  await page.getByRole('button', { name: 'More about Studio0', exact: true }).click()
+  const menu = page.getByRole('group', { name: 'More about Studio0' })
+  await expect(menu.locator('a[target="_blank"],a[href^="http"]')).toHaveCount(0, { timeout: 1200 })
+  await menu.getByRole('link', { name: 'View channel' }).click()
+  await expect(page).toHaveURL('https://tally.test/#/live/studio0')
+  await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
   expect(page.context().pages()).toHaveLength(1)
 })
 
@@ -225,6 +238,24 @@ test('direct channel links fill the sidebar from the same read as the current pr
   await expect(rail.locator('a[href="#/live/studio7"] img')).toHaveAttribute('src', cdn + 'profile/7.jpg')
   expect(calls).toEqual(['TallyChannel'])
   await expect(page.locator('.toolbar .stream-title')).toContainText('Lake study 0')
+})
+
+test('a signed-in direct channel uses its own profile outside the loaded lists', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await page.addInitScript(() => {
+    Reflect.set(window, 'fixtureReturning', true)
+    sessionStorage.setItem('tally.reconnect', '1')
+  })
+  await directory(page, '/#/live/studio20')
+  const rail = page.getByRole('navigation', { name: 'Channels' })
+  await expect(rail).toHaveAttribute('data-connected', 'true')
+  const active = rail.locator('.rail-row[aria-current]')
+  await expect(active).toHaveCount(1)
+  await expect(active).toHaveAccessibleName(/Studio20.*League of Legends.*1254 viewers/)
+  await expect(active.locator('img')).toHaveAttribute('src', cdn + 'profile/20.jpg')
+  await expect(rail.getByRole('region', { name: 'Followed Channels' }).locator('.rail-row[aria-current]')).toHaveCount(0)
+  await expect(rail.locator('a[href="#/live/studio20"]')).toHaveCount(1)
+  await expect(active).toHaveAttribute('data-live', 'true')
 })
 
 test('the collapsed rail identifies a channel on focus and hover without another media request', async ({ page, browserName }) => {

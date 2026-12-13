@@ -134,7 +134,7 @@ test('an unavailable VOD never embeds its HTML and accepts an explicit media lin
   await page.goto('/#/video/123')
   await expect(page.getByText('No direct video available')).toBeVisible()
   await expect(page.locator('iframe')).toHaveCount(0)
-  await expect(page.getByRole('link', { name: 'Open on Twitch' })).toHaveAttribute('href', 'https://www.twitch.tv/videos/123')
+  await expect(page.locator('.player-message a')).toHaveCount(0)
   await page.getByText('Open video link').click()
   const field = page.getByLabel('Direct video URL')
   await field.fill('https://video.test/player.html')

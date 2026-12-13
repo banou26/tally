@@ -81,11 +81,11 @@ a.video-owner:hover { color: var(--accent); text-decoration: none }
   display: flex; align-items: center; gap: 6px; position: absolute; bottom: 8px; inset-inline: 8px;
   pointer-events: none;
 }
-.person-links a, .person-links button, .person-links input {
-  display: flex; align-items: center; gap: 6px; margin-left: auto; color: var(--text);
-  background: var(--button); padding: 7px 10px; border-radius: 20px; pointer-events: auto;
+.person-links button, .person-links input {
+  display: flex; align-items: center; gap: 4px; margin-left: auto; color: var(--text);
+  background: var(--button); padding: 7px 8px; border-radius: 20px; pointer-events: auto;
+  white-space: nowrap; font-size: 12px;
 }
-.person-links a:hover { background: var(--hover) }
 .following-empty {
   display: flex; flex-direction: column; align-items: center;
   gap: 13px; text-align: center; padding: 46px 12px;
@@ -99,6 +99,7 @@ a.video-owner:hover { color: var(--accent); text-decoration: none }
   .quick-follows .avatar { width: 48px !important; height: 48px !important }
   .following-people { grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%),1fr)); gap: 10px }
   .person-card { aspect-ratio: auto }
+  .person-links button { padding-inline: 5px }
   .following .directory-tabs { gap: 16px }
 }
 @container (max-width: 430px) {

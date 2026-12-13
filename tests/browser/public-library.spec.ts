@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { serve } from './fixture'
+import { expectTallyLink } from './share'
 
 const cdn = 'https://static-cdn.jtvnw.net/'
 const video = {
@@ -56,7 +57,7 @@ test('guest shelves open on demand, keep the player mounted and only link public
   await shelf.getByText('Watch with live chat').click()
   await expect(page.getByText('Return to live')).toBeVisible()
   await page.getByText('Last 30 seconds').click()
-  await expect(page.locator('.external a')).toHaveAttribute('href', 'https://www.twitch.tv/videos/321?t=290s')
+  await expectTallyLink(page, 'video/321?t=290s')
   expect(await chat?.evaluate(v => v.isConnected)).toBe(true)
   await page.getByText('Return to live').click()
   await shelf.getByRole('button', { name: 'Clips', exact: true }).click()

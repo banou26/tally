@@ -1,6 +1,8 @@
+.layout:has(> .channel-rail) { --rail-width: 240px }
+.layout:has(> .channel-rail[data-collapsed]) { --rail-width: 50px }
 .channel-rail {
   flex: none;
-  width: 240px;
+  width: var(--rail-width);
   align-self: flex-start;
   position: sticky;
   top: var(--top);
@@ -15,7 +17,7 @@
   z-index: 3;
 }
 .channel-rail:hover { scrollbar-color: #88889180 transparent }
-.channel-rail[data-collapsed] { width: 50px; scrollbar-width: none }
+.channel-rail[data-collapsed] { scrollbar-width: none }
 .rail-heading, .rail-row {
   display: flex;
   align-items: center;
@@ -54,6 +56,19 @@
   font-size: 14px; font-weight: 600; line-height: 1.4; padding: 0; flex: 1;
 }
 .channel-rail[data-connected] .rail-row { min-height: 45px; gap: 8px }
+.channel-rail[data-connected][data-collapsed] .rail-heading { height: 48px }
+.channel-rail[data-connected][data-collapsed] .rail-row { position: relative; min-height: 40px }
+.channel-rail[data-connected][data-collapsed] .rail-row[data-live]::after {
+  content: ''; position: absolute; bottom: 5px; right: 10px;
+  width: 8px; height: 8px; border-radius: 50%; background: #eb0400; box-shadow: 0 0 0 2px var(--rail);
+}
+.channel-rail[data-connected][data-collapsed] section { margin-top: 0 }
+.channel-rail[data-connected][data-collapsed] .rail-section-head { height: 40px; margin: 0 }
+.channel-rail[data-connected][data-collapsed] h3 a, .rail-videos {
+  display: grid; place-items: center; height: 40px; width: 100%; color: inherit;
+}
+.channel-rail[data-connected][data-collapsed] h3 a:hover, .rail-videos:hover { background: var(--subtle) }
+.channel-rail[data-connected][data-collapsed] h3 a:focus-visible, .rail-videos:focus-visible { outline-offset: -2px }
 .channel-rail[data-connected]:not([data-collapsed]) { padding-inline: 4px }
 .channel-rail[data-connected]:not([data-collapsed]) :is(.rail-heading, .rail-row, .rail-more, .rail-section-head) { padding-inline: 8px }
 .channel-rail[data-connected] .rail-info strong { line-height: 1.1 }

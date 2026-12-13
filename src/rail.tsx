@@ -1,8 +1,8 @@
 import type { Channel } from './twitch'
 import type { Target } from './routes'
 import type { ComponentChildren } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
-import { ArrowDownWideNarrow, ArrowLeftFromLine, ArrowRightFromLine, Check, Heart, Radio, Star } from 'lucide-preact'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { ArrowDownWideNarrow, ArrowLeftFromLine, ArrowRightFromLine, Check, Heart, History, Star, Video } from 'lucide-preact'
 import { route } from './routes'
 import { compactCount, viewerCount } from './catalog'
 import { Avatar, Menu } from './ui'
@@ -11,6 +11,7 @@ import './rail.css'
 type Props = {
   connected: boolean
   current: Target | undefined
+  currentProfile?: Channel
   lists: Partial<Record<'following' | 'live', Channel[]>>
   shortcuts: Channel[]
   reselect?: () => void
@@ -23,16 +24,18 @@ const orders = {
   'Name (A to Z)': (a: Channel, b: Channel) => a.name.localeCompare(b.name),
 }
 type Order = keyof typeof orders
+type Row = Pick<Channel, 'login'> & Partial<Channel>
 
 /** The rail stays mounted on channel changes so a manual width and its scroll position survive. */
-export const Rail = ({ connected, current, lists, shortcuts, reselect }: Props) => {
+export const Rail = ({ connected, current, currentProfile, lists, shortcuts, reselect }: Props) => {
+  const bar = useRef<HTMLElement>(null)
   const [override, setOverride] = useState<Partial<Record<'browse' | 'watch', boolean>>>({})
   const [width, setWidth] = useState(window.innerWidth)
   const [more, setMore] = useState<Record<string, boolean>>({})
   const [order, setOrder] = useState<Order>('Twitch order')
   const [hint, setHint] = useState<{ login: string, y: number }>()
   const mode = current ? 'watch' : 'browse'
-  const expanded = override[mode] ?? width >= (current ? 1340 : 1061)
+  const expanded = override[mode] ?? (current ? !connected && width >= 1340 : width >= 1061)
   useEffect(() => {
     const resize = () => { setWidth(window.innerWidth); setHint(undefined) }
     window.addEventListener('resize', resize)
@@ -54,24 +57,40 @@ export const Rail = ({ connected, current, lists, shortcuts, reselect }: Props) 
   const followed = connected ? lists.following ?? [] : []
   const follows = orders[order] ? followed.toSorted(orders[order]) : followed
   const live = (lists.live ?? []).filter(row => !follows.some(f => row.login === f.login))
-  const picks = shortcuts.filter(row => ![...live, ...follows].some(c => row.login === c.login))
-  const preview = !expanded && hint && [...follows, ...live, ...picks].find(row => row.login === hint.login)
-  const selected = (item: Channel) => current?.kind === 'live' && current.id === item.login
-  const row = (item: Channel) => {
+  const selected = (item: Row) => current?.kind === 'live' && current.id === item.login
+  const listed = [...follows, ...live]
+  const index = listed.findIndex(selected)
+  // Opening a direct link can precede either list. A separate row makes no claim about membership.
+  const watching: Row | undefined = connected && current?.kind === 'live' && index < 0
+    ? currentProfile?.login === current.id ? currentProfile : { login: current.id } : undefined
+  const picks = shortcuts.filter(row => row.login !== watching?.login && !listed.some(c => row.login === c.login))
+  const preview = !expanded && hint && (watching?.login === hint.login ? watching :
+    [...listed, ...picks].find(row => row.login === hint.login))
+  useLayoutEffect(() => {
+    const rail = bar.current
+    if (!connected || !rail?.clientHeight) return
+    const active = rail.querySelector<HTMLElement>('.rail-row[aria-current]')
+    if (!active) return
+    const bottom = active.offsetTop + active.offsetHeight
+    if (active.offsetTop < rail.scrollTop) rail.scrollTop = active.offsetTop
+    else if (bottom > rail.scrollTop + rail.clientHeight) rail.scrollTop = bottom - rail.clientHeight
+  }, [connected, current?.id, expanded, index])
+  const row = (item: Row) => {
     const name = item.name || item.login
     const active = selected(item)
-    const detail = [name, item.game, item.live && item.viewers].filter(Boolean).join(' · ')
+    const detail = [name, item.game, item.live && (item.viewers || 'Live')].filter(Boolean).join(' · ')
     const show = (link: HTMLAnchorElement) => {
       if (expanded) return
       const rect = link.getBoundingClientRect()
       setHint({ login: item.login, y: rect.top + rect.height / 2 })
     }
+    const dismiss = () => setHint(old => old?.login === item.login ? undefined : old)
     return <a key={item.login} class="rail-row" href={route({ kind: 'live', id: item.login })}
       aria-current={active ? 'page' : undefined} aria-label={detail} title={expanded ? detail : undefined}
       data-live={item.live || undefined}
       aria-describedby={preview && preview.login === item.login ? 'channel-hint' : undefined}
       onPointerEnter={event => { if (event.pointerType === 'mouse') show(event.currentTarget) }}
-      onFocus={event => show(event.currentTarget)} onPointerLeave={() => setHint(undefined)} onBlur={() => setHint(undefined)}
+      onFocus={event => show(event.currentTarget)} onPointerLeave={dismiss} onBlur={dismiss}
       onClick={active && reselect ? e => {
         if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return
         reselect()
@@ -112,8 +131,25 @@ export const Rail = ({ connected, current, lists, shortcuts, reselect }: Props) 
       {list(title, entries, limit)}
     </section>
   const title = connected ? 'For You' : live.length ? 'Live Channels' : 'Channel shortcuts'
-  return <nav class="channel-rail" aria-label="Channels" data-collapsed={!expanded || undefined}
-    data-connected={connected || undefined} onScroll={() => setHint(undefined)}>
+  return <nav ref={bar} class="channel-rail" aria-label="Channels" data-collapsed={!expanded || undefined}
+    data-connected={connected || undefined} onScroll={event => {
+      if (!hint) return
+      const focus = event.currentTarget.querySelector('.rail-row[aria-describedby]:focus-visible')
+      if (!focus) return setHint(undefined)
+      const bounds = event.currentTarget.getBoundingClientRect()
+      const row = focus.getBoundingClientRect()
+      const y = row.top + row.height / 2
+      setHint(y < bounds.top || y > bounds.bottom ? undefined : { ...hint, y })
+    }}
+    onKeyDown={event => {
+      if (!connected || event.defaultPrevented || event.ctrlKey || event.shiftKey || event.metaKey || event.altKey) return
+      if (!(event.target instanceof HTMLAnchorElement) || !event.target.classList.contains('rail-row')) return
+      const move = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
+      if (!move) return
+      event.preventDefault()
+      const rows = Array.from(event.currentTarget.querySelectorAll<HTMLAnchorElement>('.rail-row'))
+      rows[rows.indexOf(event.target) + move]?.focus()
+    }}>
     <div class="rail-heading">
       {expanded && <h2>{title}</h2>}
       <button type="button" class="icon-button" aria-label={label} title={label} aria-expanded={expanded}
@@ -122,12 +158,15 @@ export const Rail = ({ connected, current, lists, shortcuts, reselect }: Props) 
       </button>
     </div>
     {connected ? <>
+      {!expanded && <a class="rail-videos" href="#/following/videos" title="Followed videos"
+        aria-label="Followed videos"><History size={18} /></a>}
+      {watching && row(watching)}
       {group('Followed Channels', '#/following', follows, Heart, 12, sort)}
-      {!!live.length && group('Live Channels', '#/directory/all', live, Radio, 6)}
+      {(!expanded || !!live.length) && group('Live Channels', '#/directory/all', live, Video, 6)}
     </> : list(title, live.length ? live : picks)}
     {(connected || !!live.length) && !!picks.length && group('Channel shortcuts', '#/', picks, Star)}
     {preview && <div id="channel-hint" role="tooltip" style={{ '--y': hint.y + 'px' }}>
-      <div><strong>{preview.name}</strong>
+      <div><strong>{preview.name || preview.login}</strong>
         {preview.live && <span class="live-dot">{preview.viewers || 'Live'}</span>}</div>
       {preview.title && <p>{preview.title}</p>}
       {preview.game && <small>{preview.game}</small>}

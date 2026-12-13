@@ -110,6 +110,21 @@ test('phone tabs and avatars keep the selection visible across width changes', a
   await expect(page.locator('.person-card')).toContainText('bluehour')
 })
 
+test('followed channel cards copy Tally links and open in place without a new tab', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 820 })
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+  await setup(page, '/#/following/channels')
+  const card = page.locator('.person-card').filter({ hasText: 'bluehour' })
+  await expect(card).toBeVisible()
+  await expect(card.locator('a[target="_blank"],a[href^="http"]')).toHaveCount(0, { timeout: 1200 })
+  await card.getByRole('button', { name: 'Copy link' }).click()
+  await expect(card.getByLabel('Share link')).toHaveValue('https://tally.fkn.app/#/live/bluehour')
+  expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await card.getByRole('link', { name: 'bluehour', exact: true }).click()
+  await expect(page).toHaveURL('https://tally.test/#/live/bluehour')
+  expect(page.context().pages()).toHaveLength(1)
+})
+
 test('the active account menu clears personal lists, thumbnails and shortcuts when disconnected', async ({ page }) => {
   await setup(page, '/#/following/videos')
   await expect(page.getByText('Cloud study 100', { exact: true })).toBeVisible()
@@ -233,6 +248,8 @@ test('the same video can appear in both Twitch sections and shared links omit vi
   await expect(lists).toHaveCount(2, { timeout: 2200 })
   const first = lists.first()
   await first.getByRole('button', { name: 'Options for Cloud study 100' }).click()
+  await expect(first.getByRole('link', { name: 'View channel' })).toHaveAttribute('href', '#/live/studio', { timeout: 1200 })
+  await expect(first.getByText('Copy Twitch link')).toHaveCount(0)
   await first.getByRole('button', { name: 'Copy Tally link' }).click()
   await expect(first.getByRole('textbox', { name: 'Share link' })).toHaveValue('https://tally.fkn.app/#/video/100')
   await page.keyboard.press('Escape')

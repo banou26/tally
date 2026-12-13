@@ -1,17 +1,20 @@
 import type { Session } from './auth'
 import { frameTask } from './auth'
 import { delay } from './delay'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 
-const identityButton = 'button:is([data-a-target="chat-identity-button"], [data-test-selector="chat-identity-button"], ' +
-  '[aria-label="Chat Identity" i], [aria-label="Identité de discussion" i]):not([aria-expanded="true"])'
+import { identityButton, sameRoom, submitChat, type ChatIntent } from './chat/submit'
 
-/** The viewer composes and sends inside Twitch chat on the selected FKN session. */
-export const AttachedChat = ({ session, login, identity }: { session: Session, login: string, identity: boolean }) => {
+/** A visible native editor stays available when the user needs to confirm a rule or handle a rejection. */
+export const AttachedChat = ({ session, login, intent, close }: {
+  session: Session, login: string, intent: ChatIntent, close: () => void,
+}) => {
   const host = useRef<HTMLDivElement>(null)
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
-  useEffect(() => {
+  const [outcome, setOutcome] = useState<'saved' | 'check'>()
+  const [copied, setCopied] = useState(false)
+  useLayoutEffect(() => {
     const closed = new AbortController()
     const { signal } = closed
     const iframe = document.createElement('iframe')
@@ -31,6 +34,7 @@ export const AttachedChat = ({ session, login, identity }: { session: Session, l
     const timeout = setTimeout(fail, 45_000)
     session.signal.addEventListener('abort', stop, { once: true })
     setState('loading')
+    setOutcome(undefined)
     host.current!.append(iframe)
     void frameTask(signal, async () => {
       const frame = await session.attach(iframe, fail)
@@ -48,23 +52,50 @@ export const AttachedChat = ({ session, login, identity }: { session: Session, l
       signal.throwIfAborted()
       clearTimeout(timeout)
       setState('ready')
-      if (!identity) return
+      // Give the editor its own focus before it places the caret in a formatted text node.
+      iframe.focus({ preventScroll: true })
+      const visible = () => iframe.isConnected && iframe.getClientRects().length > 0 && !document.hidden
+      if (intent.kind === 'send') {
+        // Retrying a failed attachment restores the editor only. It is never a second send.
+        const result = attempt ? 'saved' : await submitChat(frame, login, intent, signal, visible)
+        if (signal.aborted) return
+        if (result === 'cleared' && intent.current()) {
+          intent.clear()
+          close()
+        } else setOutcome(result === 'saved' ? 'saved' : 'check')
+        return
+      }
+      if (intent.kind !== 'identity') return
       // Opening the picker is optional. On a missing control or a denied click, keep Twitch usable.
       try {
         const picker = frame.locator(identityButton)
         if (await picker.count({ timeout: 1500 }) !== 1 || signal.aborted) return
         const button = picker.first()
-        if (await button.isVisible({ timeout: 1500 }) && !signal.aborted) {
+        if (await button.isVisible({ timeout: 1500 }) && await sameRoom(frame, login) && !signal.aborted && visible()) {
           await button.click({ timeout: 2500, reason: 'Open the Twitch chat identity picker' })
         }
       } catch { /* The viewer can still use the controls in the visible chat. */ }
     }).catch(fail)
     return stop
-  }, [session, login, attempt, identity])
+  }, [session, login, attempt, intent])
 
   return <div class="attached">
-    {state === 'loading' && <p role="status">Opening Twitch…</p>}
-    {state === 'failed' && <p role="status">Couldn’t open Twitch. <button onClick={() => setAttempt(n => n + 1)}>Retry</button></p>}
+    {state === 'loading' && <p role="status">Opening chat…</p>}
+    {state === 'failed' && <p role="status">Couldn’t open chat. <button onClick={() => setAttempt(n => n + 1)}>Retry</button></p>}
     <div class="twitch-host" ref={host} />
+    {intent.kind === 'send' && outcome && <div class="saved-draft">
+      <span role="status">{outcome === 'saved' ? 'Draft saved' : 'Check your message'}</span>
+      <input readOnly aria-label="Your draft" value={intent.draft} onFocus={event => event.currentTarget.select()} />
+      <button type="button" onClick={async event => {
+        const field = event.currentTarget.previousElementSibling as HTMLInputElement
+        try {
+          await navigator.clipboard.writeText(intent.draft)
+          setCopied(true)
+        } catch {
+          field.focus()
+          field.select()
+        }
+      }}>{copied ? 'Copied' : 'Copy draft'}</button>
+    </div>}
   </div>
 }

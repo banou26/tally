@@ -1,12 +1,13 @@
 import { render } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { fromRoute, route, targetOf, twitchLink } from './routes'
+import { fromRoute, route, targetOf } from './routes'
 import type { Target } from './routes'
 import origins from './origins.json'
 import { useAccount } from './account'
 import { Broadcasts } from './browse'
 import { Header } from './header'
 import { ChannelInfo } from './channel'
+import { useChannelActions } from './channel-actions'
 import type { WatchDetails } from './player/details'
 import { viewOf, searchLink, useDirectory, useChannel } from './directory'
 import { Explore } from './explore'
@@ -23,7 +24,7 @@ import { sourceLink } from './player/source'
 import { Together } from './together'
 import { watchParty } from './party'
 import { Rail } from './rail'
-import { ArrowUpLeft, ExternalLink, PanelRightOpen, X } from 'lucide-preact'
+import { ArrowUpLeft, PanelRightOpen, X } from 'lucide-preact'
 import './style.css'
 
 const Privacy = () => <main class="privacy">
@@ -32,31 +33,13 @@ const Privacy = () => <main class="privacy">
   <dl>{Object.entries(origins).map(([purpose, hosts]) => <div key={purpose}>
     <dt>{purpose}</dt><dd>{hosts.join(', ')}</dd>
   </div>)}</dl>
-  <p>The FKN extension opens Twitch in your browser. Twitch handles sign-in and keeps your session. With permission, Tally reads the profile image, sidebar, channel, category and video cards on the pages you open, including visible playback progress.</p>
+  <p>Twitch handles sign-in through the FKN extension. With your permission, Tally reads the visible profile, channel lists, playback progress, follow status, notification settings and chat balances. Tally applies your follow and notification choices through the connected channel controls.</p>
   <p>This tab remembers whether to reconnect after a reload. Disconnect clears that choice and your lists in Tally. You stay signed in to Twitch.</p>
   <p>Tally requests public playback data, live playlists and video segments through FKN. Twitch serves the stream from hosts under ttvnw.net. Playback links stay out of the address bar and room messages.</p>
-  <p>Copy and open Twitch chat puts your draft on the clipboard. Only Twitch sends the message when you choose Send. Chat history, including any removed text you choose to keep, closes with the channel.</p>
+  <p>Chat and Enter submit your message through the connected channel’s chat. Tally keeps drafts in this tab. Chat history, including any removed text you choose to keep, closes with the channel.</p>
   <p>Watch Together shares the leader’s Twitch link, position, speed and pause state with the room through FKN. Live streams use broadcast timestamps when available. Entered media links and their timing stay private. Social shares a link only when you choose to share. Anyone with a room invite can join.</p>
   <a href="#/">Back to Tally</a>
 </main>
-
-const WatchLink = ({ target, small = false }: { target: Target, small?: boolean }) => {
-  const dialog = useRef<HTMLDialogElement>(null)
-  if (window === window.top) return <a href={twitchLink(target)} target="_blank" rel="noreferrer" title="Open on Twitch" aria-label={small ? 'Open on Twitch' : 'View on Twitch'}>
-    {small ? 'Open on Twitch' : <ExternalLink size={18} />}
-  </a>
-  return <>
-    <button aria-label="Twitch link" title="Twitch link" onClick={() => dialog.current?.showModal()}>
-      {small ? 'Twitch link' : <ExternalLink size={18} />}
-    </button>
-    <dialog ref={dialog}>
-      <form method="dialog">
-        <label>Watch URL<input readOnly value={twitchLink(target)} onFocus={event => event.currentTarget.select()} /></label>
-        <button>Close</button>
-      </form>
-    </dialog>
-  </>
-}
 
 const App = () => {
   const [direct, setDirect] = useState<DirectVideo>()
@@ -117,10 +100,21 @@ const App = () => {
   } : undefined
   const restore = compact ? () => select(route(mini)) : undefined
   const live = !!channel && active && !archive
-  const external = selected && selected.kind !== 'direct' && <WatchLink target={selected} />
+  const owner = compact || direct ? undefined : channel && !archive ? channel : details.login
+  const actions = useChannelActions({
+    session, login: owner, known: directory.isFollowing(owner), connecting: chatSignIn.disabled,
+    expire: disconnect, revoke: directory.revoke, chat: !!channel && !prefs.anonymous,
+    record: (state, rail) => {
+      if (!owner) return
+      directory.reconcile({ login: owner, name: details.name || owner, avatar: details.avatar,
+        title: details.title || '', game: details.game || '', viewers: details.viewers || '',
+        live, thumbnail: '' }, state.following, rail)
+    },
+  })
   const channelInfo = selected && <ChannelInfo details={details} label={label} live={live} overlay={prefs.theater || full}
-    target={selected.kind === 'direct' ? undefined : selected} watchLink={external}
-    following={directory.isFollowing(channel)}>
+    target={selected.kind === 'direct' ? undefined : selected}
+    chat={channel ? { shown: showChat, toggle: () => setShowChat(visible => !visible) } : undefined}
+    actions={actions} signIn={() => chatSignIn.onClick()}>
     {archive && <button class="primary" onClick={returnLive}>Return to live</button>}
   </ChannelInfo>
   useEffect(() => {
@@ -202,7 +196,7 @@ const App = () => {
     </Header>
     {prompt}
     <div class="layout">
-      {hash !== '#/privacy' && !(selected && prefs.theater) && <Rail connected={!!session} current={target}
+      {hash !== '#/privacy' && !(selected && prefs.theater) && <Rail connected={!!session} current={target} currentProfile={extra}
         lists={rail} shortcuts={current?.shortcuts.length ? current.shortcuts : directory.guest} reselect={archive ? returnLive : undefined} />}
       <div class="content">
         {view?.kind === 'following' ? session ?
@@ -228,8 +222,7 @@ const App = () => {
                   <strong>{info?.name || info?.title || mini.id}</strong>
                   <button type="button" class="icon-button" onClick={() => setMini(undefined)}
                     aria-label="Close mini player" title="Close"><X size={20} /></button>
-                </div> : (prefs.theater || full) && channelInfo}
-                watchLink={selected.kind !== 'direct' && <WatchLink target={selected} small />} />
+                </div> : (prefs.theater || full) && channelInfo} />
               {channel && !showChat && <button type="button" class="icon-button show-chat" title="Show chat"
                 aria-label="Show chat" onClick={() => setShowChat(true)}><PanelRightOpen size={19} /></button>}
               {prefs.theater && <button type="button" class="icon-button exit-theater" title="Exit theater"
@@ -254,6 +247,7 @@ const App = () => {
             </>}
           </article>
           {channel && <Chat key={channel} login={channel} session={session} signIn={chatSignIn}
+            avatar={directory.avatar} balances={actions.balances}
             badges={current?.badges} hide={() => setShowChat(false)} prefs={prefs} change={setPrefs} />}
         </div>}
         {hash === '#/privacy' && <Privacy />}
