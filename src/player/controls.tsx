@@ -1,7 +1,7 @@
 import type { StreamControls, TrackSetting } from './engine'
 import type { PlayerAudio } from './audio'
 import type { Preferences } from '../chat/preferences'
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ChevronLeft, ChevronRight, Maximize, Minimize, Minimize2, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
 import { clock, replayTargets, seekWindow } from '../replay'
 import { VideoStats } from './video-stats'
@@ -135,7 +135,8 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
     if (video.paused) toggle()
   }
 
-  useEffect(() => {
+  // Install shortcuts with the first controls. A key press immediately after paint must work.
+  useLayoutEffect(() => {
     const surface = video.parentElement!
     let timer: ReturnType<typeof setTimeout>
     const show = () => {

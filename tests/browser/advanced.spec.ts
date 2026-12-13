@@ -131,6 +131,29 @@ test('Video Stats reads decoded frames and HLS data on demand without exposing p
   expect(await lookups(page)).toEqual(['twitchdev'])
 })
 
+test('Video Stats counts presented frames even when decoding bursts across a seek', async ({ page }) => {
+  const video = await start(page, 'clip/Demo')
+  await video.evaluate((v: HTMLVideoElement) => {
+    if (!('requestVideoFrameCallback' in v)) return
+    // Simulate the decoder priming buffered frames at a new position. The fixture still presents 12 fps.
+    const read = v.getVideoPlaybackQuality.bind(v)
+    let extra = 0
+    v.getVideoPlaybackQuality = () => {
+      const quality = read()
+      return { ...quality, totalVideoFrames: quality.totalVideoFrames + (extra += 120), droppedVideoFrames: quality.droppedVideoFrames }
+    }
+  })
+  const group = await advanced(page)
+  await group.getByRole('checkbox', { name: 'Video Stats' }).click()
+  const row = stats(page).getByText('FPS', { exact: true }).locator('..').locator('dd')
+  await expect(row).toBeVisible()
+  const fps = () => row.evaluate(element => Number(element.textContent))
+  await expect.poll(fps, { timeout: 2200 }).toBeLessThanOrEqual(15)
+  await expect.poll(fps, { timeout: 1800 }).toBeGreaterThan(0)
+  await video.evaluate((v: HTMLVideoElement) => v.pause())
+  await expect(row).toHaveText('0', { timeout: 2400 })
+})
+
 test('stats also work for clips and small players without live-only options', async ({ page }) => {
   await page.setViewportSize({ width: 280, height: 720 })
   const video = await start(page, 'clip/Demo')

@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import type { Party } from '@banou/watch-together'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Play, Radio, Video } from 'lucide-preact'
 
 import type { Target } from '../routes'
@@ -109,7 +109,7 @@ export const Player = ({ target, party, audio, prefs, change, ambient, onAmbient
   const share = source && source === published.current && target.kind !== 'direct'
     ? route(target) : undefined
   // Only an active, publicly resolved target can move into Browse. Never carry a pasted replacement.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!stream || !share || !minimize) return
     handoff(element.current!)
     return () => handoff()

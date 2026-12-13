@@ -12,6 +12,29 @@ const prepare = async (page: Page) => {
 }
 const lookups = (page: Page) => page.evaluate(() => Reflect.get(window, 'playbackLookups'))
 
+test('the first visible mini player control already handles the keyboard shortcut', async ({ page }) => {
+  await serve(page, 'dist')
+  await page.addInitScript(() => {
+    Reflect.set(window, 'channelPage', true)
+    const observer = new MutationObserver(() => {
+      const surface = document.querySelector<HTMLElement>('.player')
+      if (!surface?.querySelector('.mini-mode')) return
+      observer.disconnect()
+      surface.focus()
+      const event = new KeyboardEvent('keydown', { key: 'i', bubbles: true, cancelable: true })
+      surface.dispatchEvent(event)
+      Reflect.set(window, 'handledMini', event.defaultPrevented)
+    })
+    observer.observe(document, { subtree: true, childList: true })
+  })
+  await page.goto('/#/live/twitchdev')
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'handledMini')), { timeout: 2500 }).toBe(true)
+  await expect(page.getByRole('button', { name: 'Return to channel' })).toBeVisible()
+  await page.keyboard.press('i')
+  await expect(page.getByRole('log')).toBeVisible()
+  expect(await lookups(page)).toEqual(['twitchdev'])
+})
+
 test('Browse keeps scrolling keys until the mini player itself has focus', async ({ page }) => {
   const surface = await prepare(page)
   await surface.press('i')

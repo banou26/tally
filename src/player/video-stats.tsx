@@ -9,21 +9,17 @@ const speed = (bps?: number) => bps && bps > 0 && Number.isFinite(bps) ? Math.ro
 const delay = (s?: number) => s != null && Number.isFinite(s) && s >= 0 ? s.toFixed(2) + ' s' : undefined
 const dimensions = (width: number, height: number) => width && height ? width + ' × ' + height : undefined
 
-const sample = (video: HTMLVideoElement, stream: StreamControls, last?: FrameSample) => {
+const sample = (video: HTMLVideoElement, stream: StreamControls, fps?: number) => {
   let ahead = 0
   const { buffered, currentTime } = video
   for (let i = 0; i < buffered.length; i++) {
     if (buffered.start(i) <= currentTime && currentTime <= buffered.end(i)) ahead = buffered.end(i) - currentTime
   }
   const quality = video.getVideoPlaybackQuality?.()
-  const time = performance.now()
-  const frames = quality && quality.totalVideoFrames - quality.droppedVideoFrames
-  const fps = last && frames != null && frames >= last.frames && time > last.time
-    ? Math.round((frames - last.frames) * 1000 / (time - last.time)) : undefined
   const metrics = stream.metrics?.()
   const surface = video.parentElement ?? video
   const picture = surface.querySelector<HTMLVideoElement>('video.break-preview[data-size]')
-  const rows = {
+  return {
     'Video resolution': dimensions(video.videoWidth, video.videoHeight),
     'Live preview': picture && dimensions(picture.videoWidth, picture.videoHeight),
     'Player size': dimensions(surface.clientWidth, surface.clientHeight),
@@ -38,32 +34,65 @@ const sample = (video: HTMLVideoElement, stream: StreamControls, last?: FrameSam
     Codecs: metrics?.codecs,
     'Playback rate': video.playbackRate + '×',
   }
-  return { rows, last: frames != null ? { time, frames } : undefined }
 }
 
 /** Sample only the active video and its engine while the stats panel is visible. */
 export const VideoStats = ({ video, stream, close }: Props) => {
-  const [data, setData] = useState(() => sample(video, stream))
+  const [rows, setRows] = useState(() => sample(video, stream))
   useEffect(() => {
     let timer: number | undefined
-    const sync = () => {
+    let callback: number | undefined
+    let previous: FrameSample | undefined
+    const update = (time: number, frames: number) => {
+      const fps = previous && frames >= previous.frames && time > previous.time
+        ? Math.round((frames - previous.frames) * 1000 / (time - previous.time)) : undefined
+      previous = { time, frames }
+      setRows(sample(video, stream, fps))
+    }
+    const tick = () => {
+      if (video.paused || video.ended || callback !== undefined) {
+        previous = undefined
+        setRows(sample(video, stream, 0))
+      } else if (video.requestVideoFrameCallback) {
+        // Seeking can decode a burst of frames. Measure what reached the compositor, once per second.
+        callback = video.requestVideoFrameCallback((_, frame) => {
+          callback = undefined
+          update(frame.presentationTime, frame.presentedFrames)
+        })
+      } else {
+        const quality = video.getVideoPlaybackQuality?.()
+        if (quality) update(performance.now(), quality.totalVideoFrames - quality.droppedVideoFrames)
+        else setRows(sample(video, stream))
+      }
+    }
+    const cancel = () => {
       clearInterval(timer)
+      if (callback !== undefined) video.cancelVideoFrameCallback(callback)
+      callback = undefined
+      previous = undefined
+    }
+    const sync = () => {
+      cancel()
       if (document.hidden) return
-      setData(sample(video, stream))
-      timer = window.setInterval(() => setData(last => sample(video, stream, last.last)), 1000)
+      tick()
+      timer = window.setInterval(tick, 1000)
     }
     document.addEventListener('visibilitychange', sync)
+    video.addEventListener('pause', sync)
+    video.addEventListener('playing', sync)
     sync()
     return () => {
-      clearInterval(timer)
+      cancel()
       document.removeEventListener('visibilitychange', sync)
+      video.removeEventListener('pause', sync)
+      video.removeEventListener('playing', sync)
     }
   }, [video, stream])
   return <section class="video-stats" aria-label="Video Stats">
     <div class="stats-title"><strong>Video Stats</strong>
       <button type="button" class="icon-button" aria-label="Close video stats" title="Close" onClick={close}><X size={18} /></button>
     </div>
-    <dl>{Object.entries(data.rows).map(([key, value]) => value != null && value !== '' &&
+    <dl>{Object.entries(rows).map(([key, value]) => value != null && value !== '' &&
       <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
   </section>
 }
