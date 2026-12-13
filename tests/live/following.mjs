@@ -4,18 +4,24 @@ import { cdn, image, side, pages } from '../fixtures/following.ts'
 
 // Only the disposable browser launched by playback.mjs runs this. The app and FKN client are real.
 // All Twitch documents and assets come from local fixtures, including the connected account.
-export const checkFollowing = async (page, open, recheck = false) => {
+export const checkFollowing = async (page, open, mode) => {
   const context = page.context()
   const paths = []
-  let connected = !recheck
+  let connected = mode === 'following'
   const avatar = '<button data-a-target="user-menu-toggle"><img width="30" height="30" src="' + image('me') + '"></button>'
   await context.route('https://www.twitch.tv/**', route => {
     const path = new URL(route.request().url()).pathname
+    if (mode === 'second-tab' && path === '/fixture/complete') {
+      connected = true
+      return route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Signed in on a second page</p>' })
+    }
     if (!connected && (path === '/login' || path === '/directory')) {
       paths.push(path)
       return route.fulfill({
         contentType: 'text/html',
-        body: '<!doctype html><button data-a-target="passport-login-button">Local sign-in fixture</button>',
+        body: mode === 'second-tab' && path === '/login'
+          ? '<!doctype html><a data-a-target="passport-login-button" target="_blank" rel="noopener" href="/fixture/complete">Complete on a second page</a>'
+          : '<!doctype html><button data-a-target="passport-login-button">Local sign-in fixture</button>',
       })
     }
     if (path !== '/directory' && !Object.hasOwn(pages, path)) return route.abort()
@@ -30,7 +36,21 @@ export const checkFollowing = async (page, open, recheck = false) => {
 
   const app = await open(page, 'following/live')
   await app.getByRole('button', { name: 'Sign in', exact: true }).click()
-  if (recheck) {
+  if (mode === 'second-tab') {
+    const form = app.frameLocator('iframe[title="Twitch sign-in"]')
+    const complete = form.getByText('Complete on a second page')
+    await expect(complete).toBeVisible({ timeout: 12_000 })
+    const [other] = await Promise.all([context.waitForEvent('page', { timeout: 8000 }), complete.click()])
+    try {
+      await expect(other.getByText('Signed in on a second page')).toBeVisible()
+      await page.bringToFront()
+      await expect(app.getByTitle('Twitch sign-in', { exact: true })).toHaveCount(0, { timeout: 15_000 })
+      await expect(app.getByRole('link', { name: 'Following', exact: true })).toBeVisible()
+      await expect(app.getByTitle('Check Twitch session')).toHaveCount(0)
+      expect(other.isClosed()).toBe(false)
+      console.log('The original dialog closed automatically and left the second page open')
+    } finally { await other.close() }
+  } else if (mode === 'recheck') {
     const form = app.frameLocator('iframe[title="Twitch sign-in"]')
     await expect(form.getByText('Local sign-in fixture')).toBeVisible({ timeout: 12_000 })
     const refresh = app.getByRole('button', { name: 'Check sign-in' })
@@ -74,7 +94,8 @@ export const checkFollowing = async (page, open, recheck = false) => {
   await expect(app.getByText('Sign in to see followed channels')).toBeVisible()
   await expect(app.locator('iframe.catalog-source, .quick-follows, .profile-menu img')).toHaveCount(0)
   const following = '/directory/following'
-  const checks = recheck ? ['/directory', '/login', '/directory', '/directory'] : ['/directory']
+  const checks = mode === 'second-tab' ? ['/directory', '/login', '/directory']
+    : mode === 'recheck' ? ['/directory', '/login', '/directory', '/directory'] : ['/directory']
   expect(paths).toEqual([...checks, ...['/live', '/videos', '/games', '/channels', ''].map(t => following + t)])
   console.log('Native FKN read the five local Following views and disconnected')
 }

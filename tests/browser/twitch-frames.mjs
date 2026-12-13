@@ -145,7 +145,13 @@ const attachFrame = async ({ iframe, cookies, domains }) => {
         return
       }
       if (pathname === '/directory') {
-        connected = !!window.fixtureReturning
+        const returning = !!window.fixtureReturning
+        if (window.holdSessionCheck) {
+          window.holdSessionCheck = false
+          await new Promise(resolve => { window.finishSessionCheck = resolve })
+          if (!iframe.isConnected) throw Error('Detached')
+        }
+        connected = returning
         doc.body.innerHTML = connected ? loggedIn : login
         return
       }

@@ -8,10 +8,10 @@ const targets = process.argv.slice(2)
 const mode = targets[0]?.startsWith('--') ? targets.shift() : '--local'
 if (!['--local', '--site', '--fkn'].includes(mode)) throw Error('Choose --local, --site or --fkn')
 const liveTarget = path => /^(?:live|click|history|phone|picture)\/[a-z0-9_]{1,25}$/.test(path)
-const accountFixtures = ['following', 'recheck', 'chat', 'actions', 'stories']
+const accountFixtures = ['following', 'recheck', 'second-tab', 'chat', 'actions', 'stories']
 if (!targets.length || targets.some(path => !['sign-in', 'direct', ...accountFixtures].includes(path) && !liveTarget(path)
   && !/^(?:clip\/[\w-]+|(?:video|party)\/\d{1,24})$/.test(path))) {
-  throw Error('Pass sign-in, following, recheck, chat, actions, stories, direct, click/turtlesandchill, history/channel, phone/channel, picture/channel, live/channel, video/123, party/123 or clip/slug')
+  throw Error('Pass sign-in, following, recheck, second-tab, chat, actions, stories, direct, click/turtlesandchill, history/channel, phone/channel, picture/channel, live/channel, video/123, party/123 or clip/slug')
 }
 
 const media = process.env.TALLY_TEST_MEDIA
@@ -240,7 +240,7 @@ const check = async (page, path) => {
   const [kind, id] = path.split('/')
   if (kind === 'chat') return (await import('./chat.mjs')).checkChat(page)
   if (kind === 'actions' || kind === 'stories') return (await import('./actions.mjs')).checkActions(page, kind === 'stories')
-  if (kind === 'following' || kind === 'recheck') return (await import('./following.mjs')).checkFollowing(page, open, kind === 'recheck')
+  if (['following', 'recheck', 'second-tab'].includes(kind)) return (await import('./following.mjs')).checkFollowing(page, open, kind)
   if (kind === 'party') {
     const guest = await page.context().browser().newPage({ viewport: { width: 1440, height: 900 } })
     guest.setDefaultTimeout(8000)
@@ -368,7 +368,8 @@ try {
         timer = setTimeout(() => reject(Error('Check timed out')), limit)
       })])
     } catch (error) {
-      console.error(path.split('/')[0], error.name, path === 'sign-in' ? 'Sign-in check failed' : 'Playback check failed')
+      const account = path === 'sign-in' || accountFixtures.includes(path)
+      console.error(path.split('/')[0], error.name, account ? 'Account check failed' : 'Playback check failed')
       process.exitCode = 1
     } finally {
       clearTimeout(timer)

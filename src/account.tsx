@@ -19,13 +19,68 @@ const remember = (enabled: boolean) => {
 const warm = () => { void import('./platform').catch(() => {}) }
 const intent = { onPointerEnter: warm, onFocus: warm, onPointerDown: warm }
 
+type Verification = 'idle' | 'checking' | 'guest' | 'failed'
+
+// Twitch can finish in a different tab without changing the form. Recheck on return.
+// A tab opened in the background may never take focus, so also check at widening intervals.
+const watchSignIn = (signal: AbortSignal, check: () => Promise<Session | undefined>,
+  connected: (account: Session) => void, report: (state: Verification) => void, denied: (error: unknown) => boolean) => {
+  let timer: number | undefined
+  let interval = 8000
+  let checking = false
+  let requested = false
+  let automatic = true
+  let returnedDuringCheck = false
+  const schedule = (ms: number) => {
+    clearTimeout(timer)
+    if (signal.aborted || !automatic || document.hidden || checking) return
+    timer = window.setTimeout(() => void verify(false), ms)
+  }
+  const verify = async (manual: boolean) => {
+    if (signal.aborted || (!manual && document.hidden)) return
+    if (manual) {
+      requested = true
+      report('checking')
+    }
+    if (checking) return
+    clearTimeout(timer)
+    checking = true
+    try {
+      const account = await check()
+      if (signal.aborted) return
+      if (account) return connected(account)
+      if (requested) report('guest')
+    } catch (error) {
+      if (signal.aborted) return
+      if (denied(error)) automatic = false
+      if (requested) report('failed')
+    } finally {
+      if (!requested) interval = Math.min(interval * 2, 60_000)
+      checking = false
+      requested = false
+      schedule(returnedDuringCheck ? 250 : interval)
+      returnedDuringCheck = false
+    }
+  }
+  const returned = () => {
+    // A read started before the new tab finished can still report a guest.
+    if (checking) returnedDuringCheck = !document.hidden
+    else schedule(250)
+  }
+  window.addEventListener('focus', returned, { signal })
+  document.addEventListener('visibilitychange', returned, { signal })
+  signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
+  schedule(interval)
+  return () => void verify(true)
+}
+
 /** One connection for the header and chat. Disconnect clears Tally's state and leaves Twitch signed in. */
 export const useAccount = (clearLists: () => void) => {
   const dialog = useRef<HTMLDialogElement>(null)
   const host = useRef<HTMLDivElement>(null)
   const pending = useRef<AbortController | undefined>(undefined)
-  const probe = useRef<(() => Promise<Session | undefined>) | undefined>(undefined)
-  const [verification, setVerification] = useState<'idle' | 'checking' | 'guest' | 'failed'>('idle')
+  const recheck = useRef<(() => void) | undefined>(undefined)
+  const [verification, setVerification] = useState<Verification>('idle')
   const [session, setSession] = useState<Session>()
   const [busy, setBusy] = useState(returning)
   const [register, setRegister] = useState(false)
@@ -41,7 +96,7 @@ export const useAccount = (clearLists: () => void) => {
   const finish = () => {
     pending.current?.abort()
     pending.current = undefined
-    probe.current = undefined
+    recheck.current = undefined
     host.current?.replaceChildren()
     dialog.current?.close()
     setVerification('idle')
@@ -51,23 +106,7 @@ export const useAccount = (clearLists: () => void) => {
   const accept = (account: Session) => {
     remember(true)
     setSession(account)
-  }
-
-  // A completed browser sign-in may leave the original login document unchanged. Check
-  // the same native session independently without navigating the form or reading its fields.
-  const recheck = async () => {
-    const attempt = pending.current
-    if (!attempt || !probe.current || verification === 'checking') return
-    setVerification('checking')
-    try {
-      const result = await probe.current()
-      if (attempt.signal.aborted) return
-      if (!result) return setVerification('guest')
-      accept(result)
-      finish()
-    } catch {
-      if (!attempt.signal.aborted) setVerification('failed')
-    }
+    finish()
   }
 
   const start = async (reconnect = false, signup = false) => {
@@ -95,12 +134,12 @@ export const useAccount = (clearLists: () => void) => {
       let connected = await check()
       signal.throwIfAborted()
       if (!connected && !reconnect) {
-        probe.current = check
         const frame = document.createElement('iframe')
         frame.title = 'Twitch sign-in'
         frame.referrerPolicy = 'no-referrer'
         host.current!.append(frame)
         dialog.current!.showModal()
+        recheck.current = watchSignIn(signal, check, accept, setVerification, client.isPermissionDenied)
         connected = await connect(client, frame, signal, false, signup)
       }
       if (!connected || signal.aborted) return
@@ -139,7 +178,7 @@ export const useAccount = (clearLists: () => void) => {
     <dialog ref={dialog} class="twitch-auth" aria-label={register ? 'Sign up for Twitch' : 'Sign in to Twitch'} onCancel={finish}>
       <div class="twitch-title">
         <strong>{register ? 'Sign up for Twitch' : 'Sign in to Twitch'}</strong>
-        <button type="button" class="check-login" onClick={recheck} disabled={verification === 'checking'}
+        <button type="button" class="check-login" onClick={() => recheck.current?.()} disabled={verification === 'checking'}
           aria-label="Check sign-in" title="Check whether sign-in has completed">
           <RefreshCw size={15} />{verification === 'checking' ? 'Checking…' : 'Check sign-in'}
         </button>

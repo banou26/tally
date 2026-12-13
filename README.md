@@ -24,7 +24,7 @@ Tally reads public directory data, badges and images directly from Twitch in the
 
 ## Connect Twitch
 
-Choose **Log In**, **Sign Up** or **Sign in to chat**. FKN offers its extension when needed. Tally uses [`attachFrame`](https://docs.fkn.dev/guides/frames/) with `cookies: 'native'` to check for an existing Twitch session and open the requested Twitch form for a guest. If the form stays open after sign-in, press **Check sign-in** to check the same browser session without replacing the form.
+Choose **Log In**, **Sign Up** or **Sign in to chat**. FKN offers its extension when needed. Tally uses [`attachFrame`](https://docs.fkn.dev/guides/frames/) with `cookies: 'native'` to check for an existing Twitch session and open the requested Twitch form for a guest. If sign-in finishes on another page, return to Tally. It checks automatically and closes its dialog when it sees your account. **Check sign-in** runs the same check on demand without replacing the form.
 
 Twitch handles account requests inside its own pages. Tally never reads or stores your password, browser cookies or account tokens. With permission, Tally reads your profile image, visible directory cards, follow status, notification preference and the balances displayed in chat. Your account lists stay in memory. The tab remembers a reconnect flag and checks Twitch again on reload. Choose **Disconnect** in the user menu to clear the flag and lists. You stay signed in to Twitch.
 
@@ -110,6 +110,7 @@ node tests/live/playback.mjs --local sign-in
 TALLY_TEST_EXTENSION=/path/to/extension/build node tests/live/playback.mjs --fkn sign-in
 TALLY_TEST_EXTENSION=/path/to/extension/build node tests/live/playback.mjs --local following
 TALLY_TEST_EXTENSION=/path/to/extension/build node tests/live/playback.mjs --local recheck
+TALLY_TEST_EXTENSION=/path/to/extension/build node tests/live/playback.mjs --local second-tab
 TALLY_TEST_EXTENSION=/path/to/extension/build node tests/live/playback.mjs --local stories
 TALLY_TEST_EXTENSION=/path/to/extension/build node tests/live/playback.mjs --local actions
 TALLY_TEST_EXTENSION=/path/to/extension/build node tests/live/playback.mjs --local chat
@@ -120,7 +121,7 @@ Choose a currently live channel. The `click` check opens the sidebar link and ve
 
 The `phone` check taps Search with the real FKN bar present, opens a live channel, reveals the player controls, toggles chat and returns from Browse. It checks that the same video stays connected and playing on a 390-pixel-wide touch screen. Set `CHROMIUM_BIN` to choose an installed Chromium executable with or without the extension. For this check inside the FKN shell, Chrome 159 delivered taps correctly on macOS. Playwright’s Chromium 149 headless shell sometimes placed the mouse event following a tap 48 pixels above it.
 
-The `following`, `recheck`, `stories`, `actions` and `chat` checks run only with a local build and an unpacked extension in a temporary profile. They use fictional pages to check a login that leaves the original form open, the five Following views, the Stories viewer, the notification picker, cancellation, following, unfollowing, and submission to plain and formatted local editors.
+The `following`, `recheck`, `second-tab`, `stories`, `actions` and `chat` checks run only with a local build and an unpacked extension in a temporary profile. They use fictional pages to check manual and automatic sign-in completion, the five Following views, the Stories viewer, the notification picker, cancellation, following, unfollowing, and submission to plain and formatted local editors. The `second-tab` check finishes sign-in on a separate page and verifies that Tally leaves it open.
 
 The optional `picture` check waits up to 90 seconds for a real simultaneous broadcast. It requires both videos to advance and the same main player to return at its original audio setting. It times out if the channel offers no preview during the observation.
 
