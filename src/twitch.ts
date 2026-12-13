@@ -4,7 +4,9 @@ import type { Target } from './routes'
 
 import { accountStatus, directoryFrame, frameTask } from './auth'
 import { delay } from './delay'
-import origins from './origins.json'
+import type { Card } from './card-fields'
+import { attribute, avatar, batch, gameSlug, image, preview, readOptions, site, target, text } from './card-fields'
+import { eligible } from './catalog'
 import { targetOf } from './routes'
 
 /** A single card from the directory, the viewer's follows or a search result. */
@@ -34,14 +36,14 @@ export type Recording = {
 }
 
 /** A list request names a Twitch view. Callers cannot supply an arbitrary URL. */
-export type Listing = { kind: 'live' } | { kind: 'following' } | { kind: 'search', query: string }
+export type Listing = { kind: 'live' } | { kind: 'following', tab?: FollowingTab } | { kind: 'search', query: string }
 /** The channel's video or clip tab. */
 export type Library = { kind: 'videos' | 'clips', login: string }
 
-const site = 'https://www.twitch.tv'
-const mediaHosts = origins['Thumbnails, clips and Twitch emotes']
-const readOptions = { reason: 'Show Twitch channels and videos in Tally', timeout: 1800 }
-const preview = 'a[data-a-target="preview-card-image-link"]'
+export const followingTabs = { overview: 'Overview', live: 'Live', videos: 'Videos', games: 'Categories', channels: 'Channels' } as const
+export type FollowingTab = keyof typeof followingTabs
+type DirectoryView = Listing | Library
+
 const clipLink = 'a:is([href*="/clip/"], [href^="https://clips.twitch.tv/"])'
 const emptyList = {
   // The same graphic offers an all-time link when the chosen period alone is empty.
@@ -49,14 +51,19 @@ const emptyList = {
   videos: 'main [data-test-selector="no-videos"]',
   search: 'main .no-search-results',
 }
-const channelName = '[data-a-target="preview-card-channel-link"]'
+const channelName = 'p[data-a-target="preview-card-channel-link"], a[data-a-target="preview-card-channel-link"]:not(:has(h4))'
+const gameName = '[data-a-target="preview-card-game-link"]'
 const liveResult = '[data-test-selector="search-result-live-channel__name"] a[href]'
 const offlineResult = '[data-test-selector="search-result-offline-channel__name"] a[href]'
 
 /** Fixed destinations keep navigation in Twitch's web client, which performs its own account requests. */
-export const address = (view: Listing | Library) => {
+export const address = (view: DirectoryView) => {
+  if (view.kind === 'following') {
+    const tab = view.tab ?? 'live'
+    if (!Object.hasOwn(followingTabs, tab)) throw Error('Unknown Following view.')
+    return site + '/directory/following' + (tab === 'overview' ? '' : '/' + tab)
+  }
   if (view.kind === 'live') return site + '/directory/all'
-  if (view.kind === 'following') return site + '/directory/following/live'
   if (view.kind === 'search') {
     const query = view.query.trim()
     if (!query) throw Error('Enter a channel.')
@@ -64,16 +71,6 @@ export const address = (view: Listing | Library) => {
   }
   if (!/^[a-z0-9_]{1,25}$/.test(view.login) || targetOf(view.login)?.kind !== 'live') throw Error('Invalid channel.')
   return site + '/' + view.login + (view.kind === 'videos' ? '/videos?filter=archives&sort=time' : '/clips?filter=clips&range=all')
-}
-
-const target = (href: string | null) => {
-  const url = href && URL.parse(href, site)
-  return url ? targetOf(url.href) : undefined
-}
-
-const image = (src: string | null) => {
-  const url = src && URL.parse(src)
-  return url && url.protocol === 'https:' && mediaHosts.includes(url.host) && !url.username && !url.password ? url.href : ''
 }
 
 const cardSelector = (view: Listing | Library) => {
@@ -84,11 +81,11 @@ const cardSelector = (view: Listing | Library) => {
   return 'main article:has(' + preview + ')'
 }
 
-type Card = ReturnType<Frame['locator']>
-
-const text = async (card: Card, selector: string) => {
-  const match = card.locator(selector)
-  return await match.count() ? (await match.first().textContent(readOptions)).trim() : ''
+const tags = async (card: Card) => {
+  const list = card.locator('a.tw-tag[href*="/directory/all/tags/"]')
+  const total = Math.min(3, await list.count())
+  const values = await Promise.all(Array.from({ length: total }, (_, i) => (i ? list.nth(i) : list.first()).textContent(readOptions)))
+  return [...new Set(values.map(value => value.trim()).filter(value => /^[^:/?&=]{1,34}$/.test(value)))]
 }
 
 const readCard = async (card: Card, view: Listing | Library): Promise<Channel | Recording | undefined> => {
@@ -113,8 +110,15 @@ const readCard = async (card: Card, view: Listing | Library): Promise<Channel | 
     return { ...base, target: destination, duration: stat }
   }
   if (destination.kind !== 'live') return
-  const [name, game] = await Promise.all([text(card, channelName), text(card, '[data-a-target="preview-card-game-link"]')])
-  return { ...base, login: destination.id, name: name || destination.id, viewers: stat, game, live: true }
+  // The outer link wraps both a heading and a nested channel name on signed-in pages.
+  const [name, game, href, pictureURL, labels] = await Promise.all([
+    text(card, channelName, 60), text(card, gameName), attribute(card, gameName, 'href'),
+    attribute(card, ':is([data-test-selector="preview-card-avatar"], .preview-card-avatar) img', 'src'), tags(card),
+  ])
+  const slug = gameSlug(href)
+  if (!eligible({ slug: slug || game }) || /\b18\s*\+/.test(base.title)) return
+  return { ...base, login: destination.id, name: name || destination.id, viewers: stat, game, live: true,
+    ...(slug && { gameSlug: slug }), ...(labels.length && { tags: labels }), avatar: avatar(pictureURL) }
 }
 
 /** Read visible card fields with FKN's site-data permission, in small batches to bound bridge traffic. */
@@ -129,47 +133,23 @@ export const readCards = async (frame: Frame, view: Listing | Library, signal: A
     }
   }
   const cards = frame.locator(cardSelector(view))
-  const limit = Math.min(24, await cards.count())
-  const rows = new Map<string, Channel | Recording>()
-  for (let i = 0; i < limit; i += 4) {
-    signal.throwIfAborted()
-    const batch = Array.from({ length: Math.min(4, limit - i) }, (_, offset) => readCard(cards.nth(i + offset), view))
-    const entries = await Promise.all(batch)
-    signal.throwIfAborted()
-    for (const row of entries) {
-      if (row) rows.set('login' in row ? row.login : row.target.id, row)
-    }
-  }
-  return [...rows.values()]
+  const { rows } = await batch(cards, signal, card => readCard(card, view))
+  return [...new Map(rows.map(row => ['login' in row ? row.login : row.target.id, row])).values()]
 }
 
-const snapshot = async (frame: Frame, view: Listing | Library, signal: AbortSignal) => {
+/** Read live cards from one chosen shelf. Recommendations outside it remain separate. */
+export const streams = (cards: Card, signal: AbortSignal, offset: number, limit: number) =>
+  batch(cards, signal, async card => {
+    const row = await readCard(card, { kind: 'live' })
+    return row && 'login' in row ? row : undefined
+  }, offset, limit)
+
+/** Use one consented document per view. Return undefined only while Twitch is still mounting that view. */
+export const directoryPage = async <T>(
+  session: Session, view: DirectoryView, cancel: AbortSignal,
+  sample: (frame: Frame, signal: AbortSignal, attempt: number) => Promise<T | undefined>,
+) => {
   const url = address(view)
-  // Ask once before loading a Twitch document or starting concurrent card reads.
-  const [grant] = await frame.requestPermissions([{ category: 'storage', reason: readOptions.reason }])
-  signal.throwIfAborted()
-  if (!grant?.allow) throw Object.assign(Error('Twitch access declined.'), { status: 403 })
-  await frame.goto(url, { waitUntil: 'commit', timeout: 25_000 })
-  let ready = 0
-  while (true) {
-    signal.throwIfAborted()
-    const state = await accountStatus(frame)
-    if (state === 'guest') throw Object.assign(Error('Twitch session ended.'), { status: 401 })
-    if (state === 'connected') {
-      const rows = await readCards(frame, view, signal)
-      if (rows.length) return rows
-      if (view.kind === 'live' || view.kind === 'following') {
-        if (await frame.locator('main').count() && ++ready >= 12) return []
-      } else {
-        if (await frame.locator(emptyList[view.kind]).count()) return []
-        if (++ready >= 30) throw Error('Twitch did not finish loading the list.')
-      }
-    }
-    await delay(400, signal)
-  }
-}
-
-const read = async (session: Session, view: Listing | Library, cancel: AbortSignal) => {
   const closed = new AbortController()
   const signal = AbortSignal.any([session.signal, cancel, closed.signal, AbortSignal.timeout(45_000)])
   signal.throwIfAborted()
@@ -178,7 +158,23 @@ const read = async (session: Session, view: Listing | Library, cancel: AbortSign
     return await frameTask(signal, async () => {
       const frame = await session.attach(iframe, () => closed.abort())
       signal.throwIfAborted()
-      return snapshot(frame, view, signal)
+      const [grant] = await frame.requestPermissions([{ category: 'storage', reason: readOptions.reason }])
+      signal.throwIfAborted()
+      if (!grant?.allow) throw Object.assign(Error('Twitch access declined.'), { status: 403 })
+      await frame.goto(url, { waitUntil: 'commit', timeout: 25_000 })
+      let ready = 0
+      while (ready < 30) {
+        signal.throwIfAborted()
+        const state = await accountStatus(frame)
+        if (state === 'guest') throw Object.assign(Error('Twitch session ended.'), { status: 401 })
+        if (state === 'connected') {
+          const result = await sample(frame, signal, ++ready)
+          signal.throwIfAborted()
+          if (result !== undefined) return result
+        }
+        await delay(400, signal)
+      }
+      throw Error('Twitch did not finish loading the list.')
     })
   } finally {
     iframe.remove()
@@ -186,10 +182,20 @@ const read = async (session: Session, view: Listing | Library, cancel: AbortSign
   }
 }
 
-/** Make a single directory request through the connected Twitch page. */
-export const channels = async (session: Session, view: Listing, signal: AbortSignal) =>
-  (await read(session, view, signal)).filter(row => 'login' in row)
-
 /** Only open the channel tab the viewer has chosen. */
-export const recordings = async (session: Session, view: Library, signal: AbortSignal) =>
-  (await read(session, view, signal)).filter(row => 'target' in row)
+export const recordings = (session: Session, view: Library, signal: AbortSignal) =>
+  directoryPage(session, view, signal, async (frame, active) => {
+    const rows = await readCards(frame, view, active)
+    if (rows.length || await frame.locator(emptyList[view.kind]).count()) return rows.filter(row => 'target' in row)
+  })
+
+/** Read a connected directory without issuing a second navigation to load the sidebar. */
+export const channels = <T>(session: Session, view: Listing, signal: AbortSignal, sidebar: (frame: Frame, active: AbortSignal) => Promise<T>) =>
+  directoryPage(session, view, signal, async (frame, active, attempt) => {
+    const rows = await readCards(frame, view, active)
+    if (!rows.length) {
+      if (view.kind === 'search' ? !await frame.locator(emptyList.search).count() :
+        attempt < 12 || !await frame.locator('main').count()) return
+    }
+    return { channels: rows.filter(row => 'login' in row), account: await sidebar(frame, active) }
+  })

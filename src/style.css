@@ -83,7 +83,7 @@ button.primary:hover:not(:disabled), a.primary:hover { background: var(--primary
   top: var(--fkn-inset-top, 0px);
   z-index: 15;
   display: grid;
-  grid-template-columns: 1fr clamp(230px, 32vw, 400px) 1fr;
+  grid-template-columns: 1fr clamp(230px, 32vw, 392px) 1fr;
   align-items: center;
   gap: 16px;
   padding-inline: 10px;
@@ -94,7 +94,7 @@ button.primary:hover:not(:disabled), a.primary:hover { background: var(--primary
 }
 .topbar > nav, .navigation, .open, .brand, .party, .dialog-heading, .shortcut { display: flex; align-items: center }
 .navigation { height: 100%; gap: 24px; min-width: 0 }
-.nav-link { display: grid; height: 100%; place-items: center; color: inherit; font-size: 18px; font-weight: 620; letter-spacing: -.38px; padding: 0; background: none; border-radius: 0 }
+.nav-link { display: grid; height: 100%; place-items: center; color: inherit; font-size: 18px; font-weight: 500; letter-spacing: -.01em; padding: 0; background: none; border-radius: 0 }
 .nav-link svg { display: none }
 .nav-link[aria-current] { color: var(--accent); box-shadow: inset 0 -2px var(--accent) }
 .navigation .nav-link:hover { background: transparent; color: var(--accent); text-decoration: none }
@@ -104,14 +104,23 @@ button.primary:hover:not(:disabled), a.primary:hover { background: var(--primary
 .topbar .party { background: transparent; padding: 5px; gap: 3px; min-width: 30px; white-space: nowrap }
 .topbar .party:hover { background: var(--hover) }
 .topbar .profile-menu > button { border-radius: 50% }
-.open { position: relative; min-width: 0; gap: 1px }
+.open { position: relative; min-width: 0 }
 .search-box { flex: 1; min-width: 0; position: relative }
-.search-box input { width: 100%; padding: 6px 36px 6px 10px; background: transparent; border: 1px solid #888891; border-radius: 6px 0 0 6px; height: 36px }
+.search-box input { width: 100%; padding: 6px 36px 6px 12px; background: transparent; border: 1px solid #888891; border-radius: 8px 0 0 8px; height: 36px }
 .search-box input:hover { border-color: var(--text) }
 .search-box input:focus { outline: none; border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary) }
 .clear-search { position: absolute; top: 3px; right: 4px }
 .start-search, .cancel-search { display: none }
-.search-submit { display: grid; place-items: center; border-radius: 0 6px 6px 0; width: 38px; height: 36px; padding: 0; background: var(--subtle) }
+.search-submit { display: grid; place-items: center; border-radius: 0 8px 8px 0; width: 36px; height: 36px; padding: 0; background: var(--subtle) }
+.search-submit svg { width: 22px; height: 22px }
+.profile-menu .flyout { width: min(252px, calc(100vw - 20px)) }
+.profile-menu .flyout > :is(a,button) { min-height: 32px; padding-block: 5px; gap: 8px }
+@media (min-width: 1061px) {
+  .navigation { gap: 32px }
+  .navigation .brand { width: 52px; margin-left: -10px; margin-right: -16px; justify-content: center; height: 100% }
+  .navigation > .menu-anchor { margin-left: -8px }
+  .navigation > .menu-anchor > .icon-button { width: 32px; height: 32px }
+}
 .menu-anchor { position: relative }
 .flyout, .suggestions {
   position: absolute; top: calc(100% + 5px); z-index: 10; padding: 8px;
@@ -120,6 +129,7 @@ button.primary:hover:not(:disabled), a.primary:hover { background: var(--primary
 }
 .flyout.right { right: 0 }
 .flyout.left { left: 0 }
+.menu-anchor .flyout[data-above] { top: auto; bottom: calc(100% + 5px) }
 .flyout > a, .flyout > button, .suggestions button {
   display: flex; width: 100%; min-height: 36px; border-radius: 4px; align-items: center; gap: 10px;
   text-align: left; padding: 7px; font-weight: 400; color: inherit; background: transparent; font-size: 13px;

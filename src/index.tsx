@@ -10,6 +10,7 @@ import { ChannelInfo } from './channel'
 import type { WatchDetails } from './player/details'
 import { viewOf, searchLink, useDirectory, useChannel } from './directory'
 import { Explore } from './explore'
+import { Following } from './following-view'
 import { Chat } from './chat/panel'
 import { defaults } from './chat/preferences'
 import type { Recording } from './twitch'
@@ -31,7 +32,7 @@ const Privacy = () => <main class="privacy">
   <dl>{Object.entries(origins).map(([purpose, hosts]) => <div key={purpose}>
     <dt>{purpose}</dt><dd>{hosts.join(', ')}</dd>
   </div>)}</dl>
-  <p>The FKN extension opens Twitch in your browser. Twitch handles sign-in and keeps your session. Tally checks whether you’re signed in and asks permission to read the channel and video cards you open.</p>
+  <p>The FKN extension opens Twitch in your browser. Twitch handles sign-in and keeps your session. With permission, Tally reads the profile image, sidebar, channel, category and video cards on the pages you open, including visible playback progress.</p>
   <p>This tab remembers whether to reconnect after a reload. Disconnect clears that choice and your lists in Tally. You stay signed in to Twitch.</p>
   <p>Tally requests public playback data, live playlists and video segments through FKN. Twitch serves the stream from hosts under ttvnw.net. Playback links stay out of the address bar and room messages.</p>
   <p>Copy and open Twitch chat puts your draft on the clipboard. Only Twitch sends the message when you choose Send. Chat history, including any removed text you choose to keep, closes with the channel.</p>
@@ -119,7 +120,7 @@ const App = () => {
   const external = selected && selected.kind !== 'direct' && <WatchLink target={selected} />
   const channelInfo = selected && <ChannelInfo details={details} label={label} live={live} overlay={prefs.theater || full}
     target={selected.kind === 'direct' ? undefined : selected} watchLink={external}
-    following={!!directory.rail.following?.some(row => row.login === channel)}>
+    following={directory.isFollowing(channel)}>
     {archive && <button class="primary" onClick={returnLive}>Return to live</button>}
   </ChannelInfo>
   useEffect(() => {
@@ -192,7 +193,8 @@ const App = () => {
     return () => window.removeEventListener('keydown', key)
   }, [!!selected, compact])
   return <>
-    <Header view={view} connected={!!session} known={[...directory.known, ...current?.channels ?? []]} games={directory.games} open={open}
+    <Header view={view} connected={!!session} avatar={directory.avatar} disconnect={disconnect}
+      known={[...directory.known, ...current?.channels ?? []]} games={directory.games} open={open}
       keepPlaying={keepPlaying} togglePlaying={() => setKeepPlaying(value => !value)}
       light={light} toggleTheme={() => setLight(v => !v)}>
       <Together target={archive ?? target ?? (compact ? mini : undefined)} watch={watch} />
@@ -203,10 +205,11 @@ const App = () => {
       {hash !== '#/privacy' && !(selected && prefs.theater) && <Rail connected={!!session} current={target}
         lists={rail} shortcuts={current?.shortcuts.length ? current.shortcuts : directory.guest} reselect={archive ? returnLive : undefined} />}
       <div class="content">
-        {view && (view.kind === 'following' && !session ? <main class="directory">
+        {view?.kind === 'following' ? session ?
+          <Following key={view.tab} tab={view.tab} directory={directory} remember={setArchiveLabel} /> : <main class="directory">
           <h1>Following</h1>
           <button class="primary" {...chatSignIn}>Sign in to see followed channels</button>
-        </main> : <Explore key={hash} view={view} directory={directory} connected={!!session} preview={!compact} />)}
+        </main> : view && <Explore key={hash} view={view} directory={directory} connected={!!session} preview={!compact} />}
         {selected && <div class={watchClass} role={compact ? 'complementary' : 'main'} aria-label={compact ? 'Mini player' : undefined}>
           <article>
             <div class="video-wrap">

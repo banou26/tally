@@ -1,16 +1,11 @@
 import { useState } from 'preact/hooks'
 import { ArrowDownWideNarrow, Search } from 'lucide-preact'
 import type { View, useDirectory } from './directory'
-import { searchLink } from './directory'
-import { compactCount } from './catalog'
+import { compactCount, viewerCount } from './catalog'
 import { Categories, Channels, Featured, usePreviewFallback } from './featured'
 import { Genres, inGroup, type Genre } from './genres'
 
-type Props = { view: View, directory: ReturnType<typeof useDirectory>, connected: boolean, preview: boolean }
-const viewers = (v: string) => {
-  const n = Number.parseFloat(v)
-  return Number.isFinite(n) ? n * (/M\b/i.test(v) ? 1e6 : /K\b/i.test(v) ? 1e3 : 1) : 0
-}
+type Props = { view: Exclude<View, { kind: 'following' }>, directory: ReturnType<typeof useDirectory>, connected: boolean, preview: boolean }
 
 const Sort = ({ onChange }: { onChange: (value: string) => void }) =>
   <label class="sorting"><ArrowDownWideNarrow size={17} />Sort by
@@ -33,7 +28,7 @@ export const Explore = ({ view, directory, connected, preview }: Props) => {
   const ordered = <T extends { viewers: string, name: string }>(rows: T[]) => {
     if (!sort) return rows
     return rows.toSorted((a, b) => sort === 'name' ? a.name.localeCompare(b.name)
-      : (viewers(b.viewers) - viewers(a.viewers)) * (sort === 'high' ? 1 : -1))
+      : (viewerCount(b.viewers) - viewerCount(a.viewers)) * (sort === 'high' ? 1 : -1))
   }
   const match = (str: string) => str.toLowerCase().includes(term.trim().toLowerCase())
   const rows = ordered((data?.channels ?? []).filter(row => match([row.name, row.login, row.title, row.game, ...row.tags ?? []].join(' ')) &&
@@ -71,7 +66,7 @@ export const Explore = ({ view, directory, connected, preview }: Props) => {
     {game ? <div class="game-heading">
       <img src={game.cover} alt="" referrerPolicy="no-referrer" />
       <div><h1>{game.name}</h1>{game.viewers && <strong>{compactCount(game.viewers)} viewers</strong>}</div>
-    </div> : <h1>{browse ? 'Browse' : search ? view.query : view.kind === 'following' ? 'Following' : 'Category'}</h1>}
+    </div> : <h1>{browse ? 'Browse' : search ? view.query : 'Category'}</h1>}
     {browse && <Genres value={genre} choose={next => { setTerm(''); setGenre(next) }} />}
     {browse && <nav class="directory-tabs">
       <a href="#/directory" aria-current={view.kind === 'browse' ? 'page' : undefined}>Categories</a>
@@ -84,19 +79,11 @@ export const Explore = ({ view, directory, connected, preview }: Props) => {
         </button>)}
     </nav>}
     {!search && <div class="filters">
-      {view.kind === 'following' ?
-        <form onSubmit={e => {
-          e.preventDefault()
-          const term = String(new FormData(e.currentTarget).get('q')).trim()
-          if (term && !/[:/?&=]/.test(term)) location.hash = searchLink(term)
-        }}>
-          <input name="q" required placeholder="Find channels" aria-label="Find channels" maxLength={100} />
-          <button aria-label="Search"><Search size={17} /></button>
-        </form> : <label class="filter-field"><Search size={17} />
-          <input type="search" aria-label={view.kind === 'browse' ? 'Filter categories' : 'Filter channels'}
-            placeholder={view.kind === 'browse' ? 'Search categories' : 'Filter by channel or tag'} value={term}
-            onInput={e => setTerm(e.currentTarget.value)} />
-        </label>}
+      <label class="filter-field"><Search size={17} />
+        <input type="search" aria-label={view.kind === 'browse' ? 'Filter categories' : 'Filter channels'}
+          placeholder={view.kind === 'browse' ? 'Search categories or tags' : 'Channel or tag'} value={term}
+          onInput={e => setTerm(e.currentTarget.value)} />
+      </label>
       <Sort onChange={setSort} />
     </div>}
     {loading ? waiting : failed ? error : <>
@@ -105,7 +92,7 @@ export const Explore = ({ view, directory, connected, preview }: Props) => {
         <Categories games={games} />
       </>}
       {view.kind !== 'browse' && tab !== 'categories' && <>
-        {rows.length > 0 && (search || view.kind === 'following' || game) && <h2>{search ? 'Channels' : 'Live channels'}</h2>}
+        {rows.length > 0 && (search || game) && <h2>{search ? 'Channels' : 'Live channels'}</h2>}
         <Channels rows={rows} />
       </>}
       {(search ? (!games.length || tab === 'channels') && (!rows.length || tab === 'categories')

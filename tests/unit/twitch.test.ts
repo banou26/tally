@@ -29,7 +29,9 @@ const directory = (hrefs: string[], image = 'https://static-cdn.jtvnw.net/stream
   const nth = vi.fn((index: number) => {
     const getAttribute = (key: string) => key === 'href' ? hrefs[index] : key === 'src' ? image : 'Studio'
     const read = { getAttribute, textContent: async () => 'Art' }
-    const row = { ...read, locator: () => ({ first: () => row, count: () => 1 }) }
+    const row = { ...read, locator: (selector: string) => ({
+      first: () => row, count: () => selector.includes('tw-tag') || selector.includes('avatar') ? 0 : 1,
+    }) }
     return row
   })
   const frame = { locator: () => ({ count: () => hrefs.length, nth }) } as unknown as Frame

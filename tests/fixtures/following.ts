@@ -1,0 +1,45 @@
+// Only generated markup. The native extension test and isolated browser suite use the same cards.
+export const cdn = 'https://static-cdn.jtvnw.net'
+export const image = (name: string) => cdn + '/jtv_user_pictures/' + name + '.png'
+export const live = (login: string, show: string, name: string) => `<article>
+  <a data-a-target="preview-card-channel-link" href="/${login}">
+    <h4 title="${show}">${show}</h4><p data-a-target="preview-card-channel-link">${name}</p>
+  </a>
+  <a data-a-target="preview-card-game-link" href="/directory/category/art">Art</a>
+  <a class="tw-tag" href="/directory/all/tags/Painting">Painting</a>
+  <a data-test-selector="preview-card-avatar" href="/${login}"><img src="${image(login)}"></a>
+  <a data-a-target="preview-card-image-link" href="/${login}">
+    <img src="${cdn}/cover.jpg"><span class="tw-media-card-stat">1.8K viewers</span>
+  </a></article>`
+export const video = (id: number, percent: string, title = 'Cloud study ' + id) => `<article>
+  <a href="/videos/${id}"><h4 title="${title}">${title}</h4></a>
+  <a data-a-target="preview-card-channel-link" href="/studio">Studio</a>
+  <a data-a-target="preview-card-game-link" href="/directory/category/art">Art</a>
+  <a class="preview-card-avatar" href="/studio"><img src="${image('studio')}"></a>
+  <a data-a-target="preview-card-image-link" href="/videos/${id}">
+    <img src="${cdn}/recording.jpg">
+    ${percent ? '<div role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + percent + '"></div>' : ''}
+    <div class="tw-media-card-stat">0:20</div>
+    <div class="tw-media-card-stat">56 views</div><div class="tw-media-card-stat">2 days ago</div>
+  </a></article>`
+export const portrait = (login: string) => `<div class="user-card"><a href="/${login}"><img src="${image(login)}"><strong>${login}</strong></a></div>`
+export const category = (slug: string, name: string) => `<div class="game-card">
+  <a data-a-target="tw-box-art-card-link" href="/directory/category/${slug}"><img src="${cdn}/${slug}.jpg"></a>
+  <div data-a-target="tw-card-title"><h2>${name}</h2></div><p class="game-card__ellipsis">2.5K viewers</p></div>`
+export const side = `<nav><a data-test-selector="followed-channel" href="/studio">
+  <img src="${image('studio')}"><div data-a-target="side-nav-card-metadata">
+    <div class="side-nav-card__title"><p data-a-target="side-nav-title">Studio</p><span>Team</span></div>
+    <div class="side-nav-card__metadata"><p>Art</p></div></div>
+  <div data-a-target="side-nav-live-status"><span>1.8K</span></div></a>
+  <a data-test-selector="recommended-channel" href="/other"><p>Other</p></a></nav>`
+export const cover = live('studio', 'Plein air', 'Studio')
+export const pages = {
+  '/directory/all': live('openart', 'Drawing outdoors', 'OpenArt'),
+  '/directory/following': '<div><header><div><h3 data-a-target="live-channels-header">Live channels</h3></div></header>' + cover +
+    '</div><div><header>Recommended channels</header><div class="tw-transition-group"><div class="tw-tower">' +
+    live('other', 'A recommendation', 'Other') + '</div></div></div>' + video(100, '50') + video(101, ''),
+  '/directory/following/live': cover,
+  '/directory/following/videos': video(100, '50') + video(101, '') + video(102, 'bad') + video(103, '100'),
+  '/directory/following/games': category('art', 'Art') + category('music', 'Music'),
+  '/directory/following/channels': portrait('studio') + portrait('bluehour'),
+}

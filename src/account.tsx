@@ -1,6 +1,6 @@
 import type { Session } from './auth'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { LogOut, X } from 'lucide-preact'
+import { X } from 'lucide-preact'
 import { connect, directoryFrame, nativeClient } from './auth'
 
 const flag = 'tally.reconnect'
@@ -105,8 +105,7 @@ export const useAccount = (clearLists: () => void) => {
   }, [])
 
   const signIn = () => start()
-  const controls = session ? <button type="button" class="icon-button" title="Disconnect Twitch from Tally" aria-label="Disconnect"
-    onClick={disconnect}><LogOut size={19} /></button> : <>
+  const controls = !session && <>
     <button type="button" class="login" aria-label={busy ? 'Cancel' : 'Sign in'} {...intent}
       onClick={busy ? cancel : signIn}>{busy ? 'Cancel' : 'Log In'}</button>
     {!busy && <button type="button" class="primary signup" {...intent} onClick={() => void start(false, true)}>Sign Up</button>}

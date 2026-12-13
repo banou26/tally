@@ -16,6 +16,8 @@ const tile = (href, title, name, stat) => `<article>
 
 const pages = {
   '/directory/all': tile('/twitchdev', 'Studio', 'TwitchDev', '18 viewers'),
+  '/directory/following': '<div><header><h3 data-a-target="live-channels-header">Live channels</h3></header>' +
+    tile('/studio', 'Our show', 'Following Dev', '12 viewers') + '</div>',
   '/directory/following/live': tile('/studio', 'Our show', 'Following Dev', '12 viewers'),
   '/search': '<div data-test-selector="search-result-live-channel__name"><a href="/twitchdev">Found</a></div>',
   '/twitchdev/videos': '<div data-a-target="video-tower-card-0">' + tile('/videos/400', 'Last broadcast', 'Studio', '1:42:05') + '</div>',
@@ -79,7 +81,8 @@ const attachFrame = async ({ iframe, cookies, domains }) => {
         return
       }
       if (window.stalled) return new Promise(() => {})
-      if (!Object.hasOwn(pages, pathname)) throw Error('Unexpected Twitch page')
+      const content = window.fixturePages?.[pathname] ?? pages[pathname]
+      if (typeof content !== 'string') throw Error('Unexpected Twitch page')
       if (pathname === '/popout/twitchdev/chat') {
         const mount = () => {
           if (!iframe.isConnected) return
@@ -97,7 +100,8 @@ const attachFrame = async ({ iframe, cookies, domains }) => {
         else mount()
         return
       }
-      doc.body.innerHTML = loggedIn + '<main>' + pages[pathname] + '</main>'
+      doc.body.innerHTML = loggedIn + (window.fixtureRail ?? '') + '<main>' + content + '</main>'
+      if (window.fixtureAvatar) doc.querySelector('[data-a-target="user-menu-toggle"] img').src = window.fixtureAvatar
       if (pathname === '/twitchdev/clips') {
         const image = doc.querySelector('main img')
         const observer = new doc.defaultView.IntersectionObserver(([entry]) => {

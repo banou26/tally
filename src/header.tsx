@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { ArrowLeft, EllipsisVertical, Heart, House, Keyboard, LayoutGrid, Minimize2, Moon, Radio, Search, ShieldCheck, UserRound, X } from 'lucide-preact'
+import { ArrowLeft, EllipsisVertical, Heart, House, Keyboard, LayoutGrid, LogOut, Minimize2, Moon, Radio, Search, ShieldCheck, UserRound, Users, Video, X } from 'lucide-preact'
 import type { Channel } from './twitch'
 import type { Category } from './catalog'
 import type { View } from './directory'
@@ -19,6 +19,8 @@ const Logo = () => <a class="brand" href="#/" aria-label="Tally home" title="Tal
 type Props = {
   view?: View
   connected: boolean
+  avatar?: string
+  disconnect: () => void
   known: Channel[]
   games: Category[]
   children: ComponentChildren
@@ -135,13 +137,13 @@ const commands = [
   ['↑ or ↓', 'Adjust volume'], ['M', 'Mute'], ['I', 'Mini player'], ['Alt + T', 'Theater mode'], ['F', 'Fullscreen'], ['Esc', 'Exit theater'],
 ]
 
-export const Header = ({ view, known, games, connected, open, children, light, toggleTheme, keepPlaying, togglePlaying }: Props) => {
+export const Header = ({ view, known, games, connected, avatar, disconnect, open, children, light, toggleTheme, keepPlaying, togglePlaying }: Props) => {
   const keys = useRef<HTMLDialogElement>(null)
   const browse = view && ['browse', 'live', 'game'].includes(view.kind)
   return <header class="topbar">
     <div class="navigation"><Logo />
-      {connected && <button class="nav-link following-link" aria-label="Following" aria-current={view?.kind === 'following' ? 'page' : undefined}
-        onClick={() => { location.hash = '#/following' }}><Heart size={20} /><span>Following</span></button>}
+      {connected && <a class="nav-link following-link" aria-label="Following" aria-current={view?.kind === 'following' ? 'page' : undefined}
+        href="#/following"><Heart size={20} /><span>Following</span></a>}
       <a class="nav-link browse-link" href="#/directory" aria-label="Browse" aria-current={browse ? 'page' : undefined}>
         <LayoutGrid size={20} /><span>Browse</span>
       </a>
@@ -156,11 +158,18 @@ export const Header = ({ view, known, games, connected, open, children, light, t
     <SearchBox view={view} known={known} games={games} open={open} />
     <nav aria-label="Your account">
       {children}
-      <Menu name="User menu" className="profile-menu" icon={<UserRound size={20} />}>
+      <Menu name="User menu" className="profile-menu" icon={connected && avatar ?
+        <Avatar name="Twitch" src={avatar} size={30} /> : <UserRound size={20} />}>
+        {connected && <>
+          <a href="#/following/channels"><Users size={18} />Followed channels</a>
+          <a href="#/following/videos"><Video size={18} />Followed videos</a>
+          <hr />
+        </>}
         <button aria-pressed={!light} onClick={toggleTheme}><Moon size={18} />Dark Theme<span class="switch" /></button>
         <button aria-pressed={keepPlaying} onClick={togglePlaying}><Minimize2 size={18} />Keep playing in Browse<span class="switch" /></button>
         <button onClick={() => keys.current?.showModal()}><Keyboard size={18} />Keyboard shortcuts</button>
         <a href="#/privacy" aria-label="Privacy"><ShieldCheck size={18} />Privacy</a>
+        {connected && <><hr /><button title="Disconnect Twitch from Tally" onClick={disconnect}><LogOut size={18} />Disconnect</button></>}
       </Menu>
     </nav>
     <dialog ref={keys} aria-label="Keyboard shortcuts">

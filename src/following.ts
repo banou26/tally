@@ -1,0 +1,173 @@
+import type { Frame } from '@fkn/lib'
+import type { Session } from './auth'
+import type { Channel, FollowingTab, Recording } from './twitch'
+import type { Category } from './catalog'
+import type { Card } from './card-fields'
+import { eligible } from './catalog'
+import { attribute, avatar, batch, gameSlug, image, preview, readOptions, target, text } from './card-fields'
+import { durationSeconds } from './media'
+import { directoryPage, streams } from './twitch'
+
+export type AccountRail = { avatar?: string, follows?: Channel[] }
+export type FollowedVideo = Recording & {
+  target: { kind: 'video', id: string, seconds: number }
+  channel?: string
+  name: string
+  avatar?: string
+  game: string
+  gameSlug?: string
+  views: string
+  date: string
+  progress?: number
+  continueWatching: boolean
+}
+export type FollowingPage = {
+  channels: Channel[]
+  games: Category[]
+  videos: FollowedVideo[]
+  recommended?: Channel[]
+  account: AccountRail
+  next?: number
+}
+
+const side = 'nav a[data-test-selector="followed-channel"]'
+const online = 'article:has(' + preview + ')'
+const videoCards = 'main article:has(' + preview + '[href^="/videos/"])'
+const liveShelf = 'main div:has(> header [data-a-target="live-channels-header"]) ' + online
+const recommended = 'main .tw-transition-group .tw-tower ' + online
+const resumeRows = 'main header:has([data-a-target="followed-videos-continue-watching-header"]) + * article'
+const latestRows = 'main header:has([data-a-target="followed-videos-header"]) + * article'
+
+const unique = <T>(rows: T[], key: (row: T) => string) => [...new Map(rows.map(row => [key(row), row])).values()]
+// Twitch can list a recording in both shelves. Only merge repeats within the same shelf.
+const videoKey = (row: FollowedVideo) => (row.continueWatching ? 'resume/' : 'latest/') + row.target.id
+
+const channelCard = async (card: Card, sidebar = false): Promise<Channel | undefined> => {
+  const link = target(await card.getAttribute('href', readOptions))
+  if (link?.kind !== 'live') return
+  const [name, src, game, number] = await Promise.all([
+    text(card, sidebar ? '[data-a-target="side-nav-title"]' : 'strong', 60),
+    attribute(card, 'img', 'src'),
+    sidebar ? text(card, '.side-nav-card__metadata p') : '',
+    sidebar ? text(card, '[data-a-target="side-nav-live-status"] span', 24) : '',
+  ])
+  if (!eligible({ slug: game })) return
+  const count = /^[\d,. ]+[km]?$/i.test(number) ? number : ''
+  return { login: link.id, name: name || link.id, avatar: avatar(src), thumbnail: '', game, title: '',
+    live: !!count, viewers: count ? count + ' viewers' : '' }
+}
+
+/** Reuse only the marked following rows in the page the viewer has already permitted. */
+export const accountRail = async (frame: Frame, signal: AbortSignal): Promise<AccountRail> => {
+  const icon = avatar(await attribute(frame, '[data-a-target="user-menu-toggle"] img', 'src'))
+  const { rows } = await batch(frame.locator(side), signal, card => channelCard(card, true), 0, 12)
+  return { avatar: icon, follows: rows.length ? rows : undefined }
+}
+
+const category = async (card: Card): Promise<Category | undefined> => {
+  const selector = 'a[data-a-target="tw-box-art-card-link"]'
+  const slug = gameSlug(await attribute(card, selector, 'href'))
+  if (!slug || !eligible({ slug })) return
+  const [name, art, viewers] = await Promise.all([
+    text(card, 'h2, h3, [data-a-target="tw-card-title"]'), attribute(card, selector + ' img', 'src'),
+    text(card, 'p.game-card__ellipsis, p', 40),
+  ])
+  const cover = image(art)
+  if (!name || !cover) return
+  return { name, slug, cover, viewers, tags: [] }
+}
+
+/** A proportional cue is approximate. Missing, invalid and completed cues start at the beginning. */
+export const resumeCue = (duration: string, position: string | null, max: string | null) => {
+  const size = durationSeconds(duration)
+  const value = Number(position)
+  if (!size || !position || !/^\d+(?:\.\d+)?$/.test(position) || max !== '100' || value <= 0 || value >= 100) return
+  const seconds = Math.floor(size * value / 100)
+  if (seconds > 0 && seconds < size) return { seconds, progress: value }
+}
+
+const recording = async (card: Card): Promise<FollowedVideo | undefined> => {
+  const link = card.locator(preview).first()
+  const dest = target(await link.getAttribute('href', readOptions))
+  if (dest?.kind !== 'video') return
+  const gameLink = '[data-a-target="preview-card-game-link"]'
+  const author = 'a[data-a-target="preview-card-channel-link"]'
+  const [title, href, game] = await Promise.all([text(card, 'h4', 200), attribute(card, gameLink, 'href'), text(card, gameLink)])
+  const slug = gameSlug(href)
+  if (!title || /\b18\s*\+/.test(title) || !eligible({ slug: slug || game })) return
+  const stats = link.locator('.tw-media-card-stat')
+  const statCount = Math.min(3, await stats.count())
+  const bar = '[role="progressbar"][aria-valuemin="0"]'
+  const [name, login, photo, picture, position, total, labels] = await Promise.all([
+    text(card, author, 60), attribute(card, author, 'href'), attribute(card, '.preview-card-avatar img', 'src'),
+    attribute(link, 'img', 'src'), attribute(link, bar, 'aria-valuenow'), attribute(link, bar, 'aria-valuemax'),
+    Promise.all(Array.from({ length: statCount }, (_, i) => stats.nth(i).textContent(readOptions))),
+  ])
+  const [duration = '', views = '', date = ''] = labels.map(value => value.trim().slice(0, 54))
+  const owner = target(login)
+  const cue = resumeCue(duration, position, total)
+  return {
+    target: { ...dest, seconds: cue?.seconds ?? dest.seconds }, progress: cue?.progress, continueWatching: !!cue,
+    title, name, avatar: avatar(photo), channel: owner?.kind === 'live' ? owner.id : undefined,
+    game, gameSlug: slug, thumbnail: image(picture), duration: durationSeconds(duration) ? duration : '', views, date,
+  }
+}
+
+/** Read the active tab only. An overview can also contain unrelated recommendations. */
+export const followingPage = (session: Session, tab: FollowingTab, signal: AbortSignal, offset = 0) =>
+  directoryPage<FollowingPage>(session, { kind: 'following', tab }, signal, async (frame, active, attempt) => {
+    const page: FollowingPage = { channels: [], games: [], videos: [], account: {} }
+    const overview = tab === 'overview'
+    const selector = tab === 'live' ? 'main ' + online : tab === 'channels' ? 'main .user-card a:has(strong)'
+      : tab === 'games' ? 'main .game-card:has([data-a-target="tw-box-art-card-link"])' : tab === 'videos' ? videoCards : liveShelf
+    const cards = frame.locator(selector)
+    const count = await cards.count()
+    const hasVideos = overview && !!await frame.locator(videoCards).count()
+    const hasRecommendations = overview && !!await frame.locator(recommended).count()
+    if (!count && !hasVideos && !hasRecommendations) {
+      const empty = await frame.locator('main [data-a-target="find-out-more-button"], main [data-test-selector="no-results"]').count()
+      if (!empty && (attempt < 12 || !await frame.locator('main').count())) return
+    }
+    if (count && (overview || tab === 'live')) {
+      const result = await streams(cards, active, offset, overview ? 8 : 24)
+      page.channels = unique(result.rows, row => row.login)
+      if (!overview) page.next = result.next
+    }
+    if (hasRecommendations) {
+      const result = await streams(frame.locator(recommended), active, 0, 4)
+      const followed = new Set(page.channels.map(row => row.login))
+      page.recommended = unique(result.rows, row => row.login).filter(row => !followed.has(row.login))
+    }
+    if (hasVideos || tab === 'videos') {
+      const videos = frame.locator(videoCards)
+      // A recently published recording can have a progress bar without belonging to Continue Watching.
+      const [resume, latest, total] = await Promise.all([
+        frame.locator(resumeRows).count(), frame.locator(latestRows).count(), videos.count(),
+      ])
+      const result = await batch(videos, active, async (card, index) => {
+        const row = await recording(card)
+        if (row && resume + latest === total) row.continueWatching = index < resume
+        return row
+      }, offset, overview ? 8 : 24)
+      page.videos = unique(result.rows, videoKey)
+      if (!overview) page.next = result.next
+    } else if (tab === 'games') {
+      const result = await batch(cards, active, category, offset)
+      page.games = unique(result.rows, row => row.slug)
+      page.next = result.next
+    } else if (tab === 'channels') {
+      const result = await batch(cards, active, card => channelCard(card), offset)
+      page.channels = unique(result.rows, row => row.login)
+      page.next = result.next
+    }
+    page.account = await accountRail(frame, active)
+    return page
+  })
+
+/** A later page may overlap if Twitch reorders the directory between requests. */
+export const appendFollowing = (before: FollowingPage, next: FollowingPage): FollowingPage => ({
+  ...next,
+  channels: unique([...before.channels, ...next.channels], row => row.login),
+  games: unique([...before.games, ...next.games], row => row.slug),
+  videos: unique([...before.videos, ...next.videos], videoKey),
+})

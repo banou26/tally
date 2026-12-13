@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Check, Link2 } from 'lucide-preact'
 
 /** Twitch accepts the channel accent as a hint. Keep text and icon foregrounds independent of it. */
@@ -24,7 +24,8 @@ export const Menu = ({ name, icon, children, align = 'right', className = '' }: 
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
+  const panel = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
     if (!open) return
     const dismiss = (e: Event) => { if (!root.current?.contains(e.target as Node)) setOpen(false) }
     const escape = (e: KeyboardEvent) => {
@@ -36,6 +37,19 @@ export const Menu = ({ name, icon, children, align = 'right', className = '' }: 
     }
     const controller = new AbortController()
     const { signal } = controller
+    // Keep the menu on the side with space for it, accounting for the sticky header.
+    const place = () => {
+      const menu = panel.current!
+      const rect = button.current!.getBoundingClientRect()
+      const header = document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0
+      const above = rect.top - header - 10
+      const below = innerHeight - rect.bottom - 10
+      const flip = below < menu.scrollHeight && above > below
+      menu.toggleAttribute('data-above', flip)
+      menu.style.maxHeight = Math.max(0, Math.min(520, innerHeight * .65, flip ? above : below)) + 'px'
+    }
+    place()
+    window.addEventListener('resize', place, { signal })
     document.addEventListener('keydown', escape, { signal, capture: true })
     document.addEventListener('pointerdown', dismiss, { signal })
     document.addEventListener('focusin', dismiss, { signal })
@@ -44,7 +58,7 @@ export const Menu = ({ name, icon, children, align = 'right', className = '' }: 
   return <div class={'menu-anchor ' + className} ref={root}>
     <button type="button" ref={button} class="icon-button" title={name} aria-label={name}
       aria-expanded={open} onClick={() => setOpen(v => !v)}>{icon}</button>
-    {open && <div class={'flyout ' + align} role="group" aria-label={name} tabIndex={-1}
+    {open && <div ref={panel} class={'flyout ' + align} role="group" aria-label={name} tabIndex={-1}
       onClick={e => { if ((e.target as Element).closest('a,button:not([aria-pressed])')) setOpen(false) }}>
       {children}
     </div>}

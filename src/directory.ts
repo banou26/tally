@@ -1,18 +1,23 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import type { Session } from './auth'
 import { catalog, shortcuts } from './catalog'
 import type { Catalog, Selection } from './catalog'
-import type { Channel, Listing } from './twitch'
-import { channels } from './twitch'
+import type { Channel, Listing, FollowingTab } from './twitch'
+import { channels, followingTabs } from './twitch'
+import { accountRail, appendFollowing, followingPage, type AccountRail, type FollowingPage } from './following'
 
 /** Navigation outside the media player. A private media link can never be a search route. */
-export type View = { kind: 'home' | 'browse' | 'live' | 'following' } | { kind: 'search', query: string } | { kind: 'game', slug: string }
+export type View = { kind: 'home' | 'browse' | 'live' } | { kind: 'following', tab: FollowingTab } | { kind: 'search', query: string } | { kind: 'game', slug: string }
 
 export const viewOf = (hash: string): View | undefined => {
   if (!hash || hash === '#/') return { kind: 'home' }
   if (hash === '#/directory') return { kind: 'browse' }
   if (hash === '#/directory/all') return { kind: 'live' }
-  if (hash === '#/following') return { kind: 'following' }
+  if (hash === '#/following') return { kind: 'following', tab: 'overview' }
+  if (hash.startsWith('#/following/')) {
+    const tab = hash.slice('#/following/'.length)
+    if (Object.hasOwn(followingTabs, tab)) return { kind: 'following', tab: tab as FollowingTab }
+  }
   if (hash.startsWith('#/search?')) {
     const query = new URLSearchParams(hash.slice(9)).get('term')?.trim()
     if (query && query.length <= 100 && !/[:/?&=]/.test(query)) return { kind: 'search', query }
@@ -43,70 +48,107 @@ export const enrich = (rows: Channel[], extra: Channel[]) => {
 }
 
 const empty: Catalog = { channels: [], games: [], shortcuts: [] }
-type Page = { key: string, data?: Catalog, failed?: boolean, denied?: boolean }
+type Page = {
+  key: string, owner?: Session, data?: Catalog, following?: FollowingPage,
+  failed?: boolean, denied?: boolean, loadingMore?: boolean,
+}
+type AccountLists = {
+  owner: Session, avatar?: string, live?: Channel[], following?: Channel[], members?: Channel[],
+}
 
-/** Keep the public shelves for the current tab. A pending response cannot replace a newer search. */
+/** A session owns its cards. Never expose the last viewer's rows while another view is loading. */
 export const useDirectory = (view: View | undefined, session: Session | undefined, expire: () => void) => {
   const [home, setHome] = useState<Catalog>()
   const [page, setPage] = useState<Page>()
-  const [lists, setLists] = useState<Partial<Record<'live' | 'following', Channel[]>>>({})
-  const [attempt, setAttempt] = useState(0)
+  const [account, setAccount] = useState<AccountLists>()
+  const [request, setRequest] = useState<{ more?: number }>({})
   const key = view && JSON.stringify(view)
-  useEffect(() => {
-    if (!session) {
-      setLists({})
-      setPage(undefined)
-    }
+  const visible = page?.owner === session ? page : undefined
+  const present = visible?.key === key ? visible : undefined
+  const lists = account?.owner === session ? account : undefined
+
+  useLayoutEffect(() => {
+    setAccount(undefined)
+    setPage(undefined)
   }, [session])
+
   useEffect(() => {
     if (!view || !key || (view.kind === 'following' && !session)) return
     const controller = new AbortController()
     const signal = controller.signal
-    setPage(undefined)
+    const cancelled = () => signal.aborted || session?.signal.aborted
+    const prior = request.more && present?.following?.next === request.more ? present.following : undefined
+    const show = (state: Omit<Page, 'key' | 'owner'>) => {
+      if (!cancelled()) setPage({ key, owner: session, ...state })
+    }
+    const remember = (rail: AccountRail, patch: Partial<AccountLists>) => {
+      if (!session || cancelled()) return
+      setAccount(old => ({ ...(old?.owner === session ? old : undefined), owner: session,
+        ...(rail.avatar && { avatar: rail.avatar }), ...(rail.follows && { following: rail.follows }), ...patch }))
+    }
+    if (prior) show({ following: prior, loadingMore: true })
+    else setPage(undefined)
+
     const load = async () => {
-      const listing: Listing | undefined = view.kind === 'following' ? { kind: 'following' }
-        : view.kind === 'search' ? view : view.kind === 'live' || view.kind === 'home' ? { kind: 'live' } : undefined
+      if (view.kind === 'following') {
+        if (!session) return
+        const next = await followingPage(session, view.tab, signal, prior?.next)
+        if (cancelled()) return
+        const data = prior ? appendFollowing(prior, next) : next
+        const patch: Partial<AccountLists> = {}
+        if (view.tab === 'live') patch.following = data.channels
+        if (view.tab === 'channels') patch.members = data.channels
+        if (view.tab === 'overview' && !data.account.follows) patch.following = data.channels
+        remember(data.account, patch)
+        show({ following: data })
+        return
+      }
+      const listing: Listing | undefined = view.kind === 'search' ? view :
+        view.kind === 'live' || view.kind === 'home' ? { kind: 'live' } : undefined
       const selection: Selection = view.kind === 'game' || view.kind === 'search' ? view : { kind: 'home' }
-      // The private Following view is read by Twitch. No account information enters the public query.
       if (session && listing) {
-        const rows = await channels(session, listing, signal)
-        if (signal.aborted || session.signal.aborted) return
-        const kind = listing.kind
-        if (kind !== 'search') setLists(old => ({ ...old, [kind]: rows }))
-        setPage({ key, data: { ...empty, channels: rows } })
-        if (listing.kind === 'following') return
+        const { channels: rows, account: rail } = await channels(session, listing, signal, accountRail)
+        if (cancelled()) return
+        remember(rail, listing.kind === 'live' ? { live: rows } : {})
+        show({ data: { ...empty, channels: rows } })
         try {
+          // Never add followed logins, private video history or account fields to the public query.
           const extra = await catalog(selection, signal)
-          if (signal.aborted || session.signal.aborted) return
+          if (cancelled()) return
           if (selection.kind === 'home') setHome(extra)
           const merged = enrich(rows, [...extra.channels, ...extra.shortcuts])
-          setPage({ key, data: { ...extra, channels: merged } })
-          if (kind === 'live') setLists(old => ({ ...old, live: merged }))
-        } catch { /* The connected list is usable without public metadata. */ }
+          show({ data: { ...extra, channels: merged } })
+          if (listing.kind === 'live') remember(rail, { live: merged })
+        } catch { /* The attached list remains usable if public metadata is unavailable. */ }
       } else {
         const data = await catalog(selection, signal)
-        if (signal.aborted) return
+        if (cancelled()) return
         if (selection.kind === 'home') setHome(data)
-        setPage({ key, data })
+        show({ data })
       }
     }
     void load().catch(error => {
-      if (signal.aborted || session?.signal.aborted) return
+      if (cancelled()) return
       if (session && error?.status === 401) return expire()
       if (!session && (view.kind === 'home' || view.kind === 'live' || view.kind === 'browse')) setHome(undefined)
-      setPage({ key, failed: true, denied: error?.status === 403 })
+      if (error?.status === 403) setAccount(undefined)
+      show({ failed: true, denied: error?.status === 403, following: error?.status === 403 ? undefined : prior })
     })
     return () => controller.abort()
-  }, [key, session, attempt])
-  const present = page?.key === key ? page : undefined
+  }, [key, session, request])
   const data = present?.data ?? (!session && ['home', 'browse', 'live'].includes(view?.kind ?? '') ? home : undefined)
   const guest = home?.shortcuts?.length ? home.shortcuts : shortcuts
-  const rail = session ? lists : { live: home?.channels }
+  const rail = session ? { live: lists?.live, following: lists?.following } : { live: home?.channels }
+  const following = present?.following
+  const members = [...lists?.following ?? [], ...lists?.members ?? []]
   return {
-    data, rail, guest, pending: !!view && !present, failed: present?.failed, denied: present?.denied,
-    retry: () => setAttempt(n => n + 1),
-    games: [...new Map([...data?.games ?? [], ...home?.games ?? []].map(game => [game.slug, game])).values()],
-    known: [...(lists.following ?? []), ...(lists.live ?? []), ...(page?.data?.channels ?? []), ...guest, ...(home?.channels ?? [])],
+    data, rail, guest, following, avatar: lists?.avatar,
+    isFollowing: (login?: string) => !!login && members.some(row => row.login === login),
+    pending: !!view && !present, failed: present?.failed, denied: present?.denied,
+    loadingMore: present?.loadingMore, more: () => setRequest({ more: following?.next }),
+    retry: () => setRequest({}),
+    games: [...new Map([...following?.games ?? [], ...data?.games ?? [], ...home?.games ?? []].map(game => [game.slug, game])).values()],
+    known: [...members, ...lists?.live ?? [], ...visible?.data?.channels ?? [], ...guest, ...home?.channels ?? []],
   }
 }
 
