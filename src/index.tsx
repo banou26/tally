@@ -121,6 +121,10 @@ const App = () => {
     },
   })
   const channelInfo = selected && <ChannelInfo details={details} label={label} live={live} overlay={prefs.theater || full}
+    closeOverlay={() => {
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+      setPrefs(old => ({ ...old, theater: false }))
+    }}
     coStream={current?.coStream}
     target={selected.kind === 'direct' ? undefined : selected}
     chat={channel ? { shown: showChat, toggle: () => setShowChat(visible => !visible) } : undefined}

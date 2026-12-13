@@ -5,7 +5,7 @@ import { clock } from './replay'
 import type { WatchDetails } from './player/details'
 import type { Target } from './routes'
 import { channelHref, shareLink } from './routes'
-import { Avatar, CopyLink, Menu, Verified } from './ui'
+import { Avatar, CopyLink, Logo, Menu, Verified } from './ui'
 import { GameLink, Tags } from './featured'
 import { ChannelActions, type useChannelActions } from './channel-actions'
 import type { CoStream } from './co-stream'
@@ -31,6 +31,7 @@ type Props = {
   live: boolean
   coStream?: CoStream
   overlay?: boolean
+  closeOverlay: () => void
   actions: ReturnType<typeof useChannelActions>
   signIn: () => void
   chat?: { shown: boolean, toggle: () => void }
@@ -38,22 +39,33 @@ type Props = {
 }
 
 /** Both player layouts use the same selection. Never infer live status from a directory thumbnail. */
-export const ChannelInfo = ({ target, details, label, live, coStream, overlay, actions, signIn, chat, children }: Props) => {
+export const ChannelInfo = ({ target, details, label, live, coStream, overlay, closeOverlay, actions, signIn, chat, children }: Props) => {
   const login = target?.kind === 'live' ? target.id : details.login
   const name = details.name || label
   const heading = target?.kind === 'live' ? name : details.title || label
   const count = details.viewers?.split(' ')[0]
   const info = count && /^\d+$/.test(count) ? Number(count).toLocaleString('en-US') : count
+  const link = overlay && login ? {
+    href: channelHref(login),
+    onClick: (event: MouseEvent) => {
+      if (!event.button && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) closeOverlay()
+    },
+  } : undefined
+  const avatar = <Avatar name={name} src={details.avatar} size={64} color={details.color} />
   return <div class={overlay ? 'channel-info stream-overlay' : 'channel-info toolbar'} style={{ '--channel': details.color }}>
     <div class="identity">
+      {overlay && <Logo />}
       <div class="profile-image" data-live={live || undefined}>
-        <Avatar name={name} src={details.avatar} size={64} color={details.color} />
+        {link ? <a {...link} aria-label={'View ' + name + ' channel'} tabIndex={-1}>{avatar}</a> : avatar}
         {live && !overlay && <span class="live-label">LIVE</span>}
       </div>
       <div class="channel-copy">
-        <h1 aria-label={label} title={heading}>{heading}{target?.kind === 'live' && details.verified && <Verified />}</h1>
+        <h1 aria-label={label} title={heading}>
+          {link && target?.kind === 'live' ? <a {...link}>{heading}</a> : heading}
+          {target?.kind === 'live' && details.verified && <Verified />}
+        </h1>
         {target?.kind === 'live' && details.title && <p class="stream-title">{details.title}</p>}
-        {login && target?.kind !== 'live' && <a href={channelHref(login)}>{name}</a>}
+        {login && target?.kind !== 'live' && <a href={channelHref(login)} onClick={link?.onClick}>{name}</a>}
         <div class="stream-tags">
           <GameLink row={{ game: details.game ?? '', gameSlug: details.gameSlug }} />
           {overlay ? live && info && <span>{info} {info === '1' ? 'viewer' : 'viewers'}</span> : <Tags tags={details.tags} />}

@@ -6,15 +6,7 @@ import type { Category } from './catalog'
 import type { View } from './directory'
 import { categoryLink, searchLink } from './directory'
 import { route, targetOf } from './routes'
-import { Avatar, Menu } from './ui'
-
-const Logo = () => <a class="brand" href="#/" aria-label="Tally home" title="Tally home">
-  <svg width="31" height="32" viewBox="0 0 32 34" aria-hidden="true">
-    <path fill="var(--primary)" d="M1 2h30v24H20l-7 6H9v-6H1Z" />
-    <path d="M8 8v12M13.3 8v12M18.7 8v12M24 8v12" stroke="white" stroke-width="2.2" stroke-linecap="round" />
-    <path d="M5 19 27 9" stroke="white" stroke-width="2.2" stroke-linecap="round" />
-  </svg>
-</a>
+import { Avatar, Logo, Menu } from './ui'
 
 type Props = {
   view?: View

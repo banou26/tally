@@ -2,6 +2,15 @@ import type { ComponentChildren } from 'preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Check, Link2 } from 'lucide-preact'
 
+/** Home link shared by the directory and the player overlay. */
+export const Logo = () => <a class="brand" href="#/" aria-label="Tally home" title="Tally home">
+  <svg width="31" height="32" viewBox="0 0 32 34" aria-hidden="true">
+    <path fill="var(--primary)" d="M1 2h30v24H20l-7 6H9v-6H1Z" />
+    <path d="M8 8v12M13.3 8v12M18.7 8v12M24 8v12" stroke="white" stroke-width="2.2" stroke-linecap="round" />
+    <path d="M5 19 27 9" stroke="white" stroke-width="2.2" stroke-linecap="round" />
+  </svg>
+</a>
+
 /** Twitch accepts the channel accent as a hint. Keep text and icon foregrounds independent of it. */
 export const Avatar = ({ src, name, size = 40, color }: { src?: string, name: string, size?: number, color?: string }) => {
   const [missing, setMissing] = useState('')

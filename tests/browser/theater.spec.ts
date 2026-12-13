@@ -77,3 +77,27 @@ for (const [width, height] of [[1440, 900], [1280, 1480]] as const) {
     expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['twitchdev'])
   })
 }
+
+for (const mode of ['Theater mode', 'Fullscreen']) {
+  test(mode + ' links to the same channel and Tally home from the player', async ({ page }) => {
+    await serve(page, 'dist')
+    await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
+    await page.goto('/#/live/twitchdev')
+    const player = page.getByRole('region', { name: 'Tally player' })
+    const enter = player.getByRole('button', { name: mode, exact: true })
+    await enter.click()
+    const video = await player.locator('video').elementHandle()
+    const channel = player.getByRole('heading', { name: 'twitchdev' }).getByRole('link')
+    await expect(channel).toHaveAttribute('href', '#/live/twitchdev')
+    await channel.click()
+    await expect(page.locator('.toolbar h1')).toHaveText(/twitchdev/i)
+    await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false)
+    expect(await video?.evaluate(el => el.isConnected && !(el as HTMLVideoElement).paused)).toBe(true)
+    expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['twitchdev'])
+    await enter.click()
+    await player.getByRole('link', { name: 'Tally home' }).click()
+    await expect(page).toHaveURL(/#\/$/)
+    await expect(page.locator('.topbar')).toBeVisible()
+    await expect(player).toHaveCount(0)
+  })
+}
