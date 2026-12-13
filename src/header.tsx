@@ -124,7 +124,7 @@ const SearchBox = ({ known, games, open, view }: Pick<Props, 'known' | 'games' |
           tabIndex={-1} onMouseDown={e => e.preventDefault()} onClick={() => select(index)}>
           {row ? <><Avatar name={row.name} src={row.avatar} size={30} /><strong>{row.name}</strong>
             {row.live && <span class="live-dot">Live</span>}</> : game ?
-            <><img alt="" src={game.cover} width="24" height="32" referrerPolicy="no-referrer" /><strong>{game.name}</strong><small>Category</small></>
+            <><img alt="" width="24" height="32" referrerPolicy="no-referrer" src={game.cover} /><strong>{game.name}</strong><small>Category</small></>
             : <><Search size={18} /><span>Search for “{term}”</span></>}
         </button>
       })}

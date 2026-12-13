@@ -54,7 +54,7 @@ const Cover = ({ row, eager = false }: { row: Channel, eager?: boolean }) => {
   const [failed, setFailed] = useState('')
   return <>
     {row.thumbnail && row.thumbnail !== failed ?
-      <img alt="" src={row.thumbnail} loading={eager ? 'eager' : 'lazy'} onError={() => setFailed(row.thumbnail)} referrerPolicy="no-referrer" />
+      <img alt="" loading={eager ? 'eager' : 'lazy'} referrerPolicy="no-referrer" src={row.thumbnail} onError={() => setFailed(row.thumbnail)} />
       : <Radio size={32} />}
     {row.live && <span class="live-label">LIVE</span>}
   </>

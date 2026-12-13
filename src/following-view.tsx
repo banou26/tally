@@ -107,7 +107,7 @@ const VideoCard = ({ entry, remember }: { entry: FollowedVideo, remember: Props[
       aria-label={(progress ? 'Resume ' : 'Play ') + title}>
       <div class="preview">
         <Video aria-hidden="true" size={28} />
-        {thumbnail && !failed && <img src={thumbnail} loading="lazy" referrerPolicy="no-referrer" alt="" onError={() => setFailed(true)} />}
+        {thumbnail && !failed && <img alt="" loading="lazy" referrerPolicy="no-referrer" src={thumbnail} onError={() => setFailed(true)} />}
         {duration && <span class="video-length">{duration}</span>}
         {views && <span class="view-count">{views}</span>}
         {date && <span class="video-date">{date}</span>}

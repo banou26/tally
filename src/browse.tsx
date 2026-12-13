@@ -22,7 +22,7 @@ const Tile = ({ item, remember }: { item: LibraryCard, remember: () => void }) =
   return <a class="tile" href={route(target)} onClick={remember}>
     <div class="preview">
       <Icon size={28} aria-hidden="true" />
-      {thumbnail && <img src={thumbnail} hidden={missing === thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer"
+      {thumbnail && <img hidden={missing === thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" src={thumbnail}
         onError={() => setMissing(thumbnail)} />}
       {duration && <span class="video-length">{duration}</span>}
       {views && <span class="view-count">{views}</span>}

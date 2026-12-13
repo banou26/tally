@@ -127,7 +127,7 @@ const EmotePicker = ({ emotes, select, close }: { emotes: EmoteMap, select: (cod
     <div class="emote-grid" key={search}>
       {matches.slice(0, limit).map(({ code, provider, url }) =>
         <button type="button" class="chat-icon" key={code} title={code + ' · ' + provider} onClick={() => select(code)}>
-          <img alt={code} src={url} loading="lazy" referrerPolicy="no-referrer" />
+          <img alt={code} loading="lazy" referrerPolicy="no-referrer" src={url} />
         </button>)}
       {matches.length > limit && <button type="button" onClick={() => setLimit(limit + 48)}>More emotes</button>}
       {!matches.length && <span role="status">No matching emotes</span>}

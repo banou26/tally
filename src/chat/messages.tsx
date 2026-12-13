@@ -38,8 +38,8 @@ const BadgeIcon = ({ badge, badges }: { badge: ChatBadge, badges?: ChatBadges })
     ? symbols[id]!
     : [id.replace(/[-_]/g, ' '), Badge, '#53535f'] as const
   const title = image?.title || (months ? name + ' (' + months + (months === 1 ? ' month)' : ' months)') : name)
-  if (image && image.url !== failed) return <img class="chat-badge" src={image.url} alt={title} title={title}
-    loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(image.url)} />
+  if (image && image.url !== failed) return <img class="chat-badge" alt={title} title={title}
+    loading="lazy" referrerPolicy="no-referrer" src={image.url} onError={() => setFailed(image.url)} />
   return <span class="chat-badge" style={{ background }} title={title} role="img" aria-label={title}>
     <Icon size={15} strokeWidth={2.5} aria-hidden="true" />
   </span>
@@ -89,7 +89,7 @@ export const Message = memo(({ row, parent, prefs, emotes, badges, inspect }: {
   {row.removed && <em>Removed </em>}
   {(!row.removed || prefs.restore) && <span class="chat-text" dir="auto">{tokenize(row.text, row.emotes, emotes).map(token =>
     typeof token === 'string' ? token :
-      <img class="emote" src={token.url} alt={token.code} title={token.code + ' · ' + token.provider} referrerPolicy="no-referrer" />,
+      <img class="emote" alt={token.code} title={token.code + ' · ' + token.provider} referrerPolicy="no-referrer" src={token.url} />,
   )}</span>}
 </div>)
 

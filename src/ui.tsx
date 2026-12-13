@@ -7,7 +7,7 @@ export const Avatar = ({ src, name, size = 40, color }: { src?: string, name: st
   const [missing, setMissing] = useState('')
   const tint = [...name].reduce((value, ch) => (value * 31 + ch.charCodeAt(0)) % 360, 32)
   return <span aria-hidden="true" class="avatar" style={{ width: size, height: size, backgroundColor: color ?? 'hsl(' + tint + ' 40% 36%)' }}>
-    {src && src !== missing ? <img src={src} alt="" referrerPolicy="no-referrer" loading={size >= 50 ? 'eager' : 'lazy'} onError={() => setMissing(src)} />
+    {src && src !== missing ? <img alt="" loading={size >= 50 ? 'eager' : 'lazy'} referrerPolicy="no-referrer" src={src} onError={() => setMissing(src)} />
       : <span style={{ fontSize: Math.round(size * 0.47) }}>{[...name][0]?.toUpperCase()}</span>}
   </span>
 }

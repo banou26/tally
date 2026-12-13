@@ -111,7 +111,7 @@ export const Explore = ({ view, directory, connected, preview }: Props) => {
   const search = view.kind === 'search'
   return <main class="directory">
     {game ? <div class="game-heading">
-      <img src={game.cover} alt="" referrerPolicy="no-referrer" />
+      <img alt="" referrerPolicy="no-referrer" src={game.cover} />
       <div><h1>{game.name}</h1>{game.viewers && <strong>{compactCount(game.viewers)} viewers</strong>}</div>
     </div> : <h1>{browse ? 'Browse' : search ? view.query : 'Category'}</h1>}
     {browse && <Genres value={genre} choose={next => { setTerm(''); setGenre(next) }} />}
