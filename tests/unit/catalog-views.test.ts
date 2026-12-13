@@ -1,5 +1,10 @@
 import { expect, it } from 'vite-plus/test'
-import { compactCount, parseCatalog } from '../../src/catalog'
+import { compactCount, parseCatalog, viewerCount } from '../../src/catalog'
+
+it('orders audience values from public data, sidebar counts and Twitch card labels numerically', () => {
+  expect(['12 viewers', '1.8K', '1,137 viewers', '2.4M viewers', '1 230', 'Live', '', '1,5 k'].map(viewerCount))
+    .toEqual([12, 1800, 1137, 2400000, 1230, 0, 0, 1500])
+})
 
 const cdn = 'https://static-cdn.jtvnw.net/'
 const game = { name: 'Art', slug: 'art', viewersCount: 21800, boxArtURL: cdn + 'art.jpg' }

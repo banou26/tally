@@ -96,12 +96,13 @@ const Expand = ({ open, toggle }: { open: boolean, toggle: () => void }) => <div
 // Sidebar changes can resize a row without changing the viewport. Keep hidden cards out of the tab order.
 const useColumns = (games = false) => {
   const ref = useRef<HTMLDivElement>(null)
-  const [columns, setColumns] = useState(games ? 8 : 4)
+  const [columns, setColumns] = useState(games ? 7 : 4)
   useLayoutEffect(() => {
     const update = () => {
-      const width = ref.current!.clientWidth
-      setColumns(games ? Math.min(12, Math.max(2, Math.floor((width + 10) / (width < 650 ? 110 : 143))))
-        : Math.min(7, Math.max(1, Math.floor((width + 10) / 273))))
+      const width = ref.current!.clientWidth + 10
+      if (!games) setColumns(Math.min(7, Math.max(1, Math.floor(width / 273))))
+      else if (width < 660) setColumns(Math.min(4, Math.max(2, Math.floor(width / 110))))
+      else setColumns(Math.min(12, Math.floor(width / 165)))
     }
     update()
     const observer = new ResizeObserver(update)

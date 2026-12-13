@@ -92,6 +92,16 @@ const count = (value?: number) => value != null && Number.isSafeInteger(value) &
 /** Exclude age-restricted wagering categories from public recommendations and library lists. */
 export const eligible = (category?: Pick<Game, 'slug'>) => !/casino|gambling|slots|poker|sports[- ]betting/i.test(category?.slug ?? '')
 
+/** Twitch uses both compact counts and grouped digits on the same page. */
+export const viewerCount = (value: string): number => {
+  const match = /^(\d[\d.,]*)\s*([km])?\b/i.exec(value.trim().replace(/(\d)\s+(?=\d)/g, '$1'))
+  if (!match) return 0
+  const scale = match[2]?.toLowerCase()
+  const digits = scale ? match[1]!.replace(',', '.') : match[1]!.replace(/[.,]/g, '')
+  const result = Math.round(Number(digits) * (scale === 'm' ? 1e6 : scale === 'k' ? 1e3 : 1))
+  return Number.isSafeInteger(result) ? result : 0
+}
+
 /** Short counts in cards, with the original upstream text available to assistive technology. */
 export const compactCount = (value: string) => {
   const n = Number(value.split(' ')[0])

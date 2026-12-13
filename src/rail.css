@@ -42,6 +42,28 @@
 .rail-count { flex: none; align-self: flex-start; margin-top: 1px; font-size: 13px }
 .channel-rail .rail-more { padding: 7px 10px; font-size: 13px; font-weight: 400; background: transparent; color: var(--accent); border: none }
 .channel-rail .rail-more:hover { text-decoration: underline; background: transparent }
+.channel-rail[data-connected] .rail-heading { height: 52px }
+.channel-rail[data-connected] .rail-heading .icon-button:not(:hover) { background: transparent }
+.channel-rail[data-connected] .rail-heading h2 {
+  font-size: 18px; line-height: 1.1; font-weight: 550; letter-spacing: -.18px;
+}
+.channel-rail[data-connected] .rail-section-head {
+  display: flex; align-items: center; justify-content: space-between; min-height: 36px; margin-bottom: 4px;
+}
+.channel-rail[data-connected] .rail-section-head h3 {
+  font-size: 14px; font-weight: 600; line-height: 1.4; padding: 0; flex: 1;
+}
+.channel-rail[data-connected] .rail-row { min-height: 45px; gap: 8px }
+.channel-rail[data-connected]:not([data-collapsed]) { padding-inline: 4px }
+.channel-rail[data-connected]:not([data-collapsed]) :is(.rail-heading, .rail-row, .rail-more, .rail-section-head) { padding-inline: 8px }
+.channel-rail[data-connected] .rail-info strong { line-height: 1.1 }
+.channel-rail[data-connected] :is(.rail-info small, .rail-count) { font-size: 14px; line-height: 1.4 }
+.channel-rail[data-connected] .rail-count { margin-top: 0 }
+.channel-rail[data-connected] .rail-more { padding-block: 4px; font-size: 14px; text-transform: capitalize }
+.channel-rail[data-connected] .rail-row:not([data-live]):not([aria-current]) .avatar { filter: grayscale(1) }
+.rail-sort .flyout { width: 197px; top: calc(100% + 1px) }
+.rail-sort .flyout button { justify-content: space-between; min-height: 32px; padding: 6px 8px }
+.rail-sort .flyout button[aria-pressed=true] { color: var(--accent) }
 #channel-hint {
   position: fixed;
   pointer-events: none;
