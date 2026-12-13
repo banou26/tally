@@ -59,7 +59,27 @@ test('a no-new-stories hint still lets viewers open existing stories, and the vi
   expect(await played(page)).toBe(1)
 })
 
-for (const [mode, message] of [['empty', 'No stories right now.'], ['denied', 'Permission declined.'],
+test('the signed-in Following page can finish without listing any stories', async ({ page }) => {
+  await setup(page, 'not-listed')
+  await entry(page).click()
+  await expect(story(page).getByText('No stories right now.')).toBeVisible({ timeout: 3800 })
+  await expect(page.getByTitle('Stories viewer')).toHaveCount(0)
+  expect(await page.evaluate(() => Reflect.has(window, 'storyPermission'))).toBe(false)
+  expect(await played(page)).toBe(0)
+  await button(page, 'Close stories').click()
+  await expect(entry(page)).toBeFocused()
+})
+
+test('a delayed Stories control can still open after the rest of the signed-in navigation', async ({ page }) => {
+  await setup(page, 'late')
+  await entry(page).click()
+  const viewer = page.frameLocator('iframe[title="Stories viewer"]')
+  await expect(viewer.getByText('Painting day')).toBeVisible()
+  await button(page, 'Close stories').click()
+  expect(await played(page)).toBe(1)
+})
+
+for (const [mode, message] of [['empty', 'No stories right now.'], ['signed-out', 'Sign in to see stories.'], ['denied', 'Permission declined.'],
   ['wrong', 'Stories unavailable.'], ['ambiguous', 'Stories unavailable.']] as const) {
   test('the ' + mode + ' state cannot expose the underlying page or start a story', async ({ page }) => {
     await setup(page, mode)

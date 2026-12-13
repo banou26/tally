@@ -48,10 +48,18 @@ export const openStories = async (session: Session, iframe: HTMLIFrameElement, s
   const frame = await session.attach(iframe, close)
   signal.throwIfAborted()
   await frame.goto(site + following, { waitUntil: 'commit', timeout: 15_000 })
+  let loaded = 0
   for (let step = 0; step < 30; step++) {
     signal.throwIfAborted()
-    if (await visible(frame, entry)) break
     if (await visible(frame, '[data-a-target="login-button"], [data-a-target="passport-login-button"]')) return 'guest'
+    if (await visible(frame, entry)) break
+    // Twitch sometimes omits the entry entirely. Wait for the account and the Following
+    // navigation to settle before distinguishing that case from an unfinished page.
+    const complete = await visible(frame, '[data-a-target="user-menu-toggle"] img') &&
+      await visible(frame, 'nav a[href="/directory/following"]') &&
+      await visible(frame, 'main a[href="/directory/following/live"]')
+    loaded = complete ? loaded + 1 : 0
+    if (loaded >= 7 && await atFollowing(frame) && await frame.locator(entry).count() === 0) return 'empty'
     await delay(250, signal)
   }
   if (!await atFollowing(frame) || await frame.locator(entry).count() !== 1 || !await visible(frame, entry)) return 'unavailable'
