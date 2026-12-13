@@ -59,7 +59,7 @@ On a channel, the filled heart means you already follow it. Tally checks that sp
 - In **Player settings**, choose whether a click toggles playback, scrolling over the speaker or volume slider changes volume and each new selection starts in theater mode. Keyboard controls and automatic playback work independently. Quality, audio tracks and captions appear when available. Recordings and clips support 0.5× to 2× playback. Theater and picture-in-picture controls depend on the viewport and browser.
 - Under **Player settings** > **Advanced**, **Low Latency** keeps a live broadcast closer to the current moment. Turning it off allows extra buffering. Neither choice moves a paused or rewound viewer. **Mini Player** controls the same setting as **Keep playing in Browse**. **Video Stats** shows resolution, frames, dropped frames and buffer size, plus live latency, bitrate, throughput and codecs when available.
 - **Player settings** > **Advanced** > **Live during breaks** is on by default. When Twitch supplies a [simultaneous picture](https://help.twitch.tv/s/article/picture-by-picture-ads?language=en_US) for the same channel, Tally can show it at up to 360p with the live audio. The original picture stays above chat or in an inset. Click the smaller picture to swap them. Sound follows the larger picture and respects mute. Turning the setting off immediately restores the original player and stops preview requests in this tab.
-- **Ambient mode** lights the margins using samples from the same video. Set the area, color treatment and spread in **Player settings**. It starts off and respects reduced motion. The user menu switches between dark and light themes and lists keyboard shortcuts.
+- **Ambient mode** lights the margins using the picture that fills the player. The [shared renderer](https://github.com/banou26/media-player/blob/v0.10.75/README.md#ambient-lighting-for-other-players) samples the video once for the glow and any letterbox bars. Set the area, color treatment and spread in **Player settings**. It starts off and respects reduced motion. Fullscreen, picture-in-picture and the mini player suspend the effect.
 
 ### Authorized media delivery
 
@@ -118,6 +118,7 @@ node tests/live/playback.mjs --site phone/turtlesandchill
 node tests/live/playback.mjs --site live/turtlesandchill
 node tests/live/playback.mjs --site history/turtlesandchill
 node tests/live/playback.mjs --local picture/bobross
+node tests/live/playback.mjs --local ambient/turtlesandchill
 node tests/live/playback.mjs --local video/335921245 clip/IncredulousAbstemiousFennelImGlitch
 node tests/live/playback.mjs --local party/335921245
 node tests/live/playback.mjs --local sign-in
@@ -139,6 +140,8 @@ The `phone` check taps Search with the real FKN bar present, opens a live channe
 The `following`, `recheck`, `second-tab`, `stories`, `actions`, `creator-clips` and `chat` checks run only with a local build and an unpacked extension in a temporary profile. They use fictional pages to check manual and automatic sign-in completion, the five Following views, the Stories viewer, the notification picker, cancellation, following, unfollowing, and submission to plain and formatted local editors. The `second-tab` check finishes sign-in on a separate page and verifies that Tally leaves it open. The `creator-clips` check verifies a single browser download of a local test file after choosing a format.
 
 The optional `picture` check waits up to 90 seconds for a real simultaneous broadcast. It verifies both videos advance, checks live audio with a local level meter and requires the same main player to return with the newly selected volume. No audio recording is saved. It times out if the channel offers no preview during the observation.
+
+The `ambient` check starts an actual broadcast and verifies that both the player glow and the full-page background receive color. It turns the effect off and checks that the original video continues. Both builds also inspect the rendered modules for a single `@banou/media-player/ambient` implementation without pulling in the full player.
 
 The longer `history` check uses a low rendition when available. It waits for retained video, rewinds 40 seconds, checks that newer video continues to arrive while behind and returns live. Choose an uninterrupted broadcast with enough available history.
 

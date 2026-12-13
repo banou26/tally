@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
+import { AMBIENT_SAMPLE_HEIGHT, AMBIENT_SAMPLE_WIDTH, computeAmbientBakedCanvas, createAmbientRenderer } from '@banou/media-player/ambient'
 import { serve } from './fixture'
 
 const settings = (page: Page) => page.getByRole('button', { name: 'Player settings' })
@@ -12,17 +13,24 @@ const frames = (page: Page) => video(page).evaluate((v: HTMLVideoElement) => v.g
 test.beforeEach(async ({ page }) => {
   await serve(page, 'dist')
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  await page.addInitScript(() => {
+  await page.addInitScript(({ width, height }) => {
     Reflect.set(window, 'mediaPage', true)
     Reflect.set(window, 'ambientReads', 0)
     const draw = CanvasRenderingContext2D.prototype.drawImage
     CanvasRenderingContext2D.prototype.drawImage = function (...args: unknown[]) {
-      if (this.canvas.classList.contains('ambient-layer') && args[0] instanceof HTMLVideoElement) {
+      if (this.canvas.width === width && this.canvas.height === height && args[0] instanceof HTMLVideoElement) {
         Reflect.set(window, 'ambientReads', Reflect.get(window, 'ambientReads') + 1)
       }
       return Reflect.apply(draw, this, args)
     }
-  })
+    const bitmap = window.createImageBitmap
+    if (bitmap) window.createImageBitmap = ((...args: unknown[]) => {
+      if (args[0] instanceof HTMLVideoElement && (args[1] as ImageBitmapOptions)?.resizeWidth === width) {
+        Reflect.set(window, 'ambientReads', Reflect.get(window, 'ambientReads') + 1)
+      }
+      return Reflect.apply(bitmap, window, args)
+    }) as typeof window.createImageBitmap
+  }, { width: AMBIENT_SAMPLE_WIDTH, height: AMBIENT_SAMPLE_HEIGHT })
   // Start inside the recording. The first fragment begins after zero and can trigger
   // a separate startup seek. Check the playback clock before measuring canvas reads.
   await page.goto('/#/video/123?t=2s')
@@ -41,11 +49,24 @@ test('ambient light samples the current player only by request and keeps choices
   await expect(layer(page)).toBeVisible()
   await expect(layer(page)).toHaveCSS('pointer-events', 'none')
   await expect(layer(page)).toHaveAttribute('aria-hidden', 'true')
-  expect(await layer(page).evaluate((c: HTMLCanvasElement) => {
+  const shape = await layer(page).evaluate((c: HTMLCanvasElement) => {
     const data = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data
-    return c.width * c.height <= 64 * 36 && data.some((value, index) => index % 4 !== 3 && value > 0)
-  })).toBe(true)
+    const rect = c.getBoundingClientRect()
+    return {
+      width: c.width, height: c.height, cssWidth: rect.width, cssHeight: rect.height,
+      unit: parseFloat(getComputedStyle(document.documentElement).fontSize), baked: !!c.dataset.ambientBakedFilter,
+      painted: data.some((value, index) => index % 4 !== 3 && value > 0),
+    }
+  })
+  expect(shape.painted).toBe(true)
+  const layout = createAmbientRenderer().computeAmbientGlowVars('around', 100, 'edge')
+  const expected = shape.baked ? computeAmbientBakedCanvas(shape.cssWidth, shape.cssHeight, layout.filterSpec, shape.unit) :
+    { width: AMBIENT_SAMPLE_WIDTH, height: AMBIENT_SAMPLE_HEIGHT }
+  expect(shape.width).toBe(expected.width)
+  expect(shape.height).toBe(expected.height)
+  await expect(page.locator('.ambient-glow')).toHaveCSS('position', 'absolute')
   await page.getByLabel('Ambient area').selectOption('full-page')
+  await expect(page.locator('.ambient-glow')).toHaveCSS('position', 'fixed')
   await page.getByLabel('Ambient color').selectOption('vivid')
   await page.getByLabel('Ambient spread').fill('165')
   await expect(page.getByLabel('Ambient spread')).toHaveAttribute('aria-valuetext', '165%')
@@ -86,17 +107,21 @@ test('motion, visibility, fullscreen and pause suspend ambient sampling', async 
   await stopped()
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await expect(layer(page)).toBeVisible()
-  for (const key of ['fullscreenElement', 'hidden']) {
+  for (const key of ['fullscreenElement', 'hidden', 'pictureInPictureElement']) {
     await page.evaluate(property => {
+      const pip = property === 'pictureInPictureElement'
+      const main = document.querySelector('video')!
       Object.defineProperty(document, property, {
-        configurable: true, value: property === 'hidden' ? true : document.querySelector('.player'),
+        configurable: true, value: pip ? main : property === 'hidden' ? true : document.querySelector('.player'),
       })
-      document.dispatchEvent(new Event(property === 'hidden' ? 'visibilitychange' : 'fullscreenchange'))
+      if (pip) main.dispatchEvent(new Event('enterpictureinpicture'))
+      else document.dispatchEvent(new Event(property === 'hidden' ? 'visibilitychange' : 'fullscreenchange'))
     }, key)
     await stopped()
     await page.evaluate(property => {
       Reflect.deleteProperty(document, property)
-      document.dispatchEvent(new Event(property === 'hidden' ? 'visibilitychange' : 'fullscreenchange'))
+      if (property === 'pictureInPictureElement') document.querySelector('video')!.dispatchEvent(new Event('leavepictureinpicture'))
+      else document.dispatchEvent(new Event(property === 'hidden' ? 'visibilitychange' : 'fullscreenchange'))
     }, key)
     await expect(layer(page)).toBeVisible()
   }
@@ -111,4 +136,48 @@ test('motion, visibility, fullscreen and pause suspend ambient sampling', async 
   await expect.poll(() => reads(page)).toBeGreaterThan(paused)
   await page.evaluate(() => { location.hash = '#/' })
   await expect(layer(page)).toHaveCount(0)
+})
+
+test('a sticky phone player keeps the light behind controls and title without stretching the document', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 760 })
+  await mode(page).check()
+  await page.getByLabel('Ambient area').selectOption('top-bottom')
+  await page.getByLabel('Ambient spread').fill('200')
+  await page.keyboard.press('Escape')
+  await expect(layer(page)).toBeVisible()
+  const stage = page.locator('.player')
+  const behind = page.locator('#app > .ambient-surface')
+  await expect(behind).toHaveCSS('z-index', '-1', { timeout: 1300 })
+  await expect(behind).toHaveCSS('pointer-events', 'none')
+  await expect(behind).toHaveCSS('overflow', 'hidden')
+  for (const width of [390, 1180, 840, 280]) {
+    await page.setViewportSize({ width, height: 720 })
+    await expect.poll(async () => {
+      const frame = (await stage.boundingBox())!
+      const glow = (await page.locator('.ambient-glow').boundingBox())!
+      return Math.abs(frame.x - glow.x) + Math.abs(frame.width - glow.width)
+    }).toBeLessThan(1)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+  }
+})
+
+test('full-page lighting stops offscreen and resumes on the same video', async ({ page }) => {
+  await mode(page).check()
+  await page.getByLabel('Ambient area').selectOption('full-page')
+  await expect(layer(page)).toBeVisible()
+  await page.keyboard.press('Escape')
+  const original = await video(page).elementHandle()
+  await page.evaluate(() => {
+    document.body.style.paddingBottom = '200vh'
+    window.scrollTo(0, innerHeight)
+  })
+  await expect(layer(page)).toBeHidden()
+  const count = await reads(page)
+  const initial = await frames(page)
+  await expect.poll(() => frames(page)).toBeGreaterThan(initial + 6)
+  expect(await reads(page)).toBe(count)
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await expect(layer(page)).toBeVisible()
+  await expect.poll(() => reads(page)).toBeGreaterThan(count)
+  expect(await original!.evaluate(node => node.isConnected)).toBe(true)
 })

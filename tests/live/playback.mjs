@@ -7,11 +7,11 @@ import { checkParty } from './party.mjs'
 const targets = process.argv.slice(2)
 const mode = targets[0]?.startsWith('--') ? targets.shift() : '--local'
 if (!['--local', '--site', '--fkn'].includes(mode)) throw Error('Choose --local, --site or --fkn')
-const liveTarget = path => /^(?:live|click|history|phone|picture)\/[a-z0-9_]{1,25}$/.test(path)
+const liveTarget = path => /^(?:live|click|history|phone|picture|ambient)\/[a-z0-9_]{1,25}$/.test(path)
 const accountFixtures = ['following', 'recheck', 'second-tab', 'chat', 'actions', 'stories', 'creator-clips']
 if (!targets.length || targets.some(path => !['sign-in', 'direct', ...accountFixtures].includes(path) && !liveTarget(path)
   && !/^(?:clip\/[\w-]+|(?:video|party)\/\d{1,24})$/.test(path))) {
-  throw Error('Pass sign-in, following, recheck, second-tab, chat, actions, stories, creator-clips, direct, click/turtlesandchill, history/channel, phone/channel, picture/channel, live/channel, video/123, party/123 or clip/slug')
+  throw Error('Pass sign-in, following, recheck, second-tab, chat, actions, stories, creator-clips, direct, click/turtlesandchill, history/channel, phone/channel, picture/channel, ambient/channel, live/channel, video/123, party/123 or clip/slug')
 }
 
 const media = process.env.TALLY_TEST_MEDIA
@@ -306,7 +306,7 @@ const check = async (page, path) => {
       (request.resourceType() === 'document' && /(^|\.)twitch\.tv$/.test(hostname))) embedRequests++
   })
   const fromSidebar = kind === 'click' || kind === 'history'
-  const app = await open(page, fromSidebar || kind === 'phone' ? '' : kind === 'picture' ? 'live/' + id : path)
+  const app = await open(page, fromSidebar || kind === 'phone' ? '' : ['picture', 'ambient'].includes(kind) ? 'live/' + id : path)
   if (kind === 'sign-in') return checkLogin(app, page)
   if (fromSidebar) {
     const href = mode === '--fkn' ? '#/live/' + id : '/' + id
@@ -362,7 +362,10 @@ const check = async (page, path) => {
     expect(embedRequests).toBe(0)
   }
   console.log(kind, media ? 'explicit media' : 'resolved source', await measure())
-  if (kind === 'picture') {
+  if (kind === 'ambient') {
+    await (await import('./ambient.mjs')).checkAmbient(app, player, video, measure)
+    expect(embedRequests).toBe(0)
+  } else if (kind === 'picture') {
     await checkPicture(player, video, measure)
     expect(embedRequests).toBe(0)
   } else if (kind === 'phone') {
