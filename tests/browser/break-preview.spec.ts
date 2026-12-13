@@ -289,3 +289,17 @@ test('a short buffer refill keeps the live PiP window, a sustained stall goes ba
   await expect(companion(page)).toHaveCount(0)
   await page.evaluate(() => document.exitPictureInPicture())
 })
+
+test('a browser that refuses the PiP switch keeps the primary picture and sound selected', async ({ page }) => {
+  await openBreak(page, pod(20, 4))
+  await pipButton(page).click()
+  await expect.poll(() => floating(page)).toBe('main-video')
+  await page.evaluate(() => {
+    HTMLVideoElement.prototype.requestPictureInPicture = () => Promise.reject(new DOMException('Denied', 'NotAllowedError'))
+    document.querySelector('video')!.currentTime = 20.1
+  })
+  await expect(swaps(page)).toBeVisible()
+  await expect(companion(page)).toHaveAttribute('data-size', 'small', { timeout: 1200 })
+  expect(await floating(page)).toBe('main-video')
+  await page.evaluate(() => document.exitPictureInPicture())
+})

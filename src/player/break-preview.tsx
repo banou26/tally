@@ -23,9 +23,11 @@ const visible = (main: HTMLVideoElement) =>
 
 // A browser can replace the video in an existing PiP window without a second user gesture.
 // Never open a window automatically, or take it from an unrelated player.
-const movePicture = (from: HTMLVideoElement, to: HTMLVideoElement) => {
+const movePicture = (from: HTMLVideoElement, to: HTMLVideoElement, refused?: () => void) => {
   if (document.pictureInPictureElement === from && to.isConnected) {
-    void to.requestPictureInPicture().catch(() => {})
+    void to.requestPictureInPicture().catch(() => {
+      if (document.pictureInPictureElement === from && to.isConnected) refused?.()
+    })
   }
 }
 
@@ -158,8 +160,8 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
   useLayoutEffect(() => {
     const video = element.current
     if (!active || !ready || !video) return
-    if (!large) return movePicture(video, main)
-    movePicture(main, video)
+    if (!large) return movePicture(video, main, () => setLarge(true))
+    movePicture(main, video, () => setLarge(false))
     onPicture(video)
     const restore = sound ? audio.transfer(main, video) : undefined
     return () => {
