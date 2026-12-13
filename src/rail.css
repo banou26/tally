@@ -76,9 +76,20 @@
 .channel-rail[data-connected] .rail-count { margin-top: 0 }
 .channel-rail[data-connected] .rail-more { padding-block: 4px; font-size: 14px; text-transform: capitalize }
 .channel-rail[data-connected] .rail-row:not([data-live]):not([aria-current]) .avatar { filter: grayscale(1) }
-.rail-sort .flyout { width: 197px; top: calc(100% + 1px) }
-.rail-sort .flyout button { justify-content: space-between; min-height: 32px; padding: 6px 8px }
-.rail-sort .flyout button[aria-pressed=true] { color: var(--accent) }
+.rail-section-head:has(.rail-sort) { position: relative }
+.rail-section-head:has(.rail-sort .icon-button:is(:hover, :focus-visible, [aria-expanded=true])) { background: var(--subtle) }
+.channel-rail .rail-sort .icon-button:is(:hover, [aria-expanded=true]) { background: transparent }
+.rail-sort .menu-anchor { position: static }
+.rail-sort .flyout.right { width: 200px; inset-inline: 6px auto; background: var(--well) }
+.rail-sort .flyout:not([data-above]) { top: calc(100% - 3px) }
+.rail-sort .flyout > strong { display: block; font-size: 14px; line-height: 20px; padding: 6px }
+.rail-sort .flyout > button {
+  display: grid; grid-template-columns: 18px minmax(0, 1fr) 18px; gap: 6px; min-height: 36px;
+  padding: 6px 8px; font-size: 14px; font-weight: 500; line-height: 1.4;
+}
+.rail-sort .flyout > button[aria-pressed=true] { color: white; background: var(--primary) }
+.rail-sort .flyout > button:focus-visible { outline-offset: -2px }
+.rail-sort .flyout > button[aria-pressed=true]:focus-visible { outline-color: white }
 #channel-hint {
   position: fixed;
   pointer-events: none;

@@ -2,7 +2,10 @@ import type { Channel } from './twitch'
 import type { Target } from './routes'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { ArrowDownWideNarrow, ArrowLeftFromLine, ArrowRightFromLine, Check, Heart, History, Star, Video } from 'lucide-preact'
+import {
+  ArrowDownAZ, ArrowDownWideNarrow, ArrowLeftFromLine, ArrowRightFromLine,
+  ArrowUpDown, Check, Heart, History, Sparkles, Star, Video,
+} from 'lucide-preact'
 import { channelHref } from './routes'
 import { compactCount, viewerCount } from './catalog'
 import { Avatar, Menu } from './ui'
@@ -18,13 +21,46 @@ type Props = {
 }
 
 const audience = (channel: Channel) => channel.live ? viewerCount(channel.viewers) : -1
+const recommended = 'Recommended for You'
 const orders = {
-  'Twitch order': undefined,
-  'Viewers (high to low)': (a: Channel, b: Channel) => audience(b) - audience(a),
-  'Name (A to Z)': (a: Channel, b: Channel) => a.name.localeCompare(b.name),
+  [recommended]: { icon: Sparkles, compare: undefined },
+  'Viewers (descending)': { icon: ArrowDownWideNarrow, compare: (a: Channel, b: Channel) => audience(b) - audience(a) },
+  'Name (A to Z)': { icon: ArrowDownAZ, compare: (a: Channel, b: Channel) => a.name.localeCompare(b.name) },
 }
 type Order = keyof typeof orders
 type Row = Pick<Channel, 'login'> & Partial<Channel>
+
+const FollowSort = ({ order, choose }: { order: Order, choose: (order: Order) => void }) => {
+  const picker = useRef<HTMLDivElement>(null)
+  return <div class="rail-sort" ref={picker} onKeyDown={event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented) return
+    const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button[aria-pressed]'))
+    if (!buttons.length) return
+    const current = buttons.indexOf(event.target as HTMLButtonElement)
+    const last = buttons.length - 1
+    const next = event.key === 'ArrowDown' ? (current === last ? 0 : current + 1)
+      : event.key === 'ArrowUp' ? (current <= 0 ? last : current - 1)
+      : event.key === 'Home' ? 0 : event.key === 'End' ? last : undefined
+    if (next === undefined) return
+    event.preventDefault()
+    buttons[next]?.focus()
+  }}>
+    <Menu name="Sort followed channels" icon={<ArrowUpDown size={19} strokeWidth={2.5} aria-hidden="true" />}>
+      <strong>Sort by</strong>
+      {(Object.keys(orders) as Order[]).map(value => {
+        const Icon = orders[value].icon
+        return <button key={value} type="button" aria-pressed={order === value} data-dismiss onClick={() => {
+          choose(value)
+          picker.current?.querySelector<HTMLButtonElement>('.icon-button')?.focus({ preventScroll: true })
+        }}>
+          <Icon size={18} aria-hidden="true" />
+          <span>{value}</span>
+          {order === value && <Check size={18} strokeWidth={2.75} aria-hidden="true" />}
+        </button>
+      })}
+    </Menu>
+  </div>
+}
 
 /** The rail stays mounted on channel changes so a manual width and its scroll position survive. */
 export const Rail = ({ connected, current, currentProfile, lists, shortcuts, reselect }: Props) => {
@@ -32,7 +68,7 @@ export const Rail = ({ connected, current, currentProfile, lists, shortcuts, res
   const [override, setOverride] = useState<Partial<Record<'browse' | 'watch', boolean>>>({})
   const [width, setWidth] = useState(window.innerWidth)
   const [more, setMore] = useState<Record<string, boolean>>({})
-  const [order, setOrder] = useState<Order>('Twitch order')
+  const [order, setOrder] = useState<Order>(recommended)
   const [hint, setHint] = useState<{ login: string, y: number }>()
   const mode = current ? 'watch' : 'browse'
   const expanded = override[mode] ?? (current ? !connected && width >= 1340 : width >= 1061)
@@ -43,7 +79,7 @@ export const Rail = ({ connected, current, currentProfile, lists, shortcuts, res
   }, [])
   useEffect(() => { setHint(undefined) }, [current?.id, expanded])
   useEffect(() => {
-    setOrder('Twitch order')
+    setOrder(recommended)
     setMore({})
     setHint(undefined)
   }, [connected])
@@ -55,7 +91,8 @@ export const Rail = ({ connected, current, currentProfile, lists, shortcuts, res
   }, [!!hint])
   const label = expanded ? 'Collapse sidebar' : 'Expand sidebar'
   const followed = connected ? lists.following ?? [] : []
-  const follows = orders[order] ? followed.toSorted(orders[order]) : followed
+  const compare = orders[order].compare
+  const follows = compare ? followed.toSorted(compare) : followed
   const live = (lists.live ?? []).filter(row => !follows.some(f => row.login === f.login))
   const selected = (item: Row) => current?.kind === 'live' && current.id === item.login
   const listed = [...follows, ...live]
@@ -115,13 +152,7 @@ export const Rail = ({ connected, current, currentProfile, lists, shortcuts, res
       </button>}
     </>
   }
-  const sort = expanded && follows.length > 1 && <Menu name="Sort followed channels" className="rail-sort"
-    icon={<ArrowDownWideNarrow size={17} />}>
-    {(Object.keys(orders) as Order[]).map(value => <button key={value} type="button"
-      aria-pressed={value === order} onClick={() => setOrder(value)}>
-      {value}{value === order && <Check size={16} />}
-    </button>)}
-  </Menu>
+  const sort = expanded && follows.length > 1 && <FollowSort order={order} choose={setOrder} />
   const group = (title: string, url: string, entries: Channel[], Icon: typeof Heart, limit?: number, tools?: ComponentChildren) =>
     <section aria-label={title}>
       <div class="rail-section-head">
