@@ -101,6 +101,7 @@ export const checkFollowing = async (page, open, mode) => {
   await expect(app.locator('main .stream-card')).toHaveCount(2)
   await expect(app.locator('main .following-video')).toHaveCount(2)
   const fresh = mode === 'second-tab' ? await context.newPage() : undefined
+  let leaves = false
   try {
     if (fresh) {
       fresh.setDefaultTimeout(10_000)
@@ -111,13 +112,15 @@ export const checkFollowing = async (page, open, mode) => {
       await page.bringToFront()
     }
     await app.getByRole('button', { name: 'User menu' }).click()
-    await app.getByRole('button', { name: 'Log Out' }).click()
+    // The deployed build offers Disconnect with the extension. The twitch-log-out build offers Log Out.
+    leaves = await app.getByRole('button', { name: 'Log Out', exact: true }).count() > 0
+    await app.getByRole('button', { name: leaves ? 'Log Out' : 'Disconnect', exact: true }).click()
     // Tally presses the page's own control only after the extension's interaction sheet is accepted.
-    await allow('www.twitch.tv', 'Log out of Twitch')
+    if (leaves) await allow('www.twitch.tv', 'Log out of Twitch')
     if (fresh) {
       await expect(fresh.getByText('Sign in to see followed channels')).toBeVisible({ timeout: 15_000 })
       await expect(fresh.locator('iframe.catalog-source, .quick-follows, .profile-menu img')).toHaveCount(0)
-      console.log('A fresh Tally tab rechecked Twitch automatically and honored Log Out in the first tab')
+      console.log('A fresh Tally tab rechecked Twitch automatically and followed the first tab out')
     }
   } finally { await fresh?.close() }
   await expect(app.getByText('Sign in to see followed channels')).toBeVisible({ timeout: 15_000 })
@@ -126,8 +129,9 @@ export const checkFollowing = async (page, open, mode) => {
   const checks = mode === 'second-tab' ? ['/directory', '/login', '/directory']
     : mode === 'recheck' ? ['/directory', '/login', '/directory', '/directory'] : ['/directory']
   expect(paths).toEqual([...checks, ...['/live', '/videos', '/games', '/channels', ''].map(t => following + t),
-    ...fresh ? ['/directory', following + '/live'] : [], '/directory'])
-  expect(logouts).toBe(1)
+    ...fresh ? ['/directory', following + '/live'] : [], ...leaves ? ['/directory'] : []])
+  expect(logouts).toBe(Number(leaves))
+  if (!leaves) return console.log('Native FKN read the five local Following views and disconnected')
   // The session ended at the fixture, so a new sign-in reaches its form instead of reconnecting.
   await app.getByRole('button', { name: 'Sign in', exact: true }).click()
   await expect(app.frameLocator('iframe[title="Twitch sign-in"]').getByText(/sign-in fixture|second page/)).toBeVisible({ timeout: 12_000 })

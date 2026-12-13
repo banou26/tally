@@ -41,7 +41,7 @@ const Privacy = () => <main class="privacy">
   <p>Twitch handles sign-in through the FKN extension. With your permission, Tally reads the visible profile, channel lists, playback progress, follow status, notification settings, chat balances and recent messages. Tally applies your follow and notification choices through the connected channel controls.</p>
   <p>If you enable earlier guest messages, Tally sends the channel name to recent-messages.robotty.de without cookies. You can turn this off in Chat settings.</p>
   <p>This browser remembers your theme, player, chat and sidebar preferences locally.</p>
-  <p>This browser remembers whether to check Twitch when you open Tally. Log Out clears that choice and your lists across Tally tabs, and logs you out of Twitch in this browser.</p>
+  <p>This browser remembers whether to check Twitch when you open Tally. Disconnect clears that choice and your lists across Tally tabs. You stay signed in to Twitch.</p>
   <p>My clips reads titles, thumbnails and clip links from your Creator Dashboard. Choosing a download uses Twitch’s own control for the selected format. Download links stay in the dashboard.</p>
   <p>Tally requests public playback data, live playlists and video segments through FKN. Twitch serves the stream from hosts under ttvnw.net. Playback links stay out of the address bar and room messages.</p>
   <p>Chat and Enter submit your message through the connected channel’s chat. Tally keeps drafts in this tab. Chat history, including any removed text you choose to keep, closes with the channel.</p>
@@ -130,7 +130,7 @@ const App = () => {
   const [playerVideo, setPlayerVideo] = useState<HTMLVideoElement>()
   const [playing, setPlaying] = useState<string | number>()
   const [archiveLabel, setArchiveLabel] = useState<Recording>()
-  const { session, controls, restoring, prompt, chatSignIn, disconnect, logOut, leaving } = useAccount(() => setArchiveLabel(undefined))
+  const { session, controls, restoring, prompt, chatSignIn, disconnect, logOut, leaving, logsOut } = useAccount(() => setArchiveLabel(undefined))
   const [stories, setStories] = useState<typeof session>()
   const openStories = () => setStories(session)
   useLayoutEffect(() => setStories(undefined), [session, hash])
@@ -298,7 +298,7 @@ const App = () => {
     return () => window.removeEventListener('keydown', key)
   }, [!!selected, compact])
   return <>
-    <Header view={view} loading={directory.loadingLists} connected={!!session} avatar={directory.avatar} logOut={() => void logOut()} leaving={leaving} openStories={openStories}
+    <Header view={view} loading={directory.loadingLists} connected={!!session} avatar={directory.avatar} logOut={() => void logOut()} leaving={leaving} logsOut={logsOut} openStories={openStories}
       known={[...directory.known, ...current?.channels ?? []]} games={directory.games} open={open}
       keepPlaying={keepPlaying} togglePlaying={() => updateKeepPlaying(!keepPlaying)}
       light={light} toggleTheme={toggleTheme}>

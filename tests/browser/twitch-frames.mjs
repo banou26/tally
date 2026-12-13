@@ -408,6 +408,7 @@ export default {
   fetch: media,
   attachFrame,
   cloudLogin: window.cloudTrial ? options => attachFrame(options, true) : undefined,
+  twitchLogOut: !!window.twitchLogOut,
   extensionEvents: window.extensionEvents = new EventTarget(),
   isExtensionExposed: () => {
     window.checkedExtension = true

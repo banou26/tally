@@ -21,7 +21,7 @@ const connect = async (page: Page, mode?: string) => {
 }
 
 for (const mode of ['build', 'dist']) {
-  test(mode + ' rechecks Twitch in a new tab and respects Log Out across tabs', async ({ page, context }) => {
+  test(mode + ' rechecks Twitch in a new tab and respects Disconnect across tabs', async ({ page, context }) => {
     await connect(page, mode)
     const other = await context.newPage()
     try {
@@ -32,11 +32,9 @@ for (const mode of ['build', 'dist']) {
       expect(await memory(other)).toEqual({ local: { 'tally.reconnect': '1' }, tab: {} })
       await expect(other.locator('.twitch-auth[open],iframe[title="Twitch sign-in"]')).toHaveCount(0)
       await page.getByRole('button', { name: 'User menu' }).click()
-      await page.getByRole('button', { name: 'Log Out' }).click()
+      await page.getByRole('button', { name: 'Disconnect' }).click()
       await expect(login(other)).toBeVisible()
       await expect(other.locator('.chat-balances, iframe.catalog-source')).toHaveCount(0)
-      // Only the tab the viewer used presses Twitch's control.
-      expect(await Promise.all([page, other].map(tab => tab.evaluate(() => Reflect.get(window, 'twitchLogouts'))))).toEqual([1, undefined])
       expect(await player!.evaluate(node => node.isConnected && !(node as HTMLVideoElement).paused)).toBe(true)
       await other.reload()
       await expect(login(other)).toBeVisible()
@@ -89,7 +87,7 @@ test('cancelling a reconnect in another tab cannot sign the viewer back in on a 
     await watch(other)
     await expect.poll(() => other.evaluate(() => Reflect.has(window, 'finishSessionCheck'))).toBe(true)
     await page.getByRole('button', { name: 'User menu' }).click()
-    await page.getByRole('button', { name: 'Log Out' }).click()
+    await page.getByRole('button', { name: 'Disconnect' }).click()
     await expect(login(other)).toBeVisible()
     await other.evaluate(() => Reflect.get(window, 'finishSessionCheck')())
     await expect(ready(other)).toHaveCount(0)

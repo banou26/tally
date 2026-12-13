@@ -163,7 +163,7 @@ test('a late read after disconnect never restores a heart, balance or sidebar en
   await expect.poll(() => page.evaluate(() => Reflect.has(window, 'resumeAccount'))).toBe(true)
   await expect(button(page, 'Follow')).toHaveCount(0)
   await button(page, 'User menu').click()
-  await button(page, 'Log Out').click()
+  await button(page, 'Disconnect').click()
   await expect(button(page, 'Sign in')).toBeVisible()
   await page.evaluate(() => Reflect.get(window, 'resumeAccount')())
   await expect(page.getByTitle('Channel controls')).toHaveCount(0)

@@ -9,11 +9,18 @@ const state = (page: Page) => page.evaluate(() => ({
 }))
 
 // The browser already holds a Twitch session, so Log In connects without showing a form.
-const connected = async (page: Page, flags: Record<string, boolean> = {}) => {
+// Twitch's own Log Out through the extension is a build mode of its own, which these tests turn on.
+const open = async (page: Page, flags: Record<string, boolean> = {}) => {
   await serve(page)
-  await page.addInitScript(extra => Object.assign(window, { channelPage: true, fixtureReturning: true, ...extra }), flags)
+  await page.addInitScript(extra => Object.assign(window, {
+    channelPage: true, fixtureReturning: true, twitchLogOut: true, ...extra,
+  }), flags)
   await page.goto('/#/live/lake')
   await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+}
+
+const connected = async (page: Page, flags?: Record<string, boolean>) => {
+  await open(page, flags)
   await button(page, 'Sign in').click()
   await expect(following(page)).toBeVisible()
   await expect(page.locator('dialog[open]')).toHaveCount(0)
@@ -110,4 +117,30 @@ test('the menu shows progress and ignores a second press while Twitch logs out',
   await page.evaluate(() => Reflect.get(window, 'answerLogout')())
   await expect(page.getByTitle('Twitch sign-out')).toHaveCount(0)
   await expect(button(page, 'Log Out')).toBeEnabled()
+})
+
+test('only the tab the viewer used presses Twitch’s control, and the other tab follows', async ({ page, context }) => {
+  await connected(page)
+  const other = await context.newPage()
+  try {
+    // A second tab rechecks Twitch by itself.
+    await open(other)
+    await expect(following(other)).toBeVisible()
+    await logOut(page)
+    await expect(button(other, 'Sign in')).toBeVisible()
+    expect(await Promise.all([page, other].map(state))).toEqual([{ logouts: 1, flag: null }, { logouts: undefined, flag: null }])
+    expect(await other.evaluate(() => Reflect.get(window, 'signOutAttachments'))).toBeUndefined()
+  } finally { await other.close() }
+})
+
+test('the deployed extension path keeps Disconnect: it clears Tally only and the next sign-in reconnects', async ({ page }) => {
+  await connected(page, { twitchLogOut: false })
+  await button(page, 'User menu').click()
+  await expect(button(page, 'Log Out')).toHaveCount(0)
+  await button(page, 'Disconnect').click()
+  await expect(button(page, 'Sign in')).toBeVisible()
+  expect(await page.evaluate(() => [Reflect.get(window, 'signOutAttachments'), localStorage.length])).toEqual([undefined, 0])
+  await button(page, 'Sign in').click()
+  await expect(following(page)).toBeVisible()
+  await expect(page.locator('dialog[open]')).toHaveCount(0)
 })
