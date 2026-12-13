@@ -30,11 +30,35 @@ const sendChat = (socket, phone) => {
     if (command.startsWith('NICK')) send(':tmi.twitch.tv 001 guest :ready')
     if (!command.startsWith('JOIN')) return
     send('@room-id=1 :tmi.twitch.tv ROOMSTATE #tallystudio')
-    lines.slice(phone ? -17 : 0).forEach((line, i) => {
+    lines.slice(phone ? -12 : -29).forEach((line, i) => {
       const [name, color] = people[[0, 2, 3, 1, 5, 3, 0, 4, 2, 1, 3][i % 11]]
-      send(`@id=m${i};color=${color};display-name=${name} :${name}!x@y PRIVMSG #tallystudio :${line}`)
+      const badges = name === 'PinePress' ? 'moderator/1' : name === 'OwlInks' ? 'vip/1' : ''
+      send(`@id=m${i};badges=${badges};color=${color};display-name=${name} :${name}!x@y PRIVMSG #tallystudio :${line}`)
     })
   })
+}
+
+// Use only local art and invented names. The catalog build should never save a viewer's live directory.
+const directory = async page => {
+  const image = 'https://static-cdn.jtvnw.net/studio.svg'
+  const studio = {
+    login: 'tallystudio', displayName: 'TallyStudio', profileImageURL: image, primaryColorHex: 'a970ff',
+    description: 'Painting quiet places in the mountains. Bring a sketchbook and draw along.',
+    stream: {
+      type: 'live', title: 'Painting the last light at Pine Lake', game: { displayName: 'Art', slug: 'art' },
+      freeformTags: [{ name: 'English' }, { name: 'Painting' }, { name: 'Landscape' }],
+    },
+  }
+  const names = ['InkRoom', 'StudioNorth', 'PinePress', 'TidalSketch', 'BlueHour', 'LakeRadio', 'PaperField']
+  const users = names.map((displayName, i) => ({
+    login: displayName.toLowerCase(), displayName,
+    stream: { type: 'live', game: { displayName: ['Art', 'Music', 'Makers & Crafting'][i % 3] } },
+  }))
+  await page.route(image, route => route.fulfill({ contentType: 'image/svg+xml', body: readFileSync('src/favicon.svg') }))
+  await page.route('https://gql.twitch.tv/gql', route => route.fulfill({
+    headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Client-ID, Content-Type' },
+    json: { data: { user: studio, users: [studio, ...users] } },
+  }))
 }
 
 // Feed the illustration to the real HLS path. No stream, account, or network is used.
@@ -95,10 +119,17 @@ try {
     })
     page.setDefaultTimeout(12_000)
     await serve(page, 'build', false, tmp)
-    await page.addInitScript(() => { window.channelPage = true })
+    await page.addInitScript(() => { window.channelPage = true; window.catalogPage = true })
+    await directory(page)
     await page.routeWebSocket(/irc-ws\.chat\.twitch\.tv/, socket => sendChat(socket, name === 'phone'))
     await page.goto('https://tally.test/#/live/tallystudio')
     await page.getByText('And more of those stars').waitFor()
+    await page.getByText('Painting the last light at Pine Lake').waitFor()
+    await page.evaluate(() => document.fonts.ready.then(() => true))
+    await page.waitForFunction(() => {
+      const feed = document.querySelector('.messages')
+      return feed && feed.scrollHeight === feed.clientHeight
+    })
     await page.waitForFunction(() => {
       const video = document.querySelector('.player video')
       return video?.videoWidth === 2560 && video.currentTime > 0 && !video.paused && document.querySelector('.edge')

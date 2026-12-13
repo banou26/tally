@@ -8,11 +8,24 @@
 
 Use Node 24 with npm. Run `npm ci`, then `npm run dev`. Open http://localhost:4567 and click a live channel or enter its name or Twitch link. No developer account or media origin is required for public live playback.
 
+## Find a stream
+
+Home, Browse, public search and public channel pages work as a guest.
+
+- On **Home**, click the featured picture to watch, or use the arrows or swipe to switch channels. Hovering over the picture briefly starts a muted preview. Touch, reduced motion and data saving require **Play preview**. Leaving the page or moving the preview out of view releases its player.
+- In **Browse**, choose **Categories** or **Live Channels**. Filter the current cards by name or tag, choose a type or sort by viewer count. Hover over a collapsed sidebar avatar or focus it with the keyboard to see the channel and its current stream.
+- Press **/** to search. Suggestions come from cards already loaded. Use the arrow keys and Enter to open a suggestion, or select **Search for** to see channel and category results. Submitting a channel name or Twitch link directly opens the player.
+- On a channel, open **Recent broadcasts** or **Clips** to load that list. Guest broadcasts must be marked unrestricted. **Watch with live chat** keeps the channel’s chat beside a recording.
+
+Tally reads public directory data, badges and images directly from Twitch in the browser. The current channel refreshes while the tab is visible. If the public directory is unavailable, Home can still show channel shortcuts and live previews confirmed by the thumbnail service.
+
 ## Connect Twitch
 
-Choose **Sign in** or **Sign in to chat**. FKN offers its extension when needed. Tally uses [`attachFrame`](https://docs.fkn.dev/guides/frames/) with `cookies: 'native'` to check for an existing Twitch session and open Twitch login only for a guest.
+Choose **Log In**, **Sign Up** or **Sign in to chat**. FKN offers its extension when needed. Tally uses [`attachFrame`](https://docs.fkn.dev/guides/frames/) with `cookies: 'native'` to check for an existing Twitch session and open the requested Twitch form for a guest.
 
 Twitch handles account requests inside its own pages. Tally never reads or stores your password, browser cookies or account tokens. The directory asks permission to read visible channel and video cards. The tab remembers a reconnect flag and checks Twitch again on reload. A reload waits briefly for the extension without opening setup. **Disconnect** clears that flag and Tally’s lists. To sign out of Twitch itself, use Twitch.
+
+Open **Following** to load followed live channels. Channel actions such as following and subscribing open a handoff to the selected channel on Twitch. A framed app provides the link to copy. Twitch handles confirmation and any changes to the account.
 
 ## Playback
 
@@ -23,8 +36,10 @@ Twitch handles account requests inside its own pages. Tally never reads or store
 - Drag the progress bar to preview a time, then release to seek once or press **Escape** to cancel. The arrow keys seek immediately. Opening another timestamp in the same recording, including with Back and Forward, reuses the active player.
 - Public recordings use HLS and support Twitch timestamp links. Public clips play from the highest available supported MP4 rendition. On a playback refusal, use **Retry** or **Open on Twitch**. The header also accepts standalone HTTPS links ending in `.m3u8` or `.mp4`. Media addresses stay out of routes, history and room messages.
 - Tally requests progressive MP4 in 512 KiB ranges and loads the demuxer only for a longer file. A non-range response is limited to 16 MiB. The streaming paths need MediaSource and a browser-supported codec.
-- Click the video or press **K** or **Space** to toggle playback. With the player focused, **M** toggles mute, **F** toggles fullscreen and the up and down arrows adjust volume. Your chosen volume and mute carry over to the next channel in this tab. A browser’s autoplay mute applies to one video.
+- Click the video or press **K** or **Space** to toggle playback. On touch screens, the first tap reveals hidden controls. Double-click or press **F** for fullscreen. **M** toggles mute and the up and down arrows adjust volume. Your chosen volume and mute carry over to the next channel in this tab. A browser’s autoplay mute applies to one video.
+- **Alt + T** opens theater mode. The player shows the stream information over the picture and keeps chat alongside. **Esc** exits. **I** switches between the channel and its mini player. Opening Browse, Following, a category or search results also keeps a playing public stream in the corner. Turn off **Keep playing in Browse** in the user menu to stop that handoff.
 - In **Player settings**, choose whether a click toggles playback, scrolling changes volume and each new selection starts in theater mode. Keyboard controls and automatic playback work independently. Quality, audio tracks and captions appear when available. Recordings and clips support 0.5× to 2× playback. Theater and picture-in-picture controls depend on the viewport and browser.
+- **Ambient mode** lights the margins using samples from the same video. Set the area, color treatment and spread in **Player settings**. It starts off and respects reduced motion. The user menu switches between dark and light themes and lists keyboard shortcuts.
 
 ### Authorized media delivery
 
@@ -42,10 +57,10 @@ For a deployment with authorized delivery, set `VITE_TALLY_MEDIA_ORIGIN` at buil
 
 Serve all variants and segments from the same origin. The player also recognizes Twitch’s delivery hosts for Twitch media and [Mux manifest and chunk hosts](https://www.mux.com/docs/core/content-security-policy) for streams from `stream.mux.com`. Byte-range requests must receive a matching HTTP 206 response with Content-Range. Keep secrets out of build variables.
 
-## Browsing, chat and sharing
+## Chat and sharing
 
-- Browse live and followed channels, search, and open broadcasts and clips after connecting Twitch. **Watch with live chat** keeps the selected channel’s chat beside a recording.
-- Public chat uses the browser’s WebSocket. **Retry chat** reconnects without reloading the video. Chat can switch sides, reverse order, alternate row colors, highlight first messages, pin highlights, filter words, and optionally retain removed text. Chat is limited to 300 rows.
+- Public chat uses the browser’s WebSocket. **Retry chat** reconnects without reloading the video. Chat can switch sides, reverse order, alternate row colors, show timestamps, highlight first messages, pin highlights, filter words and optionally retain removed text. Chat is limited to 300 rows.
+- Click a name in chat or **Recent chatters** to see its current badges, open the channel or insert a mention. Reply previews use visible messages from this channel. **Chat identity** opens Twitch chat and requests the badge and name color picker when available. If the shortcut is unavailable, use the controls inside Twitch chat.
 - Tally’s emote picker loads BetterTTV, 7TV and FrankerFaceZ independently and includes Twitch emotes seen in visible chat. Tab and Shift+Tab move through available matches, with emotes before names. Type `@` to complete names only or `:` for emotes. Escape restores the original text.
 - Switch to **Twitch chat** to write and send. To bring a Tally draft into Twitch, choose **Copy and open Twitch chat**, paste it and send there. If the browser declines clipboard access, copy the selected text yourself and choose **Open Twitch chat**. Your draft stays in the Tally tab for the current channel.
 - Watch Together shares the leader’s public selection. The leader can pass control to another member, and the owner can take it back. Each viewer resolves their own media. Recordings and clips follow the leader’s position, pause state and speed. Live streams synchronize only where both playlists carry matching broadcast timestamps. Manually entered media stays independent.
