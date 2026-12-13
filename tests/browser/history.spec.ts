@@ -47,8 +47,11 @@ test('rewind uses retained video beyond a moving playlist and keeps loading new 
   }
   await player.getByRole('button', { name: 'Pause', exact: true }).click()
   const live = await sample()
-  const oldest = Number(await position.getAttribute('min'))
-  expect(oldest).toBeGreaterThanOrEqual(Number(await position.getAttribute('max')) - 60.01)
+  // The live edge keeps advancing while paused. Read both bounds from the same render.
+  const { oldest, edge } = await position.evaluate((input: HTMLInputElement) => ({
+    oldest: Number(input.min), edge: Number(input.max),
+  }))
+  expect(oldest).toBeGreaterThanOrEqual(edge - 60.01)
   expect(live.time - oldest).toBeGreaterThan(50)
   const before = await reads()
   for (let i = 1; i <= 4; i++) {
