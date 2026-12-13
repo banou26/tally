@@ -8,9 +8,9 @@ const targets = process.argv.slice(2)
 const mode = targets[0]?.startsWith('--') ? targets.shift() : '--local'
 if (!['--local', '--site', '--fkn'].includes(mode)) throw Error('Choose --local, --site or --fkn')
 const liveTarget = path => /^(?:live|click|history|phone|picture)\/[a-z0-9_]{1,25}$/.test(path)
-if (!targets.length || targets.some(path => !['sign-in', 'direct', 'following', 'chat', 'actions'].includes(path) && !liveTarget(path)
+if (!targets.length || targets.some(path => !['sign-in', 'direct', 'following', 'recheck', 'chat', 'actions'].includes(path) && !liveTarget(path)
   && !/^(?:clip\/[\w-]+|(?:video|party)\/\d{1,24})$/.test(path))) {
-  throw Error('Pass sign-in, following, chat, actions, direct, click/turtlesandchill, history/channel, phone/channel, picture/channel, live/channel, video/123, party/123 or clip/slug')
+  throw Error('Pass sign-in, following, recheck, chat, actions, direct, click/turtlesandchill, history/channel, phone/channel, picture/channel, live/channel, video/123, party/123 or clip/slug')
 }
 
 const media = process.env.TALLY_TEST_MEDIA
@@ -52,7 +52,7 @@ const open = async (page, path) => {
 }
 
 const extension = process.env.TALLY_TEST_EXTENSION
-if (targets.some(target => ['following', 'chat', 'actions'].includes(target)) && (mode !== '--local' || !extension || targets.length !== 1)) {
+if (targets.some(target => ['following', 'recheck', 'chat', 'actions'].includes(target)) && (mode !== '--local' || !extension || targets.length !== 1)) {
   throw Error('Use --local for a single fixture check with TALLY_TEST_EXTENSION')
 }
 if (extension && targets.some(path => path.startsWith('party/'))) throw Error('The party check uses two independent guest profiles')
@@ -74,8 +74,9 @@ const launch = async () => {
   })
   try {
     const cdp = await context.browser().newBrowserCDPSession()
-    await cdp.send('Extensions.loadUnpacked', { path: resolve(extension) })
-    if (!context.serviceWorkers().length) await context.waitForEvent('serviceworker', { timeout: 8000 })
+    const { id } = await cdp.send('Extensions.loadUnpacked', { path: resolve(extension) })
+    const isFkn = worker => new URL(worker.url()).hostname === id
+    if (!context.serviceWorkers().some(isFkn)) await context.waitForEvent('serviceworker', { predicate: isFkn, timeout: 8000 })
     return context
   } catch (error) {
     await context.close()
@@ -234,7 +235,7 @@ const check = async (page, path) => {
   const [kind, id] = path.split('/')
   if (kind === 'chat') return (await import('./chat.mjs')).checkChat(page)
   if (kind === 'actions') return (await import('./actions.mjs')).checkActions(page)
-  if (kind === 'following') return (await import('./following.mjs')).checkFollowing(page, open)
+  if (kind === 'following' || kind === 'recheck') return (await import('./following.mjs')).checkFollowing(page, open, kind === 'recheck')
   if (kind === 'party') {
     const guest = await page.context().browser().newPage({ viewport: { width: 1440, height: 900 } })
     guest.setDefaultTimeout(8000)

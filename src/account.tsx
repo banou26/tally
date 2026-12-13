@@ -1,6 +1,6 @@
 import type { Session } from './auth'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { X } from 'lucide-preact'
+import { RefreshCw, X } from 'lucide-preact'
 import { connect, directoryFrame, nativeClient } from './auth'
 
 const flag = 'tally.reconnect'
@@ -24,6 +24,8 @@ export const useAccount = (clearLists: () => void) => {
   const dialog = useRef<HTMLDialogElement>(null)
   const host = useRef<HTMLDivElement>(null)
   const pending = useRef<AbortController | undefined>(undefined)
+  const probe = useRef<(() => Promise<Session | undefined>) | undefined>(undefined)
+  const [verification, setVerification] = useState<'idle' | 'checking' | 'guest' | 'failed'>('idle')
   const [session, setSession] = useState<Session>()
   const [busy, setBusy] = useState(returning)
   const [register, setRegister] = useState(false)
@@ -37,15 +39,35 @@ export const useAccount = (clearLists: () => void) => {
   }
 
   const finish = () => {
+    pending.current?.abort()
     pending.current = undefined
+    probe.current = undefined
     host.current?.replaceChildren()
     dialog.current?.close()
+    setVerification('idle')
     setBusy(false)
   }
 
-  const cancel = () => {
-    pending.current?.abort()
-    finish()
+  const accept = (account: Session) => {
+    remember(true)
+    setSession(account)
+  }
+
+  // A completed browser sign-in may leave the original login document unchanged. Check
+  // the same native session independently without navigating the form or reading its fields.
+  const recheck = async () => {
+    const attempt = pending.current
+    if (!attempt || !probe.current || verification === 'checking') return
+    setVerification('checking')
+    try {
+      const result = await probe.current()
+      if (attempt.signal.aborted) return
+      if (!result) return setVerification('guest')
+      accept(result)
+      finish()
+    } catch {
+      if (!attempt.signal.aborted) setVerification('failed')
+    }
   }
 
   const start = async (reconnect = false, signup = false) => {
@@ -60,15 +82,20 @@ export const useAccount = (clearLists: () => void) => {
       const client = await nativeClient(!reconnect, signal)
       if (!client) return
       signal.throwIfAborted()
-      const check = directoryFrame('Check Twitch session')
-      const remove = () => check.remove()
-      signal.addEventListener('abort', remove, { once: true })
-      let connected = await connect(client, check, signal, true).finally(() => {
-        signal.removeEventListener('abort', remove)
-        remove()
-      })
+      const check = async () => {
+        signal.throwIfAborted()
+        const frame = directoryFrame('Check Twitch session')
+        const remove = () => frame.remove()
+        signal.addEventListener('abort', remove, { once: true })
+        try { return await connect(client, frame, signal, true) } finally {
+          signal.removeEventListener('abort', remove)
+          remove()
+        }
+      }
+      let connected = await check()
       signal.throwIfAborted()
       if (!connected && !reconnect) {
+        probe.current = check
         const frame = document.createElement('iframe')
         frame.title = 'Twitch sign-in'
         frame.referrerPolicy = 'no-referrer'
@@ -77,8 +104,7 @@ export const useAccount = (clearLists: () => void) => {
         connected = await connect(client, frame, signal, false, signup)
       }
       if (!connected || signal.aborted) return
-      remember(true)
-      setSession(connected)
+      accept(connected)
     } catch {
       if (!signal.aborted && !reconnect) setError(true)
     } finally {
@@ -88,17 +114,17 @@ export const useAccount = (clearLists: () => void) => {
 
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && pending.current) cancel()
+      if (event.key === 'Escape' && pending.current) finish()
     }
     window.addEventListener('keydown', close)
-    window.addEventListener('pagehide', cancel)
+    window.addEventListener('pagehide', finish)
     if (busy) {
       remember(false)
       void start(true)
     }
     return () => {
       window.removeEventListener('keydown', close)
-      window.removeEventListener('pagehide', cancel)
+      window.removeEventListener('pagehide', finish)
       pending.current?.abort()
     }
   }, [])
@@ -106,15 +132,21 @@ export const useAccount = (clearLists: () => void) => {
   const signIn = () => start()
   const controls = !session && <>
     <button type="button" class="login" aria-label={busy ? 'Cancel' : 'Sign in'} {...intent}
-      onClick={busy ? cancel : signIn}>{busy ? 'Cancel' : 'Log In'}</button>
+      onClick={busy ? finish : signIn}>{busy ? 'Cancel' : 'Log In'}</button>
     {!busy && <button type="button" class="primary signup" {...intent} onClick={() => void start(false, true)}>Sign Up</button>}
   </>
   const prompt = !session && <>
-    <dialog ref={dialog} class="twitch-auth" aria-label={register ? 'Sign up for Twitch' : 'Sign in to Twitch'} onCancel={cancel}>
+    <dialog ref={dialog} class="twitch-auth" aria-label={register ? 'Sign up for Twitch' : 'Sign in to Twitch'} onCancel={finish}>
       <div class="twitch-title">
         <strong>{register ? 'Sign up for Twitch' : 'Sign in to Twitch'}</strong>
-        <button type="button" aria-label="Close sign-in" onClick={cancel}><X size={18} /></button>
+        <button type="button" class="check-login" onClick={recheck} disabled={verification === 'checking'}
+          aria-label="Check sign-in" title="Check whether sign-in has completed">
+          <RefreshCw size={15} />{verification === 'checking' ? 'Checking…' : 'Check sign-in'}
+        </button>
+        <button type="button" aria-label="Close sign-in" onClick={finish}><X size={18} /></button>
       </div>
+      {verification === 'guest' && <p role="status">You’re still signed out. Finish signing in, then check again.</p>}
+      {verification === 'failed' && <p role="status">Couldn’t check sign-in.</p>}
       <div class="twitch-host" ref={host} />
     </dialog>
     {error && <div class="signin-error" role="alert">

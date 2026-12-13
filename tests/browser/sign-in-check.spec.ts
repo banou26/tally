@@ -1,0 +1,60 @@
+import { expect, test, type Page } from '@playwright/test'
+import { serve } from './fixture'
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const open = async (page: Page, dir = 'dist') => {
+  await serve(page, dir)
+  await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
+  await page.goto('/#/live/twitchdev')
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+  await button(page, 'Sign in').click()
+  await expect(page.frameLocator('iframe[title="Twitch sign-in"]').getByText('Continue')).toBeVisible()
+  return button(page, 'Check sign-in')
+}
+
+test('a fresh account check completes sign-in even if the original form stays on screen', async ({ page }) => {
+  const check = await open(page)
+  const player = await page.locator('.main-video').elementHandle()
+  const document = await page.getByTitle('Twitch sign-in', { exact: true }).elementHandle()
+  await check.click({ timeout: 1700 })
+  await expect(page.getByRole('status').filter({ hasText: 'still signed out' })).toBeVisible()
+  expect(await document?.evaluate(el => el.isConnected)).toBe(true)
+  await page.evaluate(() => Reflect.set(window, 'fixtureReturning', true))
+  await check.click()
+  await expect(button(page, 'Check sign-in')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Following', exact: true })).toBeVisible()
+  await expect(page.getByTitle('Check Twitch session')).toHaveCount(0)
+  expect(await player?.evaluate(el => el.isConnected && !(el as HTMLVideoElement).paused)).toBe(true)
+  expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['twitchdev'])
+  expect(await page.evaluate(() => Reflect.get(window, 'twitchVisits').map(([url]: string[]) => new URL(url!).pathname)))
+    .toEqual(['/directory', '/login', '/directory', '/directory'])
+  expect(await page.evaluate(() => ({ ...sessionStorage }))).toEqual({ 'tally.reconnect': '1' })
+})
+
+test('cancelling a pending sign-in recheck discards it and leaves the current player alone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 660 })
+  const check = await open(page, 'build')
+  await expect(check).toBeInViewport({ ratio: 1, timeout: 1300 })
+  await page.evaluate(() => Reflect.set(window, 'fixtureReturning', true))
+  await check.click()
+  await expect(page.getByTitle('Check Twitch session')).toHaveCount(1)
+  await expect(check).toBeDisabled()
+  await button(page, 'Close sign-in').click()
+  await expect(page.getByTitle('Check Twitch session')).toHaveCount(0)
+  await expect(button(page, 'Sign in')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Following' })).toHaveCount(0)
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(0)
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+})
+
+test('declining the recheck leaves the existing login page usable and never signs in a guest', async ({ page }) => {
+  const check = await open(page)
+  await page.evaluate(() => Reflect.set(window, 'fixtureDenied', true))
+  await check.click({ timeout: 1700 })
+  await expect(page.getByText('Couldn’t check sign-in.')).toBeVisible()
+  await expect(page.getByTitle('Twitch sign-in', { exact: true })).toBeVisible()
+  await expect(check).toBeEnabled()
+  await expect(page.getByTitle('Check Twitch session')).toHaveCount(0)
+  await button(page, 'Close sign-in').click()
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(0)
+})

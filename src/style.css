@@ -211,6 +211,14 @@ output { color: var(--accent); font-size: 24px; letter-spacing: 2px }
 .twitch-title, .signin-error { display: flex; align-items: center; gap: 8px; padding: 8px 12px }
 .twitch-title { justify-content: space-between; border-bottom: 1px solid var(--line) }
 .twitch-title button, .signin-error button { display: flex; padding: 6px; border: none; background: transparent }
+.twitch-title button.check-login { align-items: center; gap: 6px; margin-left: auto; font-size: 13px; white-space: nowrap }
+.twitch-title button:hover:not(:disabled) { background: var(--hover) }
+.twitch-auth > p { padding: 6px 12px; font-size: 13px; background: var(--subtle) }
+@media (max-width: 340px) {
+  .twitch-title { gap: 3px; padding-inline: 6px }
+  .twitch-title strong { font-size: 13px }
+  .twitch-title .check-login svg { display: none }
+}
 .twitch-host { flex: 1; min-height: 0 }
 .signin-error { position: absolute; right: 10px; top: 32px; display: flex }
 .catalog-source { position: fixed; top: 0; left: 0; width: 1280px; height: 900px; opacity: 0; pointer-events: none }

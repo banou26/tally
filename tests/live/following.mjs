@@ -4,12 +4,20 @@ import { cdn, image, side, pages } from '../fixtures/following.ts'
 
 // Only the disposable browser launched by playback.mjs runs this. The app and FKN client are real.
 // All Twitch documents and assets come from local fixtures, including the connected account.
-export const checkFollowing = async (page, open) => {
+export const checkFollowing = async (page, open, recheck = false) => {
   const context = page.context()
   const paths = []
+  let connected = !recheck
   const avatar = '<button data-a-target="user-menu-toggle"><img width="30" height="30" src="' + image('me') + '"></button>'
   await context.route('https://www.twitch.tv/**', route => {
     const path = new URL(route.request().url()).pathname
+    if (!connected && (path === '/login' || path === '/directory')) {
+      paths.push(path)
+      return route.fulfill({
+        contentType: 'text/html',
+        body: '<!doctype html><button data-a-target="passport-login-button">Local sign-in fixture</button>',
+      })
+    }
     if (path !== '/directory' && !Object.hasOwn(pages, path)) return route.abort()
     paths.push(path)
     return route.fulfill({
@@ -22,6 +30,18 @@ export const checkFollowing = async (page, open) => {
 
   const app = await open(page, 'following/live')
   await app.getByRole('button', { name: 'Sign in', exact: true }).click()
+  if (recheck) {
+    const form = app.frameLocator('iframe[title="Twitch sign-in"]')
+    await expect(form.getByText('Local sign-in fixture')).toBeVisible({ timeout: 12_000 })
+    const refresh = app.getByRole('button', { name: 'Check sign-in' })
+    await refresh.click()
+    await expect(app.getByText(/still signed out/)).toBeVisible()
+    await expect(form.getByText('Local sign-in fixture')).toBeVisible()
+    connected = true
+    await refresh.click()
+    await expect(app.getByTitle('Twitch sign-in')).toHaveCount(0)
+    await expect(app.getByTitle('Check Twitch session')).toHaveCount(0)
+  }
   let prompt
   await expect.poll(async () => {
     prompt = page.frames().find(f => f.url().startsWith('chrome-extension:') && f.parentFrame())
@@ -54,6 +74,7 @@ export const checkFollowing = async (page, open) => {
   await expect(app.getByText('Sign in to see followed channels')).toBeVisible()
   await expect(app.locator('iframe.catalog-source, .quick-follows, .profile-menu img')).toHaveCount(0)
   const following = '/directory/following'
-  expect(paths).toEqual(['/directory', ...['/live', '/videos', '/games', '/channels', ''].map(t => following + t)])
+  const checks = recheck ? ['/directory', '/login', '/directory', '/directory'] : ['/directory']
+  expect(paths).toEqual([...checks, ...['/live', '/videos', '/games', '/channels', ''].map(t => following + t)])
   console.log('Native FKN read the five local Following views and disconnected')
 }
