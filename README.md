@@ -161,3 +161,5 @@ To check an archive, run `npm pack ./dist`, install the resulting tarball in an 
 Production builds use the extension. The isolated `cloud-check` mode tries FKN’s persistent cloud attachment when the extension is absent. A saved connection rechecks the same backend on reload. The browser tests use fictional accounts.
 
 The live check needs a memory-capped runner and a fresh headless browser. Build with `npm run build -- --mode cloud-check`, then run `node tests/live/cloud-login.mjs firefox`. The check opens the Twitch form without entering credentials, observes it for 26 seconds and closes it. It ends early at 24 frames because the current cloud renderer can create nested frames continuously. Run `npm run build` afterward to restore the regular site build.
+
+`node tests/live/cloud-clear.mjs firefox` checks the other half, Log Out: it attaches FKN’s jar for Twitch without loading Twitch and asks FKN to remove Twitch’s cookies. A fresh browser holds none, so the check proves that the deployed platform accepts the call and releases its frames.
