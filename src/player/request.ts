@@ -10,10 +10,17 @@ const discard = (response: Response) => { void response.body?.cancel().catch(() 
 export class MediaError extends Error {
   readonly status: number
   readonly temporary: boolean
+  readonly retryAt?: number
   constructor(response: Response) {
     super('Media unavailable.')
     this.status = response.status
     this.temporary = [408, 500, 502, 503, 504].includes(this.status) && !response.headers.has('retry-after')
+    if (this.status === 429) {
+      const now = Date.now()
+      const delay = response.headers.get('retry-after')?.trim() ?? ''
+      const time = /^\d+$/.test(delay) ? now + 1000 * Number(delay) : Date.parse(delay)
+      this.retryAt = Number.isFinite(time) && time > now ? time : now + 30_000
+    }
   }
 }
 

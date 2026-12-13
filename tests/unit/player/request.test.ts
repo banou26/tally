@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import type { LoaderCallbacks, LoaderConfiguration, LoaderContext } from 'hls.js'
 import { streamLoader } from '../../../src/player/loader'
-import { mediaRequest, readBytes } from '../../../src/player/request'
+import { MediaError, mediaRequest, readBytes } from '../../../src/player/request'
 
 const signal = new AbortController().signal
 const url = 'https://media.test/live/master.m3u8'
@@ -12,6 +12,17 @@ const callbacks = () => ({
   onProgress: vi.fn(), onSuccess: vi.fn(), onAbort: vi.fn(), onError: vi.fn(), onTimeout: vi.fn(),
 }) satisfies LoaderCallbacks<LoaderContext>
 afterEach(() => vi.useRealTimers())
+
+it('preserves the server retry time for a rate-limited picture without keeping the response', () => {
+  const now = Date.UTC(2026, 0, 1, 12)
+  vi.useFakeTimers()
+  vi.setSystemTime(now)
+  const limited = (delay: string) => new MediaError(new Response(null, { status: 429, headers: { 'Retry-After': delay } }))
+  expect(limited('90').retryAt).toBe(now + 90_000)
+  expect(limited(new Date(now + 42_000).toUTCString()).retryAt).toBe(now + 42_000)
+  expect(limited('not a time').retryAt).toBe(now + 30_000)
+  expect(new MediaError(new Response(null, { status: 403 })).retryAt).toBeUndefined()
+})
 
 it('resolves a relative redirect through the same transport and keeps the effective URL when FKN omits it', async () => {
   const send = vi.fn().mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: '../dir/list.m3u8' } }))

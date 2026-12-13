@@ -30,7 +30,8 @@ const captionOptions = (video: HTMLVideoElement): TrackSetting | undefined => {
   }
 }
 
-const snapshot = (video: HTMLVideoElement, stream: StreamControls) => {
+const snapshot = (video: HTMLVideoElement, stream: StreamControls, audio: PlayerAudio) => {
+  const output = audio.output(video)
   const playlist = stream.window()
   const range = seekWindow(video, stream.live, playlist)
   const pos = video.currentTime
@@ -44,7 +45,7 @@ const snapshot = (video: HTMLVideoElement, stream: StreamControls) => {
   const jumps = stream.live ? replayTargets(video, playlist) : undefined
   return {
     start, end, pos, played: fraction(pos), loaded: fraction(buffered),
-    paused: video.paused, muted: video.muted, volume: video.volume, waiting: video.readyState < 3 && !video.paused,
+    paused: video.paused, muted: output.muted, volume: output.volume, waiting: video.readyState < 3 && !video.paused,
     back: stream.live ? jumps?.back : pos > start ? Math.max(start, pos - 10) : undefined,
     live: jumps?.live,
     behind: stream.live && end - pos >= 1,
@@ -56,7 +57,7 @@ const choices = {
   scrollVolume: 'Scroll to adjust volume',
   autoTheater: 'Start in theater mode',
 }
-type Options = Pick<Preferences, keyof typeof choices | 'theater'>
+type Options = Pick<Preferences, keyof typeof choices | 'theater' | 'liveDuringBreaks'>
 /** Playback preferences owned by the current app tab. */
 export type PlayerSettings = {
   prefs: Options
@@ -75,14 +76,15 @@ type Props = PlayerSettings & {
   video: HTMLVideoElement
   stream: StreamControls
   audio: PlayerAudio
+  hasPreview: boolean
 }
 
 /** Keep the main watch page independent of playback events. All clock and control state stays here. */
-export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbient, minimize, restore,
+export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbient, minimize, restore, hasPreview,
   onLowLatency, keepPlaying, onKeepPlaying }: Props) => {
   const mini = useRef(minimize)
   mini.current = restore ?? minimize
-  const [state, setState] = useState(() => snapshot(video, stream))
+  const [state, setState] = useState(() => snapshot(video, stream, audio))
   const [full, setFull] = useState(false)
   const [options, setOptions] = useState<'main' | 'advanced'>()
   const [stats, setStats] = useState(false)
@@ -114,7 +116,7 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
   }
   const [hidden, setHidden] = useState(false)
   const toggle = () => {
-    if (video.paused) void video.play().catch(() => setState(snapshot(video, stream)))
+    if (video.paused) void video.play().catch(() => setState(snapshot(video, stream, audio)))
     else video.pause()
   }
   const mute = () => audio.toggle(video)
@@ -127,11 +129,11 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
     if (range && Number.isFinite(value)) video.currentTime = clamp(value, range.start, range.end)
   }
   const rewind = () => {
-    const destination = snapshot(video, stream).back
+    const destination = snapshot(video, stream, audio).back
     if (destination !== undefined) seek(destination)
   }
   const goLive = () => {
-    const destination = snapshot(video, stream).live
+    const destination = snapshot(video, stream, audio).live
     if (destination === undefined) return
     video.currentTime = destination
     if (video.paused) toggle()
@@ -149,7 +151,7 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
         if (!video.paused && !surface.querySelector(':focus-visible')) setHidden(true)
       }, 2600)
     }
-    const refresh = () => setState(snapshot(video, stream))
+    const refresh = () => setState(snapshot(video, stream, audio))
     const unsubscribe = stream.onChange?.(() => {
       refresh()
       refreshTracks()
@@ -290,8 +292,12 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
             const enabled = event.currentTarget.checked
             stream.setLowLatency?.(enabled)
             onLowLatency?.(enabled)
-            setState(snapshot(video, stream))
+            setState(snapshot(video, stream, audio))
           }} />
+        </label>}
+        {stream.live && hasPreview && <label>Live during breaks
+          <input type="checkbox" checked={prefs.liveDuringBreaks}
+            onChange={event => change({ liveDuringBreaks: event.currentTarget.checked })} />
         </label>}
         {minimize && onKeepPlaying && <label title="Keep playing in Browse">Mini Player
           <input type="checkbox" checked={keepPlaying} onChange={event => onKeepPlaying(event.currentTarget.checked)} />

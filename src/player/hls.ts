@@ -1,4 +1,4 @@
-import Hls, { CapLevelController, type LevelDetails } from 'hls.js'
+import Hls, { CapLevelController, type Fragment, type LevelDetails } from 'hls.js'
 import workerPath from 'hls.js/dist/hls.worker.js?url'
 import type { PlaybackFailure, StreamControls, TrackSetting } from './engine'
 import type { mediaRequest } from './request'
@@ -8,7 +8,7 @@ import { programClock } from './program'
 import { bufferLimits, liveHistory, shareBuffer } from './history'
 import { liveRoot } from './twitch'
 import { breakSegment } from './breaks'
-import { LiveHls } from './live-hls'
+import { bufferCodecs, LiveHls } from './live-hls'
 
 // hls.js can move a paused, short buffer on each playlist update. Keep the sync point available
 // to Go live while suspending automatic jumps with the rest of media buffering.
@@ -75,11 +75,8 @@ export const startHls = (
     maxBufferSize: 24 * 1024 * 1024,
   })
   signal.addEventListener('abort', () => hls.destroy(), { once: true })
-  let inBreak = false
-  if (url.startsWith(liveRoot)) hls.on(Hls.Events.FRAG_CHANGED, (_, { frag }) => {
-    const level = hls.latestLevelDetails
-    inBreak = !!level?.live && breakSegment(frag, level.dateRanges)
-  })
+  let playing: Fragment | undefined
+  if (url.startsWith(liveRoot)) hls.on(Hls.Events.FRAG_CHANGED, (_, { frag }) => { playing = frag })
   let download: number | undefined
   let videoCodec: string | undefined
   let audioCodec: string | undefined
@@ -90,8 +87,9 @@ export const startHls = (
     if (elapsed > 0 && loaded > 0) download = loaded * 8000 / elapsed
   })
   hls.on(Hls.Events.BUFFER_CODECS, (_, data) => {
-    if (data.video || data.audiovideo) videoCodec = data.video?.codec ?? data.audiovideo?.codec
-    if (data.audio) audioCodec = data.audio.codec
+    const tracks = bufferCodecs(data)
+    if (tracks.video) videoCodec = tracks.video
+    if (tracks.audio) audioCodec = tracks.audio
   })
   const balance = shareBuffer(hls.config)
   const history = liveHistory()
@@ -163,7 +161,31 @@ export const startHls = (
     }
     const stream: StreamControls = {
       get live() { return hls.latestLevelDetails?.live ?? startedLive },
-      get inBreak() { return inBreak },
+      // Only a mounted, enabled preview asks for break detection.
+      get broadcast() {
+        const level = hls.latestLevelDetails
+        if (!level?.live) return
+        // The first playlist already identifies the intended live position. Start the
+        // optional lookup alongside initial buffering, never for a later, unrelated marker.
+        const position = playing ? video.currentTime : hls.liveTarget
+        if (position == null) return
+        // A seek can finish before FRAG_CHANGED. An already buffered segment can also
+        // predate the first dated playlist. Refresh its stamp only for the same segment.
+        const buffered = playing && position >= playing.start && position < playing.end ? playing : undefined
+        const current = buffered?.programDateTime != null ? buffered : level.fragments.find(f =>
+          f && position >= f.start && position < f.end &&
+          (!buffered || (buffered.sn === f.sn && buffered.cc === f.cc && buffered.level === f.level)))
+        if (!current || current.gap) return
+        const kind = breakSegment(current, level.dateRanges) ? 'break' as const :
+          current.title?.trim().toLowerCase() === 'live' ? 'live' as const : 'unknown' as const
+        // Some streams first publish a clock partway through a broadcast. The playing
+        // fragment is enough to date this moment without changing the party timeline.
+        const offset = position - current.start
+        const stamp = current.programDateTime
+        const time = stamp != null && Number.isFinite(stamp) && offset >= 0 && offset < current.duration
+          ? stamp / 1000 + offset : undefined
+        return { kind, update: lastMedia(level), time }
+      },
       window: () => {
         const range = playlist()
         return range && history.extend(video, range)
@@ -195,6 +217,7 @@ export const startHls = (
           latency: stream.live ? hls.latency : undefined,
           targetLatency: stream.live ? hls.targetLatency ?? undefined : undefined,
           bitrate: level?.bitrate,
+          fps: level?.frameRate,
           download,
           codecs: [videoCodec ?? level?.videoCodec, audioCodec ?? level?.audioCodec]
             .filter(codec => codec && /^[\w.-]{1,45}$/.test(codec)).join(', '),

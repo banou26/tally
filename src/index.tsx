@@ -242,7 +242,7 @@ const App = () => {
         {selected && <div class={watchClass} role={compact ? 'complementary' : 'main'} aria-label={compact ? 'Mini player' : undefined}>
           <article>
             <div class="video-wrap">
-              <Player target={selected} key={playerKey} party={watch.party} audio={audio}
+              <Player target={selected} key={playerKey} party={watch.party} audio={audio} storiesOpen={!!stories}
                 ambient={compact ? ambientDefaults : ambient} onAmbient={setAmbient}
                 minimize={minimize} restore={restore}
                 lowLatency={lowLatency} onLowLatency={setLowLatency} keepPlaying={keepPlaying} onKeepPlaying={setKeepPlaying}

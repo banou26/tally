@@ -1,4 +1,10 @@
-import Hls from 'hls.js'
+import Hls, { type BufferCodecsData } from 'hls.js'
+
+/** hls.js reports a single audio,video pair for multiplexed fMP4 and separate tracks for TS. */
+export const bufferCodecs = (data: BufferCodecsData) => {
+  const [audio, video] = data.audiovideo?.codec?.split(',') ?? []
+  return { audio: data.audio?.codec ?? audio?.trim(), video: data.video?.codec ?? video?.trim() }
+}
 
 /** Choose the fallback latency before hls.js selects the first fragment, which precedes LEVEL_UPDATED. */
 export class LiveHls extends Hls {

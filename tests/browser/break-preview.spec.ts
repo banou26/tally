@@ -3,8 +3,9 @@ import { readFileSync } from 'node:fs'
 import { serve } from './fixture'
 
 const playlist = readFileSync('tests/fixtures/media/tiles.m3u8', 'utf8')
-const live = playlist.replaceAll('2.000000,', '2.000000,live')
 const at = (seconds: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, seconds)).toISOString()
+const live = playlist.replaceAll('2.000000,', '2.000000,live')
+  .replace('#EXTINF:', '#EXT-X-PROGRAM-DATE-TIME:' + at(0) + '\n#EXTINF:')
 const pod = (start: number, duration: number, broadcast = false) => {
   let offset = -2
   return playlist.replaceAll('2.000000,', value => {
@@ -151,7 +152,8 @@ for (const response of ['refused', 'another break', 'high-only']) {
     await expect(companion(page)).toHaveCount(0)
     await expect.poll(() => main(page).evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 7000 }).toBeGreaterThan(20)
     expect(await requests(page)).toEqual({
-      watch: ['twitchdev'], preview: ['twitchdev'], variants: response === 'another break' ? ['/preview/medium.m3u8'] : [],
+      watch: ['twitchdev'], preview: ['twitchdev'], variants: response === 'another break' ?
+        ['/preview/medium.m3u8', '/preview/low.m3u8'] : [],
     })
     await expect(page.locator('.player-message')).toHaveCount(0)
     await expect(main(page)).toHaveJSProperty('paused', false)

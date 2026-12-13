@@ -17,6 +17,7 @@ export const defaults = {
   autoTheater: false,
   clickVideo: true,
   scrollVolume: true,
+  liveDuringBreaks: true,
   anonymous: false,
 }
 

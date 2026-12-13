@@ -19,9 +19,18 @@ const sample = (video: HTMLVideoElement, stream: StreamControls, fps?: number) =
   const metrics = stream.metrics?.()
   const surface = video.parentElement ?? video
   const picture = surface.querySelector<HTMLVideoElement>('video.break-preview[data-size]')
+  const report = stream.breakReport
   return {
     'Video resolution': dimensions(video.videoWidth, video.videoHeight),
     'Live preview': picture && dimensions(picture.videoWidth, picture.videoHeight),
+    'Break playback': report && ({
+      ad_detected: 'Checking', alternate_playing: picture?.dataset.size === 'small' ? 'Original with live inset' :
+        report.audio ? 'Live video and audio' : 'Live video',
+      original_fallback: 'Original', original_restored: 'Restored',
+    })[report.state],
+    'Switch time': report?.switchMs != null ? report.switchMs + ' ms' : undefined,
+    'Clock difference': report?.offset != null ? Math.round(report.offset * 1000) + ' ms' : undefined,
+    'Fallback reason': report?.reason,
     'Player size': dimensions(surface.clientWidth, surface.clientHeight),
     FPS: fps,
     'Dropped frames': quality && quality.droppedVideoFrames + ' / ' + quality.totalVideoFrames,

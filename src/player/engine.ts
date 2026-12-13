@@ -1,6 +1,7 @@
 import type { MediaFetch } from './request'
 import type { Source } from './source'
 import type { ProgramClock } from './program'
+import type { BreakReport } from './breaks'
 import { sourceRequest } from './source'
 
 /** Choices currently provided by the active playlist. A default option, when present, has value -1. */
@@ -22,12 +23,15 @@ export type StreamMetrics = {
   bitrate?: number
   download?: number
   codecs?: string
+  fps?: number
 }
 
 /** Controls that require the media engine rather than the video element. */
 export type StreamControls = {
   readonly live: boolean
-  readonly inBreak?: boolean
+  readonly broadcast?: { kind: 'live' | 'break' | 'unknown', update: string, time?: number }
+  breakReport?: BreakReport
+  pictureRetryAt?: number
   program?: ProgramClock
   window: () => { start: number, end: number } | undefined
   onChange?: (refresh: () => void) => () => void

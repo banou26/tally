@@ -201,15 +201,40 @@ const checkHistory = async (app, measure) => {
   console.log('Live, rewound, still behind and live again in seconds', held.seconds, back.seconds, later.seconds, (await measure()).seconds)
 }
 
-// Observe an ordinary broadcast. Only count a complete switch and return with two moving local pictures.
+// Measure only the signal level, in memory. The system output stays muted and no recording is made.
+const soundLevel = element => element.evaluate(async video => {
+  const capture = video.captureStream()
+  const ctx = new AudioContext()
+  try {
+    const meter = ctx.createAnalyser()
+    ctx.createMediaStreamSource(capture).connect(meter)
+    const row = new Float32Array(1024)
+    let peak = 0
+    for (let i = 0; i < 20; i++) {
+      await new Promise(resolve => setTimeout(resolve, 60))
+      if (video.paused || video.muted || !video.isConnected) break
+      meter.getFloatTimeDomainData(row)
+      peak = Math.max(peak, Math.sqrt(row.reduce((sum, value) => sum + value * value, 0) / row.length))
+    }
+    return Number(peak.toFixed(5))
+  } finally {
+    capture.getTracks().forEach(track => track.stop())
+    await ctx.close()
+  }
+}, undefined, { timeout: 4000 })
+
+// Observe an ordinary broadcast. Require moving, audible live video followed by the same working main player.
 const checkPicture = async (player, video, measure) => {
   const original = await video.elementHandle()
   const inset = player.getByRole('button', { name: 'Swap pictures', exact: true })
   const preview = player.locator('video[aria-label="Live preview"]')
   const audio = () => video.evaluate(v => [v.muted, v.volume])
-  const before = await audio()
   if (!await inset.isVisible()) console.log('Waiting up to 90 seconds for a simultaneous live preview')
   await expect(inset).toBeVisible({ timeout: 90_000 })
+  await expect(video).toHaveAttribute('data-break-state', 'alternate_playing')
+  await player.getByLabel('Volume', { exact: true }).fill('0.32')
+  await expect(preview).toHaveJSProperty('muted', false)
+  await expect(video).toHaveJSProperty('muted', true)
   const both = () => player.evaluate(surface => Array.from(surface.querySelectorAll('video'), v => ({
     width: v.videoWidth, height: v.videoHeight, full: v.clientWidth === surface.clientWidth,
     frames: v.getVideoPlaybackQuality().totalVideoFrames, playing: !v.paused, muted: v.muted,
@@ -218,7 +243,7 @@ const checkPicture = async (player, video, measure) => {
   const initial = await both()
   expect(initial).toHaveLength(2)
   expect(initial[0].full).toBe(false)
-  expect(initial[1]).toMatchObject({ full: true, muted: true, local: true, playing: true })
+  expect(initial[1]).toMatchObject({ full: true, muted: false, local: true, playing: true })
   expect(initial[1].height).toBeGreaterThan(0)
   expect(initial[1].height).toBeLessThanOrEqual(360)
   await expect.poll(async () => {
@@ -226,13 +251,33 @@ const checkPicture = async (player, video, measure) => {
     return items.length === 2 && items.every((item, i) => item.playing && item.local && item.frames > initial[i].frames + 12)
   }).toBe(true)
   console.log('Simultaneous playback', await both())
+  const peak = await soundLevel(preview)
+  console.log('Live picture audio RMS peak', peak)
+  expect(peak).toBeGreaterThan(0.0001)
+  await player.hover({ position: { x: 12, y: 12 } })
+  await player.getByRole('button', { name: 'Player settings', exact: true }).click()
+  await player.getByRole('button', { name: 'Advanced', exact: true }).click()
+  await player.getByRole('checkbox', { name: 'Video Stats', exact: true }).click()
+  const stats = player.getByRole('region', { name: 'Video Stats' })
+  await expect(stats).toBeVisible()
+  const readings = () => stats.locator('dl>div').evaluateAll(rows => rows.filter(row =>
+    ['Break playback', 'Fallback reason', 'Switch time', 'Clock difference', 'Buffer size'].includes(row.querySelector('dt')?.innerText))
+    .map(row => [row.querySelector('dt').innerText, row.querySelector('dd').innerText]))
+  console.log('Handoff', await readings())
+  await expect(stats).toContainText('Live video and audio')
   await expect(preview).toHaveCount(0, { timeout: 210_000 })
   await expect(inset).toHaveCount(0)
   const last = await measure()
   await expect.poll(async () => (await measure()).frames, { timeout: 12_000 }).toBeGreaterThan(last.frames + 24)
   expect(await both()).toMatchObject([{ full: true, playing: true, local: true }])
   expect(await original.evaluate(v => v.isConnected)).toBe(true)
-  expect(await audio()).toEqual(before)
+  console.log('Return', await readings(), await measure())
+  await stats.getByRole('button', { name: 'Close video stats' }).click()
+  await expect(video).toHaveAttribute('data-break-state', 'original_restored')
+  expect(await audio()).toEqual([false, 0.32])
+  const restored = await soundLevel(video)
+  console.log('Restored audio RMS peak', restored)
+  expect(restored).toBeGreaterThan(0.0001)
   console.log('Original video restored', await measure())
 }
 
@@ -370,7 +415,9 @@ try {
       })])
     } catch (error) {
       const account = path === 'sign-in' || accountFixtures.includes(path)
-      console.error(path.split('/')[0], error.name, account ? 'Account check failed' : 'Playback check failed')
+      // Keep the check location for a failed assertion, never a URL or response payload.
+      const line = /playback\.mjs:(\d+):\d+/.exec(error.stack ?? '')?.[1]
+      console.error(path.split('/')[0], error.name, account ? 'Account check failed' : 'Playback check failed', line ?? '')
       process.exitCode = 1
     } finally {
       clearTimeout(timer)

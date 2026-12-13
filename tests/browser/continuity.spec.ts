@@ -1,0 +1,419 @@
+import { expect, test, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { serve } from './fixture'
+
+const media = 'tests/fixtures/media/continuity/'
+const picture = (page: Page) => page.locator('video.break-preview[data-size="large"]')
+const main = (page: Page) => page.locator('video.main-video')
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const reads = (page: Page) => page.evaluate(() => Reflect.get(window, 'previewLookups') ?? [])
+const status = (page: Page) => page.locator('[data-break-state]').first()
+const advanced = async (page: Page) => {
+  await page.locator('.player').hover({ position: { x: 12, y: 12 } })
+  await button(page, 'Player settings').click()
+  await button(page, 'Advanced').click()
+  return page.getByLabel('Live during breaks', { exact: true })
+}
+
+type Scenario = {
+  start?: number, end?: number, skew?: number, failure?: number, missingClock?: boolean, anotherBreak?: boolean,
+  rejectFirst?: boolean, pending?: boolean, longWindow?: boolean, lateClock?: boolean,
+}
+
+const play = async (page: Page, { start = 0, end = 26, skew = 0, failure, missingClock, anotherBreak, rejectFirst, pending, longWindow, lateClock }: Scenario = {}) => {
+  await serve(page)
+  await page.route(/\/assets\/platform-[\w-]+\.js$/, r => r.fulfill({
+    path: 'tests/browser/continuity-media.mjs', contentType: 'text/javascript',
+  }))
+  await page.route('https://tally.test/assets/twitch-frames.mjs', r => r.fulfill({
+    path: 'tests/browser/twitch-frames.mjs', contentType: 'text/javascript',
+  }))
+  await page.addInitScript(({ failure, pending }) => {
+    Object.assign(window, { mediaPage: true, liveQualities: true, clockFailure: failure, previewCase: pending ? 'pending' : 'ok' })
+    const stats = { first: 0, stalls: 0, wait: 0, presented: 0, longestGap: 0 }
+    const tracked = new WeakSet<HTMLVideoElement>()
+    let lastFrame = 0
+    const countFrames = (video: HTMLVideoElement) => {
+      if (tracked.has(video)) return
+      tracked.add(video)
+      const record = (time: number) => {
+        if (!video.isConnected) return
+        const surface = video.parentElement
+        const displayed = surface?.querySelector('.break-preview[data-size="large"]') ?? surface?.querySelector('.main-video')
+        if (video === displayed && time > lastFrame) {
+          if (lastFrame) stats.longestGap = Math.max(stats.longestGap, Math.round(time - lastFrame))
+          lastFrame = time
+          stats.presented++
+        }
+        video.requestVideoFrameCallback(record)
+      }
+      video.requestVideoFrameCallback(record)
+    }
+    let buffer = 0
+    Reflect.set(window, 'clockStats', stats)
+    for (const type of ['playing', 'waiting']) document.addEventListener(type, event => {
+      if (!(event.target instanceof HTMLVideoElement)) return
+      if (event.type === 'playing') countFrames(event.target)
+      if (!event.target.classList.contains('main-video')) return
+      if (event.type === 'playing') {
+        stats.first ||= Math.round(performance.now())
+        if (buffer) stats.wait += Math.round(performance.now() - buffer)
+        buffer = 0
+      } else if (!buffer && stats.first) {
+        stats.stalls++
+        buffer = performance.now()
+      }
+    }, true)
+  }, { failure, pending })
+  let origin = 0
+  for (const which of ['primary', 'live']) {
+    const other = which === 'live'
+    const [header, ...parts] = readFileSync(media + which + '.m3u8', 'utf8').replace('#EXT-X-ENDLIST', '').split(/(?=#EXTINF:)/)
+    const bytes = readFileSync(media + which + '.mp4')
+    const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 12) + s * 1000).toISOString()
+    await page.route('**/fixture/clock/' + which + '.m3u8*', route => {
+      origin ||= Date.now()
+      const size = longWindow ? 15 : 8
+      const first = Math.min(16 - size, Math.floor((Date.now() - origin) / 2000))
+      const sequence = first + (other ? 700 : 100)
+      const commercial = !other || anotherBreak || (rejectFirst && route.request().url().endsWith('?medium'))
+      const marker = commercial ? '#EXT-X-DATERANGE:ID="message",CLASS="twitch-stitched-ad",START-DATE="' +
+        at(start) + '",DURATION=' + (end - start) + '\n' : ''
+      const clock = other && missingClock ? '' : '#EXT-X-PROGRAM-DATE-TIME:' + at(first * 2 + (other ? skew : 0)) + '\n'
+      const top = longWindow ? header!.replace('TARGETDURATION:2', 'TARGETDURATION:6') : header!
+      const body = top.replace('SEQUENCE:0', 'SEQUENCE:' + sequence) + (lateClock && !first ? '' : marker + clock) +
+        parts.slice(first, first + size).map((segment, i) => {
+          const time = (i + first) * 2
+          const title = commercial && time >= start && time < end ? '' : 'live'
+          return segment.replace('2.000000,', '2.000000,' + title)
+        }).join('')
+      return route.fulfill({ body: other ? body.replaceAll('live.mp4', 'live.mp4?fixture=1') : body })
+    })
+    await page.route('**/fixture/clock/' + which + '.mp4', route => {
+      const match = /^bytes=(\d+)-(\d+)$/.exec(route.request().headers().range ?? '')
+      if (!match) return route.abort()
+      const from = Number(match[1])
+      const to = Number(match[2])
+      return route.fulfill({ body: bytes.subarray(from, to + 1), status: 206, headers: {
+        'content-range': 'bytes ' + from + '-' + to + '/' + bytes.byteLength,
+      } })
+    })
+  }
+  await page.goto('/#/live/twitchdev')
+  await expect(main(page)).toHaveJSProperty('paused', false)
+  await expect.poll(() => main(page).evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(8)
+}
+
+const sample = (page: Page) => page.locator('.player').evaluate(root =>
+  Array.from(root.querySelectorAll('video'), video => ({
+    time: video.currentTime, frames: video.getVideoPlaybackQuality().totalVideoFrames, volume: video.volume,
+    muted: video.muted, paused: video.paused, ready: video.readyState, width: video.videoWidth,
+  })))
+
+// A decoder started mid-roll numbers its first segment from zero. Read the visible clocks
+// instead of comparing two HTMLMediaElement.currentTime values with different origins.
+const clocks = (page: Page) => page.locator('.player').evaluate(root =>
+  Array.from(root.querySelectorAll('video'), video => {
+    const canvas = document.createElement('canvas')
+    const paint = canvas.getContext('2d')!
+    paint.drawImage(video, 0, 0)
+    const pixels = paint.getImageData(0, 0, 192, 108).data
+    const lit = (x: number, y: number) => pixels[4 * (y * 192 + x) + 1]! > 180
+    const digit = (x: number) => {
+      const points = [[13, 3], [23, 12], [23, 35], [13, 45], [3, 35], [3, 12], [13, 23]] as const
+      const mask = points.reduce((value, [dx, dy], i) => value + (lit(x + dx, 26 + dy) ? 1 << i : 0), 0)
+      const number = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f].indexOf(mask)
+      if (number < 0) throw Error('Missing clock digit')
+      return number
+    }
+    let tick = 0
+    while (tick < 11 && lit(41 + tick * 12, 88)) tick++
+    return digit(108) * 10 + digit(142) + tick / 12
+  }))
+
+// Sample the generated corner and strongest tone. Prefer a passive capture. A routed element
+// stays connected at unity gain to the muted test device for the rest of its lifetime.
+const tone = (locator: ReturnType<typeof main>) => locator.evaluate(async (video: HTMLVideoElement) => {
+  const context = Reflect.get(window, 'testMeter') as AudioContext
+  const meter = context.createAnalyser()
+  const capture = (video as HTMLVideoElement & { captureStream?: () => MediaStream }).captureStream?.()
+  const source = capture ? context.createMediaStreamSource(capture) : context.createMediaElementSource(video)
+  source.connect(meter)
+  if (!capture) meter.connect(context.destination)
+  try {
+    meter.fftSize = 4096
+    const bins = new Float32Array(meter.frequencyBinCount)
+    let hz = 0
+    for (let step = 0; step < 16; step++) {
+      await new Promise(resolve => setTimeout(resolve, 50))
+      meter.getFloatFrequencyData(bins)
+      const peak = Math.max(...bins)
+      if (peak > -78) {
+        hz = bins.indexOf(peak) * context.sampleRate / meter.fftSize
+        break
+      }
+    }
+    const canvas = document.createElement('canvas')
+    const paint = canvas.getContext('2d')!
+    paint.drawImage(video, 0, 0)
+    const pixel = paint.getImageData(4, 4, 1, 1).data
+    return { color: pixel[0]! > pixel[2]! ? 'red' : 'blue', hz: Math.round(hz), muted: video.muted,
+      context: context.state, clock: context.currentTime, volume: video.volume }
+  } finally {
+    if (capture) {
+      source.disconnect()
+      capture.getTracks().forEach(track => track.stop())
+    }
+  }
+}, undefined, { timeout: 2800 })
+
+test('a moving mid-roll plays the blue 880 Hz programme and returns to the red 440 Hz source', async ({ page }) => {
+  await play(page, { start: 14, end: 20 })
+  const original = await main(page).elementHandle()
+  // Firefox and WebKit require a trusted gesture to start an audio context.
+  await page.evaluate(() => document.addEventListener('click', () => {
+    const context = new AudioContext()
+    Reflect.set(window, 'testMeter', context)
+    void context.resume()
+  }, { once: true }))
+  await page.getByLabel('Volume', { exact: true }).click()
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'testMeter')?.state)).toBe('running')
+  await page.getByLabel('Volume', { exact: true }).fill('0.65')
+  expect(await reads(page)).toEqual([])
+  await expect(picture(page)).toBeVisible({ timeout: 7500 })
+  await expect(status(page)).toHaveAttribute('data-break-state', 'alternate_playing')
+  // Sample alignment before routing an element through Web Audio, which has its own output clock.
+  const [red, blue] = await clocks(page)
+  expect(Math.abs(blue! - red!)).toBeLessThan(0.6)
+  const live = await tone(picture(page))
+  expect(live).toMatchObject({ color: 'blue', muted: false })
+  expect(Math.abs(live.hz - 880)).toBeLessThan(24)
+  await advanced(page)
+  await page.getByRole('checkbox', { name: 'Video Stats' }).click()
+  const stats = page.getByRole('region', { name: 'Video Stats' })
+  await expect(stats).toContainText('Live video and audio')
+  await expect(stats).toContainText('Switch time')
+  await expect(stats).toContainText('Clock difference')
+  await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 10_000 })
+  await expect(page.locator('.break-preview')).toHaveCount(0)
+  const back = await tone(main(page))
+  expect(back).toMatchObject({ color: 'red', muted: false })
+  expect(Math.abs(back.hz - 440)).toBeLessThan(24)
+  expect(back.volume).toBeCloseTo(0.65, 3)
+  expect(await original!.evaluate(node => node.isConnected && (node as HTMLVideoElement).currentTime >= 20)).toBe(true)
+  expect(await reads(page)).toEqual(['twitchdev'])
+  const metrics = await page.evaluate(() => Reflect.get(window, 'clockStats'))
+  console.log('Synthetic handoff', { live, back, red, blue, metrics })
+  expect(metrics.wait).toBe(0)
+  expect(metrics.presented).toBeGreaterThan(30)
+  expect(metrics.longestGap).toBeLessThan(1000)
+  await page.evaluate(() => Reflect.get(window, 'testMeter').close())
+})
+
+test('a small clock offset is aligned before switching and a pause releases the second decoder', async ({ page }) => {
+  await play(page, { skew: -1.2 })
+  await expect(picture(page)).toBeVisible({ timeout: 3700 })
+  const [a, b] = await sample(page)
+  expect(Math.abs(b!.time - 1.2 - a!.time)).toBeLessThan(0.55)
+  await page.locator('.player').hover()
+  await button(page, 'Pause').click()
+  await expect(page.locator('.break-preview')).toHaveCount(0)
+  await expect(main(page)).toHaveJSProperty('paused', true)
+  await expect(status(page)).toHaveCount(0)
+  const previous = (await sample(page))[0]!.time
+  await advanced(page)
+  await page.getByLabel('Live during breaks').uncheck()
+  await page.keyboard.press('Escape')
+  expect((await sample(page))[0]!.time).toBeCloseTo(previous, 2)
+  expect(await reads(page)).toHaveLength(1)
+})
+
+test('timestamps first seen in a later window are sufficient to align a live picture', async ({ page }) => {
+  // The entire break is in the initial, undated buffer. Waiting for a newly loaded
+  // fragment would miss it even when the next playlist dates that same media.
+  await play(page, { start: 12, end: 16, lateClock: true })
+  await expect(picture(page)).toBeVisible({ timeout: 7800 })
+  await expect(status(page)).toHaveAttribute('data-break-state', 'alternate_playing')
+})
+
+test('turning on captions during a break restores the original without losing the caption choice', async ({ page }) => {
+  await play(page)
+  await expect(picture(page)).toBeVisible()
+  await main(page).evaluate((video: HTMLVideoElement) => { video.addTextTrack('captions', 'English', 'en').mode = 'showing' })
+  await expect(page.locator('.break-preview')).toHaveCount(0)
+  await expect(status(page)).toHaveCount(0)
+  expect(await main(page).evaluate((v: HTMLVideoElement) => Array.from(v.textTracks).some(t => t.mode === 'showing'))).toBe(true)
+})
+
+test('the first audio language is preserved when a second feed cannot confirm the same track', async ({ page }) => {
+  await page.addInitScript(() => Reflect.set(window, 'clockChoices', true))
+  await play(page)
+  await button(page, 'Player settings').click()
+  const language = page.getByRole('combobox', { name: 'Audio track' })
+  await expect(language).toHaveValue('0')
+  const position = (await sample(page))[0]!.time
+  await expect.poll(async () => (await sample(page))[0]!.time).toBeGreaterThan(position + 1)
+  await expect(language).toHaveValue('0')
+  expect(await reads(page)).toEqual([])
+  await expect(page.locator('.break-preview')).toHaveCount(0)
+})
+
+test('a second permitted low variant can recover when the first carries another break', async ({ page }) => {
+  await play(page, { rejectFirst: true })
+  await expect(picture(page)).toBeVisible({ timeout: 4300 })
+  await expect(main(page)).toHaveJSProperty('muted', true)
+  const variants = await page.evaluate(() => (Reflect.get(window, 'clockReads') as string[][])
+    .map(r => r[2]).filter(p => p?.startsWith('/preview/')))
+  expect([...new Set(variants)]).toEqual(['/preview/medium.m3u8', '/preview/low.m3u8'])
+  expect(await reads(page)).toEqual(['twitchdev'])
+})
+
+test('a 30 second preview refreshes at the actual two second cadence before the first buffer expires', async ({ page }) => {
+  await play(page, { longWindow: true, end: 32, skew: -1.1 })
+  await expect(picture(page)).toBeVisible()
+  const updates = () => page.evaluate(() => (Reflect.get(window, 'clockReads') as string[][])
+    .filter(r => r[2]?.startsWith('/preview/')).length)
+  await expect.poll(updates, { timeout: 4200 }).toBeGreaterThan(1)
+  await expect(picture(page)).toBeVisible()
+  expect(await updates()).toBeLessThanOrEqual(3)
+})
+
+test('a slow lookup times out without stopping the primary or reusing another player’s result', async ({ page, context }) => {
+  const other = await context.newPage()
+  try {
+    await Promise.all([play(page, { pending: true }), play(other)])
+    await expect(picture(other)).toBeVisible()
+    await expect(status(page)).toHaveAttribute('data-break-state', 'original_fallback', { timeout: 2750 })
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'previewCancelled'))).toBe(true)
+    await expect(page.locator('.break-preview')).toHaveCount(0)
+    await expect(main(page)).toHaveJSProperty('paused', false)
+    expect(await reads(page)).toEqual(['twitchdev'])
+    expect(await reads(other)).toEqual(['twitchdev'])
+  } finally { await other.close() }
+})
+
+test('a pre-roll can prepare the simultaneous stream before the first frame and resolve only once', async ({ page }) => {
+  await page.addInitScript(() => Reflect.set(window, 'delayFirstPart', true))
+  await play(page)
+  await expect(picture(page)).toBeVisible({ timeout: 4200 })
+  expect(await page.evaluate(() => Reflect.get(window, 'earlyCheck'))).toBe(true)
+  expect(await reads(page)).toEqual(['twitchdev'])
+  await expect(main(page)).toHaveJSProperty('muted', true)
+  expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['twitchdev'])
+})
+
+test('a pre-roll hands sound and picture to the matching clock and restores the latest volume', async ({ page }) => {
+  await play(page)
+  const saved = await main(page).elementHandle()
+  await expect(picture(page)).toBeVisible({ timeout: 3900 })
+  await page.getByLabel('Volume', { exact: true }).fill('0.37')
+  await expect(picture(page)).toHaveJSProperty('muted', false, { timeout: 1600 })
+  await expect(main(page)).toHaveJSProperty('muted', true)
+  expect((await sample(page))[1]!.volume).toBeCloseTo(0.37, 3)
+  const first = await sample(page)
+  expect(first).toHaveLength(2)
+  expect(Math.abs(first[1]!.time - first[0]!.time)).toBeLessThan(0.6)
+  await expect.poll(async () => {
+    const moving = await sample(page)
+    return moving.length === 2 && moving.every((item, i) =>
+      item.frames > first[i]!.frames + 6 && item.time > first[i]!.time + 0.45 && !item.paused)
+  }).toBe(true)
+  await button(page, 'Swap pictures').click()
+  await expect(main(page)).toHaveJSProperty('muted', false)
+  await advanced(page)
+  await page.getByRole('checkbox', { name: 'Video Stats' }).click()
+  await expect(page.getByRole('region', { name: 'Video Stats' })).toContainText('Original with live inset')
+  await button(page, 'Close video stats').click()
+  await button(page, 'Swap pictures').click()
+  await expect(picture(page)).toHaveJSProperty('muted', false)
+  await button(page, 'Mute').click()
+  await expect(picture(page)).toHaveJSProperty('muted', true)
+  await button(page, 'Unmute').click()
+  const toggle = await advanced(page)
+  await expect(toggle).toBeChecked()
+  await toggle.uncheck()
+  await expect(page.locator('.break-preview')).toHaveCount(0)
+  await expect(main(page)).toHaveJSProperty('muted', false)
+  expect((await sample(page))[0]!.volume).toBeCloseTo(0.37, 3)
+  expect(await saved!.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
+  expect(await reads(page)).toEqual(['twitchdev'])
+})
+
+test('a disabled preview never requests the future break and leaves playback uninterrupted', async ({ page }) => {
+  await play(page, { start: 14 })
+  const toggle = await advanced(page)
+  await toggle.uncheck()
+  await page.keyboard.press('Escape')
+  await expect.poll(async () => (await sample(page))[0]!.time, { timeout: 8000 }).toBeGreaterThan(15)
+  expect(await reads(page)).toEqual([])
+  await expect(page.locator('.break-preview')).toHaveCount(0)
+  await expect(main(page)).toHaveJSProperty('paused', false)
+  const metrics = await page.evaluate(() => Reflect.get(window, 'clockStats'))
+  console.log('Original only', metrics)
+  expect(metrics.wait).toBe(0)
+})
+
+test('a manual quality change during a break survives a failed picture without an extra lookup', async ({ page }) => {
+  await play(page)
+  await expect(picture(page)).toBeVisible()
+  await button(page, 'Player settings').click()
+  const quality = page.getByRole('combobox', { name: 'Quality' })
+  await quality.selectOption('0')
+  await expect(quality).toHaveValue('0')
+  await page.keyboard.press('Escape')
+  await expect(picture(page)).toBeVisible()
+  await picture(page).evaluate(video => video.dispatchEvent(new Event('error')))
+  await expect(status(page)).toHaveAttribute('data-break-state', 'original_fallback')
+  await expect(main(page)).toHaveJSProperty('paused', false)
+  await page.locator('.player').hover()
+  await button(page, 'Player settings').click()
+  await expect(quality).toHaveValue('0')
+  expect(await reads(page)).toEqual(['twitchdev'])
+})
+
+test('the server cooldown survives disabling and re-enabling the feature', async ({ page }) => {
+  await play(page, { failure: 429 })
+  await expect(status(page)).toHaveAttribute('data-break-state', 'original_fallback')
+  const toggle = await advanced(page)
+  await toggle.uncheck()
+  await expect(status(page)).toHaveCount(0)
+  await toggle.check()
+  const time = (await sample(page))[0]!.time
+  await expect.poll(async () => (await sample(page))[0]!.time).toBeGreaterThan(time + 2)
+  expect(await reads(page)).toEqual(['twitchdev'])
+  const playlistCalls = await page.evaluate(() => (Reflect.get(window, 'clockReads') as string[][])
+    .filter(r => r[2]?.startsWith('/preview/')).length)
+  expect(playlistCalls).toBe(1)
+})
+
+test('turning off a pending preview cancels the outstanding lookup before any handoff', async ({ page }) => {
+  await play(page, { pending: true })
+  await expect.poll(() => reads(page)).toHaveLength(1)
+  const toggle = await advanced(page)
+  await toggle.uncheck()
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'previewCancelled'))).toBe(true)
+  await expect(status(page)).toHaveCount(0)
+  await expect(page.locator('.break-preview')).toHaveCount(0)
+  const first = (await sample(page))[0]!
+  await expect.poll(async () => (await sample(page))[0]!.frames).toBeGreaterThan(first.frames + 4)
+  expect(await reads(page)).toHaveLength(1)
+})
+
+for (const [reason, scenario] of [
+  ['an unrelated clock', { skew: 40 }],
+  ['no broadcast clock', { missingClock: true }],
+  ['another active break', { anotherBreak: true }],
+  ['a rate limit', { failure: 429 }],
+  ['a declined media request', { failure: 403 }],
+] as const) {
+  test(reason + ' leaves the original picture and sound alone', async ({ page }) => {
+    await play(page, scenario)
+    await expect.poll(() => reads(page)).toEqual(['twitchdev'])
+    await expect(status(page)).toHaveAttribute('data-break-state', 'original_fallback', { timeout: 4300 })
+    await expect(page.locator('.break-preview')).toHaveCount(0)
+    const original = (await sample(page))[0]!
+    await expect.poll(async () => (await sample(page))[0]!.frames).toBeGreaterThan(original.frames + 8)
+    expect((await sample(page))[0]!.muted).toBe(original.muted)
+    expect(await reads(page)).toHaveLength(1)
+  })
+}

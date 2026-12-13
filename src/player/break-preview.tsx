@@ -3,43 +3,93 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ArrowRightLeft } from 'lucide-preact'
 import type { StreamControls } from './engine'
 import type { Source } from './source'
+import type { PlayerAudio } from './audio'
+import type { BreakReport } from './breaks'
+import { MediaError } from './request'
 
 export type VideoGestures = Pick<VideoHTMLAttributes<HTMLVideoElement>, 'onClick' | 'onPointerDown' | 'onDblClick'>
 type Props = {
   main: HTMLVideoElement
   stream: StreamControls
+  channel: string
+  audio: PlayerAudio
+  onPicture: (video?: HTMLVideoElement) => void
   resolve: NonNullable<Source['preview']>
   gestures: VideoGestures
 }
 
-/** Keep the regular player running with its original audio. The companion is optional and always muted. */
-export const BreakPreview = ({ main, stream, resolve, gestures }: Props) => {
+/** The main clock, quality controls and rewind history run continuously, including during a handoff. */
+export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve, gestures }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
   const refused = useRef(false)
   const [active, setActive] = useState(false)
   const [ready, setReady] = useState(false)
   const [large, setLarge] = useState(true)
+  const [sound, setSound] = useState(false)
+  const report = (value: BreakReport) => {
+    stream.breakReport = value
+    main.dataset.breakState = value.state
+  }
+  const reset = () => {
+    delete main.dataset.breakState
+    delete stream.breakReport
+  }
 
   useLayoutEffect(() => {
     const watch = new AbortController()
+    let clean: string | undefined
+    let confirming: number | undefined
+    const finish = (restored = false) => {
+      clearTimeout(confirming)
+      clean = undefined
+      const last = stream.breakReport
+      if (restored && last?.state === 'alternate_playing') report({ ...last, state: 'original_restored' })
+      else if (last?.state === 'alternate_playing' || last?.state === 'ad_detected') reset()
+      setActive(false)
+    }
     const refresh = () => {
-      if (!stream.inBreak) refused.current = false
+      const now = stream.broadcast
+      if (now?.kind === 'live') refused.current = false
       const visible = !document.hidden && document.pictureInPictureElement !== main
-      const playing = !main.paused && !main.ended && !main.seeking && main.readyState >= 2
-      if (!stream.live || !stream.inBreak || refused.current || !visible || !playing) return setActive(false)
-      // Don't put today's live picture over a break the viewer has deliberately rewound to.
+      const starting = !main.played.length && now?.kind === 'break'
+      const playing = !main.paused && !main.ended && (starting || (!main.seeking && main.readyState >= 2))
       const edge = stream.window()?.end
-      setActive(edge != null && edge - main.currentTime <= 6)
+      // A viewer who has rewound, selected another audio track or turned on captions keeps the primary.
+      if (!stream.live || !playing || !visible || refused.current || edge == null || (!starting && edge - main.currentTime > 6) ||
+        Array.from(main.textTracks).some(t => t.mode === 'showing') ||
+        stream.settings?.().some(t => t.label === 'Audio track')) return finish()
+      if (now?.kind === 'break') {
+        clearTimeout(confirming)
+        clean = undefined
+        if (stream.pictureRetryAt && Date.now() < stream.pictureRetryAt) return
+        return setActive(true)
+      }
+      if (now?.kind === 'live' && stream.breakReport?.state === 'alternate_playing') {
+        // Confirm recovery on two distinct playlist updates. Never wait indefinitely for a stale playlist.
+        if (clean == null) {
+          clean = now.update
+          confirming = window.setTimeout(() => {
+            report({ ...stream.breakReport, state: 'original_fallback', reason: 'Playlist stopped advancing' })
+            finish()
+          }, 4000)
+        }
+        if (clean === now.update) return
+        return finish(true)
+      }
+      finish()
     }
     const unsubscribe = stream.onChange?.(refresh)
-    for (const name of ['playing', 'pause', 'ended', 'seeking', 'seeked', 'enterpictureinpicture', 'leavepictureinpicture']) {
+    for (const name of ['play', 'playing', 'pause', 'ended', 'seeking', 'seeked', 'enterpictureinpicture', 'leavepictureinpicture']) {
       main.addEventListener(name, refresh, { signal: watch.signal })
     }
+    main.textTracks.addEventListener('change', refresh, { signal: watch.signal })
     document.addEventListener('visibilitychange', refresh, { signal: watch.signal })
     refresh()
     return () => {
+      clearTimeout(confirming)
       watch.abort()
       unsubscribe?.()
+      reset()
     }
   }, [main, stream])
 
@@ -48,26 +98,34 @@ export const BreakPreview = ({ main, stream, resolve, gestures }: Props) => {
     if (!active || !video) return
     const stop = new AbortController()
     const { signal } = stop
-    const fail = () => {
-      if (signal.aborted) return
+    const start = performance.now()
+    report({ state: 'ad_detected' })
+    const fail = (reason: string, error?: unknown) => {
+      if (signal.aborted || refused.current) return
       refused.current = true
+      if (error instanceof MediaError && error.retryAt) {
+        stream.pictureRetryAt = error.retryAt
+        reason = 'Rate limited'
+      }
+      report({ ...stream.breakReport, state: 'original_fallback', reason })
       setActive(false)
     }
-    let timer = window.setTimeout(fail, 10_000)
-    const show = () => {
-      if (signal.aborted) return
+    // A slow lookup never holds up the already playing broadcast.
+    let timer = window.setTimeout(() => fail('Lookup timed out'), main.buffered.length ? 1500 : 1000)
+    const show = (hasAudio: boolean, offset: number) => {
+      if (signal.aborted || refused.current || main.paused || document.hidden) return
       clearTimeout(timer)
+      report({ state: 'alternate_playing', audio: hasAudio, offset, switchMs: Math.round(performance.now() - start) })
+      setSound(hasAudio)
       setReady(true)
     }
-    video.addEventListener('waiting', () => {
-      clearTimeout(timer)
-      setReady(false)
-      timer = window.setTimeout(fail, 4000)
-    }, { signal })
     void Promise.all([resolve(signal), import('./picture-hls'), import('../platform')])
       .then(([source, { startPreview }, { default: client }]) => {
-        if (!signal.aborted) startPreview(video, source, client.fetch, signal, show, fail)
-      }).catch(fail)
+        if (signal.aborted || refused.current) return
+        clearTimeout(timer)
+        timer = window.setTimeout(() => fail('Picture timed out'), 5000)
+        startPreview(video, source, client.fetch, signal, { main, stream, channel, show, fail })
+      }).catch(error => fail('Picture unavailable', error))
     return () => {
       clearTimeout(timer)
       stop.abort()
@@ -75,9 +133,20 @@ export const BreakPreview = ({ main, stream, resolve, gestures }: Props) => {
       video.removeAttribute('src')
       video.load()
       setReady(false)
+      setSound(false)
       setLarge(true)
     }
-  }, [active, resolve])
+  }, [active, resolve, stream, main, channel])
+
+  useLayoutEffect(() => {
+    if (!active || !ready || !large || !element.current) return
+    onPicture(element.current)
+    const restore = sound ? audio.transfer(main, element.current) : undefined
+    return () => {
+      restore?.()
+      onPicture(undefined)
+    }
+  }, [active, ready, large, sound, audio, main, onPicture])
 
   if (!active) return null
   return <>

@@ -24,6 +24,7 @@ type Props = PlayerSettings & {
   target: Target | DirectVideo
   party: Party
   audio: PlayerAudio
+  storiesOpen: boolean
   overlay?: ComponentChildren
   details: (info: WatchDetails) => void
   activity: (playing: boolean) => void
@@ -33,7 +34,7 @@ type Props = PlayerSettings & {
 const load = async () => (await import('../platform')).default.fetch
 
 /** One primary video per selected target. The player never passes an external resource URL to the browser. */
-export const Player = ({ target, party, audio, prefs, change, ambient, onAmbient, overlay, details, activity,
+export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
   minimize, restore, handoff, lowLatency = true, onLowLatency, keepPlaying, onKeepPlaying }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
   const singleClick = useRef<number | undefined>(undefined)
@@ -43,6 +44,7 @@ export const Player = ({ target, party, audio, prefs, change, ambient, onAmbient
   const published = useRef<Source | undefined>(undefined)
   const [poster, setPoster] = useState<string>()
   const [stream, setStream] = useState<StreamControls>()
+  const [picture, setPicture] = useState<HTMLVideoElement>()
   const [phase, setPhase] = useState<'resolving' | 'ready' | 'unavailable' | 'offline' | 'loading' | 'active' | 'failed' | 'stalled' | 'ended'>('resolving')
   const [choosing, setChoosing] = useState(false)
   const [invalid, setInvalid] = useState(false)
@@ -204,13 +206,15 @@ export const Player = ({ target, party, audio, prefs, change, ambient, onAmbient
     } : undefined),
   }
   return <section class="player" tabIndex={0} aria-label="Tally player">
-    {phase === 'active' && ambient.enabled && <Ambient video={element.current!} options={ambient} />}
+    {phase === 'active' && ambient.enabled && !storiesOpen && <Ambient video={picture ?? element.current!} options={ambient} />}
     <video ref={element} class="main-video" aria-label="Video" playsInline poster={poster} preload="metadata"
       data-clickable={clickable || undefined} {...gestures} />
-    {phase === 'active' && live && !restore && stream && source?.preview &&
-      <BreakPreview main={element.current!} stream={stream} resolve={source.preview} gestures={gestures} />}
+    {phase === 'active' && live && !restore && !storiesOpen && prefs.liveDuringBreaks && stream && source?.preview &&
+      <BreakPreview main={element.current!} stream={stream} resolve={source.preview} channel={target.id}
+        audio={audio} onPicture={setPicture} gestures={gestures} />}
     {overlay}
     {phase === 'active' && stream && <Controls video={element.current!} stream={stream} audio={audio}
+      hasPreview={live && !!source?.preview}
       minimize={share ? minimize : undefined} restore={restore}
       onLowLatency={onLowLatency} keepPlaying={keepPlaying} onKeepPlaying={onKeepPlaying}
       prefs={prefs} change={change} ambient={ambient} onAmbient={onAmbient} />}

@@ -11,7 +11,7 @@ import origins from '../origins.json'
 export type Source = {
   url: string
   type: 'hls' | 'mp4'
-  /** Optional simultaneous, muted picture for a live channel during a broadcast break. */
+  /** Independent access decision for the same channel's simultaneous picture. */
   preview?: (signal: AbortSignal) => Promise<Source>
 }
 

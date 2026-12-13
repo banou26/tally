@@ -3,55 +3,162 @@ import workerPath from 'hls.js/dist/hls.worker.js?url'
 import { streamLoader } from './loader'
 import { sourceRequest, type Source } from './source'
 import { liveRoot } from './twitch'
-import { LiveHls } from './live-hls'
+import { bufferCodecs, LiveHls } from './live-hls'
+import { compatibleCodecs, pictureLevels, pictureOffset, picturePosition } from './breaks'
+import type { StreamControls } from './engine'
 import type { MediaFetch } from './request'
 
-/** The simultaneous picture never owns audio, watch history, controls or automatic recovery. */
+type Preview = {
+  main: HTMLVideoElement
+  stream: StreamControls
+  channel: string
+  show: (audio: boolean, difference: number) => void
+  fail: (reason: string, error?: unknown) => void
+}
+
+// At startup hls.js measures distance from local zero. A 30s window of 2s segments with a 6s
+// target can therefore run dry after clock alignment, before its first scheduled refresh.
+// Advance that first read only. The level controller continues to own the regular cadence.
+const primeWindow = (hls: LiveHls, signal: AbortSignal) => {
+  hls.once(Hls.Events.LEVEL_LOADING, (_, request) => {
+    hls.once(Hls.Events.LEVEL_UPDATED, (_, { level, details }) => {
+      const last = details.fragments.at(-1)?.duration
+      if (!last || !details.live || details.canBlockReload || details.partTarget || !details.hasProgramDateTime ||
+        level !== request.level || request.deliveryDirectives || details.fragments.length < 3) return
+      const interval = Math.max(1000, Math.round(last * 1000))
+      if (interval + 600 >= details.requestScheduled - performance.now()) return
+      const timer = window.setTimeout(() => {
+        if (!signal.aborted && hls.loadLevel === level && hls.latestLevelDetails === details) {
+          hls.trigger(Hls.Events.LEVEL_LOADING, request)
+        }
+      }, interval)
+      const clear = () => clearTimeout(timer)
+      signal.addEventListener('abort', clear, { once: true })
+      hls.once(Hls.Events.LEVEL_LOADING, clear)
+    })
+  })
+}
+
+/** Decode the authorized second picture independently. Never splice foreign timestamps into the main buffer. */
 export const startPreview = (
-  video: HTMLVideoElement, source: Source, send: MediaFetch, signal: AbortSignal, show: () => void, fail: () => void,
+  video: HTMLVideoElement, source: Source, send: MediaFetch, signal: AbortSignal,
+  { main, stream, channel, show, fail }: Preview,
 ) => {
   signal.throwIfAborted()
-  if (!source.url.startsWith(liveRoot) || source.type !== 'hls') return fail()
+  const url = URL.parse(source.url)
+  if (source.type !== 'hls' || !url || url.origin + url.pathname !== liveRoot + channel + '.m3u8') return fail('Channel mismatch')
   video.muted = true
   video.defaultMuted = true
   video.disablePictureInPicture = true
+  const request = sourceRequest(send, source)
   const hls = new LiveHls({
-    loader: streamLoader(sourceRequest(send, source)), workerPath,
-    autoStartLoad: false, lowLatencyMode: true, liveDurationInfinity: true,
+    loader: streamLoader(async (...args) => {
+      try { return await request(...args) } catch (error) {
+        if (!args[1].aborted) fail('Picture unavailable', error)
+        throw error
+      }
+    }), workerPath,
+    autoStartLoad: false, lowLatencyMode: stream.lowLatency ?? true, liveDurationInfinity: true,
     backBufferLength: 0, maxBufferLength: 6, maxMaxBufferLength: 10, maxBufferSize: 2 * 1024 * 1024,
   })
+  const broadcastTime = () => stream.program?.broadcast(main.currentTime) ?? stream.broadcast?.time
+  let audioCodec: string | undefined
+  let videoCodec: string | undefined
+  let aligned = false
+  let presented = false
+  let expected = -1
+  let spare = -1
+  let firstTime: number | undefined
   signal.addEventListener('abort', () => hls.destroy(), { once: true })
+  primeWindow(hls, signal)
   hls.once(Hls.Events.MANIFEST_PARSED, () => {
     if (signal.aborted) return
-    // Drop larger renditions before loading, including for recovery after a failed segment.
     const levels = hls.levels
-    const best = levels.filter(l => l.height > 0 && l.height <= 360 && l.width > 0 && l.width <= 640)
-      .sort((a, b) => b.height - a.height || a.bitrate - b.bitrate)[0]
-    if (!best) return fail()
+    const primary = stream.metrics?.()
+    const candidates = pictureLevels(levels, primary?.codecs, primary?.fps).slice(0, 2)
+    const best = candidates[0]
+    if (!best) return fail('No compatible picture')
+    // Prevent adaptive upgrades to unverified or oversized video.
     for (let i = levels.length - 1; i >= 0; i--) {
-      if (levels[i] !== best) hls.removeLevel(i)
+      if (!candidates.includes(levels[i]!)) hls.removeLevel(i)
     }
-    hls.startLevel = 0
+    expected = hls.levels.indexOf(best)
+    spare = candidates[1] ? hls.levels.indexOf(candidates[1]) : -1
+    hls.loadLevel = expected
+    hls.startLevel = expected
     hls.startLoad(-1)
   })
-  hls.on(Hls.Events.LEVEL_UPDATED, (_, { details }) => {
-    if (!details.live) fail()
+  hls.on(Hls.Events.BUFFER_CODECS, (_, data) => {
+    const tracks = bufferCodecs(data)
+    if (tracks.audio) audioCodec = tracks.audio
+    if (tracks.video) videoCodec = tracks.video
   })
-  let live = false
-  const reveal = () => {
-    if (signal.aborted || !live || video.paused || video.readyState < 2 || !video.videoWidth) return
-    if (video.videoHeight > 360 || video.videoWidth > 640 || !video.muted) return fail()
-    show()
+  hls.on(Hls.Events.LEVEL_UPDATED, (_, { details, level }) => {
+    if (signal.aborted || level !== expected) return
+    if (!details.live || !details.hasProgramDateTime) return fail('Missing broadcast clock')
+    const time = broadcastTime()
+    const current = details.fragments.find(part => part.programDateTime != null && time != null &&
+      time >= part.programDateTime / 1000 && time < part.programDateTime / 1000 + part.duration)
+    if (!current || current.title?.trim().toLowerCase() === 'live') return
+    // Only renditions of the very same authorized master are eligible for a second try.
+    if (presented || spare < 0) return fail('No live picture')
+    expected = spare
+    spare = -1
+    hls.currentLevel = expected
+  })
+  const verify = () => {
+    if (signal.aborted || video.paused || video.seeking || video.readyState < 2 || !video.videoWidth) return
+    if (main.paused || main.seeking || main.readyState < 2 || !main.played.length) return
+    if (hls.currentLevel !== expected) return
+    const level = hls.latestLevelDetails
+    if (!level?.live) return
+    const time = broadcastTime()
+    const target = presented ? undefined : picturePosition(time, level.fragments)
+    const difference = presented ? pictureOffset(time, video.currentTime, level.fragments)
+      : target == null ? undefined : video.currentTime - target
+    if (difference == null) return fail('Clock mismatch')
+    const codecs = stream.metrics?.().codecs
+    if (video.videoHeight > 360 || video.videoWidth > 640 || !compatibleCodecs(codecs, videoCodec, audioCodec)) {
+      return fail('Incompatible format')
+    }
+    if (codecs?.match(/mp4a|opus|ac-3|ec-3/i) && !audioCodec) return fail('Missing sound')
+    if (Math.abs(difference) > 6) return fail('Clock mismatch')
+    if (!aligned && !presented && target != null && Math.abs(difference) > 0.3) {
+      aligned = true
+      firstTime = undefined
+      video.currentTime = target
+      return
+    }
+    if (Math.abs(difference) > (presented ? 1.25 : 0.65)) return fail('Clock drift')
+    if (firstTime == null) { firstTime = video.currentTime; return }
+    if (presented || video.currentTime <= firstTime || video.getVideoPlaybackQuality().totalVideoFrames < 2) return
+    // The decoder can reset mute as its tracks initialize. Keep the picture silent
+    // until the sound handoff, including when the stream has video only.
+    video.muted = true
+    presented = true
+    show(!!audioCodec, difference)
   }
+  const rate = () => { video.playbackRate = main.playbackRate }
+  main.addEventListener('ratechange', rate, { signal })
   hls.on(Hls.Events.FRAG_CHANGED, (_, { frag }) => {
-    if (frag.title?.trim().toLowerCase() !== 'live') return fail()
-    live = true
-    reveal()
+    if (signal.aborted || frag.level !== expected) return
+    if (frag.title?.trim().toLowerCase() !== 'live' || frag.gap) return fail('No live picture')
+    verify()
   })
-  hls.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) fail() })
-  for (const name of ['playing', 'resize', 'volumechange']) video.addEventListener(name, reveal, { signal })
-  for (const name of ['ended', 'error']) video.addEventListener(name, fail, { signal })
-  video.addEventListener('loadedmetadata', () => { void video.play().catch(fail) }, { signal, once: true })
+  hls.on(Hls.Events.ERROR, (_, data) => {
+    // A seek during alignment can cancel an obsolete fragment. The replacement is already scheduled.
+    if (!data.fatal && data.details === Hls.ErrorDetails.INTERNAL_ABORTED) return
+    if (data.fatal || data.type === Hls.ErrorTypes.NETWORK_ERROR) fail('Picture unavailable')
+  })
+  for (const name of ['playing', 'resize', 'seeked', 'timeupdate']) video.addEventListener(name, verify, { signal })
+  for (const name of ['ended', 'error']) video.addEventListener(name, () => fail('Playback stopped'), { signal })
+  for (const name of ['pause', 'waiting']) video.addEventListener(name, () => {
+    if (presented) fail('Playback interrupted')
+  }, { signal })
+  video.addEventListener('loadedmetadata', () => {
+    rate()
+    void video.play().catch(() => fail('Autoplay unavailable'))
+  }, { signal, once: true })
   hls.attachMedia(video)
   hls.loadSource(source.url)
 }
