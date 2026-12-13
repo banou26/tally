@@ -133,6 +133,7 @@
 }
 .player .control-row, .player .control-row button { display: flex; align-items: center; justify-content: center; gap: 5px }
 .player .control-row { padding-inline: 14px }
+.player .volume-control { display: flex; align-items: center; gap: inherit }
 .player .control-row button { border: none; padding: 6px; background: transparent; color: #fff }
 .player .control-row button:hover:not(:disabled), .player .control-row button[aria-pressed=true] { background: #ffffff32 }
 .player .control-row svg { width: 20px; height: 20px; stroke-width: 2.4 }

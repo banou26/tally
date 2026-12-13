@@ -57,14 +57,14 @@ test('unmuting after turning the slider to zero restores the previous level acro
 
 test('scrolling or pressing down while muted stays silent and an increase starts from zero', async ({ page }) => {
   await player(page).press('m')
-  await video(page).dispatchEvent('wheel', { deltaY: 100 })
+  await volume(page).dispatchEvent('wheel', { deltaY: 100 })
   await expect(video(page)).toHaveJSProperty('muted', true)
   await player(page).press('ArrowDown')
   await expect(video(page)).toHaveJSProperty('muted', true)
   await player(page).press('ArrowUp')
   await expect(video(page)).toHaveJSProperty('muted', false)
   await expect(video(page)).toHaveJSProperty('volume', 0.05)
-  await video(page).dispatchEvent('wheel', { deltaY: -100 })
+  await volume(page).dispatchEvent('wheel', { deltaY: -100 })
   await expect(video(page)).toHaveJSProperty('volume', 0.1)
   await choose(page, 'bobross')
   await expect(video(page)).toHaveJSProperty('volume', 0.1)

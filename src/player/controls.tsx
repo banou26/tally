@@ -89,6 +89,7 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
   const backToAdvanced = useRef(false)
   const back = () => { backToAdvanced.current = true; setOptions('main') }
   const button = useRef<HTMLButtonElement>(null)
+  const volume = useRef<HTMLDivElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const [tracks, setTracks] = useState<TrackSetting[]>([])
   const drag = useRef<{ id: number, start: number, end: number, left: number, width: number } | undefined>(undefined)
@@ -139,6 +140,7 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
   // Install shortcuts with the first controls. A key press immediately after paint must work.
   useLayoutEffect(() => {
     const surface = video.parentElement!
+    const volumeControl = volume.current!
     let timer: ReturnType<typeof setTimeout>
     const show = () => {
       setHidden(false)
@@ -158,7 +160,7 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
     let distance = 0
     let lastScroll = 0
     const wheel = (e: WheelEvent) => {
-      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !(e.target instanceof HTMLVideoElement) || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
       e.preventDefault()
       // A trackpad can emit dozens of tiny deltas for a single wheel step.
       if (e.deltaMode === WheelEvent.DOM_DELTA_PIXEL) {
@@ -201,7 +203,7 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
     surface.addEventListener('pointermove', show)
     surface.addEventListener('focusin', show)
     document.addEventListener('keydown', key)
-    if (prefs.scrollVolume) surface.addEventListener('wheel', wheel, { passive: false })
+    if (prefs.scrollVolume) volumeControl.addEventListener('wheel', wheel, { passive: false })
     document.addEventListener('fullscreenchange', changed)
     refresh()
     refreshTracks()
@@ -215,7 +217,7 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
       surface.removeEventListener('pointermove', show)
       surface.removeEventListener('focusin', show)
       document.removeEventListener('keydown', key)
-      surface.removeEventListener('wheel', wheel)
+      volumeControl.removeEventListener('wheel', wheel)
       document.removeEventListener('fullscreenchange', changed)
     }
   }, [video, stream, audio, prefs.scrollVolume])
@@ -331,11 +333,13 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
         <button aria-label="Rewind up to 10 seconds" title="Rewind up to 10 seconds" disabled={state.back === undefined} onClick={rewind}>
           <RotateCcw />
         </button>
-        <button aria-label={silent ? 'Unmute' : 'Mute'} title={silent ? 'Unmute' : 'Mute'} onClick={mute}>
-          {silent ? <VolumeX /> : state.volume < 0.5 ? <Volume1 /> : <Volume2 />}
-        </button>
-        <input type="range" aria-label="Volume" min="0" max="1" step="0.01" value={silent ? 0 : state.volume}
-          onInput={event => audio.set(video, event.currentTarget.valueAsNumber)} />
+        <div class="volume-control" ref={volume}>
+          <button aria-label={silent ? 'Unmute' : 'Mute'} title={silent ? 'Unmute' : 'Mute'} onClick={mute}>
+            {silent ? <VolumeX /> : state.volume < 0.5 ? <Volume1 /> : <Volume2 />}
+          </button>
+          <input type="range" aria-label="Volume" min="0" max="1" step="0.01" value={silent ? 0 : state.volume}
+            onInput={event => audio.set(video, event.currentTarget.valueAsNumber)} />
+        </div>
         {stream.live && preview === undefined ? <button class="edge" data-live={!state.behind || undefined} disabled={state.live === undefined}
           onClick={goLive} aria-label={state.behind ? 'Go live' : 'Live'}>
           {state.behind ? time + ' · Go live' : 'LIVE'}

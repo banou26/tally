@@ -12,7 +12,7 @@ const player = (page: Page) => page.getByRole('region', { name: 'Tally player' }
 const video = (page: Page) => page.locator('.player video')
 const settings = (page: Page) => page.getByRole('button', { name: 'Player settings' })
 type Scroll = Pick<WheelEventInit, 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'deltaX' | 'deltaY' | 'deltaMode'>
-const scroll = (page: Page, options: Scroll) => video(page).evaluate((v, init) =>
+const scroll = (page: Page, options: Scroll) => page.getByLabel('Volume', { exact: true }).evaluate((v, init) =>
   v.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init })), options)
 
 test('turning click and wheel controls off leaves autoplay, keyboard controls and ordinary scrolling intact', async ({ page }) => {
@@ -49,6 +49,33 @@ test('turning click and wheel controls off leaves autoplay, keyboard controls an
   await page.keyboard.press('Escape')
   await video(page).click()
   await expect(video(page)).toHaveJSProperty('paused', true)
+})
+
+test('scrolling over the picture moves the channel page without changing volume', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 480 })
+  await open(page)
+  await video(page).hover()
+  const y = await page.evaluate(() => scrollY)
+  await page.mouse.wheel(0, 100)
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(y)
+  await expect(video(page)).toHaveJSProperty('volume', 1)
+})
+
+test('the wheel adjusts volume on the speaker and slider, leaving other controls free to scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 480 })
+  await open(page)
+  const speaker = page.getByRole('button', { name: 'Mute', exact: true })
+  await speaker.hover()
+  await page.mouse.wheel(0, 100)
+  await expect(video(page)).toHaveJSProperty('volume', 0.95)
+  await page.getByLabel('Volume', { exact: true }).hover()
+  await page.mouse.wheel(0, -100)
+  await expect(video(page)).toHaveJSProperty('volume', 1)
+  expect(await page.evaluate(() => scrollY)).toBe(0)
+  await settings(page).hover()
+  await page.mouse.wheel(0, 100)
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0)
+  await expect(video(page)).toHaveJSProperty('volume', 1)
 })
 
 test('scroll volume leaves zoom and horizontal scroll alone and groups small trackpad deltas', async ({ page }) => {
