@@ -6,14 +6,14 @@ import type { Preferences } from './preferences'
 
 import {
   ArrowDown, ArrowDownUp, ArrowLeft, ArrowLeftFromLine, ArrowRightFromLine, ArrowUp, LockKeyhole, MessageSquareText, Pin,
-  Coins, Diamond, Settings, Smile, UserRoundPen, UsersRound, X,
+  Coins, Diamond, Info, Settings, Smile, UserRoundPen, UsersRound, X,
 } from 'lucide-preact'
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { AttachedChat } from '../attached'
 import { Avatar } from '../ui'
 import type { ChatIntent } from './submit'
-import { joinChat } from './irc'
+import { joinChat, type ChatModes } from './irc'
 import { updateRows } from './history'
 import { complete, draftEmotes, loadEmotes } from './emotes'
 import { classify } from './preferences'
@@ -36,6 +36,23 @@ const labels = {
   timestamps: 'Show timestamps',
   stripes: 'Alternate row colors', readable: 'Readable names', restore: 'Show removed messages',
   first: 'Highlight first messages', pinned: 'Pin latest highlight', sound: 'Sound on highlights', theater: 'Theater mode',
+}
+
+const modeLabel = ({ followers, slow, subscribers, emotes, unique }: ChatModes) => {
+  const labels: string[] = []
+  if (followers !== undefined && followers >= 0) {
+    labels.push('Followers-only chat')
+    if (followers > 0) {
+      const duration = followers % 1440 === 0 ? followers / 1440 + (followers === 1440 ? ' day' : ' days')
+        : followers % 60 === 0 ? followers / 60 + ' hr' : followers + ' min'
+      labels.push(duration + ' minimum')
+    }
+  }
+  if (subscribers) labels.push('Subscribers-only chat')
+  if (emotes) labels.push('Emote-only chat')
+  if (slow) labels.push('Slow mode (' + slow + 's)')
+  if (unique) labels.push('Unique chat')
+  return labels.join(' · ')
 }
 
 const chime = (context: AudioContext) => {
@@ -118,10 +135,10 @@ const EmotePicker = ({ emotes, select, close }: { emotes: EmoteMap, select: (cod
   </div>
 }
 
-const Composer = ({ emotes, rows, open, signIn, ready, tools, insert, avatar }: {
+const Composer = ({ emotes, rows, open, signIn, ready, tools, insert, avatar, modesId }: {
   emotes: EmoteMap, rows: Row[], open: (intent: ChatIntent) => void, signIn?: Options['signIn'], ready: boolean, tools: ComponentChildren,
   insert: Ref<(text: string) => void>,
-  avatar?: string,
+  avatar?: string, modesId?: string,
 }) => {
   const [draft, setDraft] = useState('')
   const [choosing, setChoosing] = useState(false)
@@ -222,6 +239,7 @@ const Composer = ({ emotes, rows, open, signIn, ready, tools, insert, avatar }: 
           {avatar ? <Avatar name="Twitch" src={avatar} size={20} /> : <UserRoundPen size={18} />}
         </button>}
         <input ref={input} aria-label={signIn ? 'Chat draft' : 'Message'} placeholder="Send a message" autoComplete="off" value={draft}
+          aria-describedby={modesId}
           onInput={event => { reset(); edit(event.currentTarget.value) }}
           onBlur={reset} onPointerDown={reset}
           onKeyDown={event => {
@@ -268,6 +286,9 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const [status, setStatus] = useState('connecting')
   const [room, setRoom] = useState('')
   const [notice, setNotice] = useState('')
+  const [modes, setModes] = useState<ChatModes>({})
+  const modesId = useId()
+  const mode = modeLabel(modes)
   const [emotes, setEmotes] = useState<EmoteMap>(new Map())
   const auth = prefs.anonymous ? undefined : session
   const editor = request && request.session === auth && request.login === login ? request.intent : undefined
@@ -291,7 +312,11 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   useEffect(() => {
     setNotice('')
     const chat = joinChat(login, event => {
-      if (event.type === 'status') return setStatus(event.status)
+      if (event.type === 'status') {
+        if (event.status !== 'joined') setModes({})
+        return setStatus(event.status)
+      }
+      if (event.type === 'modes') return setModes(old => ({ ...old, ...event.changes }))
       if (event.type === 'room') return setRoom(event.id)
       if (event.type === 'notice') return setNotice(event.text)
       const current = latest.current
@@ -415,9 +440,12 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
         {status !== 'joined' && <p role="status">{status === 'unavailable' ? <>
           Guest chat unavailable. <button onClick={() => setAttempt(n => n + 1)}>Retry chat</button>
         </> : 'Connecting…'}</p>}
+        {mode && <div class="chat-modes" role="status" aria-label="Chat modes" aria-atomic="true">
+          <Info size={20} aria-hidden="true" /><span id={modesId}>{mode}</span>
+        </div>}
         {prefs.anonymous ? <div class="chat-actions"><p class="guest"><LockKeyhole size={15} />Anonymous chat</p>{tools}</div>
           : <Composer emotes={emotes} rows={visible} insert={insert} avatar={auth ? avatar : undefined}
-            ready={status === 'joined' || status === 'unavailable'}
+            modesId={mode ? modesId : undefined} ready={status === 'joined' || status === 'unavailable'}
             signIn={auth ? undefined : signIn} tools={tools} open={openEditor} />}
       </div>
     </div>

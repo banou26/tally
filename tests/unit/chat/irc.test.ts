@@ -280,3 +280,36 @@ it.each([
   expect(events).toHaveLength(2)
   expect(vi.getTimerCount()).toBe(0)
 })
+
+it('reports only the mode changes Twitch sent, with zero distinct from followers-only being off', () => {
+  const { join, receive, events, client } = setup()
+  join()
+  receive(
+    '@room-id=78;followers-only=0;slow=20;subs-only=0;emote-only=1;r9k=1 :tmi.twitch.tv ROOMSTATE #studio',
+    '@slow=3 :tmi.twitch.tv ROOMSTATE #studio',
+    '@followers-only=60 :tmi.twitch.tv ROOMSTATE #studio',
+    '@followers-only=-1;slow=0;subs-only=1;emote-only=0;r9k=0 :tmi.twitch.tv ROOMSTATE #studio',
+  )
+  expect(events.filter(e => e.type === 'modes').map(e => e.changes)).toEqual([
+    { followers: 0, slow: 20, subscribers: false, emotes: true, unique: true },
+    { slow: 3 },
+    { followers: 60 },
+    { followers: -1, slow: 0, subscribers: true, emotes: false, unique: false },
+  ])
+  client.leave()
+})
+
+it('ignores malformed room settings, other channels and commands that only look like a room update', () => {
+  const { join, receive, events, client } = setup()
+  join()
+  receive(
+    '@followers-only=20;emote-only=1 :tmi.twitch.tv ROOMSTATE #other',
+    '@followers-only=5 :tmi.twitch.tv NOTICE #studio :A notice',
+    '@followers-only=-2;slow=-1;subs-only=yes;emote-only=8;r9k=false :tmi.twitch.tv ROOMSTATE #studio',
+    '@followers-only=;slow=300ms :tmi.twitch.tv ROOMSTATE #studio',
+    '@followers-only=9999999999999999999999999;slow=1.2 :tmi.twitch.tv ROOMSTATE #studio',
+    '@followers-only=9min;slow=15 :tmi.twitch.tv ROOMSTATE #studio',
+  )
+  expect(events.filter(e => e.type === 'modes')).toEqual([{ type: 'modes', changes: { slow: 15 } }])
+  client.leave()
+})

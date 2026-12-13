@@ -19,10 +19,14 @@ export type ChatMessage = {
   replyTo?: string
 }
 
+/** ROOMSTATE updates contain only changed settings. Followers use minutes (-1 off, 0 immediate), slow mode seconds. */
+export type ChatModes = { followers?: number, slow?: number, subscribers?: boolean, emotes?: boolean, unique?: boolean }
+
 /** A clear without a viewer applies to the whole room. A deletion can arrive before its message. */
 export type ChatEvent =
   | { type: 'status', status: 'connecting' | 'joined' | 'reconnecting' | 'unavailable' }
   | { type: 'room', id: string }
+  | { type: 'modes', changes: ChatModes }
   | { type: 'message', message: ChatMessage }
   | { type: 'delete', id: string }
   | { type: 'clear', login?: string, userId?: string }
@@ -45,6 +49,19 @@ const parseLine = (line: string) => {
     if (pivot > 0) tags[tag.slice(0, pivot)] = tag.slice(pivot + 1).replace(/\\(.)/g, (_, char) => escapes[char] ?? char)
   }
   return { tags, login: prefix?.split('!')[0]?.toLowerCase(), command, target, text }
+}
+
+const modeChanges = (tags: Tags) => {
+  const changes: ChatModes = {}
+  const followers = tags['followers-only']
+  if (followers === '-1' || (followers && /^\d+$/.test(followers) && Number.isSafeInteger(Number(followers)))) {
+    changes.followers = Number(followers)
+  }
+  if (tags.slow && /^\d+$/.test(tags.slow) && Number.isSafeInteger(Number(tags.slow))) changes.slow = Number(tags.slow)
+  for (const [tag, key] of [['subs-only', 'subscribers'], ['emote-only', 'emotes'], ['r9k', 'unique']] as const) {
+    if (tags[tag] === '0' || tags[tag] === '1') changes[key] = tags[tag] === '1'
+  }
+  return changes
 }
 
 const parseEmotes = (text: string, value?: string) => {
@@ -165,6 +182,10 @@ export const joinChat = (
         if (current !== socket) return
       }
       if (tags['room-id']) onEvent({ type: 'room', id: tags['room-id'] })
+      if (command === 'ROOMSTATE' && current === socket) {
+        const changes = modeChanges(tags)
+        if (Object.keys(changes).length) onEvent({ type: 'modes', changes })
+      }
     }
     if (command === 'CLEARMSG' && tags['target-msg-id']) {
       remember(tags['target-msg-id'])

@@ -189,6 +189,25 @@
 }
 .chat button.jump-chat.top { top: 6px; bottom: auto }
 .chat-entry { position: relative; padding: 10px }
+.chat-modes {
+  --mode-base: color-mix(in srgb, var(--text) 17%, var(--well));
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 10px 10px 0;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px 6px 0 0;
+  background: var(--mode-base);
+  font-weight: 600;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.chat-modes svg { flex: none; fill: var(--text); color: var(--mode-base) }
+.chat-modes span { text-wrap: balance }
+.chat-modes + .chat-entry { padding-top: 0 }
+.chat-modes:has(+ .chat-actions) { border-radius: 6px }
 .chat-actions, .draft, .emote-picker > div:first-child { display: flex; align-items: center; gap: 6px }
 .compose { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px }
 .chat-actions { flex-wrap: wrap; gap: 4px }
