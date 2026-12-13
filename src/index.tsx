@@ -45,6 +45,7 @@ const App = () => {
   const [direct, setDirect] = useState<DirectVideo>()
   const [mini, setMini] = useState<Target>()
   const [keepPlaying, setKeepPlaying] = useState(true)
+  const [lowLatency, setLowLatency] = useState(true)
   const playable = useRef<{ video: HTMLVideoElement, target: Target } | undefined>(undefined)
   const lastDirectory = useRef('#/')
   const [recording, setRecording] = useState<Recording>()
@@ -210,6 +211,7 @@ const App = () => {
               <Player target={selected} key={playerKey} party={watch.party} audio={audio}
                 ambient={compact ? ambientDefaults : ambient} onAmbient={setAmbient}
                 minimize={minimize} restore={restore}
+                lowLatency={lowLatency} onLowLatency={setLowLatency} keepPlaying={keepPlaying} onKeepPlaying={setKeepPlaying}
                 handoff={video => { playable.current = video && target ? { video, target } : undefined }}
                 prefs={prefs} change={patch => setPrefs(old => ({ ...old, ...patch }))}
                 details={info => setWatchInfo({ key: playerKey!, info })}

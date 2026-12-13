@@ -1,4 +1,4 @@
-import Hls, { type LevelDetails } from 'hls.js'
+import Hls, { CapLevelController, type LevelDetails } from 'hls.js'
 import workerPath from 'hls.js/dist/hls.worker.js?url'
 import type { PlaybackFailure, StreamControls, TrackSetting } from './engine'
 import type { mediaRequest } from './request'
@@ -7,10 +7,12 @@ import { retainedStart, resumeTarget, seekWindow } from '../replay'
 import { programClock } from './program'
 import { bufferLimits, liveHistory, shareBuffer } from './history'
 import { liveRoot } from './twitch'
+import { breakSegment } from './breaks'
+import { LiveHls } from './live-hls'
 
 // hls.js can move a paused, short buffer on each playlist update. Keep the sync point available
 // to Go live while suspending automatic jumps with the rest of media buffering.
-class PausableHls extends Hls {
+class PausableHls extends LiveHls {
   get liveTarget() { return super.liveSyncPosition }
   override get liveSyncPosition() {
     const video = this.media
@@ -50,21 +52,47 @@ const lastMedia = (details: LevelDetails) =>
 /** Start HLS through FKN, including secondary playlists, initialization data and fragments. */
 export const startHls = (
   video: HTMLVideoElement, url: string, request: ReturnType<typeof mediaRequest>, position: number, signal: AbortSignal,
-  ready: (stream: StreamControls) => void, fail: (reason?: PlaybackFailure) => void, stalledAt?: string,
+  ready: (stream: StreamControls) => void, fail: (reason?: PlaybackFailure) => void, stalledAt?: string, lowLatency = true,
 ) => {
   if (!Hls.isSupported()) throw Error('MediaSource unavailable.')
   const hls = new PausableHls({
     loader: streamLoader(request),
     workerPath,
     enableWorker: true,
-    lowLatencyMode: true,
+    lowLatencyMode: lowLatency,
     liveDurationInfinity: true,
     capLevelToPlayerSize: true,
+    // Keep Auto sized to the watch surface during a break. The inset would otherwise
+    // prime the next full-size live segments at thumbnail resolution.
+    capLevelController: class extends CapLevelController {
+      override getDimensions() {
+        const surface = video.parentElement
+        return surface?.classList.contains('player') ? surface.getBoundingClientRect() : super.getDimensions()
+      }
+    },
     startPosition: position || -1,
     ...bufferLimits,
     maxBufferSize: 24 * 1024 * 1024,
   })
   signal.addEventListener('abort', () => hls.destroy(), { once: true })
+  let inBreak = false
+  if (url.startsWith(liveRoot)) hls.on(Hls.Events.FRAG_CHANGED, (_, { frag }) => {
+    const level = hls.latestLevelDetails
+    inBreak = !!level?.live && breakSegment(frag, level.dateRanges)
+  })
+  let download: number | undefined
+  let videoCodec: string | undefined
+  let audioCodec: string | undefined
+  hls.on(Hls.Events.FRAG_BUFFERED, (_, { frag, part }) => {
+    if (frag.type !== 'main' || frag.sn === 'initSegment') return
+    const { loaded, loading } = part?.stats ?? frag.stats
+    const elapsed = loading.end - loading.start
+    if (elapsed > 0 && loaded > 0) download = loaded * 8000 / elapsed
+  })
+  hls.on(Hls.Events.BUFFER_CODECS, (_, data) => {
+    if (data.video || data.audiovideo) videoCodec = data.video?.codec ?? data.audiovideo?.codec
+    if (data.audio) audioCodec = data.audio.codec
+  })
   const balance = shareBuffer(hls.config)
   const history = liveHistory()
   const buffered = (time: number) => {
@@ -135,12 +163,13 @@ export const startHls = (
     }
     const stream: StreamControls = {
       get live() { return hls.latestLevelDetails?.live ?? startedLive },
+      get inBreak() { return inBreak },
       window: () => {
         const range = playlist()
         return range && history.extend(video, range)
       },
       onChange: refresh => {
-        const events = [Hls.Events.LEVEL_UPDATED, Hls.Events.LEVEL_SWITCHED, Hls.Events.AUDIO_TRACK_SWITCHED, Hls.Events.SUBTITLE_TRACK_SWITCH,
+        const events = [Hls.Events.FRAG_CHANGED, Hls.Events.LEVEL_UPDATED, Hls.Events.LEVEL_SWITCHED, Hls.Events.AUDIO_TRACK_SWITCHED, Hls.Events.SUBTITLE_TRACK_SWITCH,
           Hls.Events.SUBTITLE_TRACKS_UPDATED, Hls.Events.AUDIO_TRACKS_UPDATED]
         for (const event of events) hls.on(event, refresh)
         return () => {
@@ -148,6 +177,29 @@ export const startHls = (
         }
       },
       settings: () => settings(hls),
+      get lowLatency() { return hls.lowLatencyMode },
+      setLowLatency: enabled => {
+        if (signal.aborted || !stream.live || enabled === hls.lowLatencyMode) return
+        const old = hls.liveTarget
+        hls.lowLatencyMode = enabled
+        hls.syncDistance()
+        // Only a viewer following the old live point should move. A paused or rewound frame is intentional.
+        if (video.paused || video.seeking || video.readyState < 2 || old == null || old - video.currentTime >= 1) return
+        const target = seekWindow(video, true, playlist())
+        if (target && Math.abs(target.end - video.currentTime) >= .25) video.currentTime = target.end
+      },
+      metrics: () => {
+        if (signal.aborted) return {}
+        const level = hls.levels[hls.currentLevel]
+        return {
+          latency: stream.live ? hls.latency : undefined,
+          targetLatency: stream.live ? hls.targetLatency ?? undefined : undefined,
+          bitrate: level?.bitrate,
+          download,
+          codecs: [videoCodec ?? level?.videoCodec, audioCodec ?? level?.audioCodec]
+            .filter(codec => codec && /^[\w.-]{1,45}$/.test(codec)).join(', '),
+        }
+      },
     }
     if (startedLive && details.hasProgramDateTime) {
       stream.program = programClock(() => {

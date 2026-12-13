@@ -75,9 +75,17 @@ export const twitchSource = async (
   const { kind, id } = target
   const valid = kind === 'live' ? /^[a-z0-9_]{1,25}$/ : kind === 'video' ? /^\d{1,24}$/ : /^[\w-]{1,128}$/
   if (!valid.test(id)) return
+  return resolvePlayback(target, request, send, signal, 'site')
+}
+
+const resolvePlayback = async (
+  target: Target, request: { client: string, query: string }, send: MediaFetch, signal: AbortSignal,
+  playerType: 'site' | 'picture-by-picture',
+): Promise<Source> => {
+  const { kind, id } = target
   const variables = kind === 'clip' ? { slug: id } : {
     login: kind === 'live' ? id : '', isLive: kind === 'live', isVod: kind === 'video',
-    vodID: kind === 'video' ? id : '', playerType: 'site', platform: 'web',
+    vodID: kind === 'video' ? id : '', playerType, platform: 'web',
   }
   signal.throwIfAborted()
   const response = await responseHead(liveRequest(send)(endpoint, {
@@ -110,9 +118,16 @@ export const twitchSource = async (
     return { type: 'mp4', url: url.href }
   }
   const url = new URL((kind === 'live' ? liveRoot : recordingRoot) + id + '.m3u8')
-  url.searchParams.set('allow_source', 'true')
-  if (kind === 'live') url.searchParams.set('allow_audio_only', 'true')
+  if (playerType === 'site') {
+    url.searchParams.set('allow_source', 'true')
+    if (kind === 'live') url.searchParams.set('allow_audio_only', 'true')
+  }
   url.searchParams.set(kind === 'live' ? 'token' : 'nauth', value)
   url.searchParams.set(kind === 'live' ? 'sig' : 'nauthsig', signature)
-  return { type: 'hls', url: url.href }
+  const source: Source = { type: 'hls', url: url.href }
+  if (kind === 'live' && playerType === 'site') {
+    // Each simultaneous preview needs its own decision. Do not retain the original document or lookup deadline.
+    source.preview = stop => resolvePlayback({ kind, id }, request, send, stop, 'picture-by-picture')
+  }
+  return source
 }

@@ -20,7 +20,7 @@ const Activity = ({ social, target }: { social: Social, target: Target }) => {
   }
   useLayoutEffect(() => {
     const ended = (event: Event) => {
-      if (event.target instanceof HTMLVideoElement && event.target.closest('.player')) clear()
+      if (event.target instanceof HTMLVideoElement && event.target.matches('.player > .main-video')) clear()
     }
     document.addEventListener('ended', ended, true)
     window.addEventListener('pagehide', clear)

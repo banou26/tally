@@ -155,11 +155,11 @@ button.primary:hover:not(:disabled), a.primary:hover { background: var(--primary
 .privacy p { margin: 15px 0 }
 dl div { padding: 10px 0; border-bottom: 1px solid var(--line) }
 dd { overflow-wrap: anywhere }
-.watch { display: flex; align-items: flex-start }
+.watch { display: flex; align-items: flex-start; --chat-width: 340px }
 .watch article { flex: 1; min-width: 0 }
 iframe { width: 100%; height: 100%; border: 0; display: block }
 aside.chat {
-  position: sticky; top: var(--top); flex: none; width: 340px; height: calc(100dvh - var(--top));
+  position: sticky; top: var(--top); flex: none; width: var(--chat-width); height: calc(100dvh - var(--top));
   min-height: 280px; border-inline: 1px solid var(--line);
 }
 .hide-chat .chat { display: none }
@@ -245,7 +245,7 @@ output { color: var(--accent); font-size: 24px; letter-spacing: 2px }
   .watch:not(.theater) .stream-tags .tags { flex-wrap: nowrap; overflow: hidden }
   .watch:not(.theater) .stream-tags .tags > a { flex: none }
   .watch:not(.theater) .stream-tags .game-link { flex: none; max-width: 70%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
-  .watch.theater .chat { width: min(340px, 40vw) }
+  .watch.theater .chat { width: min(var(--chat-width), 40vw) }
 }
 @media (max-width: 590px) {
   .topbar { display: flex; justify-content: space-between; padding-inline: 8px }

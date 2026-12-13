@@ -38,6 +38,37 @@ it('requests public playback for the selected channel without forwarding an acco
   expect(master.searchParams.get('sig')).toBe(sample.signature)
 })
 
+it('requests a separate, optional picture only for the same live selection and uses its own cancellation', async () => {
+  const send = vi.fn<MediaFetch>().mockResolvedValueOnce(reply(sample))
+    .mockResolvedValueOnce(reply({ ...sample, value: 'preview', signature: 'second' }))
+  const initial = new AbortController()
+  const main = await liveSource('studio', page, send, initial.signal)
+  expect(send).toHaveBeenCalledOnce()
+  initial.abort()
+  const stop = new AbortController()
+  const picture = await main!.preview!(stop.signal)
+  const [, request] = send.mock.calls[1]!
+  expect(request).toMatchObject({ signal: stop.signal, credentials: 'omit', redirect: 'manual' })
+  const body = JSON.parse(String(request.body))
+  expect(body.variables).toMatchObject({ login: 'studio', playerType: 'picture-by-picture', isLive: true, isVod: false })
+  expect(new Headers(request.headers).has('authorization')).toBe(false)
+  expect(new URL(picture.url).searchParams.get('token')).toBe('preview')
+  expect(new URL(picture.url).searchParams.get('sig')).toBe('second')
+  expect(picture.preview).toBeUndefined()
+  expect(send).toHaveBeenCalledTimes(2)
+})
+
+it('a declined companion does not retry or change the original playback decision', async () => {
+  const send = vi.fn<MediaFetch>().mockResolvedValueOnce(reply(sample))
+    .mockResolvedValueOnce(reply({ ...sample, authorization: { isForbidden: true } }))
+  const main = await liveSource('studio', page, send, signal)
+  const url = main!.url
+  await expect(main!.preview!(signal)).rejects.toThrow()
+  expect(main!.url).toBe(url)
+  await expect(main!.preview!(AbortSignal.abort())).rejects.toMatchObject({ name: 'AbortError' })
+  expect(send).toHaveBeenCalledTimes(2)
+})
+
 it('does not start an operation for other pages, unexpected markup or an invalid channel', async () => {
   const send = vi.fn<MediaFetch>()
   for (const markup of [page.replace('gql.twitch.tv', 'unrelated.test'), page.replace('PlaybackAccessToken_Template', 'Other'),
@@ -140,6 +171,7 @@ it('keeps the recording time local and accepts only its listed CloudFront distri
   const send = vi.fn<MediaFetch>().mockResolvedValueOnce(Response.json({ data: { videoPlaybackAccessToken: sample } }))
     .mockImplementation(async () => new Response('ok'))
   const video = (await twitchSource({ kind: 'video', id: '123', seconds: 87 }, page, send, signal))!
+  expect(video.preview).toBeUndefined()
   const body = JSON.parse(String(send.mock.calls[0]?.[1].body))
   expect(body.variables).toMatchObject({ login: '', isLive: false, isVod: true, vodID: '123' })
   expect(body.query).toContain('authorization { isForbidden }')

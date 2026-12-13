@@ -1,0 +1,222 @@
+import { expect, test, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { serve } from './fixture'
+
+const playlist = readFileSync('tests/fixtures/media/tiles.m3u8', 'utf8')
+const live = playlist.replaceAll('2.000000,', '2.000000,live')
+const at = (seconds: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, seconds)).toISOString()
+const pod = (start: number, duration: number, broadcast = false) => {
+  let offset = -2
+  return playlist.replaceAll('2.000000,', value => {
+    offset += 2
+    return value + (!broadcast && offset >= start && offset < start + duration ? 'commercial' : 'live')
+  }).replace('#EXTINF:', '#EXT-X-DATERANGE:ID="break",CLASS="twitch-stitched-ad",START-DATE="' + at(start) +
+    '",DURATION=' + duration + '\n#EXT-X-PROGRAM-DATE-TIME:' + at(0) + '\n#EXTINF:')
+}
+
+const main = (page: Page) => page.locator('video[aria-label="Video"]')
+const companion = (page: Page) => page.locator('video[aria-label="Live preview"]')
+const swaps = (page: Page) => page.getByRole('button', { name: 'Swap pictures', exact: true })
+const requests = (page: Page) => page.evaluate(() => ({
+  watch: Reflect.get(window, 'playbackLookups'),
+  preview: Reflect.get(window, 'previewLookups') ?? [],
+  variants: [...new Set((Reflect.get(window, 'mediaVisits') as { pathname: string }[])
+    .map(e => e.pathname).filter(p => p.startsWith('/preview/')))],
+}))
+
+const openBreak = async (page: Page, primary = pod(16, 6), response = 'ok') => {
+  await serve(page, 'dist')
+  await page.route('**/fixture/tiles.m3u8', route => route.fulfill({ body: primary }))
+  await page.route('**/fixture/preview.m3u8', route => route.fulfill({ body: response === 'another break' ? pod(0, 24) : live }))
+  await page.addInitScript(mode => {
+    Object.assign(window, { mediaPage: true, previewCase: mode, liveQualities: true })
+  }, response)
+  await page.goto('/#/live/twitchdev')
+  await expect.poll(() => main(page).evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(17)
+  await main(page).evaluate((v: HTMLVideoElement) => { v.playbackRate = 0.5 })
+}
+
+test('during the playing break a muted live picture fills the player, swaps and gives the same video back', async ({ page }) => {
+  await openBreak(page)
+  const video = main(page)
+  const saved = await video.elementHandle()
+  const original = await video.evaluate((v: HTMLVideoElement) => [v.volume, v.muted])
+  const preview = companion(page)
+  const swap = swaps(page)
+  await expect(swap).toBeVisible({ timeout: 2900 })
+  const dimensions = () => page.locator('.player').evaluate(player => {
+    const [main, preview] = Array.from(player.querySelectorAll('video'))
+    return [main!.clientWidth, preview?.clientWidth, player.clientWidth]
+  })
+  const [small, large, width] = await dimensions()
+  expect(large).toBe(width)
+  expect(small).toBeLessThan(width! * .45)
+  await expect(preview).toHaveJSProperty('muted', true)
+  const moving = () => page.locator('.player video').evaluateAll((videos: HTMLVideoElement[]) => videos.every(v =>
+    v.currentSrc.startsWith('blob:') && v.videoWidth > 0 && !v.paused && v.getVideoPlaybackQuality().totalVideoFrames > 6))
+  await expect.poll(moving).toBe(true)
+  expect(await requests(page)).toEqual({ watch: ['twitchdev'], preview: ['twitchdev'], variants: ['/preview/medium.m3u8'] })
+  await swap.click()
+  await expect.poll(dimensions).toEqual([large, small, width])
+  await swap.press('Enter')
+  await expect.poll(dimensions).toEqual([small, large, width])
+  expect(await video.evaluate((v: HTMLVideoElement) => [v.volume, v.muted])).toEqual(original)
+  await video.evaluate((v: HTMLVideoElement) => { v.currentTime = 22.25 })
+  await expect(preview).toHaveCount(0)
+  await expect(swap).toHaveCount(0)
+  await expect.poll(() => video.evaluate(v => v.clientWidth)).toBe(width)
+  expect(await saved?.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
+  expect((await requests(page)).preview).toEqual(['twitchdev'])
+  await expect(page.locator('.player iframe')).toHaveCount(0)
+})
+
+test('a smaller rendition works on its own, and hiding the tab releases only the muted decoder', async ({ page }) => {
+  await openBreak(page, pod(0, 24), 'low-only')
+  await expect(swaps(page)).toBeVisible()
+  const preview = await companion(page).elementHandle()
+  const primary = await main(page).elementHandle()
+  expect((await requests(page)).variants).toEqual(['/preview/low.m3u8'])
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect(companion(page)).toHaveCount(0)
+  expect(await preview?.evaluate(v => !v.isConnected && (v as HTMLVideoElement).paused && !v.getAttribute('src'))).toBe(true)
+  expect(await primary?.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, 'hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect(swaps(page)).toBeVisible()
+  await companion(page).evaluate(v => v.dispatchEvent(new Event('error')))
+  await expect(companion(page)).toHaveCount(0)
+  await expect(page.locator('.player-message')).toHaveCount(0)
+  expect(await primary?.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
+  expect((await requests(page)).watch).toEqual(['twitchdev'])
+})
+
+test('a future marker does not start a preview until the first matching segment plays', async ({ page }) => {
+  await openBreak(page, pod(20, 4))
+  expect((await requests(page)).preview).toEqual([])
+  await main(page).evaluate((v: HTMLVideoElement) => { v.currentTime = 20.25 })
+  await expect(swaps(page)).toBeVisible()
+  await main(page).evaluate((v: HTMLVideoElement) => { v.pause() })
+  await expect(companion(page)).toHaveCount(0)
+  await expect(main(page)).toHaveJSProperty('paused', true)
+})
+
+test('the smaller picture sits above either chat column and becomes an inset on a phone or with chat hidden', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openBreak(page, pod(0, 24))
+  await expect(swaps(page)).toBeVisible()
+  const position = () => page.evaluate(() => {
+    const box = (s: string) => document.querySelector(s)!.getBoundingClientRect()
+    const frame = box('.player')
+    const chat = box('aside.chat')
+    const heading = box('.chat-head')
+    const small = box('.swap-pictures')
+    const hit = document.elementFromPoint(small.x + small.width / 2, small.y + small.height / 2)?.closest('.swap-pictures')
+    if (!hit) return 'covered'
+    if (small.left >= frame.left && small.right <= frame.right + 1 && small.top >= frame.top && small.bottom <= frame.bottom) return 'inset'
+    if (Math.abs(small.bottom - heading.top) > 1 || Math.abs(small.x - chat.x) > 1 || Math.abs(small.width - chat.width) > 1) return 'outside'
+    return small.x < frame.x ? 'left' : 'right'
+  })
+  await expect.poll(position, { timeout: 1300 }).toBe('right')
+  await page.getByRole('button', { name: 'Chat settings' }).click()
+  await page.getByLabel('Chat on the left').check()
+  await page.getByRole('button', { name: 'Done' }).click()
+  await expect.poll(position).toBe('left')
+  await swaps(page).click()
+  await expect.poll(position).toBe('left')
+  await page.getByRole('button', { name: 'Hide chat', exact: true }).click()
+  await expect.poll(position).toBe('inset')
+  await page.getByRole('button', { name: 'Show chat', exact: true }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(position).toBe('inset')
+  await expect(swaps(page)).toBeInViewport({ ratio: 1 })
+  expect((await requests(page)).preview).toEqual(['twitchdev'])
+})
+
+test('normal live segments ignore leftover break markers, even when the advertised duration runs long', async ({ page }) => {
+  await openBreak(page, pod(6, 27, true))
+  await expect.poll(() => main(page).evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(19)
+  expect((await requests(page)).preview).toEqual([])
+  await expect(page.locator('.player video')).toHaveCount(1)
+})
+
+for (const response of ['refused', 'another break', 'high-only']) {
+  test('keeps the original picture without looping if the preview is ' + response, async ({ page }) => {
+    await openBreak(page, pod(0, 24), response)
+    await expect.poll(async () => (await requests(page)).preview).toEqual(['twitchdev'])
+    await expect(companion(page)).toHaveCount(0)
+    await expect.poll(() => main(page).evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 7000 }).toBeGreaterThan(20)
+    expect(await requests(page)).toEqual({
+      watch: ['twitchdev'], preview: ['twitchdev'], variants: response === 'another break' ? ['/preview/medium.m3u8'] : [],
+    })
+    await expect(page.locator('.player-message')).toHaveCount(0)
+    await expect(main(page)).toHaveJSProperty('paused', false)
+  })
+}
+
+test('leaving the channel cancels an unfinished preview lookup and preserves Browse playback', async ({ page }) => {
+  await openBreak(page, pod(0, 24), 'pending')
+  await expect.poll(async () => (await requests(page)).preview).toEqual(['twitchdev'])
+  await page.getByRole('link', { name: 'Browse', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Return to channel' })).toBeVisible()
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'previewCancelled'))).toBe(true)
+  await expect(companion(page)).toHaveCount(0)
+  await expect(main(page)).toHaveJSProperty('paused', false)
+})
+
+test('a channel ending during a break releases the companion and stops showing Live without restarting', async ({ page }) => {
+  await openBreak(page, pod(0, 24))
+  await expect(swaps(page)).toBeVisible()
+  const log = await page.getByRole('log').elementHandle()
+  await page.evaluate(() => Reflect.set(window, 'broadcastEnded', true))
+  await expect(companion(page)).toHaveCount(0)
+  await main(page).evaluate((v: HTMLVideoElement) => { v.currentTime = 23.7; v.playbackRate = 1 })
+  await expect(page.getByText('Stream ended', { exact: true })).toBeVisible({ timeout: 2600 })
+  await expect(page.locator('.channel-info .live-label')).toHaveCount(0)
+  await expect(page.locator('.player a[href*="twitch.tv"]')).toHaveCount(0)
+  expect((await requests(page)).watch).toEqual(['twitchdev'])
+  await page.evaluate(() => Reflect.set(window, 'broadcastEnded', false))
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(swaps(page)).toBeVisible()
+  expect((await requests(page)).watch).toEqual(['twitchdev', 'twitchdev'])
+  expect(await log?.evaluate(feed => feed.isConnected)).toBe(true)
+})
+
+test('a rolling break preserves the full player quality and live timeline through the return', async ({ page }) => {
+  const directory = 'tests/fixtures/media/rolling'
+  const [header, ...parts] = readFileSync(directory + '/tiles.m3u8', 'utf8').replace('#EXT-X-ENDLIST', '').split(/(?=#EXTINF:)/)
+  await page.setViewportSize({ width: 1260, height: 780 })
+  await serve(page, 'dist', false, directory)
+  let started: number | undefined
+  for (const preview of [false, true]) {
+    await page.route('**/fixture/' + (preview ? 'preview' : 'tiles') + '.m3u8', route => {
+      started ??= Date.now()
+      const first = Math.floor((Date.now() - started) / 1000)
+      const range = '#EXT-X-DATERANGE:ID="break",CLASS="twitch-stitched-ad",START-DATE="' + at(15) + '",DURATION=5\n'
+      const body = header!.replace('SEQUENCE:0', 'SEQUENCE:' + first) + '#EXT-X-PROGRAM-DATE-TIME:' + at(first) + '\n' +
+        (preview ? '' : range) + parts.slice(first, first + 15).map((item, i) =>
+          item.replace('1.000000,', '1.000000,' + (preview || i + first < 15 || i + first >= 20 ? 'live' : 'ad'))).join('')
+      return route.fulfill({ body })
+    })
+  }
+  await page.addInitScript(() => { Object.assign(window, { channelPage: true, liveQualities: true }) })
+  await page.goto('/#/live/twitchdev')
+  const video = main(page)
+  const first = await video.elementHandle()
+  const quality = () => page.evaluate(() => ((Reflect.get(window, 'mediaVisits') ?? []) as { pathname: string }[])
+    .map(v => v.pathname).filter(p => p === '/live/tiles.mp4' || p === '/live/second.mp4'))
+  await expect.poll(async () => (await quality()).at(-1)).toBe('/live/second.mp4')
+  await expect(swaps(page)).toBeVisible({ timeout: 7000 })
+  const baseline = (await quality()).length
+  await expect(swaps(page)).toHaveCount(0, { timeout: 8500 })
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(20)
+  const during = (await quality()).slice(baseline)
+  expect(during.length).toBeGreaterThan(1)
+  expect([...new Set(during)]).toEqual(['/live/second.mp4'])
+  expect(await first!.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
+  expect(await requests(page)).toEqual({ watch: ['twitchdev'], preview: ['twitchdev'], variants: ['/preview/medium.m3u8'] })
+})

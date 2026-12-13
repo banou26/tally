@@ -198,6 +198,51 @@ test('live viewers follow broadcast timestamps across different local playlist o
   } finally { await guest.close() }
 })
 
+test('ending a local break preview leaves the party on the primary video and its broadcast clock', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  guest.setDefaultTimeout(5000)
+  try {
+    const traffic = await rooms(page, guest)
+    const media = readFileSync('tests/fixtures/media/tiles.m3u8', 'utf8')
+    const start = '2026-01-01T12:00:00.000Z'
+    const clock = '#EXT-X-PROGRAM-DATE-TIME:' + start + '\n'
+    const ad = '#EXT-X-DATERANGE:ID="pause",CLASS="twitch-stitched-ad",START-DATE="' + start + '",DURATION=24\n'
+    const live = media.replaceAll('2.000000,', '2.000000,live')
+    for (const viewer of [page, guest]) {
+      await viewer.addInitScript(() => Reflect.set(window, 'channelPage', true))
+      const body = viewer === guest ? live.replace('#EXTINF:', clock + '#EXTINF:') :
+        media.replace('#EXTINF:', ad + clock + '#EXTINF:').replaceAll('2.000000,', '2.000000,commercial')
+      await viewer.route('**/fixture/tiles.m3u8', route => route.fulfill({ body }))
+    }
+    await page.route('**/fixture/preview.m3u8', route => route.fulfill({ body: live }))
+    await guest.goto('https://tally.test/')
+    await page.goto('/#/live/twitchdev')
+    const primary = page.locator('video.main-video')
+    await expect.poll(() => primary.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(15)
+    await primary.evaluate((v: HTMLVideoElement) => { v.pause(); v.currentTime = 17 })
+    await open(page)
+    await page.getByText('Start a party').click()
+    const code = await page.getByLabel('Invite code').inputValue()
+    await close(page)
+    await open(guest)
+    await guest.getByLabel('Invite code').fill(code)
+    await guest.getByText('Join party').click()
+    await expect(guest).toHaveURL(/#\/live\/twitchdev$/)
+    await close(guest)
+    await expect.poll(() => state(guest)).toMatchObject({ paused: true, time: expect.closeTo(17, 0) })
+    await primary.evaluate((v: HTMLVideoElement) => v.play())
+    const preview = page.locator('video.break-preview[data-size]')
+    await expect(preview).toBeVisible()
+    await expect(guest.locator('.break-preview')).toHaveCount(0)
+    await preview.evaluate(v => v.dispatchEvent(new Event('ended')))
+    await expect(preview).toHaveCount(0)
+    await expect(primary).toHaveJSProperty('paused', false)
+    await primary.evaluate((v: HTMLVideoElement) => { v.pause(); v.currentTime = 9 })
+    await expect.poll(() => state(guest)).toMatchObject({ paused: true, time: expect.closeTo(9, 0) })
+    expect(JSON.stringify(traffic)).not.toMatch(/\.m3u8|signed-test|\.mp4|token=|ttvnw|preview|companion/)
+  } finally { await guest.close() }
+})
+
 test('a handoff preserves the recording clock and only the owner can reclaim control', async ({ page, browser }) => {
   const guest = await browser.newPage()
   guest.setDefaultTimeout(5000)

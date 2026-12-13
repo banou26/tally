@@ -8,7 +8,12 @@ import { currentRead, liveRequest, liveRoot, recordingRoot, twitchSource } from 
 import origins from '../origins.json'
 
 /** A media resource to play in this tab. Keep the address out of navigation, parties and logs. */
-export type Source = { url: string, type: 'hls' | 'mp4' }
+export type Source = {
+  url: string
+  type: 'hls' | 'mp4'
+  /** Optional simultaneous, muted picture for a live channel during a broadcast break. */
+  preview?: (signal: AbortSignal) => Promise<Source>
+}
 
 const watchHosts = new Set(['www.twitch.tv', 'twitch.tv', 'clips.twitch.tv'])
 const mediaHost = (url: URL) => /\.(?:jtvnw\.net|ttvnw\.net|twitchcdn\.net|twitch\.tv)$/.test(url.hostname)

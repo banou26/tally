@@ -205,6 +205,17 @@ const media = async (address, init) => {
       } } })
     }
     if (!variables.isLive || variables.isVod) throw Error('Unexpected live request')
+    if (variables.playerType === 'picture-by-picture') {
+      window.previewLookups ??= []
+      window.previewLookups.push(variables.login)
+      if (window.previewCase === 'pending') return new Promise((_, reject) => {
+        init.signal.addEventListener('abort', () => { window.previewCancelled = true; reject(init.signal.reason) })
+      })
+      return Response.json({ data: { streamPlaybackAccessToken: {
+        value: 'companion+' + variables.login, signature: 'preview', authorization: { isForbidden: window.previewCase === 'refused' },
+      } } })
+    }
+    if (variables.playerType !== 'site') throw Error('Unexpected player type')
     window.playbackLookups.push(variables.login)
     if (window.lookupFailures?.length) return new Response(null, { status: window.lookupFailures.shift() })
     if (window.waitingChannel === variables.login) return new Promise((resolve, reject) => {
@@ -216,6 +227,17 @@ const media = async (address, init) => {
   }
   if (hostname === 'usher.ttvnw.net') {
     const channel = window.playbackLookups.at(-1)
+    if (pathname === '/api/channel/hls/' + channel + '.m3u8' && searchParams.get('token') === 'companion+' + channel &&
+      searchParams.get('sig') === 'preview') {
+      const variants = ['#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=2050000,RESOLUTION=1280x720', 'https://region.playlist.ttvnw.net/preview/high.m3u8']
+      if (window.previewCase !== 'high-only') variants.push(
+        '#EXT-X-STREAM-INF:BANDWIDTH=98000,RESOLUTION=192x108', 'https://region.playlist.ttvnw.net/preview/low.m3u8',
+      )
+      if (window.previewCase !== 'high-only' && window.previewCase !== 'low-only') variants.push(
+        '#EXT-X-STREAM-INF:BANDWIDTH=360000,RESOLUTION=640x360', 'https://region.playlist.ttvnw.net/preview/medium.m3u8',
+      )
+      return new Response(variants.join('\n'))
+    }
     if (pathname === '/vod/' + channel + '.m3u8') {
       if (searchParams.get('nauth') !== 'recording+' + channel || searchParams.get('nauthsig') !== 'recording-signature') {
         throw Error('Missing recording grant')
@@ -285,10 +307,12 @@ const media = async (address, init) => {
     '#EXT-X-STREAM-INF:BANDWIDTH=210000,RESOLUTION=384x216', 'second.m3u8',
   ].join('\n'))
   if (pathname.endsWith('.m3u8')) {
-    const text = await (await fetch('/fixture/tiles.m3u8', init)).text()
+    const preview = pathname.startsWith('/preview/')
+    const text = await (await fetch(preview ? '/fixture/preview.m3u8' : '/fixture/tiles.m3u8', init)).text()
     if (hostname === 'region.playlist.ttvnw.net') {
-      const file = pathname.endsWith('/second.m3u8') ? 'second.mp4' : 'tiles.mp4'
-      return new Response(text.replace('#EXT-X-ENDLIST', '').replaceAll('tiles.mp4', 'https://edge.region.hls.ttvnw.net/live/' + file))
+      const file = preview ? 'preview.mp4' : pathname.endsWith('/second.m3u8') ? 'second.mp4' : 'tiles.mp4'
+      const playlist = window.broadcastEnded && !preview ? text : text.replace('#EXT-X-ENDLIST', '')
+      return new Response(playlist.replaceAll('tiles.mp4', 'https://edge.region.hls.ttvnw.net/live/' + file))
     }
     return new Response(window.livePlaylist ? text.replace('#EXT-X-ENDLIST', '') : text)
   }

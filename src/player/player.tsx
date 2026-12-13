@@ -14,6 +14,7 @@ import { startPlayback } from './engine'
 import { sourceLink, watchPoster, watchSource } from './source'
 import { Controls, type PlayerSettings } from './controls'
 import { Ambient } from './ambient'
+import { BreakPreview, type VideoGestures } from './break-preview'
 import './player.css'
 
 /** Standalone media lives only in the active tab and never becomes a public Twitch target. */
@@ -31,9 +32,9 @@ type Props = PlayerSettings & {
 
 const load = async () => (await import('../platform')).default.fetch
 
-/** One native surface per selected target. The player never passes an external resource URL to the browser. */
+/** One primary video per selected target. The player never passes an external resource URL to the browser. */
 export const Player = ({ target, party, audio, prefs, change, ambient, onAmbient, overlay, details, activity,
-  minimize, restore, handoff }: Props) => {
+  minimize, restore, handoff, lowLatency = true, onLowLatency, keepPlaying, onKeepPlaying }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
   const singleClick = useRef<number | undefined>(undefined)
   const gesture = useRef<'pointer' | 'tap' | 'wake'>('pointer')
@@ -42,12 +43,14 @@ export const Player = ({ target, party, audio, prefs, change, ambient, onAmbient
   const published = useRef<Source | undefined>(undefined)
   const [poster, setPoster] = useState<string>()
   const [stream, setStream] = useState<StreamControls>()
-  const [phase, setPhase] = useState<'resolving' | 'ready' | 'unavailable' | 'offline' | 'loading' | 'active' | 'failed' | 'stalled'>('resolving')
+  const [phase, setPhase] = useState<'resolving' | 'ready' | 'unavailable' | 'offline' | 'loading' | 'active' | 'failed' | 'stalled' | 'ended'>('resolving')
   const [choosing, setChoosing] = useState(false)
   const [invalid, setInvalid] = useState(false)
   const live = target.kind === 'live'
   const position = target.kind === 'video' ? target.seconds : 0
   const appliedPosition = useRef(position)
+  const latencyPreference = useRef(lowLatency)
+  latencyPreference.current = lowLatency
 
   const resolve = (retry = false, stalledAt?: string) => {
     if (target.kind === 'direct') {
@@ -138,74 +141,83 @@ export const Player = ({ target, party, audio, prefs, change, ambient, onAmbient
     setPhase('loading')
     setPoster(undefined)
     setSource(media)
-    const fail = (reason?: PlaybackFailure) => {
+    const finish = (reason?: PlaybackFailure | 'ended') => {
       if (signal.aborted) return
       controller.abort()
       video.removeAttribute('src')
       video.load()
       setStream(undefined)
+      if (reason === 'ended') return setPhase('ended')
       if (live && typeof reason === 'object') {
         if (!stalledAt) return resolve(true, reason.stalledAt)
         return setPhase('stalled')
       }
       setPhase(live && reason === 'offline' ? 'offline' : 'failed')
     }
-    video.addEventListener('error', () => fail(), { once: true, signal })
+    video.addEventListener('error', () => finish(), { once: true, signal })
     try {
       const send = await load()
       await startPlayback(video, media, send, position, signal, current => {
         if (signal.aborted) return
         setStream(current)
         setPhase('active')
+        // Keep a paused broadcast seekable until its last buffered frame actually finishes.
+        if (live && current.live) video.addEventListener('ended', () => finish('ended'), { once: true, signal })
         void video.play().catch(error => {
           if (signal.aborted || error?.name !== 'NotAllowedError' || video.muted || !video.paused) return
           video.muted = true
           void video.play().catch(() => {})
         })
-      }, fail, stalledAt)
-    } catch { fail() }
+      }, finish, stalledAt, latencyPreference.current)
+    } catch { finish() }
   }
 
-  const message = live
-    ? phase === 'offline' ? 'Channel is offline' : phase === 'stalled' ? 'Stream stopped updating' : 'Stream unavailable'
-    : phase === 'unavailable' ? 'No direct video available' : 'Couldn’t load video'
+  const message = phase === 'ended' ? 'Stream ended' : phase === 'offline' ? 'Channel is offline'
+    : phase === 'stalled' ? 'Stream stopped updating' : live ? 'Stream unavailable'
+      : phase === 'unavailable' ? 'No direct video available' : 'Couldn’t load video'
   const manual = !live && (phase === 'unavailable' || (source && source !== published.current))
   const clickable = phase === 'active' && prefs.clickVideo
+  const gestures: VideoGestures = {
+    onPointerDown: event => {
+      // Record the hidden bar before the player's pointer listener reveals it.
+      gesture.current = event.pointerType !== 'touch' ? 'pointer'
+        : event.currentTarget.parentElement?.querySelector('.controls[data-quiet]') ? 'wake' : 'tap'
+    },
+    onDblClick: () => {
+      clearTimeout(singleClick.current)
+      if (restore || gesture.current !== 'pointer' || !document.fullscreenEnabled) return
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+      else void element.current?.parentElement?.requestFullscreen?.().catch(() => {})
+    },
+    onClick: restore ?? (clickable ? event => {
+      if (gesture.current === 'wake') return
+      const video = element.current!
+      const paused = video.paused
+      const toggle = () => {
+        if (paused) void video.play().catch(() => {})
+        else video.pause()
+      }
+      // Keep the first click of a fullscreen gesture from pausing and putting a button under the pointer.
+      clearTimeout(singleClick.current)
+      if (!document.fullscreenEnabled || !event.detail || gesture.current === 'tap') toggle()
+      else if (event.detail === 1) singleClick.current = window.setTimeout(toggle, 240)
+    } : undefined),
+  }
   return <section class="player" tabIndex={0} aria-label="Tally player">
     {phase === 'active' && ambient.enabled && <Ambient video={element.current!} options={ambient} />}
-    <video ref={element} aria-label="Video" playsInline poster={poster} preload="metadata" data-clickable={clickable || undefined}
-      onPointerDown={event => {
-        // Record the hidden bar before the player's pointer listener reveals it.
-        gesture.current = event.pointerType !== 'touch' ? 'pointer'
-          : event.currentTarget.parentElement?.querySelector('.controls[data-quiet]') ? 'wake' : 'tap'
-      }}
-      onDblClick={() => {
-        clearTimeout(singleClick.current)
-        if (restore || gesture.current !== 'pointer' || !document.fullscreenEnabled) return
-        if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
-        else void element.current?.parentElement?.requestFullscreen?.().catch(() => {})
-      }}
-      onClick={restore ?? (clickable ? event => {
-        if (gesture.current === 'wake') return
-        const video = event.currentTarget
-        const paused = video.paused
-        const toggle = () => {
-          if (paused) void video.play().catch(() => {})
-          else video.pause()
-        }
-        // Keep the first click of a fullscreen gesture from pausing and putting a button under the pointer.
-        clearTimeout(singleClick.current)
-        if (!document.fullscreenEnabled || !event.detail || gesture.current === 'tap') toggle()
-        else if (event.detail === 1) singleClick.current = window.setTimeout(toggle, 240)
-      } : undefined)} />
+    <video ref={element} class="main-video" aria-label="Video" playsInline poster={poster} preload="metadata"
+      data-clickable={clickable || undefined} {...gestures} />
+    {phase === 'active' && live && !restore && stream && source?.preview &&
+      <BreakPreview main={element.current!} stream={stream} resolve={source.preview} gestures={gestures} />}
     {overlay}
     {phase === 'active' && stream && <Controls video={element.current!} stream={stream} audio={audio}
       minimize={share ? minimize : undefined} restore={restore}
+      onLowLatency={onLowLatency} keepPlaying={keepPlaying} onKeepPlaying={onKeepPlaying}
       prefs={prefs} change={change} ambient={ambient} onAmbient={onAmbient} />}
     {(phase === 'resolving' || phase === 'loading') && <span class="buffering" role="status" aria-label="Loading video" />}
     {phase === 'ready' && source && <button class="center-play" onClick={() => void play(source)}
       aria-label="Play" title="Play"><Play fill="currentColor" /></button>}
-    {(phase === 'unavailable' || phase === 'offline' || phase === 'failed' || phase === 'stalled') && <div class="player-message">
+    {['unavailable', 'offline', 'failed', 'stalled', 'ended'].includes(phase) && <div class="player-message">
       {live ? <Radio size={34} /> : <Video size={34} />}
       <strong role="status">{message}</strong>
       {manual && choosing ? <form onSubmit={event => {

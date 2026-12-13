@@ -34,6 +34,13 @@ for (const trigger of ['playback ending', 'permission withdrawal', 'navigation']
     await page.getByText('Close', { exact: true }).click()
     expect(await calls()).toEqual(['ask', 'https://clips.twitch.tv/Short'])
     if (trigger === 'playback ending') {
+      await page.locator('.player').evaluate(surface => {
+        const preview = surface.appendChild(document.createElement('video'))
+        preview.className = 'break-preview'
+        preview.dispatchEvent(new Event('ended'))
+        preview.remove()
+      })
+      expect(await calls()).toEqual(['ask', 'https://clips.twitch.tv/Short'])
       await page.locator('video').evaluate((v: HTMLVideoElement) => { v.currentTime = v.duration - 0.2 })
       await expect(page.locator('video')).toHaveJSProperty('ended', true)
     } else if (trigger === 'permission withdrawal') {

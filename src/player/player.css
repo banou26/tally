@@ -15,6 +15,58 @@
 .player:fullscreen { width: 100vw; height: 100dvh; max-height: none }
 .player video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain }
 .player video[data-clickable] { cursor: pointer }
+.player .break-preview:not([data-size]) { opacity: 0; pointer-events: none }
+.player:has(video[data-clickable]) .break-preview { cursor: pointer }
+.player:has(.break-preview[data-size=large]) > .main-video,
+.player .break-preview[data-size=small],
+.player .swap-pictures {
+  z-index: 1;
+  position: absolute;
+  inset: min(14px, 1.8cqw) var(--picture-right, min(14px, 1.8cqw)) auto auto;
+  width: min(35%, clamp(116px, 22%, 360px));
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border-radius: 5px;
+  background: #000;
+  box-shadow: 0 0 0 1px #ffffff36, 0 2px 6px #0009;
+}
+.player .swap-pictures {
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  padding: 4px;
+  background: transparent;
+  box-shadow: none;
+  color: #fff;
+}
+.player .swap-pictures:is(:hover,:focus-visible) { background: transparent; outline: 2px solid #bf94ff }
+.hide-chat:not(.left) .player:not(:fullscreen):not(:has(.stream-overlay)) { --picture-right: 50px }
+.swap-pictures span {
+  display: flex; align-items: center; gap: 5px; border-radius: 3px; padding: 3px 5px;
+  background: #000b; color: #fff; font-size: 12px; font-weight: 600;
+}
+.player:has(.stream-overlay):has(.break-preview[data-size=large]) > .main-video,
+.player:has(.stream-overlay) :is(.break-preview[data-size=small], .swap-pictures) {
+  top: auto;
+  bottom: clamp(62px, 20%, 75px);
+}
+/* Keep the primary video in its MediaSource tree when the smaller picture moves above chat. */
+@media (min-width: 1061px) and (min-height: 560px) {
+  .watch:not(.hide-chat):has(> aside.chat):has(.player:not(:fullscreen) > .break-preview[data-size]) {
+    --column: var(--top) 0 auto auto;
+    &.left { --column: var(--top) auto auto var(--rail-width, 0px) }
+    & > aside.chat { padding-top: calc(var(--chat-width) * 9 / 16) }
+    & .video-wrap { z-index: 2 }
+    & .player:has(.break-preview[data-size=large]) > .main-video,
+    & .player :is(.break-preview[data-size=small], .swap-pictures) {
+      position: fixed;
+      inset: var(--column);
+      width: var(--chat-width);
+      border-radius: 0;
+    }
+    & .swap-pictures { outline-offset: -2px }
+  }
+}
 .player-message {
   position: relative;
   display: grid;
@@ -112,6 +164,13 @@
   min-height: 30px; padding: 3px 7px; font-weight: 500; border-radius: 4px; cursor: pointer;
 }
 .player-settings label:hover { background: #ffffff12 }
+.player-settings button {
+  display: flex; align-items: center; gap: 8px; min-height: 32px;
+  padding: 3px 7px; text-align: left; background: transparent;
+}
+.player-settings button.advanced-open { justify-content: space-between; font-weight: 500 }
+.player-settings button.advanced-back { justify-content: start; font-weight: 650 }
+.player-settings :focus-visible, .video-stats :focus-visible { outline-color: #bf94ff }
 .player-settings select { max-width: 55%; padding: 4px 6px; text-overflow: ellipsis; color: #fff; background: #35353b }
 .player-settings input[type=checkbox] {
   appearance: none; flex: none; width: 32px; height: 18px; padding: 3px; margin: 0;
@@ -125,6 +184,31 @@
 .player .control-row button[aria-expanded=true] { background: #ffffff32 }
 .player .control-row .edge, .player .playtime { margin-inline: 6px; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap }
 .player .control-row .edge[data-live] { background: #eb0400; font-size: 11px; font-weight: 700; padding: 3px 6px; border-radius: 4px; opacity: 1 }
+.player .video-stats {
+  --stats-top: 12px;
+  position: absolute;
+  top: var(--stats-top);
+  left: 12px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  width: min(305px, calc(100% - 24px));
+  max-height: calc(100% - var(--stats-top) - 68px);
+  padding: 6px 10px 8px;
+  background: #0e0e10e8;
+  color: #fff;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.player:has(.stream-overlay) .video-stats { --stats-top: clamp(44px, 24%, 108px) }
+.stats-title, .video-stats dl > div { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+.stats-title { font-size: 14px; padding-left: 3px }
+.video-stats dl { margin: 0; padding: 2px 3px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin }
+.video-stats dl > div { padding: 2px 0; border: none }
+.video-stats dt { flex: none; color: #dedee3 }
+.video-stats dd { color: #fff; text-align: right; overflow-wrap: anywhere }
 @container (max-width: 575px) {
   .player .controls { padding: 24px 10px 6px }
   .player .control-row { gap: 2px }
@@ -133,10 +217,14 @@
   .player .playtime { font-size: 12px }
   .player-message { gap: 8px }
 }
-@container (max-width: 410px) {
-  .player .player-settings { padding: 7px 10px; gap: 3px }
-  .player-settings label { min-height: 0; padding: 0 }
+@container (max-width: 475px) {
+  .player .player-settings {
+    padding: 5px 9px; gap: 0; bottom: 58px; max-height: calc(100% - 66px);
+  }
+  .player-settings button { min-height: 24px; padding: 1px 0 }
+  .player-settings label { min-height: clamp(20px, 10cqw - 16px, 28px); padding: 0 }
   .player-settings input[type=checkbox] { margin-block: 1px }
+  .player .video-stats { --stats-top: 6px; left: 6px; width: min(305px, 100% - 12px); font-size: 12px; max-height: calc(100% - var(--stats-top) - 58px) }
 }
 @container (max-width: 370px) {
   .player .control-row .mini-mode { display: none }

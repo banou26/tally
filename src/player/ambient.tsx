@@ -59,11 +59,12 @@ export const Ambient = ({ video, options }: { video: HTMLVideoElement, options: 
       timer = callback = undefined
       if (!allowed() || video.paused || video.seeking || video.ended || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return
       try {
-        ctx.drawImage(video, 0, 0, sampleWidth, sampleHeight)
+        const picture = video.parentElement?.querySelector<HTMLVideoElement>('video.break-preview[data-size="large"]') ?? video
+        ctx.drawImage(picture, 0, 0, sampleWidth, sampleHeight)
         const frame = ctx.getImageData(0, 0, sampleWidth, sampleHeight)
         const lit = canvas.hasAttribute('data-lit')
-        paintAmbient(frame.data, output, { width: canvas.clientWidth, height: canvas.clientHeight }, video.getBoundingClientRect(),
-          { width: video.videoWidth, height: video.videoHeight }, settings.current, lit ? 0.55 : 1)
+        paintAmbient(frame.data, output, { width: canvas.clientWidth, height: canvas.clientHeight }, picture.getBoundingClientRect(),
+          { width: picture.videoWidth, height: picture.videoHeight }, settings.current, lit ? 0.55 : 1)
         ctx.putImageData(output, 0, 0)
         if (!lit) canvas.setAttribute('data-lit', '')
       } catch {

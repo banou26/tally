@@ -15,26 +15,39 @@ export type TrackSetting = {
 /** A live playlist can stop advancing even while every network request succeeds. */
 export type PlaybackFailure = 'offline' | { stalledAt: string }
 
+/** Optional engine measurements in seconds and bits per second. No media addresses cross this boundary. */
+export type StreamMetrics = {
+  latency?: number
+  targetLatency?: number
+  bitrate?: number
+  download?: number
+  codecs?: string
+}
+
 /** Controls that require the media engine rather than the video element. */
 export type StreamControls = {
   readonly live: boolean
+  readonly inBreak?: boolean
   program?: ProgramClock
   window: () => { start: number, end: number } | undefined
   onChange?: (refresh: () => void) => () => void
   settings?: () => TrackSetting[]
+  readonly lowLatency?: boolean
+  setLowLatency?: (enabled: boolean) => void
+  metrics?: () => StreamMetrics
 }
 
 /** Only a temporary blob or MediaSource reaches the video element. The caller owns cancellation. */
 export const startPlayback = async (
   video: HTMLVideoElement, source: Source, send: MediaFetch, position: number, signal: AbortSignal,
-  ready: (stream: StreamControls) => void, fail: (reason?: PlaybackFailure) => void, stalledAt?: string,
+  ready: (stream: StreamControls) => void, fail: (reason?: PlaybackFailure) => void, stalledAt?: string, lowLatency = true,
 ) => {
   signal.throwIfAborted()
   const request = sourceRequest(send, source)
   if (source.type === 'hls') {
     const { startHls } = await import('./hls')
     signal.throwIfAborted()
-    startHls(video, source.url, request, position, signal, ready, fail, stalledAt)
+    startHls(video, source.url, request, position, signal, ready, fail, stalledAt, lowLatency)
     return
   }
   const { attachMp4 } = await import('./mp4')

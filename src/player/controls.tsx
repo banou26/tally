@@ -2,8 +2,9 @@ import type { StreamControls, TrackSetting } from './engine'
 import type { PlayerAudio } from './audio'
 import type { Preferences } from '../chat/preferences'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { Maximize, Minimize, Minimize2, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
+import { ChevronLeft, ChevronRight, Maximize, Minimize, Minimize2, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
 import { clock, replayTargets, seekWindow } from '../replay'
+import { VideoStats } from './video-stats'
 import { AmbientSettings, type AmbientOptions } from './ambient'
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(n, hi))
@@ -56,6 +57,7 @@ const choices = {
   autoTheater: 'Start in theater mode',
 }
 type Options = Pick<Preferences, keyof typeof choices | 'theater'>
+/** Playback preferences owned by the current app tab. */
 export type PlayerSettings = {
   prefs: Options
   change: (patch: Partial<Options>) => void
@@ -63,6 +65,10 @@ export type PlayerSettings = {
   onAmbient: (next: AmbientOptions) => void
   minimize?: () => void
   restore?: () => void
+  lowLatency?: boolean
+  onLowLatency?: (enabled: boolean) => void
+  keepPlaying?: boolean
+  onKeepPlaying?: (enabled: boolean) => void
 }
 
 type Props = PlayerSettings & {
@@ -72,12 +78,16 @@ type Props = PlayerSettings & {
 }
 
 /** Keep the main watch page independent of playback events. All clock and control state stays here. */
-export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbient, minimize, restore }: Props) => {
+export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbient, minimize, restore,
+  onLowLatency, keepPlaying, onKeepPlaying }: Props) => {
   const mini = useRef(minimize)
   mini.current = restore ?? minimize
   const [state, setState] = useState(() => snapshot(video, stream))
   const [full, setFull] = useState(false)
-  const [options, setOptions] = useState(false)
+  const [options, setOptions] = useState<'main' | 'advanced'>()
+  const [stats, setStats] = useState(false)
+  const backToAdvanced = useRef(false)
+  const back = () => { backToAdvanced.current = true; setOptions('main') }
   const button = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const [tracks, setTracks] = useState<TrackSetting[]>([])
@@ -146,7 +156,7 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
     let distance = 0
     let lastScroll = 0
     const wheel = (e: WheelEvent) => {
-      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.target !== video || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !(e.target instanceof HTMLVideoElement) || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
       e.preventDefault()
       // A trackpad can emit dozens of tiny deltas for a single wheel step.
       if (e.deltaMode === WheelEvent.DOM_DELTA_PIXEL) {
@@ -210,29 +220,43 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
 
   useLayoutEffect(() => {
     if (!options) return
+    if (restore) {
+      setOptions(undefined)
+      return
+    }
     const outside = (event: Event) => {
       const node = event.target as Node
       // A pointer press on the settings trigger can focus its containing player before the click.
       if (event.type === 'focusin' && node === video.parentElement) return
-      if (!menu.current?.contains(node) && !button.current?.contains(node)) setOptions(false)
+      if (!menu.current?.contains(node) && !button.current?.contains(node)) setOptions(undefined)
     }
     const escape = (event: KeyboardEvent) => {
+      if (event.key === 'ArrowLeft' && options === 'advanced') {
+        event.preventDefault()
+        back()
+        return
+      }
       if (event.key !== 'Escape') return
       event.preventDefault()
       event.stopPropagation()
-      setOptions(false)
+      setOptions(undefined)
       button.current?.focus()
     }
     document.addEventListener('pointerdown', outside)
     document.addEventListener('focusin', outside)
     document.addEventListener('keydown', escape)
-    menu.current?.querySelector<HTMLElement>('select, input')?.focus({ preventScroll: true })
+    // A compact recording menu can be taller than the picture. Scroll the menu, not the page.
+    const panel = menu.current!
+    panel.scrollTop = backToAdvanced.current ? panel.scrollHeight : 0
+    const first = backToAdvanced.current ? '.advanced-open' : 'select, input'
+    backToAdvanced.current = false
+    panel.querySelector<HTMLElement>(first)?.focus({ preventScroll: true })
     return () => {
       document.removeEventListener('pointerdown', outside)
       document.removeEventListener('focusin', outside)
       document.removeEventListener('keydown', escape)
     }
-  }, [options, video])
+  }, [options, video, !!restore])
 
   const silent = state.muted || state.volume === 0
   const icon = state.paused ? <Play fill="currentColor" /> : <Pause fill="currentColor" />
@@ -246,27 +270,58 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
   return <>
     {state.waiting && <span class="buffering" role="status" aria-label="Buffering" />}
     {state.paused && <button class="center-play" onClick={toggle} aria-label="Resume playback"><Play fill="currentColor" /></button>}
-    {options && <div class="settings-backdrop" aria-hidden="true" />}
-    {options && <div class="player-settings" ref={menu} tabIndex={-1} role="group" aria-label="Playback options">
-      {tracks.map(track => <label key={track.label}>{track.label}
-        <select aria-label={track.label} value={track.selected} onChange={event => {
-          track.choose(Number(event.currentTarget.value))
-          refreshTracks()
-        }}>
-          {track.defaultName && <option value="-1">{track.defaultName}</option>}
-          {track.names.map((name, index) => <option key={index} value={index}>{name}</option>)}
-        </select>
-      </label>)}
-      {!stream.live && <label>Playback speed
-        <select aria-label="Playback speed" value={video.playbackRate}
-          onChange={event => { video.playbackRate = Number(event.currentTarget.value) }}>
-          {rates.map(n => <option key={n} value={n}>{n === 1 ? 'Normal' : n + '×'}</option>)}
-        </select>
-      </label>}
-      {(Object.keys(choices) as (keyof typeof choices)[]).map(key =>
-        <label key={key}>{choices[key]}<input type="checkbox" checked={prefs[key]}
-          onChange={event => change({ [key]: event.currentTarget.checked })} /></label>)}
-      <AmbientSettings options={ambient} change={onAmbient} />
+    {stats && !restore && <VideoStats video={video} stream={stream} close={() => {
+      setStats(false)
+      button.current?.focus({ preventScroll: true })
+    }} />}
+    {options && !restore && <div class="settings-backdrop" aria-hidden="true" />}
+    {options && !restore && <div class="player-settings" ref={menu} tabIndex={-1} role="group"
+      aria-label={options === 'advanced' ? 'Advanced settings' : 'Playback options'}>
+      {options === 'advanced' ? <>
+        <button type="button" class="advanced-back" aria-label="Back" title="Back" onClick={back}>
+          <ChevronLeft size={19} />Advanced
+        </button>
+        {stream.live && stream.setLowLatency && <label>Low Latency
+          <input type="checkbox" checked={stream.lowLatency} onChange={event => {
+            const enabled = event.currentTarget.checked
+            stream.setLowLatency?.(enabled)
+            onLowLatency?.(enabled)
+            setState(snapshot(video, stream))
+          }} />
+        </label>}
+        {minimize && onKeepPlaying && <label title="Keep playing in Browse">Mini Player
+          <input type="checkbox" checked={keepPlaying} onChange={event => onKeepPlaying(event.currentTarget.checked)} />
+        </label>}
+        <label>Video Stats<input type="checkbox" checked={stats} onChange={event => {
+          setStats(event.currentTarget.checked)
+          setOptions(undefined)
+          button.current?.focus({ preventScroll: true })
+        }} /></label>
+      </> : <>
+        {tracks.map(track => <label key={track.label}>{track.label}
+          <select aria-label={track.label} value={track.selected} onChange={event => {
+            track.choose(Number(event.currentTarget.value))
+            refreshTracks()
+          }}>
+            {track.defaultName && <option value="-1">{track.defaultName}</option>}
+            {track.names.map((name, index) => <option key={index} value={index}>{name}</option>)}
+          </select>
+        </label>)}
+        {!stream.live && <label>Playback speed
+          <select aria-label="Playback speed" value={video.playbackRate}
+            onChange={event => { video.playbackRate = Number(event.currentTarget.value) }}>
+            {rates.map(n => <option key={n} value={n}>{n === 1 ? 'Normal' : n + '×'}</option>)}
+          </select>
+        </label>}
+        {(Object.keys(choices) as (keyof typeof choices)[]).map(key =>
+          <label key={key}>{choices[key]}<input type="checkbox" checked={prefs[key]}
+            onChange={event => change({ [key]: event.currentTarget.checked })} /></label>)}
+        <AmbientSettings options={ambient} change={onAmbient} />
+        <button class="advanced-open" type="button" onClick={() => setOptions('advanced')}
+          onKeyDown={event => { if (event.key === 'ArrowRight') setOptions('advanced') }}>
+          Advanced<ChevronRight size={18} />
+        </button>
+      </>}
     </div>}
     <div class="controls" data-quiet={hidden && !options && !state.paused && preview === undefined || undefined}>
       {tip !== undefined && !options && end > start && <span aria-hidden="true" class="hover-time"
@@ -321,7 +376,7 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
         </button> : <span class="playtime">{time}</span>}
         <span class="spacer" />
         {!restore && <button ref={button} aria-label="Player settings" title="Player settings"
-          aria-expanded={options} onClick={() => setOptions(!options)}><Settings /></button>}
+          aria-expanded={!!options} onClick={() => setOptions(options ? undefined : 'main')}><Settings /></button>}
         {minimize && !full && <button class="mini-mode" title="Mini player (I)" aria-label="Mini player" onClick={minimize}><Minimize2 /></button>}
         {document.pictureInPictureEnabled && !restore && <button class="pip" title="Picture in picture" aria-label="Picture in picture"
           onClick={() => {
