@@ -39,7 +39,9 @@ test('resizing keeps chat on the latest message unless the viewer scrolled up', 
   await page.keyboard.press('Escape')
   await page.setViewportSize({ width: 1350, height: 600 })
   await expect.poll(behind).toBeLessThan(2)
-  await feed.evaluate(el => { el.scrollTop = 94 })
+  // Let the resized feed receive a real wheel gesture after layout and hit testing.
+  await feed.hover()
+  await page.mouse.wheel(0, -500)
   const jump = page.getByRole('button', { name: 'Jump to latest' })
   await expect(jump).toBeVisible()
   await page.setViewportSize({ width: 1350, height: 710 })
