@@ -40,8 +40,12 @@ test('a pointer drag previews the playhead and issues a single seek on release',
   expect(final.seeks).toBe(1)
   expect(final.ranges - initial.ranges).toBeLessThanOrEqual(4)
   expect(final.paused).toBe(true)
+  await page.mouse.move(box.x + box.width / 2, box.y - 80)
   await page.keyboard.press('ArrowLeft')
   await expect.poll(async () => (await sample()).time).toBeLessThan(final.time)
+  await expect(control).toBeFocused()
+  await expect(page.locator('.seek-track')).toHaveCSS('outline-style', 'solid')
+  await expect(page.locator('.seek-track')).toHaveCSS('height', '6px')
 })
 
 test('a drag can be cancelled or released beyond the edge of the timeline', async ({ page }) => {

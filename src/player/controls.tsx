@@ -94,6 +94,7 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
   const drag = useRef<{ id: number, start: number, end: number, left: number, width: number } | undefined>(undefined)
   const [preview, setPreview] = useState<number>()
   const [hover, setHover] = useState<number>()
+  const [keyboardSeek, setKeyboardSeek] = useState(false)
   const pointerTime = (x: number) => {
     const { left, width, start, end } = drag.current!
     return start + clamp((x - left) / width, 0, 1) * (end - start)
@@ -325,42 +326,6 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
       </>}
     </div>}
     <div class="controls" data-quiet={hidden && !options && !state.paused && preview === undefined || undefined}>
-      {tip !== undefined && !options && end > start && <span aria-hidden="true" class="hover-time"
-        style={{ left: 'clamp(50px, ' + tip * 100 + '%, 100% - 50px)' }}>
-        {stream.live ? (1 - tip) * (end - start) < 1 ? 'Live' : '-' + clock((1 - tip) * (end - start)) : clock(tip * (end - start))}
-      </span>}
-      <input type="range" aria-label="Playback position" aria-valuetext={time} min={start} max={end} step="0.1"
-        disabled={end <= start} value={pos}
-        style={{ '--played': played + '%', '--loaded': state.loaded + '%' }}
-        onPointerDown={event => {
-          if (!event.isPrimary || event.button !== 0 || drag.current) return
-          const input = event.currentTarget
-          const { left, width } = input.getBoundingClientRect()
-          if (!width) return
-          event.preventDefault()
-          input.focus({ preventScroll: true })
-          // Hold the scale still while the live playlist moves. Recheck its bounds on release.
-          drag.current = { id: event.pointerId, start, end, left, width }
-          input.setPointerCapture(event.pointerId)
-          setPreview(pointerTime(event.clientX))
-        }}
-        onPointerMove={event => {
-          if (drag.current?.id === event.pointerId) setPreview(pointerTime(event.clientX))
-          else if (event.pointerType === 'mouse') {
-            const { left, width } = event.currentTarget.getBoundingClientRect()
-            if (width) setHover(clamp((event.clientX - left) / width, 0, 1))
-          }
-        }}
-        onPointerLeave={() => setHover(undefined)}
-        onPointerUp={event => {
-          if (drag.current?.id === event.pointerId) finishDrag(event.pointerId, pointerTime(event.clientX))
-        }}
-        onInput={event => { if (!drag.current) seek(event.currentTarget.valueAsNumber) }}
-        onKeyDown={event => {
-          if (event.key === 'Escape' && drag.current) finishDrag(drag.current.id)
-        }}
-        onPointerCancel={event => finishDrag(event.pointerId)}
-        onLostPointerCapture={event => finishDrag(event.pointerId)} />
       <div class="control-row">
         <button aria-label={label} title={label} onClick={toggle}>{icon}</button>
         <button aria-label="Rewind up to 10 seconds" title="Rewind up to 10 seconds" disabled={state.back === undefined} onClick={rewind}>
@@ -389,6 +354,47 @@ export const Controls = ({ video, stream, audio, prefs, change, ambient, onAmbie
         {document.fullscreenEnabled && <button aria-label={full ? 'Exit fullscreen' : 'Fullscreen'} onClick={fullscreen}>
           {full ? <Minimize /> : <Maximize />}</button>}
       </div>
+      {tip !== undefined && !options && end > start && <span aria-hidden="true" class="hover-time"
+        style={{ left: 'clamp(50px, ' + tip * 100 + '%, 100% - 50px)' }}>
+        {stream.live ? (1 - tip) * (end - start) < 1 ? 'Live' : '-' + clock((1 - tip) * (end - start)) : clock(tip * (end - start))}
+      </span>}
+      <input type="range" aria-label="Playback position" aria-valuetext={time} min={start} max={end} step="0.1"
+        disabled={end <= start} value={pos}
+        data-seeking={preview !== undefined ? 'drag' : keyboardSeek ? 'keyboard' : undefined}
+        onPointerDown={event => {
+          if (!event.isPrimary || event.button !== 0 || drag.current) return
+          const input = event.currentTarget
+          const { left, width } = input.getBoundingClientRect()
+          if (!width) return
+          event.preventDefault()
+          input.focus({ preventScroll: true })
+          // Hold the scale still while the live playlist moves. Recheck its bounds on release.
+          drag.current = { id: event.pointerId, start, end, left, width }
+          input.setPointerCapture(event.pointerId)
+          setKeyboardSeek(false)
+          setHover(undefined)
+          setPreview(pointerTime(event.clientX))
+        }}
+        onPointerMove={event => {
+          if (drag.current?.id === event.pointerId) setPreview(pointerTime(event.clientX))
+          else if (event.pointerType === 'mouse') {
+            const { left, width } = event.currentTarget.getBoundingClientRect()
+            if (width) setHover(clamp((event.clientX - left) / width, 0, 1))
+          }
+        }}
+        onPointerLeave={() => setHover(undefined)}
+        onPointerUp={event => {
+          if (drag.current?.id === event.pointerId) finishDrag(event.pointerId, pointerTime(event.clientX))
+        }}
+        onInput={event => { if (!drag.current) seek(event.currentTarget.valueAsNumber) }}
+        onBlur={() => setKeyboardSeek(false)}
+        onKeyDown={event => {
+          if (event.key === 'Escape' && drag.current) finishDrag(drag.current.id)
+          if (event.key.startsWith('Arrow') || ['Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) setKeyboardSeek(true)
+        }}
+        onPointerCancel={event => finishDrag(event.pointerId)}
+        onLostPointerCapture={event => finishDrag(event.pointerId)} />
+      <span class="seek-track" aria-hidden="true" style={{ '--played': played + '%', '--loaded': state.loaded + '%' }} />
     </div>
   </>
 }
