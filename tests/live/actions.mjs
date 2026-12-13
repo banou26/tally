@@ -2,6 +2,7 @@ import { expect } from '@playwright/test'
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import { mountAccount } from '../fixtures/channel-account.mjs'
+import { mountStoryView } from '../fixtures/story-view.mjs'
 
 const grant = async (page, reason) => {
   let dialog
@@ -18,7 +19,7 @@ const grant = async (page, reason) => {
 }
 
 /** Only a fictional local account is reachable. Exercise the native extension and both consent sheets. */
-export const checkActions = async page => {
+export const checkActions = async (page, stories = false) => {
   const context = page.context()
   const platform = readdirSync('build/assets').find(file => /^platform-[\w-]+\.js$/.test(file))
   if (!platform) throw Error('Build Tally first')
@@ -42,6 +43,10 @@ export const checkActions = async page => {
       if (url.pathname === '/directory') return route.fulfill({
         contentType: 'text/html',
         body: '<!doctype html><button data-a-target="user-menu-toggle"><img alt="Account" width="30" height="30"></button>',
+      })
+      if (stories && url.pathname === '/directory/following') return route.fulfill({
+        contentType: 'text/html',
+        body: '<!doctype html><body><script>(' + mountStoryView.toString() + ')(document, "ready", () => {})</script>',
       })
       if (url.pathname !== grid && url.pathname !== card && url.pathname !== '/popout/fixturelake/chat') return route.abort()
       const body = '<!doctype html><meta charset="utf-8"><body><script>(' + mountAccount.toString() +
@@ -67,6 +72,21 @@ export const checkActions = async page => {
   await expect(button('Notifications: Off')).toBeEnabled({ timeout: 17_000 })
   await expect(page.getByTitle('Bits balance')).toHaveText('2.6K')
   expect(changes).toEqual([])
+  if (stories) {
+    await button('Open stories').click()
+    await grant(page, 'Open Stories from your Following page')
+    const viewer = page.frameLocator('iframe[title="Stories viewer"]')
+    await expect(viewer.getByText('Painting day')).toBeVisible({ timeout: 12_000 })
+    await viewer.getByRole('button', { name: 'Next story' }).click()
+    await expect(viewer.getByText('Lake study')).toBeVisible()
+    await button('Close stories').click()
+    await expect(page.getByTitle('Stories viewer')).toHaveCount(0)
+    await expect(button('Notifications: Off')).toBeVisible()
+    expect(changes).toEqual([])
+    expect(context.pages()).toHaveLength(1)
+    console.log('Opened, advanced and closed the synthetic Stories viewer using native FKN')
+    return
+  }
   await button('Notifications: Off').click()
   await button('Always').click()
   await grant(page, 'Update notifications for this channel')

@@ -8,9 +8,10 @@ const targets = process.argv.slice(2)
 const mode = targets[0]?.startsWith('--') ? targets.shift() : '--local'
 if (!['--local', '--site', '--fkn'].includes(mode)) throw Error('Choose --local, --site or --fkn')
 const liveTarget = path => /^(?:live|click|history|phone|picture)\/[a-z0-9_]{1,25}$/.test(path)
-if (!targets.length || targets.some(path => !['sign-in', 'direct', 'following', 'recheck', 'chat', 'actions'].includes(path) && !liveTarget(path)
+const accountFixtures = ['following', 'recheck', 'chat', 'actions', 'stories']
+if (!targets.length || targets.some(path => !['sign-in', 'direct', ...accountFixtures].includes(path) && !liveTarget(path)
   && !/^(?:clip\/[\w-]+|(?:video|party)\/\d{1,24})$/.test(path))) {
-  throw Error('Pass sign-in, following, recheck, chat, actions, direct, click/turtlesandchill, history/channel, phone/channel, picture/channel, live/channel, video/123, party/123 or clip/slug')
+  throw Error('Pass sign-in, following, recheck, chat, actions, stories, direct, click/turtlesandchill, history/channel, phone/channel, picture/channel, live/channel, video/123, party/123 or clip/slug')
 }
 
 const media = process.env.TALLY_TEST_MEDIA
@@ -56,7 +57,7 @@ const open = async (page, path) => {
 }
 
 const extension = process.env.TALLY_TEST_EXTENSION
-if (targets.some(target => ['following', 'recheck', 'chat', 'actions'].includes(target)) && (mode !== '--local' || !extension || targets.length !== 1)) {
+if (targets.some(target => accountFixtures.includes(target)) && (mode !== '--local' || !extension || targets.length !== 1)) {
   throw Error('Use --local for a single fixture check with TALLY_TEST_EXTENSION')
 }
 if (extension && targets.some(path => path.startsWith('party/'))) throw Error('The party check uses two independent guest profiles')
@@ -238,7 +239,7 @@ const checkPicture = async (player, video, measure) => {
 const check = async (page, path) => {
   const [kind, id] = path.split('/')
   if (kind === 'chat') return (await import('./chat.mjs')).checkChat(page)
-  if (kind === 'actions') return (await import('./actions.mjs')).checkActions(page)
+  if (kind === 'actions' || kind === 'stories') return (await import('./actions.mjs')).checkActions(page, kind === 'stories')
   if (kind === 'following' || kind === 'recheck') return (await import('./following.mjs')).checkFollowing(page, open, kind === 'recheck')
   if (kind === 'party') {
     const guest = await page.context().browser().newPage({ viewport: { width: 1440, height: 900 } })

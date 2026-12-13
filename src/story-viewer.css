@@ -1,0 +1,32 @@
+.rail-stories {
+  display: flex; align-items: center; gap: 9px; width: 100%; min-height: 44px;
+  padding: 3px 10px; font-size: 14px; background: transparent; border-radius: 0;
+}
+.channel-rail[data-collapsed] .rail-stories { padding: 0; justify-content: center }
+.rail-stories .story-ring {
+  display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%;
+  color: var(--text); background: var(--subtle);
+}
+.rail-stories[data-unread] .story-ring { outline: 2px solid var(--accent); outline-offset: -2px }
+.story-hint {
+  z-index: 16; position: fixed; left: calc(var(--rail-width) + 6px); width: max-content; max-width: 236px;
+  transform: translateY(-50%); background: var(--rail); box-shadow: 0 2px 12px #0007; border-radius: 6px;
+  padding: 9px 12px; pointer-events: none; font-size: 13px;
+}
+.story-hint strong { color: var(--accent) }
+.story-viewer[open] {
+  position: fixed; z-index: 24; inset: var(--fkn-inset-top, 0px) 0 0;
+  display: flex; flex-direction: column; margin: 0; padding: 0;
+  width: 100%; max-width: none; height: calc(100dvh - var(--fkn-inset-top, 0px)); max-height: none;
+  overflow: hidden; background: var(--rail); color: var(--text); border: none; border-radius: 0;
+}
+.story-title { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; min-height: 46px }
+.story-title strong { font-size: 17px }
+.story-document { flex: 1; min-height: 0; background: var(--rail) }
+/* The Following rail can collapse on narrow devices. Fit the viewer to the phone as soon as it opens. */
+.story-document:not([data-ready]) iframe { min-width: 1280px; min-height: 800px; opacity: 0; pointer-events: none }
+.story-state {
+  display: flex; gap: 12px; align-items: center; justify-content: center; position: absolute;
+  inset: 46px 0 0; background: var(--rail); text-align: center;
+}
+body:has(.story-viewer[open]) { overflow: hidden }

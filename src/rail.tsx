@@ -9,10 +9,14 @@ import {
 import { channelHref } from './routes'
 import { compactCount, viewerCount } from './catalog'
 import { Avatar, Menu } from './ui'
+import type { StoryHint } from './stories'
+import { StoryButton } from './story-viewer'
 import './rail.css'
 
 type Props = {
   connected: boolean
+  stories?: StoryHint
+  openStories: () => void
   current: Target | undefined
   currentProfile?: Channel
   lists: Partial<Record<'following' | 'live', Channel[]>>
@@ -63,7 +67,7 @@ const FollowSort = ({ order, choose }: { order: Order, choose: (order: Order) =>
 }
 
 /** The rail stays mounted on channel changes so a manual width and its scroll position survive. */
-export const Rail = ({ connected, current, currentProfile, lists, shortcuts, reselect }: Props) => {
+export const Rail = ({ connected, stories, openStories, current, currentProfile, lists, shortcuts, reselect }: Props) => {
   const bar = useRef<HTMLElement>(null)
   const [override, setOverride] = useState<Partial<Record<'browse' | 'watch', boolean>>>({})
   const [width, setWidth] = useState(window.innerWidth)
@@ -189,6 +193,7 @@ export const Rail = ({ connected, current, currentProfile, lists, shortcuts, res
       </button>
     </div>
     {connected ? <>
+      <StoryButton hint={stories} expanded={expanded} open={openStories} />
       {!expanded && <a class="rail-videos" href="#/following/videos" title="Followed videos"
         aria-label="Followed videos"><History size={18} /></a>}
       {watching && row(watching)}

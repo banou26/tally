@@ -1,6 +1,7 @@
 // The built app imports this client only through Playwright's route for the platform chunk.
 // All account pages in this fixture are same-origin documents with visible controls.
 import { mountAccount } from './channel-account.mjs'
+import { mountStoryView } from './story-view.mjs'
 
 const loggedIn = '<button data-a-target="user-menu-toggle"><img alt="Account" width="24" height="24"></button>'
 const login = '<button data-a-target="user-menu-toggle"><svg></svg></button><button data-a-target="passport-login-button">Continue</button>'
@@ -33,6 +34,10 @@ const locator = (scope, selector) => {
   const nth = n => ({
     click: async ({ reason }) => {
       const button = matches()[n]
+      if (button?.ownerDocument?.title === 'Stories viewer') {
+        if (!reason || !window.storyPermission) throw Error('Missing viewer permission')
+        return button.click()
+      }
       if (reason && button?.ownerDocument?.title === 'Channel controls') {
         if (!window.accountConsent) throw Error('Unapproved interaction')
         button.click()
@@ -56,9 +61,16 @@ const attachFrame = async ({ iframe, cookies, domains }) => {
   if (domains.join(',') !== 'www.twitch.tv') throw Error('Unexpected host')
   const doc = iframe.contentDocument
   const accountFrame = iframe.title === 'Channel controls'
+  const storyFrame = iframe.title === 'Stories viewer'
   let current = ''
   return {
     requestPermissions: async asks => {
+      if (storyFrame) {
+        if (asks.length !== 1 || asks[0].category !== 'interaction' || !asks[0].reason) throw Error('Wrong viewer request')
+        if (window.storyCase === 'pending') await new Promise(r => { window.allowStory = r })
+        window.storyPermission = window.storyCase !== 'denied'
+        return [{ allow: window.storyPermission }]
+      }
       if (accountFrame) {
         if (asks.length !== 1 || !asks[0].reason) throw Error('Unexpected account grant')
         if (asks[0].category === 'storage') return [{ allow: !window.denyAccountRead }]
@@ -73,6 +85,13 @@ const attachFrame = async ({ iframe, cookies, domains }) => {
     goto: async url => {
       if (!iframe.isConnected) throw Error('Detached')
       const { pathname } = new URL(url)
+      if (storyFrame) {
+        if (!connected || url !== 'https://www.twitch.tv/directory/following') throw Error('Wrong story destination')
+        doc.title = 'Stories viewer'
+        current = window.storyCase === 'wrong' ? 'https://www.twitch.tv/directory/all' : url
+        mountStoryView(doc, window.storyCase, () => { window.storyClicks = (window.storyClicks ?? 0) + 1 })
+        return
+      }
       if (accountFrame) {
         if (!connected) throw Error('Not connected')
         current = url

@@ -1,0 +1,95 @@
+import { expect, test, type Page } from '@playwright/test'
+import { serve } from './fixture'
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const story = (page: Page) => page.getByRole('dialog', { name: 'Stories', exact: true })
+const played = (page: Page) => page.evaluate(() => Reflect.get(window, 'storyClicks') ?? 0)
+const entry = (page: Page) => page.getByRole('navigation', { name: 'Channels', exact: true }).getByRole('button', { name: 'Open stories' })
+
+const setup = async (page: Page, mode = 'new') => {
+  await serve(page, 'dist')
+  await page.addInitScript(mode => {
+    Object.assign(window, {
+      fixtureReturning: true, channelPage: true, storyCase: mode,
+      accountRail: '<nav><div class="storiesLeftNavSection--example"><button><div aria-label="' +
+        (mode === 'seen' ? 'No new stories' : '2 channels with unread Stories') +
+        '"><div aria-label="Open stories"><p title="Open stories">Open stories</p></div></div></button></div></nav>',
+    })
+    sessionStorage.setItem('tally.reconnect', '1')
+  }, mode)
+  await page.goto('/#/live/studio')
+  await expect(button(page, 'Unfollow')).toBeEnabled()
+  await expect(entry(page)).toBeVisible({ timeout: 1200 })
+}
+
+test('stories are opt-in, open once inside Tally and close back onto the same live video', async ({ page }) => {
+  await setup(page)
+  const current = await page.locator('.main-video').elementHandle()
+  const before = await current!.evaluate(v => (v as HTMLVideoElement).muted)
+  expect(await played(page)).toBe(0)
+  await entry(page).hover()
+  await expect(page.getByRole('tooltip')).toContainText('New stories')
+  await entry(page).click()
+  await expect(story(page)).toBeVisible()
+  const frame = page.frameLocator('iframe[title="Stories viewer"]')
+  await expect(frame.getByText('Painting day')).toBeVisible()
+  await expect(page.locator('.main-video')).toHaveJSProperty('muted', true)
+  await frame.getByRole('button', { name: 'Next story' }).click()
+  await expect(frame.getByText('Lake study')).toBeVisible()
+  await button(page, 'Close stories').click()
+  await expect(story(page)).toHaveCount(0)
+  await expect(page.getByTitle('Stories viewer')).toHaveCount(0)
+  await expect(entry(page)).toBeFocused()
+  expect(await played(page)).toBe(1)
+  expect(await current!.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
+  await expect(page.locator('.main-video')).toHaveJSProperty('muted', before)
+  expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['studio'])
+  expect(page.context().pages()).toHaveLength(1)
+})
+
+test('a no-new-stories hint still lets viewers open existing stories, and the viewer close dismisses Tally', async ({ page }) => {
+  await setup(page, 'seen')
+  await entry(page).focus()
+  await expect(page.getByRole('tooltip')).toContainText('No new stories')
+  await entry(page).press('Enter')
+  const frame = page.frameLocator('iframe[title="Stories viewer"]')
+  await expect(frame.getByText('Painting day')).toBeVisible()
+  await frame.getByRole('button', { name: 'Close viewer' }).click()
+  await expect(story(page)).toHaveCount(0)
+  expect(await played(page)).toBe(1)
+})
+
+for (const [mode, message] of [['empty', 'No stories right now.'], ['denied', 'Permission declined.'],
+  ['wrong', 'Stories unavailable.'], ['ambiguous', 'Stories unavailable.']] as const) {
+  test('the ' + mode + ' state cannot expose the underlying page or start a story', async ({ page }) => {
+    await setup(page, mode)
+    await entry(page).click()
+    await expect(story(page).getByText(message)).toBeVisible()
+    await expect(page.getByTitle('Stories viewer')).toHaveCount(0)
+    expect(await played(page)).toBe(0)
+    await page.keyboard.press('Escape')
+    await expect(story(page)).toHaveCount(0)
+  })
+}
+
+test('closing a pending permission request prevents a late open and a phone can use the account menu', async ({ page }) => {
+  await setup(page, 'pending')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await button(page, 'User menu').click()
+  await button(page, 'Open stories').click()
+  await expect.poll(() => page.evaluate(() => Reflect.has(window, 'allowStory'))).toBe(true)
+  await button(page, 'Close stories').click()
+  await page.evaluate(() => Reflect.get(window, 'allowStory')())
+  await expect(story(page)).toHaveCount(0)
+  expect(await played(page)).toBe(0)
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+})
+
+test('a guest does not load stories or a connected account page', async ({ page }) => {
+  await serve(page)
+  await page.goto('/#/live/studio')
+  await button(page, 'User menu').click()
+  await expect(button(page, 'Open stories')).toHaveCount(0)
+  await expect(page.getByTitle('Stories viewer')).toHaveCount(0)
+  expect(await played(page)).toBe(0)
+})

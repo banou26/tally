@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { ArrowLeft, EllipsisVertical, Heart, House, Keyboard, LayoutGrid, LogOut, Minimize2, Moon, Radio, Search, ShieldCheck, UserRound, Users, Video, X } from 'lucide-preact'
+import { ArrowLeft, CircleDashed, EllipsisVertical, Heart, House, Keyboard, LayoutGrid, LogOut, Minimize2, Moon, Radio, Search, ShieldCheck, UserRound, Users, Video, X } from 'lucide-preact'
 import type { Channel } from './twitch'
 import type { Category } from './catalog'
 import type { View } from './directory'
@@ -21,6 +21,7 @@ type Props = {
   connected: boolean
   avatar?: string
   disconnect: () => void
+  openStories: () => void
   known: Channel[]
   games: Category[]
   children: ComponentChildren
@@ -137,7 +138,7 @@ const commands = [
   ['↑ or ↓', 'Adjust volume'], ['M', 'Mute'], ['I', 'Mini player'], ['Alt + T', 'Theater mode'], ['F', 'Fullscreen'], ['Esc', 'Exit theater'],
 ]
 
-export const Header = ({ view, known, games, connected, avatar, disconnect, open, children, light, toggleTheme, keepPlaying, togglePlaying }: Props) => {
+export const Header = ({ view, known, games, connected, avatar, disconnect, openStories, open, children, light, toggleTheme, keepPlaying, togglePlaying }: Props) => {
   const keys = useRef<HTMLDialogElement>(null)
   const browse = view && ['browse', 'live', 'game'].includes(view.kind)
   return <header class="topbar">
@@ -161,6 +162,7 @@ export const Header = ({ view, known, games, connected, avatar, disconnect, open
       <Menu name="User menu" className="profile-menu" icon={connected && avatar ?
         <Avatar name="Twitch" src={avatar} size={30} /> : <UserRound size={20} />}>
         {connected && <>
+          <button type="button" onClick={openStories}><CircleDashed size={18} />Open stories</button>
           <a href="#/following/channels"><Users size={18} />Followed channels</a>
           <a href="#/following/videos"><Video size={18} />Followed videos</a>
           <hr />

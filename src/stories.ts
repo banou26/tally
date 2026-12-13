@@ -1,0 +1,86 @@
+import type { Frame } from '@fkn/lib'
+import type { Session } from './auth'
+import { attribute, avatar, site } from './card-fields'
+import { delay } from './delay'
+
+export type StoryHint = { image?: string, unread?: boolean }
+
+const following = '/directory/following'
+// Twitch labels a nested element inside the nav button. Keep the match within that rail.
+const entry = 'nav :is([class*="storiesLeftNavSection"] > button, button:has(' +
+  '[aria-label="Open stories" i], [title="Open stories" i], [aria-label="Ouvrir les stories" i], [title="Ouvrir les stories" i]))'
+const enabled = entry + ':not(:disabled):not([aria-disabled="true"])'
+
+/** The existing directory read can supply an avatar and unread hint. Zero unread does not mean empty. */
+export const storyHint = async (frame: Frame): Promise<StoryHint | undefined> => {
+  const matches = frame.locator(entry)
+  if (await matches.count({ timeout: 1000 }) !== 1) return
+  const button = matches.first()
+  const [src, status] = await Promise.all([attribute(button, 'img', 'src'), attribute(button, '[aria-label]', 'aria-label')])
+  const label = status?.trim() ?? ''
+  const unread = /^(?:0\b|no (?:new |unread )?stories|aucune stor)/i.test(label) ? false
+    : /^[1-9]\d*\b.*(?:unread stories|stories non lues)/i.test(label) ? true : undefined
+  return { image: avatar(src), unread }
+}
+
+const viewer = [
+  '[class*="storiesViewer" i]', '[class*="storyViewer" i]', '[class*="storiesPlayer" i]',
+  '[data-a-target="stories-viewer"]',
+  '[role="dialog"]:has([aria-label*="story" i], [aria-label*="stories" i], [class*="StoryPlayer" i])',
+  '[aria-modal="true"]:has(button[aria-label="Pause" i], button[aria-label="Play" i]):has(video, img)',
+  'button[aria-label="Next story" i]', 'button[aria-label="Story suivante" i]',
+].join(', ')
+
+const visible = async (frame: Frame, selector: string) => {
+  const parts = frame.locator(selector)
+  return await parts.count({ timeout: 1200 }) > 0 && parts.first().isVisible({ timeout: 1200 })
+}
+const atFollowing = async (frame: Frame, viewing = false) => {
+  const url = URL.parse(await frame.currentUrl())
+  return url?.origin === site && (url.pathname.replace(/\/$/, '') === following ||
+    (viewing && /^\/stories(?:\/[\w-]+){0,2}\/?$/i.test(url.pathname)))
+}
+
+/** Only a viewer's explicit request opens Stories. The native viewer owns ordering, media and read state. */
+export const openStories = async (session: Session, iframe: HTMLIFrameElement, signal: AbortSignal,
+  ready: () => void, close: () => void) => {
+  signal.throwIfAborted()
+  const frame = await session.attach(iframe, close)
+  signal.throwIfAborted()
+  await frame.goto(site + following, { waitUntil: 'commit', timeout: 15_000 })
+  for (let step = 0; step < 30; step++) {
+    signal.throwIfAborted()
+    if (await visible(frame, entry)) break
+    if (await visible(frame, '[data-a-target="login-button"], [data-a-target="passport-login-button"]')) return 'guest'
+    await delay(250, signal)
+  }
+  if (!await atFollowing(frame) || await frame.locator(entry).count() !== 1 || !await visible(frame, entry)) return 'unavailable'
+  if (!await visible(frame, enabled)) return 'empty'
+  const reason = 'Open Stories from your Following page'
+  signal.throwIfAborted()
+  const [permission] = await frame.requestPermissions([{ category: 'interaction', reason }])
+  signal.throwIfAborted()
+  if (!permission?.allow) return 'denied'
+  if (!await atFollowing(frame) || await frame.locator(entry).count() !== 1 || !await visible(frame, enabled) ||
+    await visible(frame, viewer)) return 'unavailable'
+  signal.throwIfAborted()
+  if (!iframe.isConnected || document.hidden) return 'unavailable'
+  await frame.locator(enabled).first().click({ reason, timeout: 2400 })
+
+  let shown = false
+  let misses = 0
+  while (!signal.aborted) {
+    if (!await atFollowing(frame, true)) return 'unavailable'
+    const open = await visible(frame, viewer)
+    signal.throwIfAborted()
+    if (open) {
+      misses = 0
+      if (!shown) { shown = true; ready() }
+    } else if (shown || ++misses >= 24) {
+      if (shown) close()
+      return 'unavailable'
+    }
+    await delay(shown ? 650 : 200, signal)
+  }
+  return 'unavailable'
+}

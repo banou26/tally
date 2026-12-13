@@ -53,7 +53,7 @@ type Page = {
   failed?: boolean, denied?: boolean, loadingMore?: boolean,
 }
 type AccountLists = {
-  owner: Session, avatar?: string, live?: Channel[], following?: Channel[], members?: Channel[],
+  owner: Session, avatar?: string, live?: Channel[], following?: Channel[], members?: Channel[], stories?: AccountRail['stories'],
 }
 
 /** A session owns its cards. Never expose the last viewer's rows while another view is loading. */
@@ -85,7 +85,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
     }
     const remember = (rail: AccountRail, patch: Partial<AccountLists>) => {
       if (!session || cancelled()) return
-      setAccount(old => ({ ...(old?.owner === session ? old : undefined), owner: session,
+      setAccount(old => ({ ...(old?.owner === session ? old : undefined), owner: session, stories: rail.stories,
         ...(rail.avatar && { avatar: rail.avatar }), ...(rail.follows && { following: rail.follows }), ...patch }))
     }
     if (prior) show({ following: prior, loadingMore: true })
@@ -174,11 +174,14 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
       const following = !followed ? without(source) : source.some(item => item.login === row.login) ?
         source.map(item => item.login === row.login ? enrich([item], [row])[0]! : item) : [row, ...source]
       return { ...old, owner: session, avatar: reading?.avatar ?? old?.avatar, following,
+        stories: reading ? reading.stories : old?.stories,
         members: followed ? old?.members : without(old?.members ?? []) }
     })
   }
   return {
     data, rail, guest, following, avatar: lists?.avatar, reconcile, languages, setLanguages,
+    stories: lists?.stories,
+    clearStoryHint: () => setAccount(old => old?.stories ? { ...old, stories: undefined } : old),
     revoke: () => { setAccount(undefined); setPage(undefined) },
     isFollowing: (login?: string) => !!login && members.some(row => row.login === login),
     pending: matches ? !selected && !matches.length : !!view && !present,

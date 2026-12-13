@@ -7,8 +7,9 @@ import { eligible } from './catalog'
 import { attribute, avatar, batch, gameSlug, image, preview, readOptions, target, text } from './card-fields'
 import { durationSeconds } from './media'
 import { directoryPage, streams } from './twitch'
+import { storyHint, type StoryHint } from './stories'
 
-export type AccountRail = { avatar?: string, follows?: Channel[] }
+export type AccountRail = { avatar?: string, follows?: Channel[], stories?: StoryHint }
 export type FollowedVideo = Recording & {
   target: { kind: 'video', id: string, seconds: number }
   channel?: string
@@ -61,7 +62,9 @@ const channelCard = async (card: Card, sidebar = false): Promise<Channel | undef
 export const accountRail = async (frame: Frame, signal: AbortSignal): Promise<AccountRail> => {
   const icon = avatar(await attribute(frame, '[data-a-target="user-menu-toggle"] img', 'src'))
   const { rows } = await batch(frame.locator(side), signal, card => channelCard(card, true), 0, 12)
-  return { avatar: icon, follows: rows.length ? rows : undefined }
+  signal.throwIfAborted()
+  const stories = await storyHint(frame).catch(() => undefined)
+  return { avatar: icon, follows: rows.length ? rows : undefined, stories }
 }
 
 const category = async (card: Card): Promise<Category | undefined> => {

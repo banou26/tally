@@ -8,6 +8,7 @@ import { Broadcasts } from './browse'
 import { Header } from './header'
 import { ChannelInfo } from './channel'
 import { ChannelAbout } from './channel-about'
+import { StoryViewer } from './story-viewer'
 import { useChannelActions } from './channel-actions'
 import type { WatchDetails } from './player/details'
 import { viewOf, searchLink, useDirectory, useChannel } from './directory'
@@ -70,6 +71,9 @@ const App = () => {
   const [playing, setPlaying] = useState<string | number>()
   const [archiveLabel, setArchiveLabel] = useState<Recording>()
   const { session, controls, prompt, chatSignIn, disconnect } = useAccount(() => setArchiveLabel(undefined))
+  const [stories, setStories] = useState<typeof session>()
+  const openStories = () => setStories(session)
+  useLayoutEffect(() => setStories(undefined), [session, hash])
   const [error, setError] = useState('')
   const target = fromRoute(hash)
   const view = direct ? undefined : viewOf(hash)
@@ -210,7 +214,7 @@ const App = () => {
     return () => window.removeEventListener('keydown', key)
   }, [!!selected, compact])
   return <>
-    <Header view={view} connected={!!session} avatar={directory.avatar} disconnect={disconnect}
+    <Header view={view} connected={!!session} avatar={directory.avatar} disconnect={disconnect} openStories={openStories}
       known={[...directory.known, ...current?.channels ?? []]} games={directory.games} open={open}
       keepPlaying={keepPlaying} togglePlaying={() => setKeepPlaying(value => !value)}
       light={light} toggleTheme={() => setLight(v => !v)}>
@@ -218,8 +222,13 @@ const App = () => {
       {controls}
     </Header>
     {prompt}
+    {session && stories === session && <StoryViewer session={session} close={() => {
+      setStories(undefined)
+      directory.clearStoryHint()
+    }} />}
     <div class="layout">
       {hash !== '#/privacy' && !(selected && prefs.theater) && <Rail connected={!!session} current={target} currentProfile={extra}
+        openStories={openStories} stories={directory.stories}
         lists={rail} shortcuts={current?.shortcuts.length ? current.shortcuts : directory.guest} reselect={archive ? returnLive : undefined} />}
       <div class="content">
         {view?.kind === 'following' ? session ?

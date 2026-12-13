@@ -12,6 +12,9 @@ export const serve = async (page: Page, dir = 'build', realClient = false, media
   await page.route(/^https?:\/\//, async route => {
     const url = new URL(route.request().url())
     if (url.host === 'tally.test') {
+      if (!realClient && url.pathname.endsWith('/story-view.mjs')) return route.fulfill({
+        path: resolve('tests/fixtures/story-view.mjs'), contentType: 'text/javascript',
+      })
       if (!realClient && url.pathname.endsWith('/channel-account.mjs')) return route.fulfill({
         path: resolve('tests/fixtures/channel-account.mjs'), contentType: 'text/javascript',
       })
