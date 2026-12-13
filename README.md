@@ -23,9 +23,16 @@ Tally reads public directory data, badges and images directly from Twitch in the
 
 Choose **Log In**, **Sign Up** or **Sign in to chat**. FKN offers its extension when needed. Tally uses [`attachFrame`](https://docs.fkn.dev/guides/frames/) with `cookies: 'native'` to check for an existing Twitch session and open the requested Twitch form for a guest.
 
-Twitch handles account requests inside its own pages. Tally never reads or stores your password, browser cookies or account tokens. The directory asks permission to read visible channel and video cards. The tab remembers a reconnect flag and checks Twitch again on reload. A reload waits briefly for the extension without opening setup. **Disconnect** clears that flag and Tally’s lists. To sign out of Twitch itself, use Twitch.
+Twitch handles account requests inside its own pages. Tally never reads or stores your password, browser cookies or account tokens. With permission, Tally reads the profile image and visible cards on the Twitch pages you open. Your account lists stay in memory. The tab remembers a reconnect flag and checks Twitch again on reload. Choose **Disconnect** in the user menu to clear the flag and lists. You stay signed in to Twitch.
 
-Open **Following** to load followed live channels. Channel actions such as following and subscribing open a handoff to the selected channel on Twitch. A framed app provides the link to copy. Twitch handles confirmation and any changes to the account.
+### Following
+
+- **Overview** groups live channels, recommendations and recordings. The circles above the tabs open followed streams that are live.
+- **Live** shows followed live channels. The sidebar uses the same connected directory. Use its sort menu to switch between Twitch order, viewer count and channel name.
+- **Videos** separates Continue Watching from Latest videos. When Twitch displays a percentage and duration, clicking the thumbnail resumes at an approximate position. Use the card menu to start from the beginning or copy a link without that progress.
+- **Categories** opens the categories followed on Twitch. **Channels** includes offline channels and a filter for the loaded names. **Show more** reads another batch of up to 24 cards when the page has more to show.
+
+Follow and subscription actions open a handoff to the selected channel on Twitch. A framed app provides the link to copy. Twitch handles confirmation and any changes to the account.
 
 ## Playback
 
@@ -88,12 +95,15 @@ node tests/live/playback.mjs --local video/335921245 clip/IncredulousAbstemiousF
 node tests/live/playback.mjs --local party/335921245
 node tests/live/playback.mjs --local sign-in
 TALLY_TEST_EXTENSION=/path/to/extension/build node tests/live/playback.mjs --fkn sign-in
+TALLY_TEST_EXTENSION=/path/to/extension/build node tests/live/playback.mjs --local following
 TALLY_TEST_MEDIA=https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8 node tests/live/playback.mjs --local direct
 ```
 
 Choose a currently live channel. The `click` check opens the sidebar link and verifies that video frames and the live window continue advancing without further interaction. The `live` check opens a channel directly and tests rewind when there is enough history. Twitch checks never accept a supplied media URL. The last command plays a separate [public HLS example](https://github.com/video-dev/hls.js/#getting-started) from the header. Sign-in checks stop at Twitch’s form or dismiss extension setup. No credentials or chat messages are entered.
 
 The `phone` check taps Search with the real FKN bar present, opens a live channel, reveals the player controls, toggles chat and returns from Browse. It checks that the same video stays connected and playing on a 390-pixel-wide touch screen. Set `CHROMIUM_BIN` to choose an installed Chromium executable with or without the extension. For this check inside the FKN shell, Chrome 159 delivered taps correctly on macOS. Playwright’s Chromium 149 headless shell sometimes placed the mouse event following a tap 48 pixels above it.
+
+The `following` check runs only with the local build and an unpacked extension in a temporary profile. It serves fictional Twitch pages inside the native attachment, grants the read request for this test session, verifies each tab and disconnects.
 
 The longer `history` check uses a low rendition when available. It waits for retained video, rewinds 40 seconds, checks that newer video continues to arrive while behind and returns live. Choose an uninterrupted broadcast with enough available history.
 

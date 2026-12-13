@@ -1,0 +1,59 @@
+import { expect } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { cdn, image, side, pages } from '../fixtures/following.ts'
+
+// Only the disposable browser launched by playback.mjs runs this. The app and FKN client are real.
+// All Twitch documents and assets come from local fixtures, including the connected account.
+export const checkFollowing = async (page, open) => {
+  const context = page.context()
+  const paths = []
+  const avatar = '<button data-a-target="user-menu-toggle"><img width="30" height="30" src="' + image('me') + '"></button>'
+  await context.route('https://www.twitch.tv/**', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path !== '/directory' && !Object.hasOwn(pages, path)) return route.abort()
+    paths.push(path)
+    return route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><meta charset="utf-8">' + avatar + side + '<main>' + (pages[path] ?? '<h1>Directory</h1>') + '</main>',
+    })
+  })
+  await context.route(cdn + '/**', r => r.fulfill({ contentType: 'image/svg+xml', body: readFileSync('src/favicon.svg') }))
+  await context.route('https://gql.twitch.tv/**', r => r.abort())
+
+  const app = await open(page, 'following/live')
+  await app.getByRole('button', { name: 'Sign in', exact: true }).click()
+  let prompt
+  await expect.poll(async () => {
+    prompt = page.frames().find(f => f.url().startsWith('chrome-extension:') && f.parentFrame())
+    return !!prompt && await prompt.getByRole('button', { name: 'Apply', exact: true }).isVisible().catch(() => false)
+  }, { timeout: 15_000 }).toBe(true)
+  const reason = await prompt.locator('body').innerText()
+  expect(reason).toContain('Read data from www.twitch.tv')
+  expect(reason).toContain('Show Twitch channels and videos in Tally')
+  await prompt.getByText('Session', { exact: true }).click()
+  await prompt.getByText('Allow', { exact: true }).last().click()
+  await prompt.getByRole('button', { name: 'Apply', exact: true }).click()
+
+  const tabs = app.getByRole('navigation', { name: 'Following views' })
+  const choose = label => tabs.getByRole('link', { name: label, exact: true }).click()
+  await expect(app.locator('main .stream-card')).toHaveCount(1, { timeout: 15_000 })
+  await expect(app.locator('.profile-menu img')).toHaveAttribute('src', image('me'))
+  await expect(app.locator('.quick-follows a')).toHaveCount(1)
+  await choose('Videos')
+  await expect(app.locator('.following-video')).toHaveCount(4)
+  await expect(app.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50')
+  await choose('Categories')
+  await expect(app.locator('main a.category')).toHaveCount(2)
+  await choose('Channels')
+  await expect(app.locator('main .person')).toHaveCount(2)
+  await choose('Overview')
+  await expect(app.locator('main .stream-card')).toHaveCount(2)
+  await expect(app.locator('main .following-video')).toHaveCount(2)
+  await app.getByRole('button', { name: 'User menu' }).click()
+  await app.getByRole('button', { name: 'Disconnect' }).click()
+  await expect(app.getByText('Sign in to see followed channels')).toBeVisible()
+  await expect(app.locator('iframe.catalog-source, .quick-follows, .profile-menu img')).toHaveCount(0)
+  const following = '/directory/following'
+  expect(paths).toEqual(['/directory', ...['/live', '/videos', '/games', '/channels', ''].map(t => following + t)])
+  console.log('Native FKN read the five local Following views and disconnected')
+}

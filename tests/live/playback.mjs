@@ -8,9 +8,9 @@ const targets = process.argv.slice(2)
 const mode = targets[0]?.startsWith('--') ? targets.shift() : '--local'
 if (!['--local', '--site', '--fkn'].includes(mode)) throw Error('Choose --local, --site or --fkn')
 const liveTarget = path => /^(?:live|click|history|phone)\/[a-z0-9_]{1,25}$/.test(path)
-if (!targets.length || targets.some(path => !['sign-in', 'direct'].includes(path) && !liveTarget(path)
+if (!targets.length || targets.some(path => !['sign-in', 'direct', 'following'].includes(path) && !liveTarget(path)
   && !/^(?:clip\/[\w-]+|(?:video|party)\/\d{1,24})$/.test(path))) {
-  throw Error('Pass sign-in, direct, click/turtlesandchill, history/channel, phone/channel, live/channel, video/123, party/123 or clip/slug')
+  throw Error('Pass sign-in, following, direct, click/turtlesandchill, history/channel, phone/channel, live/channel, video/123, party/123 or clip/slug')
 }
 
 const media = process.env.TALLY_TEST_MEDIA
@@ -52,6 +52,9 @@ const open = async (page, path) => {
 }
 
 const extension = process.env.TALLY_TEST_EXTENSION
+if (targets.includes('following') && (mode !== '--local' || !extension || targets.length !== 1)) {
+  throw Error('Use --local following by itself with TALLY_TEST_EXTENSION')
+}
 if (extension && targets.some(path => path.startsWith('party/'))) throw Error('The party check uses two independent guest profiles')
 const launch = async () => {
   const options = {
@@ -194,6 +197,7 @@ const checkHistory = async (app, measure) => {
 
 const check = async (page, path) => {
   const [kind, id] = path.split('/')
+  if (kind === 'following') return (await import('./following.mjs')).checkFollowing(page, open)
   if (kind === 'party') {
     const guest = await page.context().browser().newPage({ viewport: { width: 1440, height: 900 } })
     guest.setDefaultTimeout(8000)
