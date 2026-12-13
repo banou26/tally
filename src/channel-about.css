@@ -1,0 +1,36 @@
+.watch .channel-about {
+  padding: 0; background: none; line-height: 1.45; white-space: normal; min-width: 0;
+}
+.watch .channel-about h2 { font-weight: 600; line-height: 1.25 }
+.channel-about h2 .verified { width: 17px; height: 17px; vertical-align: -2px; margin-left: 6px }
+.creator-summary { padding: 16px; background: var(--well); border-radius: 5px }
+:root[data-theme="light"] .creator-summary { background: var(--panel) }
+.channel-about p { white-space: pre-line }
+.channel-about p + p { margin-top: 9px }
+.creator-links {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px 28px; margin-top: 16px;
+  padding-top: 14px; border-top: 1px solid var(--line);
+}
+.creator-links:first-child { margin-top: 0; padding-top: 0; border-top: none }
+.channel-about :is(a, button) {
+  display: inline-flex; min-width: 0; align-items: center; gap: 5px; text-align: left;
+  color: inherit; font: inherit; font-weight: 650; min-height: 24px;
+}
+.channel-about a:hover { color: var(--accent) }
+.channel-about :is(a, button) svg { flex: none }
+.channel-about input { max-width: 100% }
+.about-marker { height: 1px }
+.channel-about[aria-hidden=true] .about-marker { margin-top: 85px }
+.creator-panels { margin: 28px auto; columns: 320px; column-gap: 20px; text-align: center }
+.creator-panel {
+  display: inline-block; width: 100%; max-width: 320px; text-align: left; vertical-align: top;
+  break-inside: avoid; margin-bottom: 28px;
+}
+.creator-panel h3 { margin-bottom: 10px; font-size: 18px; font-weight: 600 }
+.creator-panel img { display: block; width: 100%; height: auto; max-height: 600px; object-fit: contain }
+.creator-panel :is(a, button) { max-width: 100% }
+.creator-panel a:has(img) { display: block }
+.creator-panel :is(a, img, button) + p { margin-top: 12px }
+@media (pointer: coarse) {
+  .channel-about :is(a, button) { min-height: 40px }
+}

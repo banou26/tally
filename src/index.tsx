@@ -7,6 +7,7 @@ import { useAccount } from './account'
 import { Broadcasts } from './browse'
 import { Header } from './header'
 import { ChannelInfo } from './channel'
+import { ChannelAbout } from './channel-about'
 import { useChannelActions } from './channel-actions'
 import type { WatchDetails } from './player/details'
 import { viewOf, searchLink, useDirectory, useChannel } from './directory'
@@ -263,9 +264,8 @@ const App = () => {
               </div>}
               {channel && <Broadcasts key={channel + (session ? '/account' : '')} select={setRecording} remember={setArchiveLabel}
                 session={session} expire={disconnect} login={channel} />}
-              {channel && details.description && <section class="channel-about">
-                <h2>About {details.name || channel}</h2>{details.description}
-              </section>}
+              {channel && <ChannelAbout login={channel} name={details.name || channel}
+                description={details.description} verified={details.verified} />}
             </>}
           </article>
           {channel && <Chat key={channel} login={channel} session={session} signIn={chatSignIn}
