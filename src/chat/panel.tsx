@@ -114,8 +114,10 @@ const EmotePicker = ({ emotes, select, close }: { emotes: EmoteMap, select: (cod
   </div>
 }
 
+type Editor = 'chat' | 'identity'
+
 const Composer = ({ emotes, rows, open, signIn, ready, tools }: {
-  emotes: EmoteMap, rows: Row[], open: () => void, signIn?: Options['signIn'], ready: boolean, tools: ComponentChildren,
+  emotes: EmoteMap, rows: Row[], open: (editor: Editor) => void, signIn?: Options['signIn'], ready: boolean, tools: ComponentChildren,
 }) => {
   const [copyError, setCopyError] = useState(false)
   const [draft, setDraft] = useState('')
@@ -201,7 +203,7 @@ const Composer = ({ emotes, rows, open, signIn, ready, tools }: {
     <form class="compose" onSubmit={event => {
       event.preventDefault()
       if (signIn || remaining < 0) return
-      if (!copyingDraft) return open()
+      if (!copyingDraft) return open('chat')
       const field = input.current
       const copying = ++revision.current
       const current = () => copying === revision.current && field?.isConnected && field.getClientRects().length > 0
@@ -213,12 +215,12 @@ const Composer = ({ emotes, rows, open, signIn, ready, tools }: {
       }
       if (!navigator.clipboard?.writeText) return failed()
       void navigator.clipboard.writeText(draft).then(() => {
-        if (current()) open()
+        if (current()) open('chat')
       }, failed)
     }}>
       <div class="draft">
         {!signIn && <button type="button" class="chat-icon" aria-label="Chat identity"
-          title="Manage badges and name color on Twitch" onClick={() => { revision.current++; open() }}>
+          title="Manage badges and name color on Twitch" onClick={() => { revision.current++; open('identity') }}>
           <UserRoundPen size={18} />
         </button>}
         <input ref={input} aria-label={signIn ? 'Chat draft' : 'Message'} placeholder="Draft a message" autoComplete="off" value={draft}
@@ -261,7 +263,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges }: Op
   const feed = useRef<HTMLDivElement>(null)
   const [follow, setFollow] = useState(true)
   const audio = useRef<AudioContext | undefined>(undefined)
-  const [writing, setWriting] = useState(false)
+  const [editor, setEditor] = useState<Editor>()
   const latest = useRef(prefs)
   latest.current = prefs
   const [rows, setRows] = useState<Row[]>([])
@@ -271,7 +273,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges }: Op
   const [notice, setNotice] = useState('')
   const [emotes, setEmotes] = useState<EmoteMap>(new Map())
   const auth = prefs.anonymous ? undefined : session
-  useEffect(() => { if (!auth) setWriting(false) }, [auth])
+  useEffect(() => { if (!auth) setEditor(undefined) }, [auth])
 
   useEffect(() => {
     if (!prefs.sound) return
@@ -345,8 +347,8 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges }: Op
           {prefs.left ? <ArrowLeftFromLine size={18} /> : <ArrowRightFromLine size={18} />}
         </button>}
         {auth ? <div class="chat-tabs" role="group" aria-label="Chat view">
-          <button aria-pressed={!writing} onClick={() => setWriting(false)}>Tally</button>
-          <button aria-pressed={writing} onClick={() => setWriting(true)}>Twitch chat</button>
+          <button aria-pressed={!editor} onClick={() => setEditor(undefined)}>Tally</button>
+          <button aria-pressed={!!editor} onClick={() => setEditor(editor ?? 'chat')}>Twitch chat</button>
         </div> : <strong>Stream Chat</strong>}
         <button type="button" class="chat-icon" title="Recent chatters" aria-label="Recent chatters" aria-haspopup="dialog"
           aria-expanded={panel?.kind === 'chatters'} onClick={event => toggle('chatters', event.currentTarget)}>
@@ -365,8 +367,8 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges }: Op
           </label>)}
         </div>}
       </ChatPanel>}
-      {auth && writing && <AttachedChat session={auth} login={login} />}
-      <div class="chat-body" hidden={!!auth && writing}>
+      {auth && editor && <AttachedChat session={auth} login={login} identity={editor === 'identity'} />}
+      <div class="chat-body" hidden={!!auth && !!editor}>
         {pinned && <div class="pin"><Pin size={16} aria-label="Pinned" />{renderRow(pinned)}</div>}
         <div class="chat-feed">
           <div class={'messages' + (prefs.stripes ? ' stripes' : '')} ref={feed} role="log" tabIndex={0}
@@ -386,7 +388,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges }: Op
         </> : 'Connecting…'}</p>}
         {prefs.anonymous ? <div class="chat-actions"><p class="guest"><LockKeyhole size={15} />Anonymous chat</p>{tools}</div>
           : <Composer emotes={emotes} rows={visible} ready={status === 'joined' || status === 'unavailable'}
-            signIn={auth ? undefined : signIn} tools={tools} open={() => setWriting(true)} />}
+            signIn={auth ? undefined : signIn} tools={tools} open={setEditor} />}
       </div>
     </div>
   </aside>

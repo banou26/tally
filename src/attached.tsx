@@ -4,7 +4,7 @@ import { delay } from './delay'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
 /** The viewer composes and sends inside Twitch chat on the selected FKN session. */
-export const AttachedChat = ({ session, login }: { session: Session, login: string }) => {
+export const AttachedChat = ({ session, login, identity }: { session: Session, login: string, identity: boolean }) => {
   const host = useRef<HTMLDivElement>(null)
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
@@ -45,9 +45,19 @@ export const AttachedChat = ({ session, login }: { session: Session, login: stri
       signal.throwIfAborted()
       clearTimeout(timeout)
       setState('ready')
+      if (!identity) return
+      // Opening the picker is optional. On a missing control or a denied click, keep Twitch usable.
+      try {
+        const picker = frame.locator('button:is([data-a-target="chat-identity-button"], [data-test-selector="chat-identity-button"], [aria-label="Chat Identity" i]):not([aria-expanded="true"])')
+        if (await picker.count({ timeout: 1500 }) !== 1 || signal.aborted) return
+        const button = picker.first()
+        if (await button.isVisible({ timeout: 1500 }) && !signal.aborted) {
+          await button.click({ timeout: 2500, reason: 'Open the Twitch chat identity picker' })
+        }
+      } catch { /* The viewer can still use the controls in the visible chat. */ }
     }).catch(fail)
     return stop
-  }, [session, login, attempt])
+  }, [session, login, attempt, identity])
 
   return <div class="attached">
     {state === 'loading' && <p role="status">Opening Twitch…</p>}

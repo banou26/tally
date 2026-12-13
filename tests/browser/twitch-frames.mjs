@@ -27,6 +27,12 @@ const pages = {
 const locator = (scope, selector) => {
   const matches = () => scope().querySelectorAll(selector)
   const nth = n => ({
+    click: async ({ reason }) => {
+      const button = matches()[n]
+      if (!reason || !button?.matches('button[aria-label="Chat Identity"]')) throw Error('Unexpected chat click')
+      if (window.denyIdentity) throw Object.assign(Error(), { name: 'PermissionDeniedError' })
+      button.click()
+    },
     isVisible: async () => !!matches()[n]?.getClientRects().length,
     getAttribute: async key => matches()[n].getAttribute(key),
     textContent: async () => matches()[n].textContent,
@@ -82,6 +88,10 @@ const attachFrame = async ({ iframe, cookies, domains }) => {
             window.testSends = (window.testSends ?? 0) + 1
             doc.querySelector('output').textContent = 'Message rejected'
           }
+          const identity = doc.createElement('button')
+          identity.setAttribute('aria-label', 'Chat Identity')
+          identity.onclick = () => { doc.querySelector('output').textContent = 'Global badge' }
+          doc.body.append(identity)
         }
         if (window.delayChat) window.mountChat = mount
         else mount()
