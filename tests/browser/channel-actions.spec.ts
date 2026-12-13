@@ -321,6 +321,63 @@ test('anonymous chat selected during a pending account read prevents the chat vi
   await expect(page.getByTitle('Bits balance')).toHaveCount(0)
 })
 
+test('returning to a channel opened in a background tab loads its balances exactly once', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(document, 'hidden', { value: true, configurable: true }))
+  const player = await open(page)
+  await expect(bell(page)).toHaveAccessibleName('Notifications: Off')
+  await expect(page.getByTitle('Channel controls')).toHaveCount(0)
+  await expect(page.locator('.chat-balances')).toHaveCount(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'accountVisits'))).not.toContain('/popout/lake/chat')
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, 'hidden')
+    for (let i = 0; i < 3; i++) document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect(page.getByTitle('Bits balance')).toHaveText('2.6K', { timeout: 2600 })
+  await expect(page.getByTitle('Channel Points balance')).toHaveText('4.1K')
+  await expect(page.getByTitle('Channel controls')).toHaveCount(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'accountVisits'))).toEqual([
+    '/popout/lake/viewercard/lake', '/directory/following/channels', '/popout/lake/chat',
+  ])
+  expect(await log(page)).toEqual([])
+  expect(await player.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
+})
+
+test('a card that did not load in the background can supply its bell on return', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+    Object.assign(window, { lazyAccount: 'lake', lazyHeight: 30_000 })
+  })
+  await open(page)
+  await expect(bell(page)).toBeEnabled()
+  await expect(bell(page)).toHaveAccessibleName('Notifications')
+  await expect(page.getByTitle('Channel controls')).toHaveCount(0)
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, 'hidden')
+    Reflect.deleteProperty(window, 'lazyAccount')
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect(bell(page)).toHaveAccessibleName('Notifications: Off', { timeout: 3200 })
+  await expect(page.getByTitle('Bits balance')).toBeVisible()
+  expect(await log(page)).toEqual([])
+})
+
+test('switching to anonymous chat while hidden cancels a deferred balance check', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(document, 'hidden', { value: true, configurable: true }))
+  await open(page)
+  await expect(bell(page)).toHaveAccessibleName('Notifications: Off')
+  await expect(page.getByTitle('Channel controls')).toHaveCount(0)
+  await button(page, 'Chat settings').click()
+  await page.getByLabel('Anonymous chat').check()
+  await button(page, 'Done').click()
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, 'hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect(bell(page)).toBeEnabled()
+  expect(await page.evaluate(() => Reflect.get(window, 'accountVisits'))).not.toContain('/popout/lake/chat')
+  await expect(page.locator('.chat-balances')).toHaveCount(0)
+})
+
 test('the chat balances can arrive independently without losing the second one', async ({ page }) => {
   await page.addInitScript(() => Reflect.set(window, 'accountOptions', { late: 'bits' }))
   await open(page)

@@ -66,13 +66,19 @@ export const AttachedChat = ({ session, login, intent, close }: {
         return
       }
       if (intent.kind !== 'identity') return
-      // Opening the picker is optional. On a missing control or a denied click, keep Twitch usable.
+      // Twitch can mount the badge carousel after the input. Wait for a single button, never retry a click.
       try {
         const picker = frame.locator(identityButton)
-        if (await picker.count({ timeout: 1500 }) !== 1 || signal.aborted) return
-        const button = picker.first()
-        if (await button.isVisible({ timeout: 1500 }) && await sameRoom(frame, login) && !signal.aborted && visible()) {
-          await button.click({ timeout: 2500, reason: 'Open the Twitch chat identity picker' })
+        for (let i = 0; i < 15; i++) {
+          if (i) await delay(180, signal)
+          if (signal.aborted || !visible()) return
+          const count = await picker.count({ timeout: 1000 })
+          if (count > 1 || await frame.locator('[role="dialog"], [role="menu"]').count({ timeout: 1000 })) return
+          if (!count || !await picker.first().isVisible({ timeout: 1000 })) continue
+          if (await sameRoom(frame, login) && !signal.aborted && visible()) {
+            await picker.first().click({ timeout: 2500, reason: 'Open the Twitch chat identity picker' })
+          }
+          return
         }
       } catch { /* The viewer can still use the controls in the visible chat. */ }
     }).catch(fail)

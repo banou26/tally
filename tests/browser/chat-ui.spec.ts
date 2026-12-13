@@ -177,6 +177,20 @@ test('Chat identity opens the channel’s own Twitch chat and keeps drafts in Ta
   expect(await page.evaluate(() => Reflect.get(window, 'testSends'))).toBeUndefined()
 })
 
+test('a badge control mounted after the editor still opens on the first identity press', async ({ page }) => {
+  await enter(page)
+  await page.getByText('Sign in to chat', { exact: true }).click()
+  await page.evaluate(() => Reflect.set(window, 'delayIdentity', true))
+  await page.getByRole('button', { name: 'Chat identity', exact: true }).click()
+  const native = page.frameLocator('iframe[title="Twitch chat"]')
+  await expect(native.getByLabel('Chat on Twitch')).toBeVisible()
+  await expect(page.getByText('Opening chat…')).toHaveCount(0)
+  await page.evaluate(() => Reflect.get(window, 'mountIdentity')())
+  await expect(native.getByText('Global badge')).toBeVisible({ timeout: 2300 })
+  expect(await page.evaluate(() => Reflect.get(window, 'identityClicks'))).toBe(1)
+  expect(await page.evaluate(() => Reflect.get(window, 'testSends'))).toBeUndefined()
+})
+
 test('denying the identity shortcut leaves the visible Twitch editor available', async ({ page }) => {
   await enter(page)
   await page.getByText('Sign in to chat', { exact: true }).click()

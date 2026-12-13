@@ -197,24 +197,62 @@ const setFollowing = async (frame: Frame, path: string, root: string, desired: b
   throw Error('Follow change not confirmed.')
 }
 
-/** Grow the non-playing channel directory in bounded steps as Twitch lazily mounts more cards. */
+/** Advance through small batches until the bell appears, the grid settles or the time budget expires. */
 const findBell = async (frame: Frame, iframe: HTMLIFrameElement, selector: string, signal: AbortSignal) => {
   const cards = frame.locator('main .user-card')
+  const deadline = performance.now() + 5000
+  const width = iframe.clientWidth
+  let height = 1200
   let last = 0
-  for (const height of [1600, 3200, 5400, 8800, 13600, 20000]) {
+  let idle = 0
+  for (let step = 0; step < 60 && performance.now() < deadline; step++) {
+    signal.throwIfAborted()
+    if (await visible(frame, selector)) return true
+    const count = await cards.count({ timeout: 1000 })
+    idle = count > last ? 0 : idle + 1
+    if (idle >= 14) break
+    last = count
+    // Advance by about two rows as batches arrive. A full first page can span several viewports.
+    height = Math.min(20_000, height + (idle > 2 ? 2000 : 400))
     iframe.style.height = height + 'px'
-    const size = await waitFor(signal, height === 20000 ? 8 : 5, async () => {
-      if (await visible(frame, selector)) return -1
-      const count = await cards.count()
-      if (count > last) return count
-    })
-    if (size === -1) return true
-    // The first batch can fill several viewports. Only a larger one reaches its lazy loading boundary.
-    if (size) last = size
-    if (last < 10) break
+    // IntersectionObserver clips the directory to the outer viewport, even in a taller frame.
+    iframe.style.transformOrigin = 'top left'
+    iframe.style.transform = 'scale(' + Math.min(1, innerWidth / width, innerHeight / height) + ')'
+    await delay(90, signal)
   }
   return visible(frame, selector)
 }
+
+// A channel read and a deferred chat read each own their document and permission check.
+const withChannelFrame = async <T>(session: Session, cancel: AbortSignal,
+  read: (frame: Frame, iframe: HTMLIFrameElement, signal: AbortSignal) => Promise<T>) => {
+  const closed = new AbortController()
+  const signal = AbortSignal.any([cancel, session.signal, closed.signal, AbortSignal.timeout(45_000)])
+  signal.throwIfAborted()
+  const iframe = directoryFrame('Channel controls')
+  try {
+    return await frameTask(signal, async () => {
+      const frame = await session.attach(iframe, () => closed.abort())
+      await authorise(frame, 'storage', reads.reason, signal)
+      return read(frame, iframe, signal)
+    })
+  } finally {
+    closed.abort()
+    iframe.remove()
+  }
+}
+
+const waitForReturn = (signal: AbortSignal) => new Promise<void>(resolve => {
+  const done = () => {
+    document.removeEventListener('visibilitychange', changed)
+    signal.removeEventListener('abort', done)
+    resolve()
+  }
+  const changed = () => { if (!document.hidden) done() }
+  if (!document.hidden || signal.aborted) return resolve()
+  document.addEventListener('visibilitychange', changed)
+  signal.addEventListener('abort', done)
+})
 
 /** Use Twitch's non-playing viewer card and followed-channel directory. Never load a channel player here. */
 export const channelAction = async (
@@ -223,76 +261,86 @@ export const channelAction = async (
   chat: { allowed: () => boolean, ready: (value: Relationship) => void, show: (balances: Balances) => void },
 ) => {
   if (!/^[a-z0-9_]{1,25}$/.test(login) || targetOf(login)?.kind !== 'live') throw Error('Invalid channel.')
-  const closed = new AbortController()
-  const signal = AbortSignal.any([cancel, session.signal, closed.signal, AbortSignal.timeout(45_000)])
-  signal.throwIfAborted()
-  const iframe = directoryFrame('Channel controls')
   const path = '/popout/' + login + '/viewercard/' + login
   const scope = ':has(a[href="/' + login + '" i])'
   const root = '[data-a-target="viewer-card"]' + scope
   const bell = 'main .user-card' + scope + ' button[aria-expanded][aria-label*="channel notification" i]'
-  try {
-    return await frameTask(signal, async () => {
-      const frame = await session.attach(iframe, () => closed.abort())
-      await authorise(frame, 'storage', reads.reason, signal)
-      const visit = async (address: string) => {
-        signal.throwIfAborted()
-        await frame.goto(site + address, { waitUntil: 'commit', timeout: 16_000 })
-        await checkPage(frame, address, signal)
-      }
-      let followed: boolean | undefined
-      if (action === 'read' || action === 'follow' || action === 'unfollow') {
-        await visit(path)
-        followed = await waitFor(signal, 17, () => relation(frame, root))
-        // The card can mount as Follow while Twitch loads the account-specific heart.
-        if (followed === false) {
-          await delay(500, signal)
-          followed = await relation(frame, root)
-        }
-        if (followed === undefined) throw Error('Follow status unavailable.')
-        if (action !== 'read' && (action === 'follow') !== followed) {
-          await setFollowing(frame, path, root, !followed, signal)
-          followed = !followed
-        }
-        await checkPage(frame, path, signal)
-        if (followed || action !== 'read') report({ following: followed })
-        if (action === 'unfollow') return { following: followed }
-      }
-      await visit(listPath)
-      await waitFor(signal, 14, async () => {
-        if (await visible(frame, '[data-a-target="login-button"]')) throw Object.assign(Error('Signed out.'), { status: 401 })
-        return await frame.locator('main .user-card, main [data-a-target="following-channels-header"]').count() ? true : undefined
-      })
-      if (action === 'read') {
-        const rail = await accountRail(frame, signal)
-        const confirmed = rail.follows?.some(row => row.login === login) ||
-          await visible(frame, 'main .user-card' + scope + ' button[data-a-target="unfollow-button"]')
-        if (confirmed) followed = true
-        report({ following: !!followed })
-        hydrate(rail)
-      }
-      const finish = async (state: Relationship) => {
-        if (action === 'read' && chat.allowed() && !document.hidden) {
-          chat.ready(state)
-          try {
-            const amounts = await readBalances(frame, login, signal)
-            if (amounts && !signal.aborted) chat.show(amounts)
-          } catch { /* Missing balances must not invalidate a confirmed follow or bell. */ }
-        }
-        return state
-      }
-      if (followed === false) return finish({ following: false })
-      if (!await findBell(frame, iframe, bell, signal)) {
-        if (followed) return finish({ following: true })
-        throw Error('No channel notification control.')
-      }
-      const notifications = action === 'read' || action === 'follow' ? await readBell(frame, bell)
-        : await selectNotifications(frame, bell, action, signal)
-      await checkPage(frame, listPath, signal)
-      return finish({ following: true, notifications })
-    })
-  } finally {
-    closed.abort()
-    iframe.remove()
+  let deferred = false
+  const balances = async (frame: Frame, signal: AbortSignal) => {
+    try {
+      const amounts = await readBalances(frame, login, signal)
+      if (amounts && !signal.aborted) chat.show(amounts)
+    } catch { /* Missing balances must not invalidate a confirmed follow or bell. */ }
   }
+  const inspect = async (frame: Frame, iframe: HTMLIFrameElement, signal: AbortSignal): Promise<Relationship> => {
+    const visit = async (address: string) => {
+      signal.throwIfAborted()
+      await frame.goto(site + address, { waitUntil: 'commit', timeout: 16_000 })
+      await checkPage(frame, address, signal)
+    }
+    let followed: boolean | undefined
+    if (action === 'read' || action === 'follow' || action === 'unfollow') {
+      await visit(path)
+      followed = await waitFor(signal, 17, () => relation(frame, root))
+      // The card can mount as Follow while Twitch loads the account-specific heart.
+      if (followed === false) {
+        await delay(500, signal)
+        followed = await relation(frame, root)
+      }
+      if (followed === undefined) throw Error('Follow status unavailable.')
+      if (action !== 'read' && (action === 'follow') !== followed) {
+        await setFollowing(frame, path, root, !followed, signal)
+        followed = !followed
+      }
+      await checkPage(frame, path, signal)
+      if (followed || action !== 'read') report({ following: followed })
+      if (action === 'unfollow') return { following: followed }
+    }
+    await visit(listPath)
+    await waitFor(signal, 14, async () => {
+      if (await visible(frame, '[data-a-target="login-button"]')) throw Object.assign(Error('Signed out.'), { status: 401 })
+      return await frame.locator('main .user-card, main [data-a-target="following-channels-header"]').count() ? true : undefined
+    })
+    if (action === 'read') {
+      const rail = await accountRail(frame, signal)
+      const confirmed = rail.follows?.some(row => row.login === login) ||
+        await visible(frame, 'main .user-card' + scope + ' button[data-a-target="unfollow-button"]')
+      if (confirmed) followed = true
+      report({ following: !!followed })
+      hydrate(rail)
+    }
+    const finish = async (state: Relationship) => {
+      if (action === 'read' && chat.allowed()) {
+        chat.ready(state)
+        if (document.hidden) deferred = true
+        else await balances(frame, signal)
+      }
+      return state
+    }
+    if (followed === false) return finish({ following: false })
+    if (action === 'read' && document.hidden && followed && !await visible(frame, bell)) {
+      return finish({ following: true })
+    }
+    if (!await findBell(frame, iframe, bell, signal)) {
+      if (followed) return finish({ following: true })
+      throw Error('No channel notification control.')
+    }
+    const notifications = action === 'read' || action === 'follow' ? await readBell(frame, bell)
+      : await selectNotifications(frame, bell, action, signal)
+    await checkPage(frame, listPath, signal)
+    return finish({ following: true, notifications })
+  }
+  const result = await withChannelFrame(session, cancel, inspect)
+  if (deferred) {
+    // Hidden tabs can suspend lazy loading. Only reopen the list if the bell was missing.
+    const active = AbortSignal.any([session.signal, cancel])
+    await waitForReturn(active)
+    if (!active.aborted && chat.allowed()) {
+      if (result.following && !result.notifications) return withChannelFrame(session, active, inspect)
+      await withChannelFrame(session, active, async (frame, _, signal) => {
+        if (!document.hidden && chat.allowed()) await balances(frame, signal)
+      })
+    }
+  }
+  return result
 }

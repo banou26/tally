@@ -174,8 +174,12 @@ const attachFrame = async ({ iframe, cookies, domains }) => {
           }
           const identity = doc.createElement('button')
           identity.setAttribute('aria-label', window.identityTitle ?? 'Chat Identity')
-          identity.onclick = () => { doc.querySelector('output').textContent = 'Global badge' }
-          doc.body.append(identity)
+          identity.onclick = () => {
+            window.identityClicks = (window.identityClicks ?? 0) + 1
+            doc.querySelector('output').textContent = 'Global badge'
+          }
+          if (window.delayIdentity) window.mountIdentity = () => doc.body.append(identity)
+          else doc.body.append(identity)
         }
         if (window.delayChat) window.mountChat = mount
         else mount()
