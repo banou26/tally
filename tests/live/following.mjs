@@ -89,13 +89,30 @@ export const checkFollowing = async (page, open, mode) => {
   await choose('Overview')
   await expect(app.locator('main .stream-card')).toHaveCount(2)
   await expect(app.locator('main .following-video')).toHaveCount(2)
-  await app.getByRole('button', { name: 'User menu' }).click()
-  await app.getByRole('button', { name: 'Disconnect' }).click()
+  const fresh = mode === 'second-tab' ? await context.newPage() : undefined
+  try {
+    if (fresh) {
+      fresh.setDefaultTimeout(10_000)
+      const other = await open(fresh, 'following/live')
+      await expect(other.locator('main .stream-card')).toHaveCount(1, { timeout: 15_000 })
+      await expect(other.locator('.profile-menu img')).toHaveAttribute('src', image('me'))
+      await expect(other.locator('iframe[title="Twitch sign-in"]')).toHaveCount(0)
+      await page.bringToFront()
+    }
+    await app.getByRole('button', { name: 'User menu' }).click()
+    await app.getByRole('button', { name: 'Disconnect' }).click()
+    if (fresh) {
+      await expect(fresh.getByText('Sign in to see followed channels')).toBeVisible()
+      await expect(fresh.locator('iframe.catalog-source, .quick-follows, .profile-menu img')).toHaveCount(0)
+      console.log('A fresh Tally tab rechecked Twitch automatically and honored Disconnect in the first tab')
+    }
+  } finally { await fresh?.close() }
   await expect(app.getByText('Sign in to see followed channels')).toBeVisible()
   await expect(app.locator('iframe.catalog-source, .quick-follows, .profile-menu img')).toHaveCount(0)
   const following = '/directory/following'
   const checks = mode === 'second-tab' ? ['/directory', '/login', '/directory']
     : mode === 'recheck' ? ['/directory', '/login', '/directory', '/directory'] : ['/directory']
-  expect(paths).toEqual([...checks, ...['/live', '/videos', '/games', '/channels', ''].map(t => following + t)])
+  expect(paths).toEqual([...checks, ...['/live', '/videos', '/games', '/channels', ''].map(t => following + t),
+    ...fresh ? ['/directory', following + '/live'] : []])
   console.log('Native FKN read the five local Following views and disconnected')
 }

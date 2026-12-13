@@ -1,19 +1,31 @@
 import type { Session } from './auth'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { RefreshCw, X } from 'lucide-preact'
 import { connect, directoryFrame, nativeClient } from './auth'
 
 const flag = 'tally.reconnect'
+// This preference is only a request to recheck Twitch. No account data crosses tabs.
+const shared = () => {
+  try { return localStorage.getItem(flag) === '1' } catch { return false }
+}
 const returning = () => {
+  if (shared()) return true
   try { return sessionStorage.getItem(flag) === '1' } catch { return false }
 }
-const remember = (enabled: boolean) => {
+const rememberTab = (enabled: boolean) => {
   try {
     if (enabled) sessionStorage.setItem(flag, '1')
     else sessionStorage.removeItem(flag)
   } catch {
     // Browser storage is optional, including inside the FKN shell.
   }
+}
+const remember = (enabled: boolean) => {
+  try {
+    if (enabled) localStorage.setItem(flag, '1')
+    else localStorage.removeItem(flag)
+    rememberTab(false)
+  } catch { rememberTab(enabled) }
 }
 
 const warm = () => { void import('./platform').catch(() => {}) }
@@ -83,6 +95,7 @@ export const useAccount = (clearLists: () => void) => {
   const [verification, setVerification] = useState<Verification>('idle')
   const [session, setSession] = useState<Session>()
   const [busy, setBusy] = useState(returning)
+  const [restoring, setRestoring] = useState(busy)
   const [register, setRegister] = useState(false)
   const [error, setError] = useState(false)
 
@@ -100,6 +113,7 @@ export const useAccount = (clearLists: () => void) => {
     host.current?.replaceChildren()
     dialog.current?.close()
     setVerification('idle')
+    setRestoring(false)
     setBusy(false)
   }
 
@@ -114,8 +128,10 @@ export const useAccount = (clearLists: () => void) => {
     const controller = new AbortController()
     pending.current = controller
     const { signal } = controller
+    const sharedCheck = reconnect && shared()
     setError(false)
     setBusy(true)
+    setRestoring(reconnect)
     setRegister(signup)
     try {
       const client = await nativeClient(!reconnect, signal)
@@ -133,7 +149,10 @@ export const useAccount = (clearLists: () => void) => {
       }
       let connected = await check()
       signal.throwIfAborted()
-      if (!connected && !reconnect) {
+      // A tab can disconnect while this one is waiting for the extension.
+      if (sharedCheck && !shared()) return
+      if (!connected && reconnect) return remember(false)
+      if (!connected) {
         const frame = document.createElement('iframe')
         frame.title = 'Twitch sign-in'
         frame.referrerPolicy = 'no-referrer'
@@ -151,6 +170,22 @@ export const useAccount = (clearLists: () => void) => {
     }
   }
 
+  useLayoutEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key !== flag && event.key !== null) return
+      // Same-origin frames also emit events for their tab-only storage.
+      try { if (event.storageArea !== localStorage) return } catch { return }
+      if (shared()) {
+        if (!session && !pending.current) void start(true)
+      } else if (session || pending.current) {
+        finish()
+        disconnect()
+      }
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [session])
+
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && pending.current) finish()
@@ -158,7 +193,8 @@ export const useAccount = (clearLists: () => void) => {
     window.addEventListener('keydown', close)
     window.addEventListener('pagehide', finish)
     if (busy) {
-      remember(false)
+      // Migrate the former tab-only preference only after Twitch confirms the viewer.
+      rememberTab(false)
       void start(true)
     }
     return () => {
@@ -171,7 +207,8 @@ export const useAccount = (clearLists: () => void) => {
   const signIn = () => start()
   const controls = !session && <>
     <button type="button" class="login" aria-label={busy ? 'Cancel' : 'Sign in'} {...intent}
-      onClick={busy ? finish : signIn}>{busy ? 'Cancel' : 'Log In'}</button>
+      onClick={busy ? finish : signIn}>{restoring ? <span class="shimmer loading-avatar" aria-hidden="true" /> :
+        busy ? 'Cancel' : 'Log In'}</button>
     {!busy && <button type="button" class="primary signup" {...intent} onClick={() => void start(false, true)}>Sign Up</button>}
   </>
   const prompt = !session && <>
@@ -193,5 +230,5 @@ export const useAccount = (clearLists: () => void) => {
       <button type="button" aria-label="Dismiss" onClick={() => setError(false)}><X size={16} /></button>
     </div>}
   </>
-  return { session, controls, prompt, disconnect, chatSignIn: { ...intent, disabled: busy, onClick: signIn } }
+  return { session, controls, restoring, prompt, disconnect, chatSignIn: { ...intent, disabled: busy, onClick: signIn } }
 }

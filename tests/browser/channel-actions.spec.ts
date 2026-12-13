@@ -5,7 +5,7 @@ import { serve } from './fixture'
 const open = async (page: Page, login = 'lake', subscriptions: Record<string, string> = { lake: 'off' }) => {
   await serve(page, 'dist')
   await page.addInitScript(follows => {
-    sessionStorage.setItem('tally.reconnect', '1')
+    if (window === window.top) sessionStorage.setItem('tally.reconnect', '1')
     Reflect.set(window, 'fixtureReturning', true)
     Reflect.set(window, 'fixtureFollows', follows)
     Reflect.set(window, 'channelPage', true)
@@ -113,7 +113,7 @@ test('a followed channel beyond the initial grid receives its own bell and read-
   await button(page, 'Done').click()
   await expect(page.getByTitle('Bits balance')).toHaveCount(0)
   await expect(page.getByTitle('Channel Points balance')).toHaveCount(0)
-  expect(await page.evaluate(() => [Object.keys(localStorage), { ...sessionStorage }])).toEqual([[], { 'tally.reconnect': '1' }])
+  expect(await page.evaluate(() => [Object.keys(sessionStorage), { ...localStorage }])).toEqual([[], { 'tally.reconnect': '1' }])
 })
 
 test('a full first page of 64 follows can stay unchanged until a later viewport reveals the bell', async ({ page }) => {
@@ -220,7 +220,7 @@ test('signing in from a guest follow button checks existing membership without s
 test('a reconnecting account does not flash an unfollowed state before it is checked', async ({ page }) => {
   await serve(page, 'dist')
   await page.addInitScript(() => {
-    sessionStorage.setItem('tally.reconnect', '1')
+    if (window === window.top) sessionStorage.setItem('tally.reconnect', '1')
     Reflect.set(window, 'fixtureReturning', true)
     Reflect.set(window, 'extensionMissing', true)
     Reflect.set(window, 'fixtureFollows', { lake: 'off' })

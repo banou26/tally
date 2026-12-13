@@ -5,7 +5,7 @@ import { downloadClip, managedClips, type ClipTab, type ManagedClip } from './cr
 import { route } from './routes'
 import './creator-clips.css'
 
-type Props = { session?: Session, tab: ClipTab, signIn: { disabled: boolean, onClick: () => void } }
+type Props = { restoring: boolean, session?: Session, tab: ClipTab, signIn: { disabled: boolean, onClick: () => void } }
 type Request = {
   clip: ManagedClip
   formats?: string[]
@@ -15,6 +15,15 @@ type Request = {
 
 const declined = (error: unknown) => error instanceof Error && error.name === 'PermissionDeniedError'
 const refusal = 'Twitch access declined.'
+
+const LoadingClips = () => <ul class="clip-rows" role="status" aria-label="Loading clips">
+  {[0, 1, 2, 3].map(n => <li key={n} aria-hidden="true">
+    <div class="clip-label"><div class="shimmer loading-cover" /><div class="loading-lines">
+      <span class="shimmer" /><span class="shimmer" />
+    </div></div>
+    <div class="clip-control shimmer" />
+  </li>)}
+</ul>
 
 const ClipList = ({ session, tab }: Required<Pick<Props, 'session' | 'tab'>>) => {
   const [items, setItems] = useState<ManagedClip[] | string>()
@@ -73,14 +82,7 @@ const ClipList = ({ session, tab }: Required<Pick<Props, 'session' | 'tab'>>) =>
     })
   }
 
-  if (!items) return <ul class="clip-rows" role="status" aria-label="Loading clips">
-    {[0, 1, 2, 3].map(n => <li key={n} aria-hidden="true">
-      <div class="clip-label"><div class="shimmer loading-cover" /><div class="loading-lines">
-        <span class="shimmer" /><span class="shimmer" />
-      </div></div>
-      <div class="clip-control shimmer" />
-    </li>)}
-  </ul>
+  if (!items) return <LoadingClips />
   if (typeof items === 'string') return <div class="no-results">
     <span role="status">{items}</span><button type="button" onClick={() => { close(); setAttempt(n => n + 1) }}>Retry</button>
   </div>
@@ -112,13 +114,13 @@ const ClipList = ({ session, tab }: Required<Pick<Props, 'session' | 'tab'>>) =>
 }
 
 /** Opt-in, session-only creator lists. Public channels and regular clip playback stay independent. */
-export const CreatorClips = ({ tab, session, signIn }: Props) => <main class="directory creator-clips">
+export const CreatorClips = ({ tab, session, signIn, restoring }: Props) => <main class="directory creator-clips">
   <h1>Clips</h1>
-  {session ? <>
+  {session || restoring ? <>
     <nav class="directory-tabs" aria-label="Clip lists">
       <a href="#/clips/created" aria-current={tab === 'created' ? 'page' : undefined}>Clips I’ve Created</a>
       <a href="#/clips/channel" aria-current={tab === 'channel' ? 'page' : undefined}>Clips of My Channel</a>
     </nav>
-    <ClipList session={session} tab={tab} />
+    {session ? <ClipList session={session} tab={tab} /> : <LoadingClips />}
   </> : <button type="button" class="primary" {...signIn}>Sign in to see your clips</button>}
 </main>

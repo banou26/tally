@@ -60,7 +60,7 @@ type AccountLists = {
 }
 
 /** A session owns its cards. Never expose the last viewer's rows while another view is loading. */
-export const useDirectory = (view: View | undefined, session: Session | undefined, expire: () => void) => {
+export const useDirectory = (view: View | undefined, session: Session | undefined, expire: () => void, restoring = false) => {
   const [home, setHome] = useState<Catalog>()
   const [page, setPage] = useState<Page>()
   const [account, setAccount] = useState<AccountLists>()
@@ -78,7 +78,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
   }, [session])
 
   useEffect(() => {
-    if (!view || !key || (view.kind === 'following' && !session)) return
+    if (restoring || !view || !key || (view.kind === 'following' && !session)) return
     const controller = new AbortController()
     const signal = controller.signal
     const cancelled = () => signal.aborted || session?.signal.aborted
@@ -140,7 +140,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
       show({ failed: true, denied: error?.status === 403, following: error?.status === 403 ? undefined : prior })
     })
     return () => controller.abort()
-  }, [key, session, request])
+  }, [key, session, request, restoring])
   const base = present?.data ?? (!session && ['home', 'browse', 'live'].includes(view?.kind ?? '') ? home : undefined)
   const filter = (view?.kind === 'game' || view?.kind === 'live') && languages.length && !present?.denied ? languages : undefined
   const selected = filter && shelf?.key === key && shelf?.languages === filter ? shelf : undefined
@@ -161,7 +161,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
   const data = matches ? { ...base ?? selected?.data ?? empty, channels: matches } : base
   const pending = matches ? !selected && !matches.length : !!view && !present
   // The first read supplies both the sidebar and local suggestions. Keep known rows on later reads.
-  const loadingLists = pending && !data && !lists && (!!session || (!home && view?.kind !== 'following'))
+  const loadingLists = restoring || (pending && !data && !lists && (!!session || (!home && view?.kind !== 'following')))
   const guest = home?.shortcuts?.length ? home.shortcuts : loadingLists ? [] : shortcuts
   const rail = session ? { live: lists?.live, following: lists?.following } : { live: home?.channels }
   const following = present?.following

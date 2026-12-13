@@ -101,6 +101,9 @@ button.primary:hover:not(:disabled), a.primary:hover { background: var(--primary
 .navigation > .menu-anchor { margin-left: -6px }
 .topbar > nav { gap: 10px; justify-content: flex-end }
 .topbar .signup, .topbar .login { padding: 6px 13px; border-radius: 20px; height: 30px; white-space: nowrap }
+.topbar .login:has(.loading-avatar) { padding: 0; background: transparent }
+.topbar .login .loading-avatar { width: 30px; height: 30px }
+.topbar .login:has(.loading-avatar) ~ .profile-menu { display: none }
 .topbar .party { background: transparent; padding: 5px; gap: 3px; min-width: 30px; white-space: nowrap }
 .topbar .party:hover { background: var(--hover) }
 .topbar .profile-menu > button { border-radius: 50% }

@@ -12,7 +12,7 @@ const setup = async (page: Page, start = '/#/following', overrides: Record<strin
     Reflect.set(window, 'fixtureRail', data.side)
     Reflect.set(window, 'channelPage', true)
     Reflect.set(window, 'mediaPage', true)
-    sessionStorage.setItem('tally.reconnect', '1')
+    if (window === window.top) sessionStorage.setItem('tally.reconnect', '1')
   }, { pages: { ...pages, ...overrides }, avatar: image('me'), side })
   await page.route('https://static-cdn.jtvnw.net/**', r => r.fulfill({
     contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"></svg>',
@@ -220,7 +220,7 @@ test('an expired Twitch session clears Following and its account menu in place',
   await tabs(page).getByText('Videos').click()
   await expect(page.getByText('Sign in to see followed channels')).toBeVisible()
   await expect(page.locator('img[src*="me.png"], .person, .following-video, .quick-follows')).toHaveCount(0)
-  expect(await page.evaluate(() => sessionStorage.getItem('tally.reconnect'))).toBeNull()
+  expect(await page.evaluate(() => localStorage.getItem('tally.reconnect') ?? sessionStorage.getItem('tally.reconnect'))).toBeNull()
 })
 
 test('the video shelf retains Twitch’s grouping even when a recent recording has progress', async ({ page }) => {

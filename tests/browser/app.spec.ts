@@ -224,7 +224,7 @@ test('a reload rechecks Twitch before resuming and disconnect forgets that choic
   await serve(page)
   await page.goto('/#/live/twitchdev')
   await signIn(page)
-  expect(await page.evaluate(() => [Object.keys(localStorage), { ...sessionStorage }])).toEqual([[], { 'tally.reconnect': '1' }])
+  expect(await page.evaluate(() => [Object.keys(sessionStorage), { ...localStorage }])).toEqual([[], { 'tally.reconnect': '1' }])
   await page.addInitScript(() => Reflect.set(window, 'fixtureReturning', true))
   await page.reload()
   await expect(page.getByRole('link', { name: 'Following' })).toBeVisible()

@@ -11,7 +11,7 @@ const setup = async (page: Page, mode = 'open', start = '/#/clips/created', dir 
   }))
   await page.addInitScript(mode => {
     Object.assign(window, { fixtureReturning: true, channelPage: true, clipMode: mode })
-    if (mode !== 'guest') sessionStorage.setItem('tally.reconnect', '1')
+    if (window === window.top && mode !== 'guest') sessionStorage.setItem('tally.reconnect', '1')
   }, mode)
   await page.goto(start)
   if (mode !== 'guest') await expect(page.getByRole('link', { name: 'Following', exact: true })).toBeVisible()
@@ -43,7 +43,7 @@ test('My clips checks the selected row and only uses an offered native download 
   await expect(page.locator('iframe[title="My clips"]')).toHaveCount(0)
   expect(await clipActions(page)).toEqual(['open created', 'open created', 'Share River at dawn', 'Download Landscape'])
   expect(await video!.evaluate(node => node.isConnected && !(node as HTMLVideoElement).paused)).toBe(true)
-  expect(await page.evaluate(() => [{ ...sessionStorage }, localStorage.length])).toEqual([{ 'tally.reconnect': '1' }, 0])
+  expect(await page.evaluate(() => [{ ...localStorage }, sessionStorage.length])).toEqual([{ 'tally.reconnect': '1' }, 0])
 })
 
 test('the signed-out page and a declined list read do not open a creator document', async ({ page }) => {
