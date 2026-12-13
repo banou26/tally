@@ -9,7 +9,7 @@ import { useState } from 'preact/hooks'
 
 import { tokenize } from './emotes'
 import { classify, nameColor } from './preferences'
-import { route, targetOf } from '../routes'
+import { channelHref, targetOf } from '../routes'
 import { Avatar } from '../ui'
 
 /** Public channel artwork supersedes a global match for the same badge set and version. */
@@ -69,7 +69,7 @@ export const ViewerCard = ({ row, readable, badges, mention }: AuthorProps & { m
       </div>
     </div>
     <div>
-      {target?.kind === 'live' && <a href={route(target)}>View channel</a>}
+      {target?.kind === 'live' && <a href={channelHref(target.id)}>View channel</a>}
       {mention && <button type="button" onClick={mention}><AtSign size={15} />Mention</button>}
     </div>
   </div>

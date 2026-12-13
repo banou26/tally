@@ -62,7 +62,7 @@ test('switching from a channel to a direct URL preserves only the public channel
   expect(await page.evaluate(() => Reflect.get(window, 'firstMediaTitle'))).toBe('MP4 video · Tally')
   expect(await page.evaluate(() => JSON.stringify([location.href, history.state, document.title]))).not.toMatch(/media\.test|unsaved|twitchdev/)
   await page.goBack()
-  await expect(page).toHaveURL(/#\/live\/twitchdev$/)
+  await expect(page).toHaveURL('https://tally.test/twitchdev')
   await expect(page.getByRole('log')).toBeVisible()
   await page.goForward()
   await expect(page.locator('main.discovery')).toBeVisible()

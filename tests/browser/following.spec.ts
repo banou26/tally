@@ -118,7 +118,7 @@ test('followed channel cards copy Tally links and open in place without a new ta
   await expect(card).toBeVisible()
   await expect(card.locator('a[target="_blank"],a[href^="http"]')).toHaveCount(0, { timeout: 1200 })
   await card.getByRole('button', { name: 'Copy link' }).click()
-  await expect(card.getByLabel('Share link')).toHaveValue('https://tally.fkn.app/#/live/bluehour')
+  await expect(card.getByLabel('Share link')).toHaveValue('https://tally.fkn.app/bluehour')
   expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   await card.getByRole('link', { name: 'bluehour', exact: true }).click()
   await expect(page).toHaveURL('https://tally.test/#/live/bluehour')

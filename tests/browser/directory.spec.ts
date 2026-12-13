@@ -215,7 +215,7 @@ test('card menus in a package offer an internal channel and a copyable Tally add
   await expect(menu.locator('a[target="_blank"]')).toHaveCount(0)
   await expect(menu.getByRole('link', { name: 'View channel' })).toHaveAttribute('href', '#/live/studio0', { timeout: 1200 })
   await menu.getByRole('button', { name: 'Copy Tally link' }).click()
-  await expect(menu.getByLabel('Share link')).toHaveValue('https://tally.fkn.app/#/live/studio0')
+  await expect(menu.getByLabel('Share link')).toHaveValue('https://tally.fkn.app/studio0')
   expect(page.context().pages()).toHaveLength(1)
 })
 

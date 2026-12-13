@@ -4,6 +4,14 @@ export type Target = { kind: 'live', id: string } | { kind: 'clip', id: string }
 const login = /^[a-z0-9_]{1,25}$/i
 const clip = /^[a-z0-9_-]{1,128}$/i
 const reserved = new Set(['directory', 'settings', 'search', 'downloads', 'videos', 'login', 'signup', 'subscriptions'])
+const site = 'https://tally.fkn.app'
+const standalone = import.meta.env.MODE !== 'package'
+
+/** Only a single channel segment is a watch path. Assets and app pages stay outside the channel namespace. */
+export const channelPath = (path: string): Extract<Target, { kind: 'live' }> | undefined => {
+  const id = /^\/([a-z0-9_]{1,25})\/?$/i.exec(path)?.[1]?.toLowerCase()
+  if (id && !reserved.has(id) && !['assets', 'following', 'privacy', 'video', 'clip'].includes(id)) return { kind: 'live', id }
+}
 
 const offset = (time: string | null) => {
   const match = /^(?:(\d{1,4})h)?(?:(\d{1,3})m)?(?:(\d{1,8})s?)?$/.exec(time ?? '')
@@ -17,6 +25,7 @@ export const targetOf = (raw: string): Target | undefined => {
   if (login.test(name) && !reserved.has(name.toLowerCase())) return { kind: 'live', id: name.toLowerCase() }
   const url = URL.parse(value.includes('://') ? value : 'https://' + value)
   if (!url || url.protocol !== 'https:' || url.username || url.password || url.port) return
+  if (url.origin === site) return url.hash ? fromRoute(url.hash) : channelPath(url.pathname)
   const path = url.pathname.replace(/\/$/, '').slice(1)
   const [first, second, third, extra] = path.split('/')
   if (extra !== undefined || !first) return
@@ -40,12 +49,45 @@ export const route = (target: Target) => {
 }
 
 /** Accept only canonical app routes, including when sent by a party leader. */
-export const fromRoute = (value: string) => {
+export const fromRoute = (value: string): Target | undefined => {
   const match = /^#\/(live|video|clip)\/([\w-]+)(\?t=\d{1,8}s)?$/.exec(value)
   if (!match) return
   const [, kind, id, time = ''] = match
   const target = targetOf(kind === 'live' ? id! : kind === 'clip' ? 'clips.twitch.tv/' + id : 'twitch.tv/videos/' + id + time)
   if (target && route(target) === value) return target
+}
+
+/** The FKN shell owns its pathname. Watch Together uses canonical fragments in both builds. */
+export const channelHref = (id: string) => standalone && channelPath('/' + id) ? '/' + id : route({ kind: 'live', id })
+export const shareLink = (target: Target) => site + (target.kind === 'live' && channelPath('/' + target.id)
+  ? '/' + target.id : '/' + route(target))
+
+/** Accept old saved fragments, including those appended to a channel path. Normalize the current entry in place. */
+export const browserRoute = () => {
+  const { pathname, hash, search } = location
+  if (!standalone) return hash
+  const target = hash ? fromRoute(hash) : channelPath(pathname)
+  if (target?.kind === 'live') {
+    const canonical = channelHref(target.id)
+    if (canonical.startsWith('/') && pathname + search + hash !== canonical) history.replaceState(history.state, '', canonical)
+    return route(target)
+  }
+  if (!hash && pathname !== '/' && pathname !== '/index.html') return '#/unavailable'
+  if (hash && pathname !== '/') history.replaceState(history.state, '', '/' + hash)
+  return hash
+}
+
+/** Keep private media out of history and restore the last public selection on Back. */
+export const leavePublicRoute = () => {
+  if (browserRoute()) history.pushState(null, '', standalone ? '/' : location.pathname + location.search)
+}
+
+export const clickedChannel = (event: MouseEvent) => {
+  if (!standalone || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+  const link = event.target instanceof Element && event.target.closest('a')
+  if (!link || link.target || link.hasAttribute('download') || link.origin !== location.origin ||
+    !link.getAttribute('href')?.startsWith('/') || link.hash || link.search) return
+  return channelPath(link.pathname)
 }
 
 /** Twitch's own watch page, including the selected archive position. */

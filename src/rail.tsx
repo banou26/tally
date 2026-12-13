@@ -3,7 +3,7 @@ import type { Target } from './routes'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ArrowDownWideNarrow, ArrowLeftFromLine, ArrowRightFromLine, Check, Heart, History, Star, Video } from 'lucide-preact'
-import { route } from './routes'
+import { channelHref } from './routes'
 import { compactCount, viewerCount } from './catalog'
 import { Avatar, Menu } from './ui'
 import './rail.css'
@@ -85,7 +85,7 @@ export const Rail = ({ connected, current, currentProfile, lists, shortcuts, res
       setHint({ login: item.login, y: rect.top + rect.height / 2 })
     }
     const dismiss = () => setHint(old => old?.login === item.login ? undefined : old)
-    return <a key={item.login} class="rail-row" href={route({ kind: 'live', id: item.login })}
+    return <a key={item.login} class="rail-row" href={channelHref(item.login)}
       aria-current={active ? 'page' : undefined} aria-label={detail} title={expanded ? detail : undefined}
       data-live={item.live || undefined}
       aria-describedby={preview && preview.login === item.login ? 'channel-hint' : undefined}

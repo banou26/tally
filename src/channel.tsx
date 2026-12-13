@@ -4,7 +4,7 @@ import { EllipsisVertical, MessageSquare, RefreshCw, Upload, UserRound } from 'l
 import { clock } from './replay'
 import type { WatchDetails } from './player/details'
 import type { Target } from './routes'
-import { route } from './routes'
+import { channelHref, shareLink } from './routes'
 import { Avatar, CopyLink, Menu, Verified } from './ui'
 import { GameLink, Tags } from './featured'
 import { ChannelActions, type useChannelActions } from './channel-actions'
@@ -50,7 +50,7 @@ export const ChannelInfo = ({ target, details, label, live, overlay, actions, si
       <div class="channel-copy">
         <h1 aria-label={label} title={heading}>{heading}{target?.kind === 'live' && details.verified && <Verified />}</h1>
         {target?.kind === 'live' && details.title && <p class="stream-title">{details.title}</p>}
-        {login && target?.kind !== 'live' && <a href={route({kind: 'live', id: login})}>{name}</a>}
+        {login && target?.kind !== 'live' && <a href={channelHref(login)}>{name}</a>}
         <div class="stream-tags">
           <GameLink row={{ game: details.game ?? '', gameSlug: details.gameSlug }} />
           {overlay ? live && info && <span>{info} {info === '1' ? 'viewer' : 'viewers'}</span> : <Tags tags={details.tags} />}
@@ -65,8 +65,8 @@ export const ChannelInfo = ({ target, details, label, live, overlay, actions, si
         {live && info && <span title="Viewers" class="viewers"><UserRound size={17} />{info}</span>}
         {live && details.startedAt && <Uptime startedAt={details.startedAt} />}
         {target && <Menu name="Share" icon={<Upload size={19} />}>
-          <CopyLink href={'https://tally.fkn.app/' + route(target)} label="Copy Tally link" />
-          {target.kind !== 'live' && login && <a href={route({kind: 'live', id: login})}>View channel</a>}
+          <CopyLink href={shareLink(target)} label="Copy Tally link" />
+          {target.kind !== 'live' && login && <a href={channelHref(login)}>View channel</a>}
         </Menu>}
         {login && chat && <Menu name="More channel options" icon={<EllipsisVertical size={19} />}>
           <button type="button" onClick={chat.toggle}><MessageSquare size={18} />{chat.shown ? 'Hide chat' : 'Show chat'}</button>

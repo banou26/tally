@@ -6,7 +6,7 @@ import type { Channel, FollowingTab, Recording } from './twitch'
 import { followingTabs } from './twitch'
 import { Categories, Channels, GameLink } from './featured'
 import { Avatar, CopyLink, Menu } from './ui'
-import { route } from './routes'
+import { channelHref, route, shareLink } from './routes'
 import './following.css'
 
 type Props = {
@@ -17,7 +17,6 @@ type Props = {
 
 const destinations = Object.keys(followingTabs) as FollowingTab[]
 const path = (tab: FollowingTab) => tab === 'overview' ? '#/following' : '#/following/' + tab
-const channelLink = (id: string) => route({ kind: 'live', id })
 
 const FollowingTabs = ({ tab }: { tab: FollowingTab }) => {
   const navigation = useRef<HTMLElement>(null)
@@ -62,7 +61,7 @@ const Shortcuts = ({ channels }: { channels: Channel[] }) => {
   }
   return <nav class="quick-follows" aria-label="Live shortcuts">
     <div ref={list} onScroll={update}>
-      {channels.slice(0, 12).map(channel => <a key={channel.login} href={channelLink(channel.login)} title={channel.name}>
+      {channels.slice(0, 12).map(channel => <a key={channel.login} href={channelHref(channel.login)} title={channel.name}>
         <Avatar name={channel.name} src={channel.avatar} size={64} color={channel.color} />
         <strong>{channel.name}</strong>
       </a>)}
@@ -86,13 +85,13 @@ const People = ({ channels }: { channels: Channel[] }) => {
     {!matches.length && <p class="no-results">No matching channels.</p>}
     <div class="following-people">{matches.map(channel =>
       <div class="person-card" key={channel.login}>
-        <a class="person" href={channelLink(channel.login)}>
+        <a class="person" href={channelHref(channel.login)}>
           <Avatar name={channel.name} src={channel.avatar} size={50} />
           <strong>{channel.name}</strong>
         </a>
         <div class="person-links">
           {channel.live && <span class="live-label">LIVE</span>}
-          <CopyLink href={'https://tally.fkn.app/' + channelLink(channel.login)} />
+          <CopyLink href={shareLink({ kind: 'live', id: channel.login })} />
         </div>
       </div>)}</div>
   </>
@@ -119,7 +118,7 @@ const VideoCard = ({ entry, remember }: { entry: FollowedVideo, remember: Props[
         <div class="card-copy"><strong title={title}>{title}</strong></div>
       </div>
     </a>
-    {channel ? <a class="video-owner" href={channelLink(channel)}>{owner}</a> : <span class="video-owner">{owner}</span>}
+    {channel ? <a class="video-owner" href={channelHref(channel)}>{owner}</a> : <span class="video-owner">{owner}</span>}
     <div class="card-meta">
       <GameLink row={{ game: entry.game, gameSlug: entry.gameSlug }} />
     </div>
@@ -127,8 +126,8 @@ const VideoCard = ({ entry, remember }: { entry: FollowedVideo, remember: Props[
       {target.seconds > 0 && <a href={route(start)} onClick={() => remember({ ...entry, target: start })}>
         <Play size={16} />Start from beginning
       </a>}
-      {channel && <a href={channelLink(channel)}><Video size={16} />View channel</a>}
-      <CopyLink href={'https://tally.fkn.app/' + route(start)} label="Copy Tally link" />
+      {channel && <a href={channelHref(channel)}><Video size={16} />View channel</a>}
+      <CopyLink href={shareLink(start)} label="Copy Tally link" />
     </Menu>
   </div>
 }

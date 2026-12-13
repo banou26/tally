@@ -36,7 +36,9 @@ export const serve = async (page: Page, dir = 'build', realClient = false, media
           body: `<!doctype html><html><head><style>body{color:#15181c;background:#f3f4f6;font-size:15px}</style></head>
             <body><script type="module" src="/${main}"></script></body></html>` })
       }
-      const file = url.pathname === '/' ? '/index.html' : url.pathname
+      // Cloudflare Pages serves the app document for site navigation to a channel path.
+      const file = url.pathname === '/' || (dir === 'build' && route.request().isNavigationRequest())
+        ? '/index.html' : url.pathname
       return route.fulfill({ path: resolve(dir, '.' + file), headers: dir === 'dist' ? { 'Content-Security-Policy': policy } : {} })
     }
     if (route.request().isNavigationRequest()) return route.fulfill({ contentType: 'text/html', body: '<main>Embedded page</main>' })

@@ -32,7 +32,11 @@ const open = async (page, path) => {
   if (mode !== '--fkn') {
     if (mode === '--local') await files(page, 'https://localhost', 'build')
     const origin = mode === '--local' ? 'https://localhost' : host
-    await page.goto(origin + '/#/' + (path.includes('/') ? path : ''), options)
+    const live = path.startsWith('live/')
+    const address = live ? '/' + path.slice(5) : '/#/' + (path.includes('/') ? path : '')
+    if (live && mode === '--local') await page.route(origin + address, r => r.fulfill({ path: resolve('build/index.html') }))
+    await page.goto(origin + address, options)
+    if (live) await expect(page).toHaveURL(origin + address)
     return page
   }
   // The real shell and its worker load the private build from a browser-only .test origin.
@@ -258,7 +262,8 @@ const check = async (page, path) => {
   const app = await open(page, fromSidebar || kind === 'phone' ? '' : kind === 'picture' ? 'live/' + id : path)
   if (kind === 'sign-in') return checkLogin(app, page)
   if (fromSidebar) {
-    const link = app.getByRole('navigation', { name: 'Channels' }).locator('a[href="#/live/' + id + '"]')
+    const href = mode === '--fkn' ? '#/live/' + id : '/' + id
+    const link = app.getByRole('navigation', { name: 'Channels' }).locator('a[href="' + href + '"]')
     await expect(link).toBeVisible()
     await link.click()
     await expect(link).toHaveAttribute('aria-current', 'page')

@@ -60,7 +60,7 @@ test('switching away from a frozen channel cancels its pending automatic recover
   await page.evaluate(() => Reflect.set(window, 'waitingChannel', 'twitchdev'))
   const lookups = () => page.evaluate(() => Reflect.get(window, 'playbackLookups'))
   await expect.poll(lookups, { timeout: 13_000 }).toEqual(['twitchdev', 'twitchdev'])
-  await page.locator('.rail-row[href="#/live/bobross"]').click()
+  await page.locator('.rail-row[href="/bobross"]').click()
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'lookupCancelled'))).toBe(true)
   await expect(page.locator('.edge')).toBeVisible()
   await expect(page.locator('.player video')).toHaveJSProperty('paused', false)

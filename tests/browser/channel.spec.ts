@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { serve } from './fixture'
 
 const channel = (page: Page, login: string) =>
-  page.getByRole('navigation', { name: 'Channels' }).locator('a[href="#/live/' + login + '"]')
+  page.getByRole('navigation', { name: 'Channels' }).locator('a[href="/' + login + '"], a[href="#/live/' + login + '"]')
 const video = (page: Page) => page.locator('.player video')
 const frames = (page: Page) => video(page).evaluate((v: HTMLVideoElement) => {
   const stats = v.getVideoPlaybackQuality()
@@ -22,7 +22,7 @@ for (const dir of ['build', 'dist']) {
       if (/^(gql\.twitch\.tv|player\.twitch\.tv|.+\.ttvnw\.net)$/.test(new URL(req.url()).hostname)) direct.push(req.resourceType())
     })
     await page.goto('/')
-    if (dir === 'build') await page.locator('.tile[href="#/live/turtlesandchill"]').click()
+    if (dir === 'build') await page.locator('.tile[href="/turtlesandchill"]').click()
     else await channel(page, 'turtlesandchill').click()
     await expect.poll(() => frames(page)).toBeGreaterThan(5)
     await expect(page.locator('.edge')).toBeVisible()

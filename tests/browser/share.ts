@@ -7,7 +7,7 @@ export const expectTallyLink = async (app: Page | FrameLocator, path: string) =>
   await app.getByRole('button', { name: 'Share', exact: true }).click()
   await app.getByRole('button', { name: 'Copy Tally link', exact: true }).click()
   const field = app.getByRole('textbox', { name: 'Share link' })
-  await expect(field).toHaveValue('https://tally.fkn.app/#/' + path)
+  await expect(field).toHaveValue('https://tally.fkn.app/' + (path.startsWith('live/') ? path.slice(5) : '#/' + path))
   await field.press('Escape')
   await expect(app.locator('a[href*="twitch.tv"]')).toHaveCount(0)
 }

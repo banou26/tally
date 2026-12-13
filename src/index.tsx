@@ -1,6 +1,6 @@
 import { render } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { fromRoute, route, targetOf } from './routes'
+import { browserRoute, clickedChannel, fromRoute, leavePublicRoute, route, targetOf } from './routes'
 import type { Target } from './routes'
 import origins from './origins.json'
 import { useAccount } from './account'
@@ -50,10 +50,12 @@ const App = () => {
   const lastDirectory = useRef('#/')
   const [recording, setRecording] = useState<Recording>()
   const archive = recording?.target
-  // A recording with live chat keeps the channel hash. Selecting it again sends no hashchange.
+  const [hash, setHash] = useState(browserRoute)
+  const selectedRoute = useRef(hash)
+  // A recording with live chat keeps the channel address. Selecting it again returns to live.
   const returnLive = () => setRecording(undefined)
   const select = (next: string) => {
-    if (location.hash === next) returnLive()
+    if (selectedRoute.current === next) returnLive()
     else location.hash = next
   }
   const [watch] = useState(() => watchParty(select))
@@ -67,7 +69,6 @@ const App = () => {
   const [playing, setPlaying] = useState<string | number>()
   const [archiveLabel, setArchiveLabel] = useState<Recording>()
   const { session, controls, prompt, chatSignIn, disconnect } = useAccount(() => setArchiveLabel(undefined))
-  const [hash, setHash] = useState(location.hash)
   const [error, setError] = useState('')
   const target = fromRoute(hash)
   const view = direct ? undefined : viewOf(hash)
@@ -118,9 +119,13 @@ const App = () => {
     actions={actions} signIn={() => chatSignIn.onClick()}>
     {archive && <button class="primary" onClick={returnLive}>Return to live</button>}
   </ChannelInfo>
-  useEffect(() => {
+  useLayoutEffect(() => {
     const change = () => {
-      const next = viewOf(location.hash)
+      const value = browserRoute()
+      // One history traversal can fire both events. Avoid resetting a player twice.
+      if (selectedRoute.current === value) return
+      selectedRoute.current = value
+      const next = viewOf(value)
       const media = playable.current
       if (!next) setMini(undefined)
       else if (keepPlaying && next.kind !== 'home' && media && !media.video.paused && !media.video.ended) {
@@ -129,12 +134,26 @@ const App = () => {
       }
       setDirect(undefined)
       setRecording(undefined)
-      setHash(location.hash)
+      setHash(value)
       window.scrollTo(0, 0)
       setError('')
     }
+    const openChannel = (event: MouseEvent) => {
+      const next = clickedChannel(event)
+      if (!next) return
+      event.preventDefault()
+      if (route(next) === selectedRoute.current) return returnLive()
+      history.pushState(null, '', '/' + next.id)
+      change()
+    }
     window.addEventListener('hashchange', change)
-    return () => window.removeEventListener('hashchange', change)
+    window.addEventListener('popstate', change)
+    document.addEventListener('click', openChannel)
+    return () => {
+      window.removeEventListener('hashchange', change)
+      window.removeEventListener('popstate', change)
+      document.removeEventListener('click', openChannel)
+    }
   }, [keepPlaying])
   useLayoutEffect(() => {
     if (view) lastDirectory.current = hash || '#/'
@@ -152,7 +171,8 @@ const App = () => {
       const source = sourceLink(input.trim())
       if (!source) return setError('Enter a channel, Twitch link, or HTTPS media link.')
       // A return from private playback can restore the last channel, never the direct URL.
-      if (location.hash) history.pushState(null, '', location.pathname + location.search)
+      leavePublicRoute()
+      selectedRoute.current = ''
       setHash('')
       setMini(undefined)
       setRecording(undefined)

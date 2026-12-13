@@ -2,6 +2,8 @@ import { expect, test } from 'vitest'
 import { fromRoute, route, targetOf, twitchLink } from '../../src/routes'
 
 test.each([
+  ['https://tally.fkn.app/Drunge_?from=room', '#/live/drunge_'],
+  ['https://tally.fkn.app/#/live/drunge_', '#/live/drunge_'],
   ['@TwitchDev', '#/live/twitchdev'],
   ['https://twitch.tv/TwitchDev/?ref=home', '#/live/twitchdev'],
   ['https://m.twitch.tv/videos/123?t=1h3m4s', '#/video/123?t=3784s'],

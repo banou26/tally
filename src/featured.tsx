@@ -4,13 +4,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { compactCount, previewURL, shortcuts } from './catalog'
 import type { Category } from './catalog'
 import type { Channel } from './twitch'
-import { route } from './routes'
+import { channelHref, shareLink } from './routes'
 import { categoryLink, searchLink } from './directory'
 import { Avatar, CopyLink, Menu, Verified } from './ui'
 import { LivePreview } from './player/preview'
 import './featured.css'
 
-const link = (row: Channel) => route({ kind: 'live', id: row.login })
+const link = (row: Channel) => channelHref(row.login)
 const count = (n: string) => compactCount(n) + (n === '1 viewer' ? ' viewer' : ' viewers')
 
 /** If the catalog is down, the thumbnail CDN can still confirm that a familiar channel is live. */
@@ -79,7 +79,7 @@ const Card = ({ row }: { row: Channel }) => {
     <div class="card-meta"><GameLink row={row} /><Tags tags={row.tags?.slice(0, 3)} /></div>
     <Menu className="card-more" name={'More about ' + row.name} icon={<EllipsisVertical size={18} />}>
       <a href={path}><Video size={16} />View channel</a>
-      <CopyLink href={'https://tally.fkn.app/' + path} label="Copy Tally link" />
+      <CopyLink href={shareLink({ kind: 'live', id: row.login })} label="Copy Tally link" />
     </Menu>
   </div>
 }
