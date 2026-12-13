@@ -69,7 +69,8 @@ export const ChannelAbout = ({ login, name, description, verified }: {
   }, [login])
 
   const count = data?.followers
-  const summary = !!description || count !== undefined || !!data?.links.length
+  const bio = data?.description ?? description
+  const summary = !!bio || count !== undefined || !!data?.links.length
   const visible = summary || !!data?.panels.length
   if (current && !visible) return null
   return <section class="channel-about" aria-hidden={!visible} key={login}>
@@ -78,7 +79,7 @@ export const ChannelAbout = ({ login, name, description, verified }: {
       {count !== undefined && <p title={count + (count === 1 ? ' follower' : ' followers')}>
         <strong>{compactCount(String(count))}</strong>{count === 1 ? ' follower' : ' followers'}
       </p>}
-      {description && <p>{description}</p>}
+      {bio && <p>{bio}</p>}
       {!!data?.links.length && <div class="creator-links">
         {data.links.map(link => <Profile link={link} key={link.href} />)}
       </div>}

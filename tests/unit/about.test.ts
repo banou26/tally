@@ -55,7 +55,9 @@ it('keeps text and approved artwork, leaving out extensions, offers and restrict
     { ...info, title: 'Discount code' }, { ...info, title: 'Gambling' }, { ...info, description: '<a>offer</a>' },
     { type: 'DEFAULT', imageURL: picture }, null, { ...info, title: 'a'.repeat(101) },
   ] })
-  expect(data?.panels).toEqual([{ title: 'Equipment', body: '**Lens**: 18mm', image: picture }])
+  const panel = { title: 'Equipment', body: '**Lens**: 18mm', image: picture }
+  expect(data?.panels).toEqual([panel, panel, { title: '', body: '', image: picture }])
+  expect(data?.panels.some(item => item.link)).toBe(false)
 })
 
 it('refuses panel image lookalikes and query strings without dropping otherwise useful information', async () => {
@@ -68,7 +70,8 @@ it('refuses panel image lookalikes and query strings without dropping otherwise 
 
 it('treats absent fields as unknown and never applies another creator’s metadata', async () => {
   await expect(read({ login: 'mountain', followers: { totalCount: 1 } })).resolves.toBeUndefined()
-  await expect(read({ stream: { isMature: true } })).resolves.toBeUndefined()
+  await expect(read({ stream: { isMature: true }, description: 'Channel profile' }))
+    .resolves.toMatchObject({ description: 'Channel profile' })
   await expect(read({ panels: 'oops', followers: { totalCount: -1 }, channel: { socialMedias: [null, {}] } }))
     .resolves.toEqual({ followers: undefined, links: [], panels: [] })
 })

@@ -133,3 +133,24 @@ test('without an initial bio the creator can still have followers and panels', a
   await expect(about.getByRole('link', { name: 'Gallery' })).toHaveAttribute('href', 'https://www.instagram.com/lake')
   expect(images).toEqual([])
 })
+
+test('the current broadcast label does not erase public About cards, standalone art or the widget destination', async ({ page }) => {
+  const { about } = await open(page, login => ({
+    login, stream: { isMature: true }, followers: { totalCount: 1400 },
+    panels: [
+      { type: 'DEFAULT', description: 'Welcome to the channel!\n\n**Schedule**\nFridays', imageURL: image },
+      { type: 'DEFAULT', imageURL: image + '2' },
+      { type: 'DEFAULT', imageURL: image + '3', linkURL: 'https://example.org/gear' },
+      { type: 'EXTENSION' },
+      { type: 'DEFAULT', imageURL: image + '4', linkURL: 'http://www.twitter.com/lake' },
+    ],
+  }))
+  await about.scrollIntoViewIfNeeded()
+  await expect(about).toContainText('Welcome to the channel!')
+  await expect(about.getByText('Schedule', { exact: true })).toBeVisible()
+  await expect(about.locator('img')).toHaveCount(4)
+  await expect(about.getByRole('link', { name: 'X', exact: true })).toHaveAttribute('href', 'https://x.com/lake')
+  await expect(about.locator('a[href*="example.org"]')).toHaveCount(0)
+  await expect(about.getByRole('link', { name: 'Interactive panels on Twitch' })).toHaveAttribute('href', 'https://www.twitch.tv/lake/about')
+  await expect(about.locator('iframe, script')).toHaveCount(0)
+})

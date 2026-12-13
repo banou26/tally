@@ -3,8 +3,8 @@ import { targetOf } from './routes'
 
 const query = `query TallyAbout($login: String!) {
   user(login: $login) {
-    login followers { totalCount }
-    stream { isMature game { slug } }
+    login description followers { totalCount }
+    stream { game { slug } }
     channel { socialMedias { title url } }
     panels { type ... on DefaultPanel { title description linkURL imageURL } }
   }
@@ -12,15 +12,16 @@ const query = `query TallyAbout($login: String!) {
 
 type Panel = { type?: string, title?: string, description?: string, linkURL?: string, imageURL?: string }
 type User = {
-  login?: string, followers?: { totalCount?: number },
-  stream?: { isMature?: boolean, game?: { slug?: string } },
+  login?: string, description?: string, followers?: { totalCount?: number },
+  stream?: { game?: { slug?: string } },
   channel?: { socialMedias?: { title?: string, url?: string }[] },
   panels?: Panel[],
 }
 
 /** A public creator profile, with a canonical destination independent of the custom label. */
 export type ProfileLink = {
-  site: 'YouTube' | 'X' | 'Instagram' | 'TikTok' | 'Bluesky' | 'GitHub', href: string, label: string,
+  site: 'YouTube' | 'X' | 'Instagram' | 'TikTok' | 'Bluesky' | 'GitHub' | 'Facebook' | 'Discord' | 'Twitch'
+  href: string, label: string,
 }
 
 const text = (value: unknown, limit: number) =>
@@ -54,17 +55,21 @@ const profile = (raw: unknown, title?: string): ProfileLink | undefined => {
   if ((host === 'twitter.com' || host === 'x.com') && /^\w{1,15}$/.test(path)) return link('X', 'x.com')
   if (host === 'instagram.com' && /^[\w.]{1,30}$/.test(path)) return link('Instagram', 'www.instagram.com')
   if (host === 'github.com' && /^[a-z0-9][a-z0-9-]{0,38}$/i.test(path)) return link('GitHub', host)
+  if (host === 'facebook.com' && /^[a-z0-9.]{5,50}$/i.test(path)) return link('Facebook', 'www.facebook.com')
+  if (host === 'discord.gg' && /^[\w-]{2,32}$/.test(path)) return link('Discord', host)
 }
 
 const card = (row: Panel) => {
   if (row?.type !== 'DEFAULT') return []
   const title = text(row.title, 100)
   const body = text(row.description, 4000)
-  const link = profile(row.linkURL, title)
-  if ((row.linkURL && !link) || (row.title && !title) || (row.description && !body) || unsuitable(title + '\n' + body)) return []
+  const destination = text(row.linkURL, 512)
+  const link = profile(destination.replace(/^http:/i, 'https:'), title)
+  if ((row.title && !title) || (row.description && !body) || unsuitable(title + '\n' + body)) return []
+  if (row.linkURL && !link && (!/^https?:\/\//i.test(destination) || promotion.test(destination) || restricted.test(destination))) return []
   const src = text(row.imageURL, 200)
   const image = /^https:\/\/panels\.twitch\.tv\/panel-\d{1,24}-[a-zA-Z0-9-]{8,128}$/.test(src) ? src : undefined
-  if (!title && !body && !link) return []
+  if (!title && !body && !link && !image) return []
   return [{ title, body, image, link }]
 }
 
@@ -74,7 +79,7 @@ export const channelAbout = async (login: string, signal: AbortSignal) => {
   if (!/^[a-z0-9_]{1,25}$/.test(login) || targetOf(login)?.kind !== 'live') throw Error('Invalid channel.')
   const { user } = await publicQuery<{ user?: User }>(query, { login }, signal)
   signal.throwIfAborted()
-  if (typeof user?.login !== 'string' || user.login.toLowerCase() !== login || user.stream?.isMature ||
+  if (typeof user?.login !== 'string' || user.login.toLowerCase() !== login ||
     !eligible(user.stream?.game)) return
   const total = user.followers?.totalCount
   const socials = user.channel?.socialMedias
@@ -85,9 +90,16 @@ export const channelAbout = async (login: string, signal: AbortSignal) => {
       if (link && !links.has(link.href)) links.set(link.href, link)
     }
   }
+  const panels = Array.isArray(user.panels) ? user.panels.slice(0, 36) : []
+  // Interactive widgets run on Twitch. Never execute a creator's extension in Tally.
+  if (panels.some(row => row?.type === 'EXTENSION')) {
+    const href = 'https://www.twitch.tv/' + login + '/about'
+    links.set(href, { site: 'Twitch', label: 'Interactive panels on Twitch', href })
+  }
   return {
+    description: text(user.description, 1000) || undefined,
     followers: total != null && Number.isSafeInteger(total) && total >= 0 ? total : undefined,
     links: [...links.values()],
-    panels: Array.isArray(user.panels) ? user.panels.slice(0, 36).flatMap(card) : [],
+    panels: panels.flatMap(card),
   }
 }
