@@ -2,6 +2,7 @@ import type { Target } from '../routes'
 import { delay } from '../delay'
 import { twitchLink } from '../routes'
 import type { MediaFetch } from './request'
+import { watchDetails, type WatchDetails } from './details'
 import { MediaError, mediaRequest, readBytes } from './request'
 import { currentRead, liveRequest, liveRoot, recordingRoot, twitchSource } from './twitch'
 import origins from '../origins.json'
@@ -100,11 +101,23 @@ const structuredVideo = (value: unknown, base: string, depth = 0): Source | unde
   }
 }
 
-const publishedSource = (markup: string, base: string) => {
+const watchPage = (markup: string) => {
   // Keep scripts and subresources inert while reading the public watch page.
   const template = document.createElement('template')
   template.innerHTML = markup
-  const page = template.content
+  return template.content
+}
+
+const pageDetails = (target: Target, page: DocumentFragment) => {
+  const meta = (key: string) => page.querySelector<HTMLMetaElement>(`meta[property="og:${key}"]`)?.content
+  const scripts = Array.from(page.querySelectorAll('script[type="application/ld+json"]'), node => node.textContent ?? '')
+  return watchDetails(target, {
+    url: meta('url'), username: meta('profile:username'), title: meta('title') ?? page.querySelector('title')?.textContent,
+    description: meta('description'), image: meta('image'),
+  }, scripts)
+}
+
+const publishedSource = (page: DocumentFragment, base: string) => {
   const rawPoster = page.querySelector('meta[property="og:image"]')?.getAttribute('content')
   const cover = rawPoster && URL.parse(rawPoster, base)
   const poster = cover && publicUrl(cover) && mediaHost(cover) ? cover.href : undefined
@@ -145,8 +158,10 @@ const publishedSource = (markup: string, base: string) => {
   return { source: undefined, poster }
 }
 
-/** Prefer the web playback request. Use tagged sources only for pages without a playback operation. */
-export const watchSource = async (target: Target, send: MediaFetch, signal: AbortSignal):
+/** Resolve playback and optionally report public details from the same watch document. */
+export const watchSource = async (
+  target: Target, send: MediaFetch, signal: AbortSignal, onDetails?: (details: WatchDetails) => void,
+):
   Promise<{ source?: Source, poster?: string, autoplay?: boolean }> => {
   const configured = import.meta.env.VITE_TALLY_MEDIA_ORIGIN
   if (configured) return { source: channelSource(target, configured), poster: undefined }
@@ -172,11 +187,22 @@ export const watchSource = async (target: Target, send: MediaFetch, signal: Abor
   }
   const data = await readBytes(response, deadline, 1024 * 1024)
   const markup = new TextDecoder().decode(data)
+  let doc: DocumentFragment | undefined
   if (url === page) {
-    const media = await lookup(() => twitchSource(target, markup, send, deadline))
+    const playback = lookup(() => twitchSource(target, markup, send, deadline))
+    if (onDetails && !deadline.aborted) {
+      try {
+        doc = watchPage(markup)
+        const info = pageDetails(target, doc)
+        if (info) onDetails(info)
+      } catch {
+        // Optional presentation fields must never block an in-flight playback request.
+      }
+    }
+    const media = await playback
     if (media) return { source: media, poster: undefined, autoplay: true }
   }
-  return publishedSource(markup, url)
+  return publishedSource(doc ?? watchPage(markup), url)
 }
 
 /** Only load a published poster as a bounded image. A video request cancels the poster read. */
