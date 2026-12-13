@@ -37,13 +37,12 @@ type Verification = 'idle' | 'checking' | 'guest' | 'failed'
 
 // Twitch can finish in a different tab without changing the form. Recheck on return.
 // A tab opened in the background may never take focus, so also check at widening intervals.
-const watchSignIn = (signal: AbortSignal, check: () => Promise<Session | undefined>,
+const watchSignIn = (signal: AbortSignal, automatic: boolean, check: () => Promise<Session | undefined>,
   connected: (account: Session) => void, report: (state: Verification) => void, denied: (error: unknown) => boolean) => {
   let timer: number | undefined
   let interval = 8000
   let checking = false
   let requested = false
-  let automatic = true
   let returnedDuringCheck = false
   const schedule = (ms: number) => {
     clearTimeout(timer)
@@ -149,7 +148,10 @@ export const useAccount = (clearLists: () => void) => {
           remove()
         }
       }
-      let connected = await check()
+      // A cloud lookup boots a second copy of Twitch. The visible form already
+      // reports completion, so only restore and manual checks need the directory.
+      const native = client.backend === 'native'
+      let connected = native || reconnect ? await check() : undefined
       signal.throwIfAborted()
       // A tab can disconnect while this one is waiting for the extension.
       if (sharedCheck && shared() !== sharedCheck) return
@@ -160,7 +162,7 @@ export const useAccount = (clearLists: () => void) => {
         frame.referrerPolicy = 'no-referrer'
         host.current!.append(frame)
         dialog.current!.showModal()
-        recheck.current = watchSignIn(signal, check, accept, setVerification, client.isPermissionDenied)
+        recheck.current = watchSignIn(signal, native, check, accept, setVerification, client.isPermissionDenied)
         connected = await connect(client, frame, signal, false, signup)
       }
       if (!connected || signal.aborted) return

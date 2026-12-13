@@ -45,3 +45,25 @@ test('the cloud trial does not switch an existing native connection to another a
   expect(await page.evaluate(() => Reflect.has(window, 'twitchVisits'))).toBe(false)
   expect(await page.evaluate(() => Reflect.has(window, 'installRequested'))).toBe(false)
 })
+
+test('the cloud form opens without a directory preload or periodic copies of Twitch', async ({ page }) => {
+  await serve(page)
+  await page.clock.install()
+  await page.addInitScript(() => Object.assign(window, { cloudTrial: true, extensionMissing: true }))
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  const form = page.frameLocator('iframe[title="Twitch sign-in"]').getByText('Continue')
+  await expect(form).toBeVisible({ timeout: 5200 })
+  const visits = () => page.evaluate(() => Reflect.get(window, 'twitchVisits'))
+  const first = [['https://www.twitch.tv/login', 'persistent']]
+  expect(await visits()).toEqual(first)
+  await page.clock.fastForward(10_000)
+  await expect(form).toBeVisible()
+  expect(await visits()).toEqual(first)
+  await page.evaluate(() => Reflect.set(window, 'fixtureReturning', true))
+  await page.getByRole('button', { name: 'Check sign-in' }).click()
+  await expect(page.getByRole('link', { name: 'Following', exact: true })).toBeVisible()
+  // The connected Home view can already be reading /directory/all.
+  const checks = (await visits() as string[][]).filter(([url]) => url === 'https://www.twitch.tv/directory')
+  expect(checks).toEqual([['https://www.twitch.tv/directory', 'persistent']])
+})
