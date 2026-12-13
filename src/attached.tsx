@@ -3,6 +3,9 @@ import { frameTask } from './auth'
 import { delay } from './delay'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
+const identityButton = 'button:is([data-a-target="chat-identity-button"], [data-test-selector="chat-identity-button"], ' +
+  '[aria-label="Chat Identity" i], [aria-label="Identité de discussion" i]):not([aria-expanded="true"])'
+
 /** The viewer composes and sends inside Twitch chat on the selected FKN session. */
 export const AttachedChat = ({ session, login, identity }: { session: Session, login: string, identity: boolean }) => {
   const host = useRef<HTMLDivElement>(null)
@@ -48,7 +51,7 @@ export const AttachedChat = ({ session, login, identity }: { session: Session, l
       if (!identity) return
       // Opening the picker is optional. On a missing control or a denied click, keep Twitch usable.
       try {
-        const picker = frame.locator('button:is([data-a-target="chat-identity-button"], [data-test-selector="chat-identity-button"], [aria-label="Chat Identity" i]):not([aria-expanded="true"])')
+        const picker = frame.locator(identityButton)
         if (await picker.count({ timeout: 1500 }) !== 1 || signal.aborted) return
         const button = picker.first()
         if (await button.isVisible({ timeout: 1500 }) && !signal.aborted) {

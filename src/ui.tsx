@@ -1,0 +1,63 @@
+import type { ComponentChildren } from 'preact'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { Check, Link2 } from 'lucide-preact'
+
+/** Twitch accepts the channel accent as a hint. Keep text and icon foregrounds independent of it. */
+export const Avatar = ({ src, name, size = 40, color }: { src?: string, name: string, size?: number, color?: string }) => {
+  const [missing, setMissing] = useState('')
+  const tint = [...name].reduce((value, ch) => (value * 31 + ch.charCodeAt(0)) % 360, 32)
+  return <span aria-hidden="true" class="avatar" style={{ width: size, height: size, backgroundColor: color ?? 'hsl(' + tint + ' 40% 36%)' }}>
+    {src && src !== missing ? <img src={src} alt="" referrerPolicy="no-referrer" loading={size >= 50 ? 'eager' : 'lazy'} onError={() => setMissing(src)} />
+      : <span style={{ fontSize: Math.round(size * 0.47) }}>{[...name][0]?.toUpperCase()}</span>}
+  </span>
+}
+
+export const Verified = () => <svg class="verified" viewBox="0 0 20 20" width="16" height="16" aria-label="Verified" role="img">
+  <path fill="currentColor" d="m10 0 3 2 3.6.4 1 3.6L20 10l-2.5 3.4-.9 4-4 .6-2.6 2-3-2-3.7-.6-1-3.7L0 10l2.2-3.4 1-4 3.8-.7Z"/>
+  <path fill="none" stroke="var(--panel)" stroke-width="2.5" d="m5.3 10 3.1 3.2 6.3-6.3" />
+</svg>
+
+/** Escape restores the trigger. Moving outside closes the menu without moving focus back. */
+export const Menu = ({ name, icon, children, align = 'right', className = '' }: {
+  name: string, icon: ComponentChildren, children: ComponentChildren, align?: 'left' | 'right', className?: string,
+}) => {
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const dismiss = (e: Event) => { if (!root.current?.contains(e.target as Node)) setOpen(false) }
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        setOpen(false)
+        button.current?.focus({ preventScroll: true })
+      }
+    }
+    const controller = new AbortController()
+    const { signal } = controller
+    document.addEventListener('keydown', escape, { signal, capture: true })
+    document.addEventListener('pointerdown', dismiss, { signal })
+    document.addEventListener('focusin', dismiss, { signal })
+    return () => controller.abort()
+  }, [open])
+  return <div class={'menu-anchor ' + className} ref={root}>
+    <button type="button" ref={button} class="icon-button" title={name} aria-label={name}
+      aria-expanded={open} onClick={() => setOpen(v => !v)}>{icon}</button>
+    {open && <div class={'flyout ' + align} role="group" aria-label={name} tabIndex={-1}
+      onClick={e => { if ((e.target as Element).closest('a,button:not([aria-pressed])')) setOpen(false) }}>
+      {children}
+    </div>}
+  </div>
+}
+
+/** Share public routes only. If clipboard access is unavailable, leave a selected link. */
+export const CopyLink = ({ href, label = 'Copy link' }: { href: string, label?: string }) => {
+  const [state, setState] = useState<'ready' | 'copied' | 'select'>('ready')
+  if (state === 'select') return <input aria-label="Share link" value={href} readOnly
+    ref={node => { node?.focus(); node?.select() }} onFocus={event => event.currentTarget.select()} />
+  return <button type="button" onClick={async e => {
+    e.stopPropagation()
+    try { await navigator.clipboard.writeText(href); setState('copied') } catch { setState('select') }
+  }}>{state === 'copied' ? <Check size={17} /> : <Link2 size={17} />}{state === 'copied' ? 'Copied!' : label}</button>
+}

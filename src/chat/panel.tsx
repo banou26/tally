@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ComponentChildren } from 'preact'
+import type { ButtonHTMLAttributes, ComponentChildren, Ref } from 'preact'
 import type { Session } from '../auth'
 import type { EmoteMap } from './emotes'
 import type { Row } from './history'
@@ -8,14 +8,14 @@ import {
   ArrowDown, ArrowDownUp, ArrowLeftFromLine, ArrowRightFromLine, ArrowUp, LockKeyhole, Pin,
   Settings, Smile, UserRoundPen, UsersRound, X,
 } from 'lucide-preact'
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { AttachedChat } from '../attached'
 import { joinChat } from './irc'
 import { updateRows } from './history'
 import { complete, draftEmotes, loadEmotes } from './emotes'
 import { classify } from './preferences'
-import { Message, RecentChatters, type ChatBadges } from './messages'
+import { Message, RecentChatters, ViewerCard, type ChatBadges } from './messages'
 import './chat.css'
 
 type Options = {
@@ -44,11 +44,11 @@ const chime = (context: AudioContext) => {
   note.stop(context.currentTime + 0.2)
 }
 
-type Panel = { kind: 'settings' | 'chatters', trigger: HTMLButtonElement }
+type Panel = { trigger: HTMLButtonElement } & ({ kind: 'settings' | 'chatters' } | { kind: 'viewer', login: string })
 
 const ChatPanel = ({ panel, dismiss, children }: { panel: Panel, dismiss: () => void, children: ComponentChildren }) => {
   const box = useRef<HTMLDivElement>(null)
-  const title = panel.kind === 'settings' ? 'Chat settings' : 'Recent chatters'
+  const title = panel.kind === 'settings' ? 'Chat settings' : panel.kind === 'viewer' ? 'Viewer card' : 'Recent chatters'
   const close = () => {
     dismiss()
     panel.trigger.focus({ preventScroll: true })
@@ -116,8 +116,9 @@ const EmotePicker = ({ emotes, select, close }: { emotes: EmoteMap, select: (cod
 
 type Editor = 'chat' | 'identity'
 
-const Composer = ({ emotes, rows, open, signIn, ready, tools }: {
+const Composer = ({ emotes, rows, open, signIn, ready, tools, insert }: {
   emotes: EmoteMap, rows: Row[], open: (editor: Editor) => void, signIn?: Options['signIn'], ready: boolean, tools: ComponentChildren,
+  insert: Ref<(text: string) => void>,
 }) => {
   const [copyError, setCopyError] = useState(false)
   const [draft, setDraft] = useState('')
@@ -170,6 +171,7 @@ const Composer = ({ emotes, rows, open, signIn, ready, tools }: {
     edit(field.value)
     close()
   }
+  useImperativeHandle(insert, () => select, [draft])
 
   const reset = () => { cycle.current = undefined }
   const tab = (field: HTMLInputElement, reverse: boolean) => {
@@ -261,6 +263,7 @@ const Composer = ({ emotes, rows, open, signIn, ready, tools }: {
 export const Chat = ({ login, session, signIn, prefs, change, hide, badges }: Options) => {
   const [panel, setPanel] = useState<Panel>()
   const feed = useRef<HTMLDivElement>(null)
+  const insert = useRef<((text: string) => void) | null>(null)
   const [follow, setFollow] = useState(true)
   const audio = useRef<AudioContext | undefined>(undefined)
   const [editor, setEditor] = useState<Editor>()
@@ -324,12 +327,19 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges }: Op
   }, [rows, prefs, emotes, follow, status, notice])
 
   const visible = rows.filter(row => classify(row, prefs) !== 'hidden')
+  const viewer = panel?.kind === 'viewer' ? visible.findLast(row => !row.removed && row.login === panel.login) : undefined
+  useLayoutEffect(() => {
+    if (panel?.kind === 'viewer' && !viewer) setPanel(undefined)
+  }, [panel, viewer])
+  const inspect = useCallback((login: string, trigger: HTMLButtonElement) => {
+    setPanel({ kind: 'viewer', login, trigger })
+  }, [])
   const pinned = prefs.pinned && visible.findLast(row => !row.removed && classify(row, prefs) === 'highlight')
   const parents = visible.some(row => row.replyTo) ? new Map(visible.map(row => [row.id, row])) : undefined
   const renderRow = (row: Row) => <Message key={row.id} row={row} prefs={prefs} emotes={emotes} badges={badges}
-    parent={row.replyTo ? parents?.get(row.replyTo) : undefined} />
+    inspect={inspect} parent={row.replyTo ? parents?.get(row.replyTo) : undefined} />
   const order = prefs.reverse ? 'Show newest at bottom' : 'Show newest at top'
-  const toggle = (kind: Panel['kind'], trigger: HTMLButtonElement) => setPanel(panel?.kind === kind ? undefined : { kind, trigger })
+  const toggle = (kind: 'settings' | 'chatters', trigger: HTMLButtonElement) => setPanel(panel?.kind === kind ? undefined : { kind, trigger })
   const tools = <>
     <button type="button" class="chat-icon chat-order" title={order} aria-label={order} onClick={() => change({ ...prefs, reverse: !prefs.reverse })}>
       <ArrowDownUp size={17} />
@@ -356,7 +366,13 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges }: Op
         </button>
       </div>
       {panel && <ChatPanel panel={panel} dismiss={() => setPanel(undefined)}>
-        {panel.kind === 'chatters' ? <RecentChatters rows={visible} readable={prefs.readable} badges={badges} /> : <div class="chat-options">
+        {panel.kind === 'chatters' && <RecentChatters rows={visible} readable={prefs.readable} badges={badges} inspect={inspect} />}
+        {viewer && <ViewerCard row={viewer} readable={prefs.readable} badges={badges}
+          mention={prefs.anonymous || editor ? undefined : () => {
+            setPanel(undefined)
+            insert.current?.('@' + viewer.login)
+          }} />}
+        {panel.kind === 'settings' && <div class="chat-options">
           {(Object.keys(labels) as (keyof typeof labels)[]).map(key =>
             <label class="toggle" key={key}><input type="checkbox" checked={prefs[key]}
               onChange={event => change({ ...prefs, [key]: event.currentTarget.checked })} />{labels[key]}</label>)}
@@ -387,7 +403,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges }: Op
           Guest chat unavailable. <button onClick={() => setAttempt(n => n + 1)}>Retry chat</button>
         </> : 'Connecting…'}</p>}
         {prefs.anonymous ? <div class="chat-actions"><p class="guest"><LockKeyhole size={15} />Anonymous chat</p>{tools}</div>
-          : <Composer emotes={emotes} rows={visible} ready={status === 'joined' || status === 'unavailable'}
+          : <Composer emotes={emotes} rows={visible} insert={insert} ready={status === 'joined' || status === 'unavailable'}
             signIn={auth ? undefined : signIn} tools={tools} open={setEditor} />}
       </div>
     </div>

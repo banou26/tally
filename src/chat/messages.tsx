@@ -3,12 +3,14 @@ import type { Row } from './history'
 import type { ChatBadge } from './irc'
 import type { Preferences } from './preferences'
 
-import { Badge, BadgeCheck, Bot, Crown, Diamond, Gem, Gift, Megaphone, MessageSquareReply, Star, Sword, Zap } from 'lucide-preact'
+import { AtSign, Badge, BadgeCheck, Bot, Crown, Diamond, Gem, Gift, Megaphone, MessageSquareReply, Star, Sword, Zap } from 'lucide-preact'
 import { memo } from 'preact/compat'
 import { useState } from 'preact/hooks'
 
 import { tokenize } from './emotes'
 import { classify, nameColor } from './preferences'
+import { route, targetOf } from '../routes'
+import { Avatar } from '../ui'
 
 /** Public channel artwork supersedes a global match for the same badge set and version. */
 export type ChatBadges = ReadonlyMap<string, { url: string, title: string }>
@@ -43,22 +45,47 @@ const BadgeIcon = ({ badge, badges }: { badge: ChatBadge, badges?: ChatBadges })
   </span>
 }
 
-const Author = ({ row, readable, badges }: { row: Row, readable: boolean, badges?: ChatBadges }) => <>
-  {row.badges?.map(badge => <BadgeIcon key={badge.set} badge={badge} badges={badges} />)}
-  <bdi style={{ color: nameColor(row.color, readable) }}>{row.displayName}</bdi>
-</>
+type Inspect = (login: string, trigger: HTMLButtonElement) => void
+type AuthorProps = { row: Row, readable: boolean, badges?: ChatBadges, inspect?: Inspect, list?: boolean }
+
+const Author = ({ row, readable, badges, inspect, list }: AuthorProps) => {
+  const name = <bdi style={{ color: nameColor(row.color, readable) }}>{row.displayName}</bdi>
+  return <>
+    {row.badges?.map(badge => <BadgeIcon key={badge.set} badge={badge} badges={badges} />)}
+    {inspect && !row.removed && /^[a-z0-9_]{1,25}$/.test(row.login) ?
+      <button type="button" class="chat-name" aria-haspopup="dialog" tabIndex={list ? 0 : -1}
+        onClick={event => inspect(row.login, event.currentTarget)}>{name}</button> : name}
+  </>
+}
+
+/** Show only the identity from the latest visible line. Opening a card makes no profile request. */
+export const ViewerCard = ({ row, readable, badges, mention }: AuthorProps & { mention?: () => void }) => {
+  const target = targetOf(row.login)
+  return <div class="viewer-card">
+    <div>
+      <Avatar name={row.displayName} size={42} />
+      <div><Author row={row} readable={readable} badges={badges} />
+        {row.displayName.toLowerCase() !== row.login && <small>@{row.login}</small>}
+      </div>
+    </div>
+    <div>
+      {target?.kind === 'live' && <a href={route(target)}>View channel</a>}
+      {mention && <button type="button" onClick={mention}><AtSign size={15} />Mention</button>}
+    </div>
+  </div>
+}
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', numberingSystem: 'latn' })
 
 /** A reply preview comes from the visible room history. Removed and filtered messages cannot resurface as quotes. */
-export const Message = memo(({ row, parent, prefs, emotes, badges }: {
-  row: Row, parent?: Row, prefs: Preferences, emotes: EmoteMap, badges?: ChatBadges,
+export const Message = memo(({ row, parent, prefs, emotes, badges, inspect }: {
+  row: Row, parent?: Row, prefs: Preferences, emotes: EmoteMap, badges?: ChatBadges, inspect: Inspect,
 }) => <div class={row.removed ? 'removed' : classify(row, prefs)}>
   {parent && !parent.removed && !row.removed && <div class="reply-preview">
     <MessageSquareReply size={15} aria-hidden="true" />Replying to @<bdi>{parent.displayName}</bdi>: {parent.text}
   </div>}
   {prefs.timestamps && row.sentAt && <time dateTime={new Date(row.sentAt).toISOString()}>{clock.format(row.sentAt)}</time>}
-  <Author row={row} readable={prefs.readable} badges={badges} />{': '}
+  <Author row={row} readable={prefs.readable} badges={badges} inspect={inspect} />{': '}
   {row.removed && <em>Removed </em>}
   {(!row.removed || prefs.restore) && <span class="chat-text" dir="auto">{tokenize(row.text, row.emotes, emotes).map(token =>
     typeof token === 'string' ? token :
@@ -67,7 +94,7 @@ export const Message = memo(({ row, parent, prefs, emotes, badges }: {
 </div>)
 
 /** The latest visible message for each login supplies a current name and badges. */
-export const RecentChatters = ({ rows, readable, badges }: { rows: Row[], readable: boolean, badges?: ChatBadges }) => {
+export const RecentChatters = ({ rows, readable, badges, inspect }: { rows: Row[], readable: boolean, badges?: ChatBadges, inspect: Inspect }) => {
   const [search, setSearch] = useState('')
   const authors = new Map<string, Row>()
   for (const row of rows) if (!row.removed) authors.set(row.login, row)
@@ -78,7 +105,7 @@ export const RecentChatters = ({ rows, readable, badges }: { rows: Row[], readab
     <input type="search" aria-label="Find a chatter" placeholder="Find a chatter" value={search}
       onInput={event => setSearch(event.currentTarget.value)} />
     {matches.length ? <ul>{matches.map(row =>
-      <li key={row.login}><Author row={row} readable={readable} badges={badges} /></li>)}</ul>
+      <li key={row.login}><Author list row={row} readable={readable} badges={badges} inspect={inspect} /></li>)}</ul>
       : <p role="status">{query ? 'No matches' : 'No recent chatters'}</p>}
   </div>
 }

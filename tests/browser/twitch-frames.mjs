@@ -29,7 +29,7 @@ const locator = (scope, selector) => {
   const nth = n => ({
     click: async ({ reason }) => {
       const button = matches()[n]
-      if (!reason || !button?.matches('button[aria-label="Chat Identity"]')) throw Error('Unexpected chat click')
+      if (!reason || button?.getAttribute('aria-label') !== (window.identityTitle ?? 'Chat Identity')) throw Error('Unexpected chat click')
       if (window.denyIdentity) throw Object.assign(Error(), { name: 'PermissionDeniedError' })
       button.click()
     },
@@ -89,7 +89,7 @@ const attachFrame = async ({ iframe, cookies, domains }) => {
             doc.querySelector('output').textContent = 'Message rejected'
           }
           const identity = doc.createElement('button')
-          identity.setAttribute('aria-label', 'Chat Identity')
+          identity.setAttribute('aria-label', window.identityTitle ?? 'Chat Identity')
           identity.onclick = () => { doc.querySelector('output').textContent = 'Global badge' }
           doc.body.append(identity)
         }

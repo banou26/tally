@@ -49,7 +49,7 @@
   overflow: hidden;
 }
 .chat-panel.settings { bottom: 50px }
-.chat-panel.chatters { top: 50px }
+.chat-panel.chatters, .chat-panel.viewer { top: 50px }
 .chat-panel-head {
   display: grid;
   grid-template-columns: 32px 1fr 32px;
@@ -127,10 +127,18 @@
 }
 .messages:focus-visible { outline-offset: -2px }
 .messages > div, .pin > div { padding: 4px 16px; white-space: pre-wrap; overflow-wrap: anywhere }
-.messages.stripes .normal:nth-child(even) { background: #ffffff08 }
+.messages.stripes .normal:nth-child(even) { background: var(--subtle) }
 .messages .highlight { background: #bf94ff24 }
-.messages > div:hover { background-color: #ffffff10 }
+.messages > div:hover { background-color: var(--hover) }
 .chat bdi { font-weight: 700 }
+.chat .chat-name { display: inline; padding: 0; font: inherit; background: transparent; border-radius: 2px; overflow-wrap: anywhere }
+.chat .chat-name:hover:not(:disabled) { background: var(--hover); text-decoration: underline }
+.viewer-card { display: grid; gap: 16px; padding: 14px; overflow: auto; overflow-wrap: anywhere }
+.viewer-card > div, .viewer-card button { display: flex; align-items: center; gap: 8px }
+.viewer-card > div:first-child { font-size: 15px; gap: 12px }
+.viewer-card > div:last-child { justify-content: space-between; flex-wrap: wrap }
+.viewer-card small { display: block; color: var(--muted) }
+:root[data-theme="light"] .chat bdi[style] { filter: brightness(.48) }
 .chat .chat-badge {
   display: inline-grid;
   place-items: center;
@@ -176,8 +184,8 @@
   font-size: 13px;
   font-weight: 600;
   padding: 6px 10px;
-  background: #101012;
-  border: 1px solid #ffffff30;
+  background: var(--base);
+  border: 1px solid var(--line);
 }
 .chat button.jump-chat.top { top: 6px; bottom: auto }
 .chat-entry { position: relative; padding: 10px }
@@ -191,13 +199,13 @@
   min-width: 0;
   min-height: 40px;
   gap: 0;
-  background: #ffffff0d;
-  border: 2px solid #ffffff4d;
+  background: var(--subtle);
+  border: 2px solid color-mix(in srgb, var(--text) 34%, transparent);
   border-radius: 6px;
   padding: 2px;
 }
-.chat .draft:hover { border-color: #ffffff80 }
-.chat .draft:focus-within { border-color: var(--accent); background: #0e0e10 }
+.chat .draft:hover { border-color: var(--muted) }
+.chat .draft:focus-within { border-color: var(--accent); background: var(--base) }
 .chat .draft input {
   flex: 1;
   min-width: 0;
@@ -213,7 +221,7 @@
   z-index: 2;
   bottom: 100%;
   inset-inline: 10px;
-  background: #202024;
+  background: var(--rail);
   box-shadow: 0 3px 16px #0007;
   border: 1px solid var(--line);
   border-radius: 7px;
