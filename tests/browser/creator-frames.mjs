@@ -42,6 +42,7 @@ const attachFrame = async options => {
             doc.body.insertAdjacentHTML('beforeend', '<div role="dialog">' + offer +
               (mode === 'ambiguous' ? offer : '') +
               '<button disabled>Download Portrait</button><a href="https://example.org/post">Share</a></div>')
+            if (mode === 'two-dialogs') doc.body.insertAdjacentHTML('beforeend', '<div role="dialog">Other action</div>')
             window.expireOffer = () => { address = dashboard + '/u/fixture/content/clips/channel' }
             window.removeOffer = () => doc.querySelector('[role=dialog] a').remove()
             return
@@ -76,6 +77,7 @@ const attachFrame = async options => {
         (tab === 'channel' ? '<img width="300" height="225" alt="No clips">' :
           clip('Quiet field', 'QuietField') + clip('River at dawn', 'RiverAtDawn') +
           clip('Unrelated', 'wrong?not=accepted').replace('www.twitch.tv', 'wrong.test')) + '</div>'
+      if (mode === 'hidden-dialog') doc.body.insertAdjacentHTML('afterbegin', '<div hidden role="dialog"></div>')
     },
   }
 }

@@ -13,7 +13,7 @@ const openOptions = 'Open download options for this clip'
 const rows = '[role="grid"] [role="row"]'
 const link = 'a:is([href*="/clip/"], [href^="https://clips.twitch.tv/"])'
 const share = 'button:is([aria-label^="Share clip:" i], [aria-label^="Partager le clip" i]):not(:disabled):not([aria-disabled="true"])'
-const media = '[role="dialog"] a[href^="https://d1ndex63qxojbr.cloudfront.net/"]' +
+const media = 'a[href^="https://d1ndex63qxojbr.cloudfront.net/"]' +
   ':is([href$=".mp4"],[href*=".mp4?"]):not([aria-disabled="true"]):not([target="_blank"])'
 
 const permitted = async (frame: Frame, category: 'storage' | 'interaction', signal: AbortSignal) => {
@@ -88,10 +88,24 @@ const selectedRow = async (frame: Frame, tab: ClipTab, clip: ManagedClip) => {
   return match.first().locator(share)
 }
 
+// The dashboard keeps an empty, hidden dialog mounted even before Share opens.
+const visibleDialogs = async (frame: Frame) => {
+  const dialogs = frame.locator('[role="dialog"]')
+  const count = await dialogs.count()
+  if (count > 6) throw Error('Unexpected dashboard dialogs')
+  const visible: Card[] = []
+  for (let i = 0; i < count; i++) {
+    const dialog = dialogs.nth(i)
+    if (await dialog.isVisible({ timeout: 1000 })) visible.push(dialog)
+  }
+  return visible
+}
+
 const offers = async (frame: Frame) => {
-  const links = frame.locator(media)
   const available = new Map<string, Card>()
-  if (await frame.locator('[role="dialog"]').count() !== 1) return available
+  const dialogs = await visibleDialogs(frame)
+  if (dialogs.length !== 1) return available
+  const links = dialogs[0]!.locator(media)
   const count = await links.count()
   if (count > 2) return available
   for (let i = 0; i < count; i++) {
@@ -112,7 +126,7 @@ export const downloadClip = (session: Session, tab: ClipTab, clip: ManagedClip, 
   await selectedRow(frame, tab, clip)
   await permitted(frame, 'interaction', signal)
   const button = await selectedRow(frame, tab, clip)
-  if (await button.count() !== 1 || !await button.first().isVisible() || await frame.locator('[role="dialog"]').count()) {
+  if (await button.count() !== 1 || !await button.first().isVisible() || (await visibleDialogs(frame)).length) {
     throw Error('Clip options unavailable')
   }
   signal.throwIfAborted()

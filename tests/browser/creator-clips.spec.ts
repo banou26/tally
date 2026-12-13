@@ -70,7 +70,15 @@ test('a narrow creator library switches to an empty tab and cancels pending perm
   expect(await clipActions(page)).toEqual(['open created', 'open created', 'open channel'])
 })
 
-for (const mode of ['wrong-host', 'ambiguous', 'denied-interaction']) {
+test('an empty hidden dashboard dialog leaves the selected format available', async ({ page }) => {
+  await setup(page, 'hidden-dialog')
+  await options(page).click()
+  await expect(pick(page)).toBeVisible()
+  await pick(page).click()
+  await expect.poll(() => clipActions(page)).toEqual(['open created', 'open created', 'Share River at dawn', 'Download Landscape'])
+})
+
+for (const mode of ['wrong-host', 'ambiguous', 'two-dialogs', 'denied-interaction']) {
   test('the manager refuses a missing or ambiguous download (' + mode + ')', async ({ page }) => {
     await setup(page, mode)
     await options(page).click()

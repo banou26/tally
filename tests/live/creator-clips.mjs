@@ -8,6 +8,7 @@ const bytes = 'Tally local clip fixture'
 const dashboard = `<!doctype html>
   <script>history.replaceState(null, '', '/u/fixture/content/clips/created')</script>
   <a role="tab" aria-selected="true" href="/u/fixture/content/clips/created">Clips I’ve Created</a>
+  <div hidden role="dialog"></div>
   <div role="grid"><div role="row">
     <a href="https://www.twitch.tv/lake/clip/RiverAtDawn">River at dawn</a>
     <button aria-label="Share clip: River at dawn">Share</button>
