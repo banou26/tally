@@ -1,6 +1,6 @@
 import type { Channel } from './twitch'
 import { readBytes, responseHead } from './player/request'
-import { targetOf } from './routes'
+import { desktopTwitch, targetOf } from './routes'
 import { coStreamFields, readCoStream, type CoStream } from './co-stream'
 
 /** Public catalog metadata. Playback and account access remain separate. */
@@ -172,28 +172,57 @@ export const parseCatalog = (data: Directory): Catalog => {
 
 // One anonymous web client identifier for this page. No cookies or viewer credentials accompany catalog reads.
 let publicClient: string | undefined
-const client = async (signal: AbortSignal) => {
-  if (publicClient) return publicClient
+let pendingClient: Promise<string> | undefined
+
+const loadClient = async (): Promise<string> => {
   const { default: transport } = await import('./platform')
-  signal.throwIfAborted()
-  const response = await responseHead(transport.fetch('https://www.twitch.tv/', {
-    credentials: 'omit', redirect: 'manual', signal,
-  }), signal)
-  if (!response.ok) {
-    void response.body?.cancel().catch(() => {})
-    throw Error('Directory unavailable.')
+  const url = desktopTwitch('https://www.twitch.tv/')
+  const attempt = async (retry: boolean) => {
+    const deadline = AbortSignal.timeout(25_000)
+    const headers = retry ? { 'X-Tally-Live-Second': String(Math.floor(Date.now() / 1000)) } : undefined
+    const response = await responseHead(transport.fetch(url, {
+      credentials: 'omit', redirect: 'manual', signal: deadline, ...(headers && { headers }),
+    }), deadline)
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {})
+      throw Error('Directory unavailable.')
+    }
+    const doc = new TextDecoder().decode(await readBytes(response, deadline, 1024 * 1024))
+    const id = /\bclientId\s*=\s*"([a-z0-9]{30})"/.exec(doc)?.[1]
+    if (!id) throw Error('Directory unavailable.')
+    return id
   }
-  const doc = new TextDecoder().decode(await readBytes(response, signal, 1024 * 1024))
-  const id = /\bclientId\s*=\s*"([a-z0-9]{30})"/.exec(doc)?.[1]
-  if (!id) throw Error('Directory unavailable.')
-  return publicClient = id
+  try {
+    return publicClient = await attempt(false)
+  } catch {
+    await new Promise(resolve => setTimeout(resolve, 400))
+    return publicClient = await attempt(true)
+  }
+}
+
+const client = (signal: AbortSignal): Promise<string> => {
+  if (publicClient) return Promise.resolve(publicClient)
+  signal.throwIfAborted()
+  if (!pendingClient) {
+    const shared = loadClient().finally(() => { pendingClient = undefined })
+    shared.catch(() => {})
+    pendingClient = shared
+  }
+  let onAbort: (() => void) | undefined
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+  return Promise.race([pendingClient, aborted]).finally(() => {
+    if (onAbort) signal.removeEventListener('abort', onAbort)
+  })
 }
 
 /** Twitch permits the browser to read its public catalog directly. Only the web page requires FKN. */
 export const publicQuery = async <T>(query: string, variables: Record<string, unknown>, cancel: AbortSignal): Promise<T> => {
+  const id = await client(cancel)
+  cancel.throwIfAborted()
   const signal = AbortSignal.any([cancel, AbortSignal.timeout(12_000)])
-  const id = await client(signal)
-  signal.throwIfAborted()
   const response = await fetch('https://gql.twitch.tv/gql', {
     method: 'POST', signal, credentials: 'omit', redirect: 'error',
     headers: { 'Client-ID': id, 'Content-Type': 'text/plain;charset=UTF-8' },

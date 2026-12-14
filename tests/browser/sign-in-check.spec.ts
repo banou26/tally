@@ -60,7 +60,7 @@ test('declining the recheck leaves the existing login page usable and never sign
 })
 
 const checks = (page: Page) => page.evaluate(() =>
-  (Reflect.get(window, 'twitchVisits') as string[][]).filter(([url]) => url === 'https://www.twitch.tv/directory').length)
+  (Reflect.get(window, 'twitchVisits') as string[][]).filter(([url]) => new URL(url!).pathname === '/directory').length)
 
 for (const [event, dir] of [['focus', 'build'], ['visibilitychange', 'dist']] as const) {
   test('a stale form completes automatically on ' + event + ' after sign-in in another tab', async ({ page }) => {

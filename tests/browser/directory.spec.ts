@@ -18,7 +18,7 @@ const stream = (i: number) => ({
 })
 const edges = (n: number) => Array.from({ length: n }, (_, i) => ({ node: stream(i) }))
 
-const directory = async (page: Page, initial = '/', partial = false) => {
+const directory = async (page: Page, initial = '/', partial = false, failFirst = false) => {
   await serve(page, 'dist')
   const calls: string[] = []
   const sizes: number[] = []
@@ -33,6 +33,10 @@ const directory = async (page: Page, initial = '/', partial = false) => {
     const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
     const request = route.request()
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    if (failFirst) {
+      failFirst = false
+      return route.fulfill({ status: 503, headers, body: 'unavailable' })
+    }
     const { query, variables } = JSON.parse(request.postData()!)
     expect(request.headers().cookie).toBeUndefined()
     expect(request.headers().authorization).toBeUndefined()
@@ -484,4 +488,16 @@ test('theater still allows joining Twitch chat through the native form', async (
   await page.getByRole('button', { name: 'Close sign-in' }).click()
   await expect(login).toBeHidden()
   await expect(page.locator('.watch.theater')).toBeVisible()
+})
+
+test('mobile views receive Twitch desktop pages and guest home offers retry when the directory fails', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(() => Reflect.set(window, 'mobileRedirect', true))
+  await directory(page, '/', false, true)
+  await expect(page.getByRole('heading', { name: 'Channels to explore' })).toBeVisible()
+  const retry = page.getByRole('button', { name: 'Retry' })
+  await expect(retry).toBeVisible()
+  await retry.click()
+  await expect(page.getByRole('link', { name: 'Live on Twitch' })).toBeVisible()
+  await expect(page.locator('.streams .tile').first()).toContainText('Studio0')
 })

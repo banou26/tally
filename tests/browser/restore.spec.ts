@@ -25,7 +25,7 @@ test('a delayed extension restores the connected tab without setup or interrupti
   await expose(page)
   await expect(page.getByRole('link', { name: 'Following', exact: true })).toBeVisible({ timeout: 3200 })
   expect(await page.evaluate(() => Reflect.get(window, 'installRequested'))).toBeUndefined()
-  expect(await page.evaluate(() => Reflect.get(window, 'twitchVisits'))).toEqual([['https://www.twitch.tv/directory', 'native']])
+  expect(await page.evaluate(() => Reflect.get(window, 'twitchVisits'))).toEqual([['https://www.twitch.tv/directory?no-mobile-redirect=true', 'native']])
   await expect(page.getByTitle('Twitch sign-in')).toHaveCount(0)
   expect(await video?.evaluate(v => v.isConnected)).toBe(true)
   await expect.poll(() => video?.evaluate(v => (v as HTMLVideoElement).getVideoPlaybackQuality().totalVideoFrames)).toBeGreaterThan(5)

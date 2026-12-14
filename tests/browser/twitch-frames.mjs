@@ -86,7 +86,8 @@ const attachFrame = async ({ iframe, cookies, domains }) => {
       if (!iframe.isConnected) throw Error('Detached')
       const { pathname } = new URL(url)
       if (storyFrame) {
-        if (!connected || url !== 'https://www.twitch.tv/directory/following') throw Error('Wrong story destination')
+        const dest = new URL(url)
+        if (!connected || dest.origin !== 'https://www.twitch.tv' || dest.pathname !== '/directory/following') throw Error('Wrong story destination')
         doc.title = 'Stories viewer'
         current = window.storyCase === 'wrong' ? 'https://www.twitch.tv/directory/all' : url
         mountStoryView(doc, window.storyCase, () => { window.storyClicks = (window.storyClicks ?? 0) + 1 })
@@ -205,6 +206,9 @@ const attachFrame = async ({ iframe, cookies, domains }) => {
 const media = async (address, init) => {
   const { hostname, pathname, searchParams } = new URL(address)
   if (hostname === 'www.twitch.tv' && pathname === '/') {
+    if (window.mobileRedirect && searchParams.get('no-mobile-redirect') !== 'true') {
+      return Response.error()
+    }
     return new Response(window.catalogPage ? '<script>var clientId="' + 'a'.repeat(30) + '"</script>' : '<title>Twitch</title>')
   }
   const headers = new Headers(init.headers)

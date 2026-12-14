@@ -79,3 +79,30 @@ it('distinguishes media types when a publisher supplies the format and ignores H
   expect(sourceLink(origin + '/example.mp4', 'application/vnd.apple.mpegurl')).toBeUndefined()
   expect(sourceLink(origin + '/file')).toBeUndefined()
 })
+
+it('requests Twitch desktop watch HTML so mobile user agents avoid opaque redirects', async () => {
+  const seen: string[] = []
+  const send = vi.fn(async (address: string) => {
+    seen.push(address)
+    const url = new URL(address)
+    if (url.hostname === 'www.twitch.tv') {
+      if (url.searchParams.get('no-mobile-redirect') !== 'true') {
+        return { ok: false, status: 0, type: 'opaqueredirect', headers: new Headers(), body: null } as unknown as Response
+      }
+      return new Response(
+        '<script>var endpoint="https://gql.twitch.tv/gql",clientId="' + 'a'.repeat(30) + '";' +
+        "var query='query PlaybackAccessToken_Template($login: String!) { streamPlaybackAccessToken(channelName: $login) { signature value authorization { isForbidden } } }'</script>",
+      )
+    }
+    if (url.hostname === 'gql.twitch.tv') {
+      return Response.json({ data: { videoPlaybackAccessToken: {
+        value: 'token', signature: 'sig', authorization: { isForbidden: false },
+      } } })
+    }
+    return new Response('{}')
+  })
+  const resolved = await watchSource({ kind: 'video', id: '1234', seconds: 15 }, send, controller().signal)
+  expect(resolved.source?.type).toBe('hls')
+  expect(resolved.source?.url).toContain('https://usher.ttvnw.net/vod/1234.m3u8?')
+  expect(seen[0]).toBe('https://www.twitch.tv/videos/1234?t=15s&no-mobile-redirect=true')
+})

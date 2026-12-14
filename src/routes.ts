@@ -94,3 +94,10 @@ export const clickedChannel = (event: MouseEvent) => {
 export const twitchLink = (target: Target) => target.kind === 'clip'
   ? 'https://clips.twitch.tv/' + target.id
   : 'https://www.twitch.tv/' + (target.kind === 'live' ? target.id : 'videos/' + target.id + (target.seconds ? '?t=' + target.seconds + 's' : ''))
+
+/** Keep Twitch on its desktop routes so mobile user agents do not receive a redirect to m.twitch.tv. */
+export const desktopTwitch = (raw: string) => {
+  const url = new URL(raw)
+  url.searchParams.set('no-mobile-redirect', 'true')
+  return url.href
+}

@@ -2,7 +2,7 @@ import type { Frame } from '@fkn/lib'
 import { directoryFrame, frameTask, type Session } from './auth'
 import { accountRail, type AccountRail } from './following'
 import { delay } from './delay'
-import { targetOf } from './routes'
+import { desktopTwitch, targetOf } from './routes'
 import { twitchHistory } from './chat/recent'
 import type { ChatMessage } from './chat/irc'
 
@@ -280,7 +280,8 @@ export const channelAction = async (
   const inspect = async (frame: Frame, iframe: HTMLIFrameElement, signal: AbortSignal): Promise<Relationship> => {
     const visit = async (address: string) => {
       signal.throwIfAborted()
-      await frame.goto(site + address, { waitUntil: 'commit', timeout: 16_000 })
+      const destination = address === listPath ? desktopTwitch(site + address) : site + address
+      await frame.goto(destination, { waitUntil: 'commit', timeout: 16_000 })
       await checkPage(frame, address, signal)
     }
     let followed: boolean | undefined

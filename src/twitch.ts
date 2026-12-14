@@ -7,7 +7,7 @@ import { delay } from './delay'
 import type { Card } from './card-fields'
 import { attribute, avatar, batch, gameSlug, image, preview, readOptions, site, target, text } from './card-fields'
 import { eligible } from './catalog'
-import { targetOf } from './routes'
+import { desktopTwitch, targetOf } from './routes'
 
 /** A single card from the directory, the viewer's follows or a search result. */
 export type Channel = {
@@ -162,7 +162,7 @@ export const directoryPage = async <T>(
       const [grant] = await frame.requestPermissions([{ category: 'storage', reason: readOptions.reason }])
       signal.throwIfAborted()
       if (!grant?.allow) throw Object.assign(Error('Twitch access declined.'), { status: 403 })
-      await frame.goto(url, { waitUntil: 'commit', timeout: 25_000 })
+      await frame.goto(desktopTwitch(url), { waitUntil: 'commit', timeout: 25_000 })
       let ready = 0
       while (ready < 30) {
         signal.throwIfAborted()

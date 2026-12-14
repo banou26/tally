@@ -92,7 +92,7 @@ it('reconnect checks an ordinary Twitch page and stops on a guest state', async 
   const result = connect(lib, iframe, new AbortController().signal, true)
   await vi.advanceTimersByTimeAsync(700)
   expect(await result).toBeUndefined()
-  expect(frame.goto).toHaveBeenCalledWith('https://www.twitch.tv/directory', expect.any(Object))
+  expect(frame.goto).toHaveBeenCalledWith('https://www.twitch.tv/directory?no-mobile-redirect=true', expect.any(Object))
   expect(frame.goto).toHaveBeenCalledOnce()
 })
 

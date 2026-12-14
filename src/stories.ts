@@ -2,6 +2,7 @@ import type { Frame } from '@fkn/lib'
 import type { Session } from './auth'
 import { attribute, avatar, site } from './card-fields'
 import { delay } from './delay'
+import { desktopTwitch } from './routes'
 
 export type StoryHint = { image?: string, unread?: boolean }
 
@@ -47,7 +48,7 @@ export const openStories = async (session: Session, iframe: HTMLIFrameElement, s
   signal.throwIfAborted()
   const frame = await session.attach(iframe, close)
   signal.throwIfAborted()
-  await frame.goto(site + following, { waitUntil: 'commit', timeout: 15_000 })
+  await frame.goto(desktopTwitch(site + following), { waitUntil: 'commit', timeout: 15_000 })
   let loaded = 0
   for (let step = 0; step < 30; step++) {
     signal.throwIfAborted()

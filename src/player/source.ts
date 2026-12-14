@@ -1,6 +1,6 @@
 import type { Target } from '../routes'
 import { delay } from '../delay'
-import { twitchLink } from '../routes'
+import { desktopTwitch, twitchLink } from '../routes'
 import type { MediaFetch } from './request'
 import { watchDetails, type WatchDetails } from './details'
 import { MediaError, mediaRequest, readBytes } from './request'
@@ -183,7 +183,7 @@ export const watchSource = async (
   }
   // The first watch page is shared. Retrying the identical request can return the cached failure.
   const request = mediaRequest((url, init) => send(url, retried ? currentRead(init) : init), url => watchHosts.has(url.hostname))
-  const page = target.kind === 'clip' ? 'https://www.twitch.tv/clip/' + target.id : twitchLink(target)
+  const page = desktopTwitch(target.kind === 'clip' ? 'https://www.twitch.tv/clip/' + target.id : twitchLink(target))
   const { response, url } = await lookup(() => request(page, deadline))
   const source = alternate(response.headers.get('link'), url)
   if (source) {

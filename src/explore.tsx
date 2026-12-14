@@ -94,6 +94,7 @@ export const Explore = ({ view, directory, connected, preview }: Props) => {
       {failed && connected ? error : loading ? <Loading label="Loading channels" kind="home" /> : <>
         <Featured rows={chosen.length >= 5 ? chosen : live.length > 1 ? live : channels} preview={preview} />
         {data ? <Channels rows={channels.slice(0, 12)} shelf heading={<a href="#/directory/all">Live on Twitch</a>} /> : <>
+          {failed && <p class="no-results" role="status">Couldn’t load live directory. <button onClick={retry}>Retry</button></p>}
           <h1 class="small">Channels to <span>explore</span></h1>
           <Channels rows={channels} />
         </>}

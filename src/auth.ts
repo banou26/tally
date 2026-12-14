@@ -1,6 +1,7 @@
 import type { Frame } from '@fkn/lib'
 import type platform from './platform'
 import { delay } from './delay'
+import { desktopTwitch } from './routes'
 
 type Client = typeof platform
 
@@ -97,7 +98,7 @@ export const connect = async (client: Client, iframe: HTMLIFrameElement, signal:
   return frameTask(active, async () => {
     const frame = await attach(client, iframe, () => closed.abort())
     active.throwIfAborted()
-    await frame.goto(reconnect ? twitch + '/directory' : signup ? twitch + '/signup' : login, { waitUntil: 'commit', timeout: 15_000 })
+    await frame.goto(reconnect ? desktopTwitch(twitch + '/directory') : signup ? twitch + '/signup' : login, { waitUntil: 'commit', timeout: 15_000 })
     while (true) {
       await delay(600, active)
       try {

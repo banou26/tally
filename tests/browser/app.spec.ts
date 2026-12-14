@@ -114,7 +114,7 @@ test('sign in reuses a Twitch account already active in the browser without aski
   await page.evaluate(() => Reflect.set(window, 'fixtureReturning', true))
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await expect(page.getByRole('link', { name: 'Following' })).toBeVisible()
-  expect(await visits(page)).toEqual([['https://www.twitch.tv/directory', 'native']])
+  expect(await visits(page)).toEqual([['https://www.twitch.tv/directory?no-mobile-redirect=true', 'native']])
   await expect(page.getByTitle('Twitch sign-in', { exact: true })).toHaveCount(0)
   await expect(page.locator('iframe.catalog-source')).toHaveCount(0)
 })
@@ -161,8 +161,9 @@ test('sign in, browse follows, search, disconnect and keep watching without an a
   expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['twitchdev'])
   await page.getByRole('button', { name: 'Recent broadcasts' }).click()
   await expect(page.getByText('Last broadcast')).toBeVisible()
-  expect(await visits(page)).toEqual(['/directory', '/login', '/directory/all', '/directory/following', '/search?term=dev&type=channels',
-    '/twitchdev/videos?filter=archives&sort=time'].map(path => ['https://www.twitch.tv' + path, 'native']))
+  expect(await visits(page)).toEqual(['/directory?no-mobile-redirect=true', '/login', '/directory/all?no-mobile-redirect=true',
+    '/directory/following?no-mobile-redirect=true', '/search?term=dev&type=channels&no-mobile-redirect=true',
+    '/twitchdev/videos?filter=archives&sort=time&no-mobile-redirect=true'].map(path => ['https://www.twitch.tv' + path, 'native']))
   const player = await page.locator('.player video').elementHandle()
   await page.getByRole('button', { name: 'User menu' }).click()
   await page.getByRole('button', { name: 'Disconnect' }).click()
@@ -228,7 +229,7 @@ test('a reload rechecks Twitch before resuming and disconnect forgets that choic
   await page.addInitScript(() => Reflect.set(window, 'fixtureReturning', true))
   await page.reload()
   await expect(page.getByRole('link', { name: 'Following' })).toBeVisible()
-  expect(await visits(page)).toEqual([['https://www.twitch.tv/directory', 'native']])
+  expect(await visits(page)).toEqual([['https://www.twitch.tv/directory?no-mobile-redirect=true', 'native']])
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.getByRole('button', { name: 'User menu' }).click()
   await page.getByRole('button', { name: 'Disconnect' }).click()
@@ -246,7 +247,7 @@ test('a stale reconnect flag cannot sign in a guest or open a login dialog on lo
   await expect.poll(() => page.evaluate(() => sessionStorage.length)).toBe(0)
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  expect(await visits(page)).toEqual([['https://www.twitch.tv/directory', 'native']])
+  expect(await visits(page)).toEqual([['https://www.twitch.tv/directory?no-mobile-redirect=true', 'native']])
 })
 
 test('native sign-in keeps all pages on that session, then expires on a Twitch login screen', async ({ page }) => {

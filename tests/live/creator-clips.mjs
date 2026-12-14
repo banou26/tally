@@ -56,7 +56,7 @@ export const checkCreatorClips = async page => {
       return file.startsWith(resolve('build') + sep) && existsSync(file) ? route.fulfill({ path: file }) : route.abort()
     }
     if (!request.isNavigationRequest()) return route.abort()
-    if (url.href === 'https://www.twitch.tv/directory') return route.fulfill({
+    if (url.origin === 'https://www.twitch.tv' && url.pathname === '/directory') return route.fulfill({
       contentType: 'text/html',
       body: '<!doctype html><button data-a-target="user-menu-toggle"><img alt="Account" width="30" height="30"></button>',
     })
