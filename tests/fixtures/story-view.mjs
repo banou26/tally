@@ -16,7 +16,7 @@ export const mountStoryView = (doc, type, clicked) => {
     const viewer = doc.createElement('div')
     viewer.setAttribute('role', 'dialog')
     viewer.setAttribute('aria-label', 'Stories')
-    viewer.className = 'storiesViewer--fixture'
+    viewer.className = type === 'carousel' || type === 'channel' ? 'storiesCarouselCurrentItem--fixture' : 'storiesViewer--fixture'
     viewer.innerHTML = '<h2>Painting day</h2><button>Next story</button><button>Close viewer</button>'
     viewer.querySelector('button').onclick = () => { viewer.querySelector('h2').textContent = 'Lake study' }
     viewer.lastChild.onclick = () => viewer.remove()

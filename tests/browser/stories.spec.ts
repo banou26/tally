@@ -79,6 +79,28 @@ test('a delayed Stories control can still open after the rest of the signed-in n
   expect(await played(page)).toBe(1)
 })
 
+test('the channel Stories carousel opens only on a story page, then closes back to the current stream', async ({ page }) => {
+  await setup(page, 'carousel')
+  const video = await page.locator('.main-video').elementHandle()
+  await entry(page).click()
+  await expect(story(page).locator('.story-document[data-ready]')).toBeVisible({ timeout: 3000 })
+  const frame = page.frameLocator('iframe[title="Stories viewer"]')
+  await frame.getByRole('button', { name: 'Next story' }).click()
+  await expect(frame.getByText('Lake study')).toBeVisible()
+  await frame.getByRole('button', { name: 'Close viewer' }).click()
+  await expect(story(page)).toHaveCount(0)
+  expect(await video!.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
+  expect(await played(page)).toBe(1)
+})
+
+test('an ordinary channel URL cannot be revealed as a Stories carousel', async ({ page }) => {
+  await setup(page, 'channel')
+  await entry(page).click()
+  await expect(story(page).getByText('Stories unavailable.')).toBeVisible()
+  await expect(page.getByTitle('Stories viewer')).toHaveCount(0)
+  expect(await played(page)).toBe(1)
+})
+
 for (const [mode, message] of [['empty', 'No stories right now.'], ['signed-out', 'Sign in to see stories.'], ['denied', 'Permission declined.'],
   ['wrong', 'Stories unavailable.'], ['ambiguous', 'Stories unavailable.']] as const) {
   test('the ' + mode + ' state cannot expose the underlying page or start a story', async ({ page }) => {

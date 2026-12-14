@@ -153,7 +153,11 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         if (!connected || dest.origin !== 'https://www.twitch.tv' || dest.pathname !== '/directory/following') throw Error('Wrong story destination')
         doc.title = 'Stories viewer'
         current = window.storyCase === 'wrong' ? 'https://www.twitch.tv/directory/all' : url
-        mountStoryView(doc, window.storyCase, () => { window.storyClicks = (window.storyClicks ?? 0) + 1 })
+        mountStoryView(doc, window.storyCase, () => {
+          window.storyClicks = (window.storyClicks ?? 0) + 1
+          if (window.storyCase === 'carousel') current = 'https://www.twitch.tv/fixturelake/stories'
+          if (window.storyCase === 'channel') current = 'https://www.twitch.tv/fixturelake'
+        })
         return
       }
       if (accountFrame) {

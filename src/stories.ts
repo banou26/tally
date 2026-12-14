@@ -2,7 +2,7 @@ import type { Frame } from '@fkn/lib'
 import type { Session } from './auth'
 import { attribute, avatar, site } from './card-fields'
 import { delay } from './delay'
-import { desktopTwitch } from './routes'
+import { channelPath, desktopTwitch } from './routes'
 
 export type StoryHint = { image?: string, unread?: boolean }
 
@@ -25,6 +25,7 @@ export const storyHint = async (frame: Frame): Promise<StoryHint | undefined> =>
 }
 
 const viewer = [
+  '[class*="storiesCarouselCurrentItem"]',
   '[class*="storiesViewer" i]', '[class*="storyViewer" i]', '[class*="storiesPlayer" i]',
   '[data-a-target="stories-viewer"]',
   '[role="dialog"]:has([aria-label*="story" i], [aria-label*="stories" i], [class*="StoryPlayer" i])',
@@ -38,8 +39,12 @@ const visible = async (frame: Frame, selector: string) => {
 }
 const atFollowing = async (frame: Frame, viewing = false) => {
   const url = URL.parse(await frame.currentUrl())
-  return url?.origin === site && (url.pathname.replace(/\/$/, '') === following ||
-    (viewing && /^\/stories(?:\/[\w-]+){0,2}\/?$/i.test(url.pathname)))
+  if (url?.origin !== site) return false
+  const path = url.pathname.replace(/\/$/, '')
+  if (path === following) return true
+  if (!viewing) return false
+  const channel = /^(\/[^/]+)\/stories$/i.exec(path)?.[1]
+  return /^\/stories(?:\/[\w-]+){0,2}$/i.test(path) || !!(channel && channelPath(channel))
 }
 
 /** Only a viewer's explicit request opens Stories. The native viewer owns ordering, media and read state. */

@@ -46,7 +46,8 @@ export const checkActions = async (page, stories = false) => {
       })
       if (stories && url.pathname === '/directory/following') return route.fulfill({
         contentType: 'text/html',
-        body: '<!doctype html><body><script>(' + mountStoryView.toString() + ')(document, "ready", () => {})</script>',
+        body: '<!doctype html><body><script>(' + mountStoryView.toString() +
+          ')(document, "carousel", () => history.pushState(null, "", "/fixturelake/stories"))</script>',
       })
       if (url.pathname !== grid && url.pathname !== card && url.pathname !== '/popout/fixturelake/chat') return route.abort()
       const body = '<!doctype html><meta charset="utf-8"><body><script>(' + mountAccount.toString() +
