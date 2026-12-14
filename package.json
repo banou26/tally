@@ -1,6 +1,6 @@
 {
   "name": "@banou/tally",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Watch Twitch streams, rewind live video, browse clips and follow chat with community emotes.",
   "fkn": {
