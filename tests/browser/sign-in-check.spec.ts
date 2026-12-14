@@ -78,7 +78,7 @@ for (const [event, dir] of [['focus', 'build'], ['visibilitychange', 'dist']] as
     expect(await player!.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
     expect(await page.evaluate(() => ({ ...localStorage }))).toEqual({ 'tally.reconnect': '1' })
     await button(page, 'User menu').click()
-    await button(page, 'Disconnect').click()
+    await button(page, 'Log Out').click()
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
     await expect(button(page, 'Sign in')).toBeVisible()
     expect(await page.evaluate(() => sessionStorage.length + localStorage.length)).toBe(0)

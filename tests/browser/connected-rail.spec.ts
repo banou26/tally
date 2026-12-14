@@ -176,7 +176,7 @@ test('an unlisted direct watch keeps one active row without labeling it as follo
   await expect(followed.locator('.rail-row[aria-current]')).toHaveCount(0)
   await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
   await page.getByRole('button', { name: 'User menu' }).click()
-  await page.getByRole('button', { name: 'Disconnect' }).click()
+  await page.getByRole('button', { name: 'Log Out' }).click()
   await expect(rail).toHaveCSS('width', '240px')
   await expect(rail.getByRole('link', { name: 'Followed videos' })).toHaveCount(0)
   expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['fern'])
@@ -302,7 +302,7 @@ test('sorting is available while the signed-in list loads and when only one chan
   await page.keyboard.press('Escape')
   await expect(trigger).toBeFocused()
   await page.getByRole('button', { name: 'User menu' }).click()
-  await page.getByRole('button', { name: 'Disconnect' }).click()
+  await page.getByRole('button', { name: 'Log Out' }).click()
   await expect(trigger).toHaveCount(0)
 })
 

@@ -3,7 +3,7 @@ import type platform from '../../src/platform'
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 import { accountStatus, connect } from '../../src/auth'
 
-const fixture = (backend: 'native' | 'cloud' = 'native', twitchLogOut = false) => {
+const fixture = (backend: 'native' | 'cloud' = 'native') => {
   let url = 'https://www.twitch.tv/login'
   let state = 'login'
   let menu = false
@@ -32,7 +32,7 @@ const fixture = (backend: 'native' | 'cloud' = 'native', twitchLogOut = false) =
   } as unknown as Frame
   const attach = vi.fn<(_options: AttachFrameOptions) => Promise<Frame>>(async () => frame)
   const lib = {
-    backend, twitchLogOut, attachFrame: attach, cloudLogin: attach, isLocatorInvalid: () => false,
+    backend, attachFrame: attach, cloudLogin: attach, isLocatorInvalid: () => false,
     isLocatorUnsupported: () => false, isPermissionDenied: (error: unknown) => error instanceof Error && error.name === 'PermissionDeniedError',
   } as unknown as typeof platform & { backend: typeof backend }
   const show = (next: string, path = 'https://www.twitch.tv/') => {
@@ -108,8 +108,7 @@ it('waits for confirmation, then attaches account pages on the same browser sess
   expect(attach).toHaveBeenLastCalledWith(expect.objectContaining({ iframe: next, cookies: 'native', domains: ['dashboard.twitch.tv'] }))
   await session.attach(next)
   expect(attach).toHaveBeenLastCalledWith(expect.objectContaining({ domains: ['www.twitch.tv'] }))
-  expect(Object.keys(session).sort()).toEqual(['attach', 'backend', 'disconnect', 'logsOut', 'signOut', 'signal'])
-  expect(session.logsOut).toBe(false)
+  expect(Object.keys(session).sort()).toEqual(['attach', 'backend', 'disconnect', 'signOut', 'signal'])
 })
 
 it('reconnect checks an ordinary Twitch page and stops on a guest state', async () => {
@@ -308,10 +307,4 @@ it('a disconnected session refuses to log out', async () => {
   session.disconnect()
   await expect(session.signOut(iframe)).rejects.toMatchObject({ name: 'AbortError' })
   expect(attach).not.toHaveBeenCalled()
-})
-
-it('says Log Out for the cloud jar and for the extension build mode, and Disconnect otherwise', async () => {
-  expect((await fixture('cloud').signedIn()).logsOut).toBe(true)
-  expect((await fixture('native', true).signedIn()).logsOut).toBe(true)
-  expect((await fixture().signedIn()).logsOut).toBe(false)
 })

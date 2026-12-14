@@ -87,7 +87,7 @@ const watchSignIn = (signal: AbortSignal, automatic: boolean, check: () => Promi
   return () => void verify(true)
 }
 
-/** One connection for the header and chat. Leaving ends the Twitch session where the session says so. Expiry and other tabs only clear Tally's state. */
+/** One connection for the header and chat. Log Out ends the Twitch session Tally used. Expiry and other tabs only clear Tally's state. */
 export const useAccount = (clearLists: () => void) => {
   const dialog = useRef<HTMLDialogElement>(null)
   const host = useRef<HTMLDivElement>(null)
@@ -112,7 +112,6 @@ export const useAccount = (clearLists: () => void) => {
 
   const logOut = async () => {
     if (!session || leaving) return
-    if (!session.logsOut) return disconnect()
     setLeaving(true)
     setStillSignedIn(false)
     const frame = directoryFrame('Twitch sign-out')
@@ -266,5 +265,5 @@ export const useAccount = (clearLists: () => void) => {
       <button type="button" aria-label="Dismiss" onClick={() => setStillSignedIn(false)}><X size={16} /></button>
     </div>}
   </>
-  return { session, controls, restoring, prompt, disconnect, logOut, leaving, logsOut: !!session?.logsOut, chatSignIn: { ...intent, disabled: busy, onClick: signIn } }
+  return { session, controls, restoring, prompt, disconnect, logOut, leaving, chatSignIn: { ...intent, disabled: busy, onClick: signIn } }
 }

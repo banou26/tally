@@ -35,7 +35,7 @@ test('connected chat merges earlier Twitch rows with live chat once and drops th
   await expect(log).not.toContainText('Before joining')
   await expect(log).toContainText('Earlier chatter')
   await page.getByRole('button', { name: 'User menu' }).click()
-  await page.getByRole('button', { name: 'Disconnect', exact: true }).click()
+  await page.getByRole('button', { name: 'Log Out', exact: true }).click()
   await expect(log.locator('.chat-text')).toHaveText(['Last wave'])
 })
 

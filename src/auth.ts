@@ -189,8 +189,6 @@ const twitchSession = (client: Client) => {
   const { signal } = controller
   return {
     signal, backend: client.backend,
-    /** Whether leaving ends the Twitch session (Log Out) or only this connection (Disconnect). */
-    logsOut: client.backend === 'cloud' || client.twitchLogOut,
     disconnect: () => controller.abort(),
     signOut: (iframe: HTMLIFrameElement) => signOut(client, iframe, signal),
     attach: async (iframe: HTMLIFrameElement, onClose?: () => void, area?: 'viewer' | 'clips') => {
