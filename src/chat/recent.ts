@@ -1,10 +1,46 @@
 import type { Frame } from '@fkn/lib'
 import { batch } from '../card-fields'
 import { readBytes } from '../player/request'
-import { earlierMessage, type ChatMessage } from './irc'
+import { earlierMessage, type ChatBadge, type ChatMessage } from './irc'
 import { delay } from '../delay'
 
 const options = { reason: 'Show earlier messages from this chat', timeout: 1000 }
+const toHex = (value: number) => value.toString(16).padStart(2, '0')
+
+/** Accept Twitch inline hex or rgb/rgba color values, ignoring other properties such as background-color. */
+export const parseColor = (style: string | null): string => {
+  const value = /(?:^|;)\s*color\s*:\s*([^;]+)/i.exec(style ?? '')?.[1]?.trim()
+  if (!value) return ''
+  if (/^#[\da-f]{6}$/i.test(value)) return value.toLowerCase()
+  if (/^#[\da-f]{3}$/i.test(value)) {
+    return '#' + value.slice(1).toLowerCase().replace(/./g, char => char + char)
+  }
+  const rgb = /^rgba?\(\s*(\d{1,3})\s*(?:,\s*|\s+)(\d{1,3})\s*(?:,\s*|\s+)(\d{1,3})(?:\s*(?:,|\/)\s*(\d+(?:\.\d+)?|\.\d+)(%?))?\s*\)$/i.exec(value)
+  if (!rgb) return ''
+  const channels = [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])] as const
+  if (channels.some(channel => channel > 255)) return ''
+  if (rgb[4] !== undefined) {
+    const alpha = Number(rgb[4]) / (rgb[5] ? 100 : 1)
+    if (!(alpha > 0)) return ''
+  }
+  return '#' + channels.map(toHex).join('')
+}
+
+/** Validate Twitch chat badge artwork from the public Twitch badge CDN and request the 2x asset. */
+export const parseDomBadge = (src: string | null, alt: string | null): ChatBadge | undefined => {
+  const url = src ? URL.parse(src.trim()) : null
+  if (!url || url.origin !== 'https://static-cdn.jtvnw.net' || url.username || url.password || url.search || url.hash) return
+  const match = /^\/badges\/v1\/([\w-]{1,80})\/([123])$/.exec(url.pathname)
+  if (!match) return
+  const version = match[2] === '1' ? '2' : match[2]!
+  const title = (alt ?? '').trim().replace(/\s+badge$/i, '').trim().slice(0, 100)
+  return {
+    set: 'twitch:' + match[1]!,
+    version,
+    url: url.origin + '/badges/v1/' + match[1]! + '/' + version,
+    ...(title ? { title } : {}),
+  }
+}
 
 /** Read only the public message list on the same Twitch page used for balances. */
 export const twitchHistory = async (frame: Frame, signal: AbortSignal) => {
@@ -21,11 +57,45 @@ export const twitchHistory = async (frame: Frame, signal: AbortSignal) => {
     const user = await line.getAttribute('data-a-user', options)
     if (!user || !/^\w{1,25}$/.test(user)) return
     const body = line.locator('[data-a-target="chat-line-message-body"]')
-    if (await body.count(options) !== 1) return
-    const text = (await body.first().textContent(options)).trim()
+    const author = line.locator('[data-a-target="chat-message-username"]')
+    const badgeImgs = line.locator('img.chat-badge, [data-a-target="chat-badge"] img')
+    const [bodyCount, authorCount, badgeCount] = await Promise.all([
+      body.count(options),
+      author.count(options).catch(() => 0),
+      badgeImgs.count(options).catch(() => 0),
+    ])
+    if (bodyCount !== 1) return
+    const [rawText, [rawName, style], rawBadges] = await Promise.all([
+      body.first().textContent(options),
+      authorCount === 1
+        ? Promise.all([
+          author.first().textContent(options).catch(() => ''),
+          author.first().getAttribute('style', options).catch(() => null),
+        ])
+        : Promise.resolve(['', null] as const),
+      Promise.all(
+        Array.from({ length: Math.min(badgeCount, 6) }, (_, pos) => {
+          const img = badgeImgs.nth(pos)
+          return Promise.all([
+            img.getAttribute('src', options).catch(() => null),
+            img.getAttribute('alt', options).catch(() => null),
+          ])
+        }),
+      ),
+    ])
+    const text = rawText.trim()
     if (!text || text.length > 1200 || await line.getAttribute('data-a-user', options) !== user) return
-    return { id: 'twitch:' + index, login: user.toLowerCase(), displayName: user, userId: '', text,
-      color: '', emotes: [], first: false }
+    const displayName = rawName.trim().slice(0, 64) || user
+    const color = parseColor(style)
+    const badges: ChatBadge[] = []
+    for (const [src, alt] of rawBadges) {
+      const badge = parseDomBadge(src, alt)
+      if (badge && !badges.some(item => item.set === badge.set)) badges.push(badge)
+    }
+    return {
+      id: 'twitch:' + index, login: user.toLowerCase(), displayName, userId: '', text,
+      color, emotes: [], ...(badges.length ? { badges } : {}), first: false,
+    }
   }, Math.max(0, count - 25), 25)
   return rows
 }

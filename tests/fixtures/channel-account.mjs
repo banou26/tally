@@ -28,10 +28,34 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
     if (options.recent) {
       const log = doc.createElement('div')
       log.setAttribute('role', 'log')
-      for (const [name, text] of [['river', 'Before joining'], ['cloud', 'Earlier chatter'], ['wave', 'Last wave']]) {
+      for (const [name, displayName, color, text, badges] of [
+        ['river', 'River', 'rgb(255, 69, 0)', 'Before joining', [
+          ['Prime Gaming badge', 'https://static-cdn.jtvnw.net/badges/v1/bbbe0db0-a598-423e-86d0-f9fb98ca1933/1'],
+          ['6-Month Subscriber badge', 'https://static-cdn.jtvnw.net/badges/v1/sub-6-month/1'],
+        ]],
+        ['cloud', 'CloudNine', 'rgb(0, 123, 0)', 'Earlier chatter', [
+          ['Untrusted badge', 'https://evil.example/badges/v1/bad/1'],
+        ]],
+        ['wave', 'Wave', 'rgb(30, 144, 255)', 'Last wave', []],
+      ]) {
         const row = doc.createElement('div')
         row.dataset.aTarget = 'chat-line-message'
         row.dataset.aUser = name
+        for (const [alt, src] of badges) {
+          const badge = doc.createElement('button')
+          badge.dataset.aTarget = 'chat-badge'
+          const img = doc.createElement('img')
+          img.className = 'chat-badge'
+          img.alt = alt
+          img.src = src
+          badge.append(img)
+          row.append(badge)
+        }
+        const author = doc.createElement('span')
+        author.dataset.aTarget = 'chat-message-username'
+        author.style.color = color
+        author.textContent = displayName
+        row.append(author)
         const body = doc.createElement('span')
         body.dataset.aTarget = 'chat-line-message-body'
         body.textContent = text

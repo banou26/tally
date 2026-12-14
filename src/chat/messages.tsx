@@ -33,11 +33,11 @@ const symbols: Record<string, [string, typeof Badge, string]> = {
 const BadgeIcon = ({ badge, badges }: { badge: ChatBadge, badges?: ChatBadges }) => {
   const [failed, setFailed] = useState('')
   const { set, months } = badge
-  const image = badges?.get(set + '/' + badge.version)
+  const image = badges?.get(set + '/' + badge.version) ?? (badge.url ? { url: badge.url, title: badge.title ?? '' } : undefined)
   const id = set === 'bot' || set === 'chatbot' ? 'bot-badge' : set
   const [name, Icon, background] = Object.hasOwn(symbols, id)
     ? symbols[id]!
-    : [id.replace(/[-_]/g, ' '), Badge, '#53535f'] as const
+    : [badge.title || (set.startsWith('twitch:') ? 'Badge' : id.replace(/[-_]/g, ' ')), Badge, '#53535f'] as const
   const title = image?.title || (months ? name + ' (' + months + (months === 1 ? ' month)' : ' months)') : name)
   if (image && image.url !== failed) return <img class="chat-badge" alt={title} title={title}
     loading="lazy" referrerPolicy="no-referrer" src={image.url} onError={() => setFailed(image.url)} />

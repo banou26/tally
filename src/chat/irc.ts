@@ -2,7 +2,7 @@
 export type TwitchEmote = { id: string, start: number, end: number }
 
 /** A Twitch badge set and version. Only the separate badge-info tag supplies subscriber tenure. */
-export type ChatBadge = { set: string, version: string, months?: number }
+export type ChatBadge = { set: string, version: string, months?: number, url?: string, title?: string }
 
 /** A message in the current room. Untagged names and colors fall back to login and an empty string. */
 export type ChatMessage = {

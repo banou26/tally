@@ -3,6 +3,10 @@ import { serve } from './fixture'
 
 const room = async (page: Page, connected = false) => {
   await serve(page, 'dist')
+  await page.route('https://static-cdn.jtvnw.net/badges/v1/**', route => route.fulfill({
+    contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18"/>',
+  }))
   await page.addInitScript(connected => {
     if (connected) sessionStorage.setItem('tally.reconnect', '1')
     Object.assign(window, {
@@ -31,9 +35,23 @@ test('connected chat merges earlier Twitch rows with live chat once and drops th
   const { log, push } = await room(page, true)
   await expect(log).toContainText('Before joining')
   await expect(log.locator('.chat-text')).toHaveText(['Before joining', 'Earlier chatter', 'Last wave'])
+  const riverRow = log.locator('> div').nth(0)
+  await expect(riverRow.getByRole('button', { name: 'River', exact: true })).toBeVisible()
+  await expect(riverRow.locator('bdi')).toHaveCSS('color', 'rgb(255, 106, 51)')
+  await expect(riverRow.locator('img.chat-badge')).toHaveCount(2)
+  await expect(riverRow.getByAltText('Prime Gaming')).toHaveAttribute('src', 'https://static-cdn.jtvnw.net/badges/v1/bbbe0db0-a598-423e-86d0-f9fb98ca1933/2')
+  await expect(riverRow.getByAltText('6-Month Subscriber')).toHaveAttribute('src', 'https://static-cdn.jtvnw.net/badges/v1/sub-6-month/2')
+  const cloudRow = log.locator('> div').nth(1)
+  await expect(cloudRow.getByRole('button', { name: 'CloudNine', exact: true })).toBeVisible()
+  await expect(cloudRow.locator('bdi')).toHaveCSS('color', 'rgb(102, 176, 102)')
+  await expect(cloudRow.locator('.chat-badge')).toHaveCount(0)
   push('@login=river;target-msg-id=abc :tmi.twitch.tv CLEARMSG #lake :Before joining')
   await expect(log).not.toContainText('Before joining')
   await expect(log).toContainText('Earlier chatter')
+  await page.getByRole('button', { name: 'Recent chatters' }).click()
+  const chatters = page.getByRole('dialog', { name: 'Recent chatters' })
+  await expect(chatters.getByRole('button', { name: 'CloudNine', exact: true })).toBeVisible()
+  await expect(chatters.locator('bdi').first()).toHaveCSS('color', 'rgb(102, 176, 102)')
   await page.getByRole('button', { name: 'User menu' }).click()
   await page.getByRole('button', { name: 'Log Out', exact: true }).click()
   await expect(log.locator('.chat-text')).toHaveText(['Last wave'])
