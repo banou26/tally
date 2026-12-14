@@ -25,6 +25,7 @@ export type Channel = {
   tags?: string[]
   gameSlug?: string
   verified?: boolean
+  subscribable?: boolean
   startedAt?: string
   offlineImage?: string
 }

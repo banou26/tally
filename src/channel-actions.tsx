@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { Bell, BellDot, BellOff, BellRing, Check, ChevronDown, Diamond, Heart, LoaderCircle, Radio, RefreshCw } from 'lucide-preact'
+import { Bell, BellDot, BellOff, BellRing, Check, ChevronDown, Diamond, Gift, Heart, LoaderCircle, Radio, RefreshCw, Star } from 'lucide-preact'
 import type { Session } from './auth'
 import type { AccountRail } from './following'
+import type { PurchaseIntent } from './purchase'
 import { channelAction, levels, type Balances, type ChannelAction, type NotificationLevel, type Relationship } from './relationship'
 import { Menu } from './ui'
 
@@ -117,8 +118,9 @@ const symbols = { personalized: BellDot, always: BellRing, live: Radio, off: Bel
 type Controls = ReturnType<typeof useChannelActions>
 
 /** Follow changes only on a deliberate press. Unfollow also requires a channel-specific confirmation. */
-export const ChannelActions = ({ login, state, signIn, overlay }: {
+export const ChannelActions = ({ login, state, signIn, overlay, subscribable, channelName, purchase }: {
   login: string, state: Controls, signIn: () => void, overlay: boolean,
+  subscribable?: boolean, channelName?: string, purchase?: (intent: PurchaseIntent) => void,
 }) => {
   const dialog = useRef<HTMLDialogElement>(null)
   const { signed, value, busy, run, message } = state
@@ -164,9 +166,34 @@ export const ChannelActions = ({ login, state, signIn, overlay }: {
         </form>
       </dialog>
     </>}
-    {state.balances?.bits && !overlay && <span class="bits-total">
+    {subscribable && <>
+      <button type="button" class="gift" title="Gift a Sub" aria-label="Gift a Sub" aria-haspopup="dialog"
+        disabled={!signed && busy} onClick={event => {
+          event.currentTarget.focus({ preventScroll: true })
+          if (!signed) return signIn()
+          purchase?.({ kind: 'gift', login, name: channelName })
+        }}>
+        <Gift size={17} />
+        {!overlay && <span>Gift a Sub</span>}
+      </button>
+      <button type="button" class="subscribe" title="Subscribe" aria-label="Subscribe" aria-haspopup="dialog"
+        disabled={!signed && busy} onClick={event => {
+          event.currentTarget.focus({ preventScroll: true })
+          if (!signed) return signIn()
+          purchase?.({ kind: 'subscribe', login, name: channelName })
+        }}>
+        <Star size={17} />
+        {!overlay && <span>Subscribe</span>}
+      </button>
+    </>}
+    {state.balances?.bits && !overlay && <button type="button" class="bits-total" title="Get Bits"
+      aria-label={'Get Bits, ' + state.balances.bits + ' Bits'} aria-haspopup="dialog"
+      onClick={event => {
+        event.currentTarget.focus({ preventScroll: true })
+        purchase?.({ kind: 'bits' })
+      }}>
       <Diamond size={16} aria-hidden="true" />{state.balances.bits} Bits
-    </span>}
+    </button>}
     {message && <small role="status" class="channel-error">{message}</small>}
   </div>
 }

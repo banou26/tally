@@ -11,6 +11,7 @@ import { Avatar, CopyLink, Logo, Menu, Verified } from './ui'
 import { GameLink, Tags } from './featured'
 import { ChannelActions, type useChannelActions } from './channel-actions'
 import type { CoStream } from './co-stream'
+import type { PurchaseIntent } from './purchase'
 import { StreamAudience } from './stream-audience'
 import './channel.css'
 
@@ -38,13 +39,14 @@ type Props = {
   closeOverlay: () => void
   actions: ReturnType<typeof useChannelActions>
   signIn: () => void
+  purchase?: (intent: PurchaseIntent) => void
   chat?: { shown: boolean, toggle: () => void }
   shareAt?: () => number
   children?: ComponentChildren
 }
 
 /** Both player layouts use the same selection. Never infer live status from a directory thumbnail. */
-export const ChannelInfo = ({ target, details, label, live, coStream, overlay, closeOverlay, actions, signIn, chat, shareAt, children }: Props) => {
+export const ChannelInfo = ({ target, details, label, live, coStream, overlay, closeOverlay, actions, signIn, purchase, chat, shareAt, children }: Props) => {
   const [shareTime, setShareTime] = useState(0)
   const [socialStatus, setSocialStatus] = useState('')
   const socialRef = useRef<{ ask?: unknown, share?: Social['share'] } | undefined>(undefined)
@@ -112,7 +114,8 @@ export const ChannelInfo = ({ target, details, label, live, coStream, overlay, c
       </div>
     </div>
     <div class="channel-tools">
-      {login && <ChannelActions key={login} login={login} state={actions} signIn={signIn} overlay={!!overlay} />}
+      {login && <ChannelActions key={login} login={login} state={actions} signIn={signIn} overlay={!!overlay}
+        subscribable={details.subscribable ?? (details.verified ? true : undefined)} channelName={name} purchase={purchase} />}
       {children}
       {overlay && live && <span class="live-label">LIVE</span>}
       {!overlay && <div class="statistics">

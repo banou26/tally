@@ -1,0 +1,184 @@
+import { expect, test, type Page } from '@playwright/test'
+import { serve } from './fixture'
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+
+const setup = async (page: Page, login = 'studio', options: { returning?: boolean, cloud?: boolean, purchaseCase?: string } = {}) => {
+  await serve(page, 'dist')
+  await page.addInitScript(({ returning, cloud, purchaseCase }) => {
+    Object.assign(window, {
+      catalogPage: true,
+      channelPage: true,
+      fixtureReturning: !!returning,
+      extensionMissing: !!cloud,
+      ...(purchaseCase && { purchaseCase }),
+    })
+    if (returning) {
+      if (cloud) localStorage.setItem('tally.reconnect', 'cloud')
+      else sessionStorage.setItem('tally.reconnect', '1')
+    }
+  }, { returning: options.returning ?? true, cloud: options.cloud ?? false, purchaseCase: options.purchaseCase })
+
+  await page.route('https://gql.twitch.tv/gql', request => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Client-ID, Content-Type' }
+    if (request.request().method() === 'OPTIONS') return request.fulfill({ headers, status: 204 })
+    const { variables } = request.request().postDataJSON()
+    const channel = variables.login
+    const roles = channel === 'studio' ? { isPartner: true, isAffiliate: false }
+      : channel === 'affiliate' ? { isPartner: false, isAffiliate: true }
+        : { isPartner: false, isAffiliate: false }
+    const user = {
+      login: channel,
+      displayName: channel.toUpperCase(),
+      roles,
+      stream: { type: 'live', title: 'Live workshop', game: { name: 'Art', displayName: 'Art', slug: 'art' } },
+    }
+    return request.fulfill({ headers, json: { data: { user, users: [user] } } })
+  })
+
+  await page.goto('/#/live/' + login)
+  await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
+  return (await page.locator('.player video').elementHandle())!
+}
+
+test('shows Subscribe and Gift a Sub on Partner and Affiliate channels and hides both on non-monetized channels', async ({ page }) => {
+  await setup(page, 'studio')
+  await expect(button(page, 'Subscribe')).toBeVisible()
+  await expect(button(page, 'Gift a Sub')).toBeVisible()
+
+  await page.goto('/#/live/affiliate')
+  await expect(button(page, 'Subscribe')).toBeVisible()
+  await expect(button(page, 'Gift a Sub')).toBeVisible()
+
+  await page.goto('/#/live/viewer')
+  await expect(page.locator('.toolbar h1')).toHaveText('VIEWER')
+  await expect(button(page, 'Subscribe')).toHaveCount(0)
+  await expect(button(page, 'Gift a Sub')).toHaveCount(0)
+})
+
+test('guests clicking Subscribe or Gift a Sub are prompted to sign in before mounting a purchase frame', async ({ page }) => {
+  await setup(page, 'studio', { returning: false })
+  await expect(button(page, 'Sign in')).toBeVisible()
+  await button(page, 'Subscribe').click()
+  await expect(page.getByRole('dialog', { name: 'Sign in to Twitch' })).toBeVisible()
+  await expect(page.locator('iframe[title="Twitch subscriptions"]')).toHaveCount(0)
+  await button(page, 'Close sign-in').click()
+
+  await button(page, 'Gift a Sub').click()
+  await expect(page.getByRole('dialog', { name: 'Sign in to Twitch' })).toBeVisible()
+  await expect(page.locator('iframe[title="Twitch subscriptions"]')).toHaveCount(0)
+})
+
+test('signed-in Subscribe and Gift a Sub attach real Twitch /subs frames in-app without interrupting playback', async ({ page }) => {
+  const video = await setup(page, 'studio')
+  await expect(button(page, 'Unfollow')).toBeEnabled()
+
+  await button(page, 'Subscribe').click()
+  const subDialog = page.getByRole('dialog', { name: 'Subscribe to STUDIO', exact: true })
+  await expect(subDialog).toBeVisible()
+  const subFrame = page.frameLocator('iframe[title="Twitch subscriptions"]')
+  await expect(subFrame.getByRole('button', { name: 'Subscribe $5.99' })).toBeVisible()
+  expect(await video.evaluate(node => node.isConnected && !(node as HTMLVideoElement).paused && !(node as HTMLVideoElement).muted)).toBe(true)
+  expect(page.context().pages()).toHaveLength(1)
+  await subDialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(subDialog).toHaveCount(0)
+  await expect(page.locator('iframe[title="Twitch subscriptions"]')).toHaveCount(0)
+  await expect(button(page, 'Subscribe')).toBeFocused()
+
+  await button(page, 'Gift a Sub').click()
+  const giftDialog = page.getByRole('dialog', { name: 'Gift a Sub to STUDIO', exact: true })
+  await expect(giftDialog).toBeVisible()
+  const giftFrame = page.frameLocator('iframe[title="Twitch subscriptions"]')
+  await expect(giftFrame.getByRole('button', { name: 'Gift 1 Sub' })).toBeVisible()
+  await giftDialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(giftDialog).toHaveCount(0)
+
+  const visits = await page.evaluate(() => Reflect.get(window, 'purchaseVisits'))
+  expect(visits).toEqual([
+    { url: 'https://www.twitch.tv/subs/studio?no-mobile-redirect=true', cookies: 'native', title: 'Twitch subscriptions' },
+    { url: 'https://www.twitch.tv/subs/studio?gift=true&no-mobile-redirect=true', cookies: 'native', title: 'Twitch subscriptions' },
+  ])
+})
+
+test('Bits balance, chat balance and User menu Get Bits open Twitch /bits and refresh channel status on close', async ({ page }) => {
+  await setup(page, 'studio')
+  await expect(button(page, 'Get Bits, 2.6K Bits')).toBeVisible({ timeout: 2400 })
+  await expect(page.getByTitle('Bits balance')).toHaveText('2.6K')
+
+  await button(page, 'Get Bits, 2.6K Bits').click()
+  const dialog = page.getByRole('dialog', { name: 'Get Bits', exact: true })
+  await expect(dialog).toBeVisible()
+  await expect(page.frameLocator('iframe[title="Purchase Bits"]').getByRole('button', { name: '500 Bits' })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect.poll(async () => {
+    const visits = await page.evaluate(() => (Reflect.get(window, 'accountVisits') as string[]) ?? [])
+    return visits.filter(path => path === '/popout/studio/chat').length
+  }).toBeGreaterThanOrEqual(2)
+
+  await page.getByTitle('Bits balance').click()
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+
+  await button(page, 'User menu').click()
+  await button(page, 'Get Bits').click()
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+})
+
+test('theater overlay exposes compact Gift a Sub and Subscribe controls', async ({ page }) => {
+  await setup(page, 'studio')
+  await page.getByRole('button', { name: 'Theater mode', exact: true }).click()
+  const player = page.getByRole('region', { name: 'Tally player' })
+  await expect(player.getByRole('button', { name: 'Gift a Sub', exact: true })).toBeVisible()
+  await expect(player.getByRole('button', { name: 'Subscribe', exact: true })).toBeVisible()
+  await player.getByRole('button', { name: 'Subscribe', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Subscribe to STUDIO', exact: true })).toBeVisible()
+})
+
+test('handles expired Twitch sessions with Sign in cleanly', async ({ page }) => {
+  await setup(page, 'studio', { purchaseCase: 'guest' })
+  await expect(button(page, 'Unfollow')).toBeEnabled()
+  await page.evaluate(() => Reflect.set(window, 'fixtureReturning', false))
+  await button(page, 'Subscribe').click()
+  const dialog = page.getByRole('dialog', { name: 'Subscribe to STUDIO', exact: true })
+  await expect(dialog.getByText('Sign in to Twitch to continue.')).toBeVisible()
+  await expect(page.locator('iframe[title="Twitch subscriptions"]')).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Sign in to Twitch' })).toBeVisible()
+  await button(page, 'Close sign-in').click()
+})
+
+test('retries failed purchase page loads cleanly', async ({ page }) => {
+  await setup(page, 'studio', { purchaseCase: 'fail' })
+  await expect(button(page, 'Unfollow')).toBeEnabled()
+  await button(page, 'Subscribe').click()
+  const dialog = page.getByRole('dialog', { name: 'Subscribe to STUDIO', exact: true })
+  await expect(dialog.getByText('Couldn\u2019t open Twitch.')).toBeVisible()
+  await expect(page.locator('iframe[title="Twitch subscriptions"]')).toHaveCount(0)
+  await page.evaluate(() => Reflect.set(window, 'purchaseCase', ''))
+  await dialog.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(page.frameLocator('iframe[title="Twitch subscriptions"]').getByRole('button', { name: 'Subscribe $5.99' })).toBeVisible()
+})
+
+test('cloud sessions attach persistent Twitch /subs and /bits frames identically', async ({ page }) => {
+  await setup(page, 'studio', { cloud: true })
+  await expect(button(page, 'Unfollow')).toBeEnabled()
+  await button(page, 'Subscribe').click()
+  const dialog = page.getByRole('dialog', { name: 'Subscribe to STUDIO', exact: true })
+  await expect(page.frameLocator('iframe[title="Twitch subscriptions"]').getByRole('button', { name: 'Subscribe $5.99' })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+
+  await button(page, 'User menu').click()
+  await button(page, 'Get Bits').click()
+  const bitsDialog = page.getByRole('dialog', { name: 'Get Bits', exact: true })
+  await expect(page.frameLocator('iframe[title="Purchase Bits"]').getByRole('button', { name: '500 Bits' })).toBeVisible()
+  await bitsDialog.getByRole('button', { name: 'Close', exact: true }).click()
+
+  const visits = await page.evaluate(() => Reflect.get(window, 'purchaseVisits'))
+  expect(visits).toEqual([
+    { url: 'https://www.twitch.tv/subs/studio?no-mobile-redirect=true', cookies: 'persistent', title: 'Twitch subscriptions' },
+    { url: 'https://www.twitch.tv/bits?no-mobile-redirect=true', cookies: 'persistent', title: 'Purchase Bits' },
+  ])
+})

@@ -66,6 +66,7 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
   const doc = iframe.contentDocument
   const accountFrame = iframe.title === 'Channel controls'
   const storyFrame = iframe.title === 'Stories viewer'
+  const purchaseFrame = iframe.title === 'Twitch subscriptions' || iframe.title === 'Purchase Bits'
   const leavingFrame = iframe.title === 'Twitch sign-out'
   if (leavingFrame) window.signOutAttachments = (window.signOutAttachments ?? 0) + 1
   let current = ''
@@ -174,6 +175,33 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         if (pathname === '/directory/following/channels' && window.accountRail) {
           doc.body.insertAdjacentHTML('afterbegin', window.accountRail)
         }
+        return
+      }
+      if (purchaseFrame) {
+        const dest = new URL(url)
+        window.purchaseVisits ??= []
+        window.purchaseVisits.push({ url, cookies, title: iframe.title })
+        if (window.purchaseCase === 'fail') throw Error('Navigation failed')
+        const validDest = dest.origin === 'https://www.twitch.tv' &&
+          dest.searchParams.get('no-mobile-redirect') === 'true' &&
+          (iframe.title === 'Purchase Bits' ? dest.pathname === '/bits' : /^\/subs\/[a-z0-9_]{1,25}$/.test(dest.pathname))
+        if (!validDest) throw Error('Unexpected purchase destination')
+        doc.title = iframe.title
+        if (!connected || window.purchaseCase === 'guest') {
+          current = 'https://www.twitch.tv/login'
+          doc.body.innerHTML = login
+          return
+        }
+        current = url
+        if (window.purchaseCase === 'fallback') {
+          doc.body.innerHTML = loggedIn + '<main>Twitch checkout fallback</main>'
+          return
+        }
+        doc.body.innerHTML = loggedIn + '<main>' + (dest.pathname === '/bits'
+          ? '<div data-a-target="bits-buy-card"><h2>Buy Bits</h2><button data-a-target="bits-purchase-button-500">500 Bits</button></div>'
+          : dest.searchParams.get('gift') === 'true'
+            ? '<div data-a-target="sub-modal" role="dialog"><h2>Gift to the Community</h2><button data-a-target="gift-button-1">Gift 1 Sub</button></div>'
+            : '<div data-a-target="sub-modal"><h2>Subscribe</h2><button data-a-target="subscribe-button-tier-1000">Subscribe $5.99</button></div>') + '</main>'
         return
       }
       window.twitchVisits ??= []

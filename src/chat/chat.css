@@ -217,11 +217,15 @@
 .compose { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px }
 .chat-actions { flex-wrap: wrap; gap: 4px }
 .chat-actions > .chat-order { margin-inline-end: auto }
-.chat-balances, .chat-balances span { display: flex; align-items: center; gap: 6px }
+.chat-balances, .chat-balances > :is(span, button) { display: flex; align-items: center; gap: 6px }
 .chat-balances { margin-inline-end: auto; gap: 12px; font-weight: 600; font-variant-numeric: tabular-nums; flex-wrap: wrap }
+.chat-balances button {
+  background: transparent; color: inherit; padding: 2px 6px; margin-inline: -6px; border-radius: 6px;
+  font-weight: inherit; font-size: inherit; line-height: inherit;
+}
 .chat-balances svg { flex: none; color: var(--accent) }
-.chat-balances span + span svg { color: #eeab68 }
-:root[data-theme="light"] .chat-balances span + span svg { color: #95511b }
+.chat-balances .points-balance svg { color: #eeab68 }
+:root[data-theme="light"] .chat-balances .points-balance svg { color: #95511b }
 .chat-body > .chat-actions { padding: 10px }
 .compose small { color: var(--muted) }
 .chat .draft {

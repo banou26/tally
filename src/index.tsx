@@ -10,6 +10,8 @@ import { Header } from './header'
 import { ChannelInfo } from './channel'
 import { ChannelAbout } from './channel-about'
 import { StoryViewer } from './story-viewer'
+import { PurchaseDialog } from './purchase-dialog'
+import type { PurchaseIntent } from './purchase'
 import { useChannelActions } from './channel-actions'
 import type { WatchDetails } from './player/details'
 import { viewOf, searchLink, useDirectory, useChannel, useMediaDetails } from './directory'
@@ -38,7 +40,7 @@ const Privacy = () => <main class="privacy">
   <dl>{Object.entries(origins).map(([purpose, hosts]) => <div key={purpose}>
     <dt>{purpose}</dt><dd>{hosts.join(', ')}</dd>
   </div>)}</dl>
-  <p>Twitch handles sign-in in its own pages. If you sign in with the FKN extension, they open with your browser’s Twitch session. If you sign in without it, they load through FKN, which keeps Twitch’s cookies in this browser, and other fkn.app apps use the same Twitch sign-in. Tally keeps to the way you signed in until you log out. With your permission, Tally reads the visible profile, channel lists, playback progress, follow status, notification settings, chat balances and recent messages. Tally applies your follow and notification choices through the connected channel controls.</p>
+  <p>Twitch handles sign-in and purchases in its own pages. If you sign in with the FKN extension, they open with your browser’s Twitch session. If you sign in without it, they load through FKN, which keeps Twitch’s cookies in this browser, and other fkn.app apps use the same Twitch sign-in. Tally keeps to the way you signed in until you log out. With your permission, Tally reads the visible profile, channel lists, playback progress, follow status, notification settings, chat balances and recent messages. Tally applies your follow and notification choices through the connected channel controls. Subscribe, Gift a Sub and Get Bits open Twitch’s own subscription and Bits pages inside an attached frame where Twitch handles payment details directly; Tally never reads or stores payment methods.</p>
   <p>If you enable earlier guest messages, Tally sends the channel name to recent-messages.robotty.de without cookies. You can turn this off in Chat settings.</p>
   <p>This browser remembers your theme, player, chat and sidebar preferences locally.</p>
   <p>This browser remembers whether to check Twitch when you open Tally. Log Out clears that choice and your lists across Tally tabs. After a sign-in with the extension, it also logs you out of Twitch in this browser. After a sign-in without it, it removes Twitch’s cookies from FKN, which signs other fkn.app apps out of Twitch too. That does not tell Twitch and leaves twitch.tv in your browser as it was.</p>
@@ -130,10 +132,17 @@ const App = () => {
   const [playerVideo, setPlayerVideo] = useState<HTMLVideoElement>()
   const [playing, setPlaying] = useState<string | number>()
   const [archiveLabel, setArchiveLabel] = useState<Recording>()
-  const { session, controls, restoring, prompt, chatSignIn, disconnect, logOut, leaving } = useAccount(() => setArchiveLabel(undefined))
+  const { session, controls, restoring, prompt, chatSignIn, disconnect, reSignIn, logOut, leaving } = useAccount(() => setArchiveLabel(undefined))
   const [stories, setStories] = useState<typeof session>()
+  const [purchase, setPurchase] = useState<{ owner: typeof session, intent: PurchaseIntent }>()
   const openStories = () => setStories(session)
-  useLayoutEffect(() => setStories(undefined), [session, hash])
+  const openPurchase = (intent: PurchaseIntent) => {
+    if (session) setPurchase({ owner: session, intent })
+  }
+  useLayoutEffect(() => {
+    setStories(undefined)
+    setPurchase(undefined)
+  }, [session, hash])
   const [error, setError] = useState('')
   const target = fromRoute(hash)
   const view = direct ? undefined : viewOf(hash)
@@ -159,10 +168,12 @@ const App = () => {
     { ...match, ...info, ...extra, name: extra?.name || info?.name || match?.name || target.id,
       title: extra?.title || info?.title || match?.title, game: extra?.game || info?.game || match?.game,
       avatar: extra?.avatar || info?.avatar || match?.avatar, viewers: extra?.viewers || info?.viewers || match?.viewers,
-      description: extra?.description || info?.description || match?.description, offlineImage }
+      description: extra?.description || info?.description || match?.description, offlineImage,
+      subscribable: extra?.subscribable ?? match?.subscribable ?? (extra?.verified || match?.verified ? true : undefined) }
     : { ...media, ...info, name: info?.name || media?.name, title: info?.title || media?.title || recording?.title || saved?.title,
       game: info?.game || media?.game, gameSlug: media?.gameSlug, avatar: info?.avatar || media?.avatar,
-      color: media?.color, login: info?.login || media?.login, verified: info?.verified ?? media?.verified }
+      color: media?.color, login: info?.login || media?.login, verified: info?.verified ?? media?.verified,
+      subscribable: media?.subscribable ?? (media?.verified ? true : undefined) }
   const label = target ? (target.kind === 'video' ? 'Video ' : target.kind === 'clip' ? 'Clip ' : '') + target.id : mediaTitle
   const minimize = target && !archive ? () => {
     setMini(target)
@@ -193,7 +204,7 @@ const App = () => {
     chat={channel || vodChat ? { shown: showChat, toggle: () => updateShowChat(!showChat) } : undefined}
     shareAt={selected.kind === 'video' && !archive ? () =>
       playerVideo && Number.isFinite(playerVideo.currentTime) ? Math.floor(playerVideo.currentTime) : 0 : undefined}
-    actions={actions} signIn={() => chatSignIn.onClick()}>
+    actions={actions} signIn={() => chatSignIn.onClick()} purchase={openPurchase}>
     {archive && <button class="primary" onClick={returnLive}>Return to live</button>}
   </ChannelInfo>
   useLayoutEffect(() => {
@@ -298,7 +309,7 @@ const App = () => {
     return () => window.removeEventListener('keydown', key)
   }, [!!selected, compact])
   return <>
-    <Header view={view} loading={directory.loadingLists} connected={!!session} avatar={directory.avatar} logOut={() => void logOut()} leaving={leaving} openStories={openStories}
+    <Header view={view} loading={directory.loadingLists} connected={!!session} avatar={directory.avatar} logOut={() => void logOut()} leaving={leaving} openStories={openStories} openBits={() => openPurchase({ kind: 'bits' })}
       known={[...directory.known, ...current?.channels ?? []]} games={directory.games} open={open}
       keepPlaying={keepPlaying} togglePlaying={() => updateKeepPlaying(!keepPlaying)}
       light={light} toggleTheme={toggleTheme}>
@@ -320,6 +331,16 @@ const App = () => {
       setStories(undefined)
       directory.clearStoryHint()
     }} />}
+    {session && purchase?.owner === session && <PurchaseDialog session={session} intent={purchase.intent}
+      onGuest={() => {
+        setPurchase(undefined)
+        reSignIn()
+      }}
+      close={opened => {
+        const wasBits = purchase.intent.kind === 'bits'
+        setPurchase(undefined)
+        if (opened && wasBits && owner && actions.signed) actions.run('read')
+      }} />}
     <div class="layout">
       {hash !== '#/privacy' && !(selected && prefs.theater) && <Rail loading={directory.loadingLists} connected={!!session} current={target} currentProfile={extra}
         openStories={openStories} stories={directory.stories}
@@ -389,6 +410,7 @@ const App = () => {
           </article>
           {channel && <Chat key={channel} login={channel} session={session} signIn={chatSignIn}
             avatar={directory.avatar} balances={actions.balances}
+            buyBits={session ? () => openPurchase({ kind: 'bits' }) : undefined}
             badges={current?.badges} hide={() => updateShowChat(false)} prefs={prefs} change={updateChat} />}
           {!channel && vodChat && !compact && <VodChat key={selected.id} videoId={selected.id} ownerId={media?.ownerId}
             initialOffset={target?.kind === 'video' ? target.seconds : 0}

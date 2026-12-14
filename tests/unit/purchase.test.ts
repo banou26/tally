@@ -1,0 +1,85 @@
+import type { Frame } from '@fkn/lib'
+import { expect, it, vi } from 'vite-plus/test'
+import type { Session } from '../../src/auth'
+import { openPurchase, purchaseAddress, purchaseTitle } from '../../src/purchase'
+
+it('builds canonical Twitch purchase URLs and rejects invalid channel targets', () => {
+  expect(purchaseAddress({ kind: 'subscribe', login: 'studio' })).toBe('https://www.twitch.tv/subs/studio?no-mobile-redirect=true')
+  expect(purchaseAddress({ kind: 'gift', login: 'studio' })).toBe('https://www.twitch.tv/subs/studio?gift=true&no-mobile-redirect=true')
+  expect(purchaseAddress({ kind: 'bits' })).toBe('https://www.twitch.tv/bits?no-mobile-redirect=true')
+  for (const login of ['', 'directory', '../login', 'Upper', 'foo?x=1', 'a'.repeat(26)]) {
+    expect(() => purchaseAddress({ kind: 'subscribe', login })).toThrow('Invalid channel.')
+    expect(() => purchaseAddress({ kind: 'gift', login })).toThrow('Invalid channel.')
+  }
+})
+
+it('formats purchase dialog titles cleanly with display name fallback', () => {
+  expect(purchaseTitle({ kind: 'subscribe', login: 'studio', name: 'Studio' })).toBe('Subscribe to Studio')
+  expect(purchaseTitle({ kind: 'subscribe', login: 'studio' })).toBe('Subscribe to studio')
+  expect(purchaseTitle({ kind: 'gift', login: 'studio', name: 'Studio' })).toBe('Gift a Sub to Studio')
+  expect(purchaseTitle({ kind: 'gift', login: 'studio' })).toBe('Gift a Sub to studio')
+  expect(purchaseTitle({ kind: 'bits' })).toBe('Get Bits')
+})
+
+const makeSession = (url: string, matches: string[], steps = 1) => {
+  let step = 0
+  const goto = vi.fn(async () => {})
+  const frame = {
+    goto,
+    currentUrl: async () => url,
+    url: () => url,
+    locator: (selector: string) => {
+      const hit = matches.some(token => selector.includes(token))
+      return {
+        count: async () => hit && step >= steps ? 1 : 0,
+        first: () => ({ isVisible: async () => hit && step >= steps }),
+      }
+    },
+  } as unknown as Frame
+  const attach = vi.fn(async () => {
+    const tick = setInterval(() => { step++ }, 1)
+    tick.unref?.()
+    return frame
+  })
+  const controller = new AbortController()
+  const session: Session = {
+    backend: 'native',
+    signal: controller.signal,
+    attach,
+    disconnect: () => controller.abort(),
+    signOut: async () => true,
+  }
+  return { session, goto, attach }
+}
+
+it('attaches subscribe, gift and bits pages without requesting extra clicks or permissions', async () => {
+  const ready = vi.fn()
+  const close = vi.fn()
+  const sub = makeSession('https://www.twitch.tv/subs/studio', ['sub-modal'], 0)
+  expect(await openPurchase(sub.session, {} as HTMLIFrameElement, { kind: 'subscribe', login: 'studio' }, new AbortController().signal, ready, close)).toBe('open')
+  expect(sub.goto).toHaveBeenCalledWith('https://www.twitch.tv/subs/studio?no-mobile-redirect=true', { waitUntil: 'commit', timeout: 25_000 })
+  expect(ready).toHaveBeenCalledTimes(1)
+
+  const gift = makeSession('https://www.twitch.tv/subs/studio?gift=true', ['gift-button-1'], 0)
+  expect(await openPurchase(gift.session, {} as HTMLIFrameElement, { kind: 'gift', login: 'studio' }, new AbortController().signal, ready, close)).toBe('open')
+  expect(gift.goto).toHaveBeenCalledWith('https://www.twitch.tv/subs/studio?gift=true&no-mobile-redirect=true', { waitUntil: 'commit', timeout: 25_000 })
+
+  const bits = makeSession('https://www.twitch.tv/bits', ['bits-buy-card'], 0)
+  expect(await openPurchase(bits.session, {} as HTMLIFrameElement, { kind: 'bits' }, new AbortController().signal, ready, close)).toBe('open')
+  expect(bits.goto).toHaveBeenCalledWith('https://www.twitch.tv/bits?no-mobile-redirect=true', { waitUntil: 'commit', timeout: 25_000 })
+})
+
+it('reports guest when Twitch shows a login gate and accepts main-region fallback after settling', async () => {
+  const ready = vi.fn()
+  const guest = makeSession('https://www.twitch.tv/login', ['login-button'], 0)
+  expect(await openPurchase(guest.session, {} as HTMLIFrameElement, { kind: 'subscribe', login: 'studio' }, new AbortController().signal, ready, vi.fn())).toBe('guest')
+  expect(ready).not.toHaveBeenCalled()
+
+  vi.useFakeTimers()
+  const fallback = makeSession('https://www.twitch.tv/subs/studio', ['main'], 0)
+  const pending = openPurchase(fallback.session, {} as HTMLIFrameElement, { kind: 'subscribe', login: 'studio' }, new AbortController().signal, ready, vi.fn())
+  await vi.advanceTimersByTimeAsync(2800)
+  expect(await pending).toBe('open')
+  expect(ready).toHaveBeenCalledTimes(1)
+  vi.useRealTimers()
+})

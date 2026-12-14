@@ -1,0 +1,61 @@
+.purchase-dialog[open] {
+  position: fixed;
+  inset: 0;
+  z-index: 24;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: calc(var(--fkn-inset-top, 0px) + 12px) 12px 12px;
+  border: none;
+  border-radius: 0;
+  background: #000b;
+  color: var(--text);
+}
+.purchase-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(740px, 100%);
+  height: min(780px, 100%);
+  min-height: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 12px 40px #0009;
+}
+.purchase-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  min-height: 46px;
+  border-bottom: 1px solid var(--line);
+}
+.purchase-title strong { font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.purchase-frame { flex: 1; min-height: 0; background: var(--panel) }
+.purchase-frame iframe { width: 100%; height: 100%; border: 0; display: block }
+.purchase-frame:not([data-ready]) iframe { min-width: 720px; min-height: 680px; opacity: 0; pointer-events: none }
+.purchase-state {
+  position: absolute;
+  inset: 46px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: var(--panel);
+  text-align: center;
+}
+.purchase-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center }
+body:has(.purchase-dialog[open]) { overflow: hidden }
+@media (max-width: 640px) {
+  .purchase-dialog[open] { padding: var(--fkn-inset-top, 0px) 0 0 }
+  .purchase-panel { width: 100%; height: 100%; border: 0; border-radius: 0 }
+}

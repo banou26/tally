@@ -43,7 +43,7 @@ On a channel, the filled heart means you already follow it. Tally checks that sp
 
 - Choose **Follow** to follow a channel. Pressing the filled heart asks you to confirm before unfollowing.
 - Use the bell to select **Personalized**, **Always**, **Go Live Only** or **Off**. Tally requests permission for the relevant interaction and checks the channel's updated controls before showing the change.
-- Bits and Channel Points balances are read-only. Anonymous chat hides them. Tally does not offer purchases, subscriptions or gifting.
+- Partner and Affiliate channels offer **Subscribe** and **Gift a Sub** beside **Follow**. Clicking **Get Bits** in the user menu or your Bits balance opens Twitch's Bits page inside an attached frame where Twitch handles payment details directly; Tally never reads or stores payment methods. Bits and Channel Points balances stay read-only. Anonymous chat hides them.
 
 ## Playback
 

@@ -127,3 +127,19 @@ it('tracks category expansion flags and deduplicates merged pages', () => {
   expect(mergedGame.channels.map(c => c.login)).toEqual(['studio', 'lake'])
   expect(mergedGame.moreStreams).toBe(false)
 })
+
+it('marks Partner and Affiliate broadcasters subscribable without conflating Affiliate with Verified', () => {
+  const affiliate = parseCatalog({
+    user: { login: 'creator', displayName: 'Creator', roles: { isPartner: false, isAffiliate: true } },
+  })
+  expect(affiliate.profile).toMatchObject({ verified: false, subscribable: true })
+
+  const unmonetized = parseCatalog({
+    user: { login: 'casual', displayName: 'Casual', roles: { isPartner: false, isAffiliate: false } },
+  })
+  expect(unmonetized.profile).toMatchObject({ verified: false, subscribable: false })
+
+  expect(parseVideoDetails({
+    video: { id: '501', title: 'Art', owner: { login: 'creator', roles: { isAffiliate: true } } },
+  })).toMatchObject({ verified: false, subscribable: true })
+})

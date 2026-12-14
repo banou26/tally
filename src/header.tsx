@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { ArrowLeft, CircleDashed, Clapperboard, EllipsisVertical, Heart, House, Keyboard, LayoutGrid, LogOut, Minimize2, Moon, Radio, Search, ShieldCheck, UserRound, Users, Video, X } from 'lucide-preact'
+import { ArrowLeft, CircleDashed, Clapperboard, Diamond, EllipsisVertical, Heart, House, Keyboard, LayoutGrid, LogOut, Minimize2, Moon, Radio, Search, ShieldCheck, UserRound, Users, Video, X } from 'lucide-preact'
 import type { Channel } from './twitch'
 import type { Category } from './catalog'
 import type { View } from './directory'
@@ -16,6 +16,7 @@ type Props = {
   logOut: () => void
   leaving: boolean
   openStories: () => void
+  openBits: () => void
   known: Channel[]
   games: Category[]
   children: ComponentChildren
@@ -132,7 +133,7 @@ const commands = [
   ['↑ or ↓', 'Adjust volume'], ['M', 'Mute'], ['C', 'Captions'], ['I', 'Mini player'], ['Alt + T', 'Theater mode'], ['F', 'Fullscreen'], ['Esc', 'Exit theater'],
 ]
 
-export const Header = ({ view, known, games, connected, loading, avatar, logOut, leaving, openStories, open, children, light, toggleTheme, keepPlaying, togglePlaying }: Props) => {
+export const Header = ({ view, known, games, connected, loading, avatar, logOut, leaving, openStories, openBits, open, children, light, toggleTheme, keepPlaying, togglePlaying }: Props) => {
   const keys = useRef<HTMLDialogElement>(null)
   const browse = view && ['browse', 'live', 'game'].includes(view.kind)
   return <header class="topbar">
@@ -162,6 +163,7 @@ export const Header = ({ view, known, games, connected, loading, avatar, logOut,
           <a href="#/following/channels"><Users size={18} />Followed channels</a>
           <a href="#/following/videos"><Video size={18} />Followed videos</a>
           <a href="#/clips/created"><Clapperboard size={18} />My clips</a>
+          <button type="button" onClick={openBits}><Diamond size={18} />Get Bits</button>
           <hr />
         </>}
         <button aria-pressed={!light} onClick={toggleTheme}><Moon size={18} />Dark Theme<span class="switch" /></button>

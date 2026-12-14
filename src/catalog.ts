@@ -23,6 +23,7 @@ export type MediaDetails = {
   avatar?: string
   color?: string
   verified?: boolean
+  subscribable?: boolean
   game?: string
   gameSlug?: string
   views?: string
@@ -48,7 +49,7 @@ export const shortcuts: Channel[] = [
 export const previewURL = (login: string, width = 640) =>
   'https://static-cdn.jtvnw.net/previews-ttv/live_user_' + login + '-' + width + 'x' + width * 9 / 16 + '.jpg'
 
-const profile = 'login displayName description profileImageURL(width: 70) primaryColorHex roles { isPartner }'
+const profile = 'login displayName description profileImageURL(width: 70) primaryColorHex roles { isPartner isAffiliate }'
 const game = 'name displayName slug boxArtURL(width: 188, height: 250)'
 const cover = game + ' viewersCount tags(tagType: CONTENT) { localizedName }'
 const stream = `viewersCount createdAt title type language isMature game { ${game} } freeformTags { name }`
@@ -92,7 +93,7 @@ type Game = {
 }
 type Broadcaster = {
   id?: string, login?: string, displayName?: string, description?: string, profileImageURL?: string,
-  primaryColorHex?: string, offlineImageURL?: string, roles?: { isPartner?: boolean }, stream?: Stream | null
+  primaryColorHex?: string, offlineImageURL?: string, roles?: { isPartner?: boolean, isAffiliate?: boolean }, stream?: Stream | null
   broadcastBadges?: Badge[]
 }
 type Stream = {
@@ -161,6 +162,7 @@ const channel = (user?: Broadcaster, video = user?.stream): Channel[] => {
     gameSlug: string(video?.game?.slug), tags: [...new Set(tags)].slice(0, 10),
     startedAt: string(video?.createdAt, 38), description: string(user?.description, 500),
     verified: user?.roles?.isPartner === true, color: /^[a-f\d]{6}$/i.test(tint) ? '#' + tint : undefined,
+    ...(user?.roles ? { subscribable: user.roles.isPartner === true || user.roles.isAffiliate === true } : {}),
     ...(offlineImage ? { offlineImage } : {}),
   }]
 }
@@ -357,7 +359,7 @@ export const catalog = async (view: Selection, cancel: AbortSignal): Promise<Cat
 const viewsCount = (value?: number) => value != null && Number.isSafeInteger(value) && value >= 0
   ? compactCount(String(value)) + (value === 1 ? ' view' : ' views') : ''
 
-const ownerDetails = (owner?: Broadcaster): Pick<MediaDetails, 'login' | 'name' | 'ownerId' | 'avatar' | 'color' | 'verified'> => {
+const ownerDetails = (owner?: Broadcaster): Pick<MediaDetails, 'login' | 'name' | 'ownerId' | 'avatar' | 'color' | 'verified' | 'subscribable'> => {
   const login = string(owner?.login).toLowerCase()
   const validLogin = targetOf(login)?.kind === 'live' && /^[a-z0-9_]{1,25}$/.test(login) ? login : undefined
   const tint = string(owner?.primaryColorHex)
@@ -369,6 +371,7 @@ const ownerDetails = (owner?: Broadcaster): Pick<MediaDetails, 'login' | 'name' 
     avatar: image(owner?.profileImageURL) || undefined,
     color: /^[a-f\d]{6}$/i.test(tint) ? '#' + tint : undefined,
     verified: owner?.roles?.isPartner === true,
+    ...(owner?.roles ? { subscribable: owner.roles.isPartner === true || owner.roles.isAffiliate === true } : {}),
   }
 }
 

@@ -32,6 +32,7 @@ type Options = {
   badges?: ChatBadges
   avatar?: string
   balances?: Balances
+  buyBits?: () => void
 }
 const labels = {
   anonymous: 'Anonymous chat', left: 'Chat on the left', reverse: 'Newest first',
@@ -273,7 +274,7 @@ const Composer = ({ emotes, rows, open, signIn, ready, tools, insert, avatar, mo
 }
 
 /** Guest chat stays connected while the viewer opens or closes Twitch's own composer. */
-export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avatar, balances }: Options) => {
+export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avatar, balances, buyBits }: Options) => {
   const [panel, setPanel] = useState<Panel>()
   const feed = useRef<HTMLDivElement>(null)
   const feedSize = useRef({ width: 0, height: 0 })
@@ -397,8 +398,14 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const toggle = (kind: 'settings' | 'chatters', trigger: HTMLButtonElement) => setPanel(panel?.kind === kind ? undefined : { kind, trigger })
   const tools = <>
     {auth && (balances?.bits || balances?.points) ? <div class="chat-balances">
-      {balances.bits && <span role="group" title="Bits balance" aria-label="Bits balance"><Diamond size={17} aria-hidden="true" />{balances.bits}</span>}
-      {balances.points && <span role="group" title="Channel Points balance" aria-label="Channel Points balance"><Coins size={17} aria-hidden="true" />{balances.points}</span>}
+      {balances.bits && (buyBits ? <button type="button" class="chat-balance" title="Bits balance" aria-label="Buy Bits"
+        aria-haspopup="dialog" onClick={event => {
+          event.currentTarget.focus({ preventScroll: true })
+          buyBits()
+        }}><Diamond size={17} aria-hidden="true" />{balances.bits}</button>
+        : <span role="group" title="Bits balance" aria-label="Bits balance"><Diamond size={17} aria-hidden="true" />{balances.bits}</span>)}
+      {balances.points && <span class="points-balance" role="group" title="Channel Points balance"
+        aria-label="Channel Points balance"><Coins size={17} aria-hidden="true" />{balances.points}</span>}
     </div> : <button type="button" class="chat-icon chat-order" title={order} aria-label={order}
       onClick={() => change({ ...prefs, reverse: !prefs.reverse })}><ArrowDownUp size={17} /></button>}
     {auth && <button type="button" class="chat-icon" title="Open chat editor" aria-label="Open chat editor"

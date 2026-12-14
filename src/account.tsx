@@ -93,6 +93,7 @@ export const useAccount = (clearLists: () => void) => {
   const host = useRef<HTMLDivElement>(null)
   const pending = useRef<AbortController | undefined>(undefined)
   const recheck = useRef<(() => void) | undefined>(undefined)
+  const reopen = useRef(false)
   const [verification, setVerification] = useState<Verification>('idle')
   const [session, setSession] = useState<Session>()
   const [busy, setBusy] = useState(() => !!returning())
@@ -144,7 +145,7 @@ export const useAccount = (clearLists: () => void) => {
   }
 
   const start = async (reconnect = false, signup = false) => {
-    if (pending.current || (session && !reconnect)) return
+    if (pending.current || (session && !session.signal.aborted && !reconnect)) return
     const controller = new AbortController()
     pending.current = controller
     const { signal } = controller
@@ -234,6 +235,16 @@ export const useAccount = (clearLists: () => void) => {
   }, [])
 
   const signIn = () => start()
+  const reSignIn = () => {
+    reopen.current = true
+    disconnect()
+  }
+  useEffect(() => {
+    if (!session && reopen.current) {
+      reopen.current = false
+      void start()
+    }
+  }, [session])
   const controls = !session && <>
     <button type="button" class="login" aria-label={busy ? 'Cancel' : 'Sign in'} {...intent}
       onClick={busy ? finish : signIn}>{restoring ? <span class="shimmer loading-avatar" aria-hidden="true" /> :
@@ -265,5 +276,5 @@ export const useAccount = (clearLists: () => void) => {
       <button type="button" aria-label="Dismiss" onClick={() => setStillSignedIn(false)}><X size={16} /></button>
     </div>}
   </>
-  return { session, controls, restoring, prompt, disconnect, logOut, leaving, chatSignIn: { ...intent, disabled: busy, onClick: signIn } }
+  return { session, controls, restoring, prompt, disconnect, reSignIn, logOut, leaving, chatSignIn: { ...intent, disabled: busy, onClick: signIn } }
 }
