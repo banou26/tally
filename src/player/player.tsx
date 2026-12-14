@@ -12,6 +12,7 @@ import type { PlayerAudio } from './audio'
 import type { Source } from './source'
 import type { WatchDetails } from './details'
 import { attachMediaSession, type MediaSessionInfo } from './media-session'
+import { createSpeedBoostController } from './speed-boost'
 import { loadVodStoryboard, type VodStoryboard } from './storyboard'
 import { startPlayback } from './engine'
 import { sourceLink, watchPoster, watchSource } from './source'
@@ -48,7 +49,7 @@ const load = async () => (await import('../platform')).default.fetch
 
 /** One primary video per selected target. The player never passes an external resource URL to the browser. */
 export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
-  offlineImage, storyboardUrl, mediaMeta, onPhase, onVideo, minimize, restore, handoff, lowLatency = true, onLowLatency, preferredQuality, onQuality, keepPlaying, onKeepPlaying }: Props) => {
+  offlineImage, storyboardUrl, mediaMeta, onPhase, onVideo, minimize, restore, handoff, lowLatency = true, onLowLatency, preferredQuality, onQuality, playbackRate = 1, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
   const singleClick = useRef<number | undefined>(undefined)
   const seekTimer = useRef<number | undefined>(undefined)
@@ -61,6 +62,8 @@ export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambie
   const [stream, setStream] = useState<StreamControls>()
   const [picture, setPicture] = useState<HTMLVideoElement>()
   const [storyboard, setStoryboard] = useState<{ url: string, board: VodStoryboard }>()
+  const [boosting, setBoosting] = useState(false)
+  const boostRef = useRef<ReturnType<typeof createSpeedBoostController> | undefined>(undefined)
   const [seekBadge, setSeekBadge] = useState<{ delta: number, side: 'left' | 'right' }>()
   const [phase, setPhase] = useState<PlayerPhase>('resolving')
   const [choosing, setChoosing] = useState(false)
@@ -135,6 +138,50 @@ export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambie
     }, () => {})
     return () => controller.abort()
   }, [loadBoard, storyboardUrl])
+  useEffect(() => {
+    const video = element.current
+    if (phase !== 'active' || !stream || restore || !video) {
+      boostRef.current?.dispose()
+      boostRef.current = undefined
+      setBoosting(false)
+      return
+    }
+    const controller = createSpeedBoostController({
+      video,
+      live: () => stream.live,
+      window: () => stream.window(),
+      onChange: setBoosting,
+    })
+    boostRef.current = controller
+    const onMove = (event: PointerEvent) => controller.pointerMove(event)
+    const onEnd = (event: PointerEvent) => controller.pointerEnd(event.pointerId)
+    const onStop = () => controller.pointerEnd()
+    const onTime = () => controller.onTimeUpdate()
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onEnd)
+    window.addEventListener('pointercancel', onEnd)
+    window.addEventListener('blur', onStop)
+    video.addEventListener('timeupdate', onTime)
+    video.addEventListener('pause', onStop)
+    video.addEventListener('ended', onStop)
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onEnd)
+      window.removeEventListener('pointercancel', onEnd)
+      window.removeEventListener('blur', onStop)
+      video.removeEventListener('timeupdate', onTime)
+      video.removeEventListener('pause', onStop)
+      video.removeEventListener('ended', onStop)
+      controller.dispose()
+      if (boostRef.current === controller) boostRef.current = undefined
+      setBoosting(false)
+    }
+  }, [phase, stream, restore])
+  useEffect(() => {
+    const video = element.current
+    if (!video || live || phase !== 'active' || boostRef.current?.active()) return
+    if (video.playbackRate !== playbackRate) video.playbackRate = playbackRate
+  }, [live, phase, playbackRate])
 
   // The engine takes the initial timestamp. Subsequent links and history navigation reuse its buffers.
   useEffect(() => {
@@ -240,6 +287,7 @@ export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambie
     onPointerDown: event => {
       if (event.pointerType !== 'touch') {
         gesture.current = 'pointer'
+        if (!restore) boostRef.current?.pointerDown(event)
         return
       }
       const quiet = !!event.currentTarget.parentElement?.querySelector('.controls[data-quiet]')
@@ -252,11 +300,13 @@ export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambie
           clearTimeout(singleClick.current)
           lastTap.current = { time: now, side }
           if (touchSeek(side)) {
+            boostRef.current?.pointerEnd()
             gesture.current = 'seek'
             return
           }
         }
         lastTap.current = { time: now, side }
+        boostRef.current?.pointerDown(event)
         if (quiet) {
           gesture.current = 'wake'
           return
@@ -268,11 +318,13 @@ export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambie
     },
     onDblClick: () => {
       clearTimeout(singleClick.current)
+      if (boostRef.current?.shouldSuppressClick()) return
       if (restore || gesture.current !== 'pointer' || !document.fullscreenEnabled) return
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
       else void element.current?.parentElement?.requestFullscreen?.().catch(() => {})
     },
     onClick: restore ?? (clickable ? event => {
+      if (boostRef.current?.shouldSuppressClick()) return
       if (gesture.current === 'wake' || gesture.current === 'seek') return
       const video = element.current!
       const paused = video.paused
@@ -294,6 +346,7 @@ export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambie
     {seekBadge && <span class={'seek-indicator ' + seekBadge.side} aria-hidden="true">
       {seekBadge.delta > 0 ? '+' : ''}{seekBadge.delta}s
     </span>}
+    {boosting && <span class="speed-boost-pill" role="status" aria-live="polite">2× speed</span>}
     {phase === 'active' && live && !restore && !storiesOpen && prefs.liveDuringBreaks && stream && source?.preview &&
       <BreakPreview main={element.current!} stream={stream} resolve={source.preview} channel={target.id}
         audio={audio} onPicture={setPicture} gestures={gestures} />}
@@ -302,7 +355,7 @@ export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambie
       picture={picture} hasPreview={live && !!source?.preview}
       storyboard={storyboardUrl && storyboard?.url === storyboardUrl ? storyboard.board : undefined}
       minimize={share ? minimize : undefined} restore={restore}
-      onLowLatency={onLowLatency} keepPlaying={keepPlaying} onKeepPlaying={onKeepPlaying}
+      onLowLatency={onLowLatency} onPlaybackRate={onPlaybackRate} keepPlaying={keepPlaying} onKeepPlaying={onKeepPlaying}
       prefs={prefs} change={change} ambient={ambient} onAmbient={onAmbient} />}
     {(phase === 'resolving' || phase === 'loading') && <span class="buffering" role="status" aria-label="Loading video" />}
     {phase === 'ready' && source && <button class="center-play" onClick={() => void play(source)}

@@ -77,6 +77,7 @@ const App = () => {
   const [ambient, setAmbient] = useState<AmbientOptions>(initial.ambient)
   const [showChat, setShowChat] = useState(initial.showChat)
   const [quality, setQuality] = useState<number | undefined>(initial.quality)
+  const [playbackRate, setPlaybackRate] = useState(initial.playbackRate)
   const [railOrder, setRailOrder] = useState<FollowOrder>(initial.railOrder)
   const [prefs, setPrefs] = useState<Preferences>(() => ({ ...initial.chat, theater: initial.chat.autoTheater }))
   const [light, setLight] = useState(initial.light)
@@ -106,6 +107,10 @@ const App = () => {
   const updateQuality = (next?: number) => {
     setQuality(next)
     persist({ quality: next })
+  }
+  const updatePlaybackRate = (next: number) => {
+    setPlaybackRate(next)
+    persist({ playbackRate: next })
   }
   const updateRailOrder = (next: FollowOrder) => {
     setRailOrder(next)
@@ -262,6 +267,7 @@ const App = () => {
     setShowChat(next.showChat)
     setAmbient(next.ambient)
     setQuality(next.quality)
+    setPlaybackRate(next.playbackRate)
     setRailOrder(next.railOrder)
     setPrefs(old => ({ ...next.chat, theater: old.theater }))
     audio.sync(next, document.querySelector<HTMLVideoElement>('.player .main-video') ?? undefined)
@@ -331,6 +337,7 @@ const App = () => {
                 minimize={minimize} restore={restore}
                 lowLatency={lowLatency} onLowLatency={updateLowLatency}
                 preferredQuality={quality} onQuality={updateQuality}
+                playbackRate={playbackRate} onPlaybackRate={updatePlaybackRate}
                 onPhase={setPlayerPhase} onVideo={setPlayerVideo}
                 keepPlaying={keepPlaying} onKeepPlaying={updateKeepPlaying}
                 handoff={video => { playable.current = video && target ? { video, target } : undefined }}

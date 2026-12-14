@@ -267,6 +267,52 @@
 }
 .player-settings button.advanced-open { justify-content: space-between; font-weight: 500 }
 .player-settings button.advanced-back { justify-content: start; font-weight: 650 }
+.player-settings .sleep-remaining {
+  padding: 2px 7px 4px;
+  font-size: 12px;
+  color: #adadb8;
+  font-variant-numeric: tabular-nums;
+}
+.player .speed-boost-pill,
+.player .sleep-notice {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #0e0e10d9;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.player .player-bezel {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: #0e0e10cc;
+  color: #fff;
+  pointer-events: none;
+  animation: player-bezel 450ms ease-out forwards;
+}
+.player .player-bezel svg { width: 26px; height: 26px }
+@keyframes player-bezel {
+  0% { opacity: 0.95; transform: translate(-50%, -50%) scale(0.92) }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.12) }
+}
+@media (prefers-reduced-motion: reduce) {
+  .player .player-bezel { animation: none; opacity: 0.9 }
+}
 .player-settings :focus-visible, .video-stats :focus-visible { outline-color: #bf94ff }
 .player-settings select { max-width: 55%; padding: 4px 6px; text-overflow: ellipsis; color: #fff; background: #35353b }
 .player-settings input[type=checkbox] {

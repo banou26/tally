@@ -1,16 +1,17 @@
 import type { StreamControls, TrackSetting } from './engine'
 import type { PlayerAudio } from './audio'
 import type { Preferences } from '../chat/preferences'
+import { PLAYBACK_RATES } from '../preferences'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ChevronLeft, ChevronRight, Maximize, Minimize, Minimize2, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
 import { clock, replayTargets, seekWindow } from '../replay'
+import { SLEEP_PRESETS, formatSleepRemaining, sleepLabel } from './sleep-timer'
 import type { VodStoryboard } from './storyboard'
 import { storyboardFrameAt } from './storyboard'
 import { VideoStats } from './video-stats'
 import { AmbientSettings, type AmbientOptions } from './ambient'
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(n, hi))
-const rates = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
 
 // hls.js listens to native text track changes. A single list covers its WebVTT tracks and
 // in-band captions, which the browser can otherwise switch on at the same time.
@@ -70,6 +71,8 @@ export type PlayerSettings = {
   restore?: () => void
   lowLatency?: boolean
   onLowLatency?: (enabled: boolean) => void
+  playbackRate?: number
+  onPlaybackRate?: (rate: number) => void
   keepPlaying?: boolean
   onKeepPlaying?: (enabled: boolean) => void
 }
@@ -85,7 +88,7 @@ type Props = PlayerSettings & {
 
 /** Keep the main watch page independent of playback events. All clock and control state stays here. */
 export const Controls = ({ video, picture, stream, audio, prefs, change, ambient, onAmbient, minimize, restore, hasPreview,
-  storyboard, onLowLatency, keepPlaying, onKeepPlaying }: Props) => {
+  storyboard, onLowLatency, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
   const mini = useRef(minimize)
   mini.current = restore ?? minimize
   const [state, setState] = useState(() => snapshot(video, stream, audio))
@@ -103,7 +106,64 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
   const [hover, setHover] = useState<number>()
   const [keyboardSeek, setKeyboardSeek] = useState(false)
   const [brokenSprite, setBrokenSprite] = useState('')
+  const [sleepMinutes, setSleepMinutes] = useState(0)
+  const [sleepEnd, setSleepEnd] = useState<number>()
+  const [sleepRemaining, setSleepRemaining] = useState(0)
+  const [sleepNotice, setSleepNotice] = useState(false)
+  const [bezel, setBezel] = useState<{ kind: 'play' | 'pause' | 'muted' | 'unmuted', id: number }>()
+  const bezelTimer = useRef<number | undefined>(undefined)
+  const bezelSeq = useRef(0)
   useEffect(() => setBrokenSprite(''), [storyboard])
+  useEffect(() => {
+    const clearNotice = () => setSleepNotice(false)
+    video.addEventListener('play', clearNotice)
+    return () => video.removeEventListener('play', clearNotice)
+  }, [video])
+  useEffect(() => {
+    if (sleepEnd === undefined) return
+    let stopped = false
+    const fire = () => {
+      if (stopped) return
+      stopped = true
+      video.pause()
+      setSleepMinutes(0)
+      setSleepEnd(undefined)
+      setSleepRemaining(0)
+      setSleepNotice(true)
+      setHidden(false)
+    }
+    const tick = () => {
+      if (stopped) return
+      const left = sleepEnd - Date.now()
+      if (left <= 0) return fire()
+      setSleepRemaining(left)
+    }
+    tick()
+    const interval = setInterval(tick, 1000)
+    const finish = setTimeout(fire, Math.max(0, sleepEnd - Date.now()))
+    return () => {
+      stopped = true
+      clearInterval(interval)
+      clearTimeout(finish)
+    }
+  }, [video, sleepEnd])
+  const selectSleep = (minutes: number) => {
+    setSleepNotice(false)
+    setSleepMinutes(minutes)
+    if (!minutes) {
+      setSleepEnd(undefined)
+      setSleepRemaining(0)
+      return
+    }
+    const ms = minutes * 60_000
+    setSleepEnd(Date.now() + ms)
+    setSleepRemaining(ms)
+  }
+  const showBezel = (kind: 'play' | 'pause' | 'muted' | 'unmuted') => {
+    clearTimeout(bezelTimer.current)
+    setBezel({ kind, id: ++bezelSeq.current })
+    bezelTimer.current = window.setTimeout(() => setBezel(undefined), 450)
+  }
   const pointerTime = (x: number) => {
     const { left, width, start, end } = drag.current!
     return start + clamp((x - left) / width, 0, 1) * (end - start)
@@ -194,8 +254,18 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
           if (!mini.current || document.fullscreenElement) return
           mini.current()
           break
-        case 'k': case ' ': toggle(); break
-        case 'm': mute(); break
+        case 'k': case ' ': {
+          const intent = video.paused ? 'play' : 'pause'
+          toggle()
+          showBezel(intent)
+          break
+        }
+        case 'm': {
+          mute()
+          const out = audio.output(video)
+          showBezel(out.muted || out.volume === 0 ? 'muted' : 'unmuted')
+          break
+        }
         case 'f': fullscreen(); break
         case 'c': {
           const captions = captionOptions(video)
@@ -229,6 +299,7 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
     show()
     return () => {
       clearTimeout(timer)
+      clearTimeout(bezelTimer.current)
       unsubscribe?.()
       for (const event of trackEvents) video.textTracks.removeEventListener(event, refreshTracks)
       for (const name of events) video.removeEventListener(name, refresh)
@@ -299,6 +370,12 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
   const thumbHeight = frame ? frame.height * scale : 0
   return <>
     {state.waiting && <span class="buffering" role="status" aria-label="Buffering" />}
+    {sleepNotice && <span class="sleep-notice" role="status">Sleep timer paused playback</span>}
+    {bezel && <span key={bezel.id} class="player-bezel" aria-hidden="true">
+      {bezel.kind === 'play' ? <Play fill="currentColor" /> :
+        bezel.kind === 'pause' ? <Pause fill="currentColor" /> :
+          bezel.kind === 'muted' ? <VolumeX /> : <Volume2 />}
+    </span>}
     {state.paused && <button class="center-play" onClick={toggle} aria-label="Resume playback"><Play fill="currentColor" /></button>}
     {stats && !restore && <VideoStats video={video} stream={stream} close={() => {
       setStats(false)
@@ -326,6 +403,15 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
         {minimize && onKeepPlaying && <label title="Keep playing in Browse">Mini Player
           <input type="checkbox" checked={keepPlaying} onChange={event => onKeepPlaying(event.currentTarget.checked)} />
         </label>}
+        <label>Sleep timer
+          <select aria-label="Sleep timer" value={sleepMinutes}
+            onChange={event => selectSleep(Number(event.currentTarget.value))}>
+            {SLEEP_PRESETS.map(minutes => <option key={minutes} value={minutes}>{sleepLabel(minutes)}</option>)}
+          </select>
+        </label>
+        {sleepEnd !== undefined && <span class="sleep-remaining" role="status">
+          Pauses in {formatSleepRemaining(sleepRemaining)}
+        </span>}
         <label>Video Stats<input type="checkbox" checked={stats} onChange={event => {
           setStats(event.currentTarget.checked)
           setOptions(undefined)
@@ -343,8 +429,12 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
         </label>)}
         {!stream.live && <label>Playback speed
           <select aria-label="Playback speed" value={video.playbackRate}
-            onChange={event => { video.playbackRate = Number(event.currentTarget.value) }}>
-            {rates.map(n => <option key={n} value={n}>{n === 1 ? 'Normal' : n + '×'}</option>)}
+            onChange={event => {
+              const rate = Number(event.currentTarget.value)
+              video.playbackRate = rate
+              onPlaybackRate?.(rate)
+            }}>
+            {PLAYBACK_RATES.map(n => <option key={n} value={n}>{n === 1 ? 'Normal' : n + '×'}</option>)}
           </select>
         </label>}
         {(Object.keys(choices) as (keyof typeof choices)[]).map(key =>

@@ -4,6 +4,7 @@ import { defaults as chatDefaults, type Preferences as ChatPreferences } from '.
 
 /** Local key storing non-default viewer preferences in browser storage without identifiers or URLs. */
 export const PREFS_KEY = 'tally.prefs'
+export const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const
 
 /** Sidebar follow sort modes persisted across sessions. */
 export type FollowOrder = 'recommended' | 'viewers' | 'name'
@@ -20,6 +21,7 @@ export type StoredPreferences = {
   volume: number
   audible: number
   muted: boolean
+  playbackRate: number
   quality?: number
   railOrder: FollowOrder
   ambient: AmbientOptions
@@ -29,6 +31,8 @@ export type StoredPreferences = {
 const areas = new Set<AmbientArea>(['around', 'sides', 'top-bottom', 'full-page'])
 const fills = new Set<AmbientFillMode>(['edge', 'stretch', 'average', 'vivid'])
 const orders = new Set<FollowOrder>(['recommended', 'viewers', 'name'])
+const validRate = (value: unknown): value is number =>
+  typeof value === 'number' && (PLAYBACK_RATES as readonly number[]).includes(value)
 
 const initialChat = (): StoredChatPreferences => {
   const { theater: _ephemeral, ...rest } = chatDefaults
@@ -44,6 +48,7 @@ export const storedDefaults = (): StoredPreferences => ({
   volume: 1,
   audible: 1,
   muted: false,
+  playbackRate: 1,
   quality: undefined,
   railOrder: 'recommended',
   ambient: { ...ambientDefaults },
@@ -110,6 +115,7 @@ export const loadStored = (): StoredPreferences => {
   if (audible !== undefined) next.audible = audible
   if (next.volume === 0) next.muted = true
   else if (next.audible === 1 && volume !== undefined && volume < 1 && parsed.audible === undefined) next.audible = volume
+  if (validRate(parsed.playbackRate)) next.playbackRate = parsed.playbackRate
   if (typeof parsed.quality === 'number' && Number.isInteger(parsed.quality) && parsed.quality >= 144 && parsed.quality <= 4320) {
     next.quality = parsed.quality
   }
@@ -151,6 +157,7 @@ export const saveStored = (value: StoredPreferences) => {
   if (volume !== base.volume) diff.volume = volume
   if (audible !== base.audible) diff.audible = audible
   if (muted !== base.muted) diff.muted = muted
+  if (validRate(value.playbackRate) && value.playbackRate !== base.playbackRate) diff.playbackRate = value.playbackRate
   if (typeof value.quality === 'number' && Number.isInteger(value.quality) && value.quality >= 144 && value.quality <= 4320) {
     diff.quality = value.quality
   }

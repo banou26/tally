@@ -38,6 +38,7 @@ it('reads clean defaults without eager writes and rejects invalid or corrupt val
   store.setItem(PREFS_KEY, JSON.stringify({
     light: 'yes',
     volume: 5,
+    playbackRate: 3,
     quality: 1080.5,
     railOrder: 'bogus',
     ambient: { enabled: 1, area: 'mars', fill: 'neon', spread: 999 },
@@ -46,6 +47,7 @@ it('reads clean defaults without eager writes and rejects invalid or corrupt val
   const loaded = loadStored()
   expect(loaded.light).toBe(false)
   expect(loaded.volume).toBe(1)
+  expect(loaded.playbackRate).toBe(1)
   expect(loaded.quality).toBeUndefined()
   expect(loaded.railOrder).toBe('recommended')
   expect(loaded.ambient).toEqual({ enabled: false, area: 'around', fill: 'edge', spread: 200 })
@@ -63,6 +65,7 @@ it('stores only non-default values and deletes the key when restored to defaults
     light: true,
     volume: 0.35,
     audible: 0.35,
+    playbackRate: 1.5,
     quality: 720,
     railOrder: 'viewers' as const,
     ambient: { enabled: true, area: 'full-page' as const, fill: 'vivid' as const, spread: 140 },
@@ -73,6 +76,7 @@ it('stores only non-default values and deletes the key when restored to defaults
     light: true,
     volume: 0.35,
     audible: 0.35,
+    playbackRate: 1.5,
     quality: 720,
     railOrder: 'viewers',
     ambient: { enabled: true, area: 'full-page', fill: 'vivid', spread: 140 },
@@ -109,14 +113,14 @@ it('syncs cross-tab storage updates only for tally preferences in localStorage',
     removeEventListener: (name: string) => listeners.delete(name),
   })
 
-  const seen: boolean[] = []
-  const stop = onStoredChange(next => seen.push(next.light))
-  store.setItem(PREFS_KEY, JSON.stringify({ light: true }))
+  const seen: Array<{ light: boolean, playbackRate: number }> = []
+  const stop = onStoredChange(next => seen.push({ light: next.light, playbackRate: next.playbackRate }))
+  store.setItem(PREFS_KEY, JSON.stringify({ light: true, playbackRate: 1.5 }))
   listeners.get('storage')?.({ storageArea: memoryStorage(), key: PREFS_KEY })
   listeners.get('storage')?.({ storageArea: store, key: 'other.key' })
   expect(seen).toEqual([])
   listeners.get('storage')?.({ storageArea: store, key: PREFS_KEY })
-  expect(seen).toEqual([true])
+  expect(seen).toEqual([{ light: true, playbackRate: 1.5 }])
   stop()
   expect(listeners.size).toBe(0)
 })
