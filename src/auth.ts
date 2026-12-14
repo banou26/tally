@@ -122,7 +122,12 @@ export const connect = async (client: Client, iframe: HTMLIFrameElement, signal:
     await frame.goto(reconnect ? desktopTwitch(twitch + '/directory') : signup ? twitch + '/signup' : login, { waitUntil: 'commit', timeout: 15_000 })
     while (true) {
       const state = await nextStatus(client, frame, active)
-      if (state === 'connected') return twitchSession(client)
+      if (state === 'connected') {
+        // The caller removes this frame at once, and an inline cloud frame commits nothing on removal.
+        // A flush FKN cannot answer leaves the sign-in as it was before this call existed.
+        if (client.backend === 'cloud' && !reconnect) await frame.flushCookies().catch(() => {})
+        return twitchSession(client)
+      }
       if (reconnect && state === 'guest') return
     }
   })

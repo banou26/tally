@@ -11,7 +11,8 @@ const open = async (page: Page) => {
     Reflect.set(window, 'channelPage', true)
   })
   await page.goto('/#/live/twitchdev')
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'checkedExtension'))).toBe(true)
+  // Tally waits for the extension until two seconds after the page started, so answer without delay.
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'checkedExtension')), { intervals: [10] }).toBe(true)
 }
 
 const expose = (page: Page) => page.evaluate(() => {

@@ -87,7 +87,7 @@ const watchSignIn = (signal: AbortSignal, automatic: boolean, check: () => Promi
   return () => void verify(true)
 }
 
-/** One connection for the header and chat. Log Out ends the Twitch session Tally used. Expiry and other tabs only clear Tally's state. */
+/** One connection for the header and chat. Log Out signs Tally out of Twitch first. Expiry and other tabs only clear Tally's state. */
 export const useAccount = (clearLists: () => void) => {
   const dialog = useRef<HTMLDialogElement>(null)
   const host = useRef<HTMLDivElement>(null)

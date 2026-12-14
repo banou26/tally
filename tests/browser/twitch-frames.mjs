@@ -70,6 +70,12 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
   if (leavingFrame) window.signOutAttachments = (window.signOutAttachments ?? 0) + 1
   let current = ''
   return {
+    flushCookies: async () => {
+      // Tally swallows a failed flush, so a wrong one is counted instead of thrown.
+      const expected = cloud && iframe.title === 'Twitch sign-in' && iframe.isConnected && connected
+      const count = expected ? 'cookieFlushes' : 'strayFlushes'
+      window[count] = (window[count] ?? 0) + 1
+    },
     clearCookies: async options => {
       if (!cloud) throw Object.assign(Error(), { name: 'ExtensionOperationUnsupportedError', operation: 'clearCookies' })
       if (!leavingFrame || options !== undefined || current) throw Error('Unexpected cookie removal')

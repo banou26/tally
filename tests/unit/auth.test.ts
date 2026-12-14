@@ -16,6 +16,7 @@ const fixture = (backend: 'native' | 'cloud' = 'native') => {
     url: () => 'https://www.twitch.tv/login',
     requestPermissions: vi.fn(async () => [{ allow: true }]),
     clearCookies: vi.fn(async () => {}),
+    flushCookies: vi.fn(async () => {}),
     locator: (selector: string) => {
       const visible = () => selector.includes('passport-login-button') ? ['login', 'both'].includes(state)
         : selector.includes('dropdown-logout') ? menu
@@ -307,4 +308,51 @@ it('a disconnected session refuses to log out', async () => {
   session.disconnect()
   await expect(session.signOut(iframe)).rejects.toMatchObject({ name: 'AbortError' })
   expect(attach).not.toHaveBeenCalled()
+})
+
+it('on the cloud, commits Twitch\u2019s new cookies to FKN\u2019s jar before the session is handed over', async () => {
+  const { lib, frame, iframe, show } = fixture('cloud')
+  let release = () => {}
+  vi.mocked(frame.flushCookies).mockImplementation(() => new Promise<void>(resolve => { release = resolve }))
+  show('account')
+  let session: unknown
+  const result = connect(lib, iframe, new AbortController().signal).then(value => session = value)
+  await vi.advanceTimersByTimeAsync(700)
+  expect(frame.flushCookies).toHaveBeenCalledExactlyOnceWith()
+  expect(session).toBeUndefined()
+  release()
+  expect(await result).toBeDefined()
+})
+
+it('a flush FKN cannot answer does not undo a completed sign-in', async () => {
+  const { lib, frame, iframe, show } = fixture('cloud')
+  vi.mocked(frame.flushCookies).mockRejectedValue(Object.assign(Error(), { name: 'TimeoutError' }))
+  show('account')
+  const result = connect(lib, iframe, new AbortController().signal)
+  await vi.advanceTimersByTimeAsync(700)
+  expect(await result).toBeDefined()
+})
+
+it('a sign-in cancelled during the flush ends at once', async () => {
+  const { lib, frame, iframe, show } = fixture('cloud')
+  vi.mocked(frame.flushCookies).mockImplementation(() => new Promise<void>(() => {}))
+  show('account')
+  const controller = new AbortController()
+  const outcome = connect(lib, iframe, controller.signal).catch((error: unknown) => error)
+  await vi.advanceTimersByTimeAsync(700)
+  expect(frame.flushCookies).toHaveBeenCalledOnce()
+  controller.abort()
+  expect(await outcome).toHaveProperty('name', 'AbortError')
+})
+
+it('flushes only a new cloud sign-in, never a restore or the browser\u2019s own session', async () => {
+  const cloud = fixture('cloud')
+  cloud.show('account')
+  const restored = connect(cloud.lib, cloud.iframe, new AbortController().signal, true)
+  await vi.advanceTimersByTimeAsync(700)
+  expect(await restored).toBeDefined()
+  expect(cloud.frame.flushCookies).not.toHaveBeenCalled()
+  const native = fixture()
+  await native.signedIn()
+  expect(native.frame.flushCookies).not.toHaveBeenCalled()
 })

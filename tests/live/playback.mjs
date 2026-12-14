@@ -60,6 +60,7 @@ const extension = process.env.TALLY_TEST_EXTENSION
 if (targets.some(target => accountFixtures.includes(target)) && (mode !== '--local' || !extension || targets.length !== 1)) {
   throw Error('Use --local for a single fixture check with TALLY_TEST_EXTENSION')
 }
+if (targets.includes('sign-in') && !extension) throw Error('Without the extension, check sign-in with tests/live/cloud-login.mjs')
 if (extension && targets.some(path => path.startsWith('party/'))) throw Error('The party check uses two independent guest profiles')
 const launch = async () => {
   const options = {
@@ -90,30 +91,16 @@ const launch = async () => {
 }
 
 // Stop at Twitch's own form. Never enter account information, log a URL or approve a sign-in.
-const checkLogin = async (app, page) => {
+const checkLogin = async app => {
   const start = app.getByRole('button', { name: 'Sign in', exact: true })
   await start.click()
-  if (extension) {
-    const form = app.frameLocator('iframe[title="Twitch sign-in"]')
-    await expect(form.locator('[data-a-target="passport-login-button"]').first()).toBeVisible({ timeout: 15_000 })
-    await app.getByRole('button', { name: 'Close sign-in', exact: true }).click()
-  } else {
-    let prompt
-    await expect.poll(async () => {
-      for (const frame of page.frames()) {
-        if (await frame.getByText('Get the extension', { exact: true }).isVisible().catch(() => false)) {
-          prompt = frame
-          return true
-        }
-      }
-      return false
-    }, { timeout: 12_000 }).toBe(true)
-    await prompt.getByRole('button', { name: 'Not now', exact: true }).click()
-  }
+  const form = app.frameLocator('iframe[title="Twitch sign-in"]')
+  await expect(form.locator('[data-a-target="passport-login-button"]').first()).toBeVisible({ timeout: 15_000 })
+  await app.getByRole('button', { name: 'Close sign-in', exact: true }).click()
   await expect(start).toBeVisible()
   await expect(app.getByTitle('Twitch sign-in', { exact: true })).toHaveCount(0)
   await expect(app.getByRole('alert')).toHaveCount(0)
-  console.log(extension ? 'Opened Twitch and cancelled sign-in' : 'Dismissed FKN setup and returned to guest mode')
+  console.log('Opened Twitch and cancelled sign-in')
 }
 
 // Inspect the decoded video instead of inferring success from a button or slider.
@@ -314,7 +301,7 @@ const check = async (page, path) => {
   })
   const fromSidebar = kind === 'click' || kind === 'history'
   const app = await open(page, fromSidebar || kind === 'phone' ? '' : ['picture', 'ambient'].includes(kind) ? 'live/' + id : path)
-  if (kind === 'sign-in') return checkLogin(app, page)
+  if (kind === 'sign-in') return checkLogin(app)
   if (fromSidebar) {
     const href = mode === '--fkn' ? '#/live/' + id : '/' + id
     const link = app.getByRole('navigation', { name: 'Channels' }).locator('a[href="' + href + '"]')

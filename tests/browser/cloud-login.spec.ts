@@ -15,6 +15,9 @@ test('without an extension, cloud sign-in uses a single backend for login, Follo
   await button('Sign in').click()
   await page.frameLocator('iframe[title="Twitch sign-in"]').getByText('Continue').click({ timeout: 5200 })
   await expect(following).toBeVisible()
+  // Twitch's new cookies are committed to FKN's jar while the sign-in frame is still in the page.
+  const flushes = () => page.evaluate(() => [Reflect.get(window, 'cookieFlushes'), Reflect.get(window, 'strayFlushes')])
+  expect(await flushes()).toEqual([1, undefined])
   await following.click()
   await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'twitchVisits') as string[][])
     .some(([url]) => url?.includes('/directory/following')))).toBe(true)
@@ -27,6 +30,8 @@ test('without an extension, cloud sign-in uses a single backend for login, Follo
   await page.reload()
   await expect(following).toBeVisible()
   await verify()
+  // A restore signs nobody in, so it has nothing to commit.
+  expect(await flushes()).toEqual([undefined, undefined])
   await button('User menu').click()
   await button('Log Out').click()
   await expect(button('Sign in')).toBeVisible()

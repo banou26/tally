@@ -231,7 +231,8 @@ test('a reconnecting account does not flash an unfollowed state before it is che
   })
   await page.goto('/#/live/lake')
   await expect(button(page, 'Cancel')).toBeVisible()
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'checkedExtension'))).toBe(true)
+  // Tally waits for the extension until two seconds after the page started, so answer without delay.
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'checkedExtension')), { intervals: [10] }).toBe(true)
   await expect(button(page, 'Follow')).toHaveCount(0, { timeout: 700 })
   await page.evaluate(() => {
     Reflect.set(window, 'extensionMissing', false)
