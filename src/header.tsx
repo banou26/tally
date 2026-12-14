@@ -127,8 +127,8 @@ const SearchBox = ({ known, games, open, view }: Pick<Props, 'known' | 'games' |
 }
 
 const commands = [
-  ['/', 'Search'], ['Space or K', 'Play or pause'], ['← or →', 'Seek 10 seconds'],
-  ['↑ or ↓', 'Adjust volume'], ['M', 'Mute'], ['I', 'Mini player'], ['Alt + T', 'Theater mode'], ['F', 'Fullscreen'], ['Esc', 'Exit theater'],
+  ['/', 'Search'], ['Space or K', 'Play or pause'], ['←, →, J, or L', 'Seek 10 seconds'], ['0 to 9', 'Jump to percent in video'],
+  ['↑ or ↓', 'Adjust volume'], ['M', 'Mute'], ['C', 'Captions'], ['I', 'Mini player'], ['Alt + T', 'Theater mode'], ['F', 'Fullscreen'], ['Esc', 'Exit theater'],
 ]
 
 export const Header = ({ view, known, games, connected, loading, avatar, disconnect, openStories, open, children, light, toggleTheme, keepPlaying, togglePlaying }: Props) => {

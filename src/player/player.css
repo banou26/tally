@@ -109,6 +109,22 @@
 }
 .player .center-play:hover { background: #772ce8 }
 .player .center-play svg { width: 30px; height: 30px }
+.player .seek-indicator {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #000b;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.player .seek-indicator.left { left: 16% }
+.player .seek-indicator.right { right: 16% }
 .player .buffering { position: relative; width: 36px; height: 36px; border-radius: 50%; border: 3px solid #ffffff36; border-top-color: var(--accent); pointer-events: none }
 @media (prefers-reduced-motion: no-preference) {
   .player .buffering { animation: buffer-spin .85s linear infinite }

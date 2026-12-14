@@ -318,6 +318,12 @@ const App = () => {
             <div class="video-wrap">
               <Player target={selected} key={playerKey} party={watch.party} audio={audio} storiesOpen={!!stories}
                 offlineImage={channel ? offlineImage : undefined}
+                mediaMeta={selected.kind !== 'direct' ? {
+                  title: details.title || label,
+                  artist: details.name || owner || 'Tally',
+                  album: details.game || 'Twitch',
+                  artwork: details.avatar,
+                } : undefined}
                 ambient={compact ? ambientDefaults : ambient} onAmbient={updateAmbient}
                 minimize={minimize} restore={restore}
                 lowLatency={lowLatency} onLowLatency={updateLowLatency}

@@ -5,11 +5,13 @@ import { Play, Radio, Video } from 'lucide-preact'
 
 import type { Target } from '../routes'
 import { route } from '../routes'
+import { seekWindow } from '../replay'
 import { syncPlayback } from '../party'
 import type { PlaybackFailure, StreamControls } from './engine'
 import type { PlayerAudio } from './audio'
 import type { Source } from './source'
 import type { WatchDetails } from './details'
+import { attachMediaSession, type MediaSessionInfo } from './media-session'
 import { startPlayback } from './engine'
 import { sourceLink, watchPoster, watchSource } from './source'
 import { Controls, type PlayerSettings } from './controls'
@@ -29,6 +31,7 @@ type Props = PlayerSettings & {
   audio: PlayerAudio
   storiesOpen: boolean
   offlineImage?: string
+  mediaMeta?: MediaSessionInfo
   preferredQuality?: number
   onQuality?: (height?: number) => void
   onPhase?: (phase: PlayerPhase) => void
@@ -43,16 +46,19 @@ const load = async () => (await import('../platform')).default.fetch
 
 /** One primary video per selected target. The player never passes an external resource URL to the browser. */
 export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
-  offlineImage, onPhase, onVideo, minimize, restore, handoff, lowLatency = true, onLowLatency, preferredQuality, onQuality, keepPlaying, onKeepPlaying }: Props) => {
+  offlineImage, mediaMeta, onPhase, onVideo, minimize, restore, handoff, lowLatency = true, onLowLatency, preferredQuality, onQuality, keepPlaying, onKeepPlaying }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
   const singleClick = useRef<number | undefined>(undefined)
-  const gesture = useRef<'pointer' | 'tap' | 'wake'>('pointer')
+  const seekTimer = useRef<number | undefined>(undefined)
+  const lastTap = useRef<{ time: number, side: 'left' | 'right' | 'center' }>({ time: 0, side: 'center' })
+  const gesture = useRef<'pointer' | 'tap' | 'wake' | 'seek' | 'side'>('pointer')
   const active = useRef<AbortController | undefined>(undefined)
   const [source, setSource] = useState<Source>()
   const published = useRef<Source | undefined>(undefined)
   const [poster, setPoster] = useState<string>()
   const [stream, setStream] = useState<StreamControls>()
   const [picture, setPicture] = useState<HTMLVideoElement>()
+  const [seekBadge, setSeekBadge] = useState<{ delta: number, side: 'left' | 'right' }>()
   const [phase, setPhase] = useState<PlayerPhase>('resolving')
   const [choosing, setChoosing] = useState(false)
   const [invalid, setInvalid] = useState(false)
@@ -99,12 +105,18 @@ export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambie
     return () => {
       onVideo?.(undefined)
       clearTimeout(singleClick.current)
+      clearTimeout(seekTimer.current)
       active.current?.abort()
       video.pause()
       video.removeAttribute('src')
       video.load()
     }
   }, [])
+  useEffect(() => {
+    const video = element.current
+    if (!video) return
+    return attachMediaSession(video, stream, phase === 'active' ? mediaMeta : undefined)
+  }, [stream, phase, mediaMeta?.title, mediaMeta?.artist, mediaMeta?.album, mediaMeta?.artwork])
   useEffect(() => {
     activity(phase === 'active')
     onPhase?.(phase)
@@ -190,6 +202,21 @@ export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambie
     } catch { finish() }
   }
 
+  const touchSeek = (side: 'left' | 'right') => {
+    const video = element.current
+    if (!video || !stream) return false
+    const range = seekWindow(video, stream.live, stream.window())
+    if (!range) return false
+    const step = side === 'left' ? -10 : 10
+    const next = Math.max(range.start, Math.min(range.end, video.currentTime + step))
+    if (!Number.isFinite(next)) return false
+    video.currentTime = next
+    clearTimeout(seekTimer.current)
+    setSeekBadge(old => ({ side, delta: (old?.side === side ? old.delta : 0) + step }))
+    seekTimer.current = window.setTimeout(() => setSeekBadge(undefined), 650)
+    return true
+  }
+
   const message = phase === 'ended' ? 'Stream ended' : phase === 'offline' ? 'Channel is offline'
     : phase === 'stalled' ? 'Stream stopped updating' : live ? 'Stream unavailable'
       : phase === 'unavailable' ? 'No direct video available' : 'Couldn’t load video'
@@ -197,9 +224,33 @@ export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambie
   const clickable = phase === 'active' && prefs.clickVideo
   const gestures: VideoGestures = {
     onPointerDown: event => {
-      // Record the hidden bar before the player's pointer listener reveals it.
-      gesture.current = event.pointerType !== 'touch' ? 'pointer'
-        : event.currentTarget.parentElement?.querySelector('.controls[data-quiet]') ? 'wake' : 'tap'
+      if (event.pointerType !== 'touch') {
+        gesture.current = 'pointer'
+        return
+      }
+      const quiet = !!event.currentTarget.parentElement?.querySelector('.controls[data-quiet]')
+      if (phase === 'active' && !restore && stream) {
+        const rect = event.currentTarget.getBoundingClientRect()
+        const ratio = rect.width ? (event.clientX - rect.left) / rect.width : 0.5
+        const side: 'left' | 'right' | 'center' = ratio < 0.35 ? 'left' : ratio > 0.65 ? 'right' : 'center'
+        const now = event.timeStamp || performance.now()
+        if (side !== 'center' && lastTap.current.side === side && now - lastTap.current.time <= 300) {
+          clearTimeout(singleClick.current)
+          lastTap.current = { time: now, side }
+          if (touchSeek(side)) {
+            gesture.current = 'seek'
+            return
+          }
+        }
+        lastTap.current = { time: now, side }
+        if (quiet) {
+          gesture.current = 'wake'
+          return
+        }
+        gesture.current = side === 'center' ? 'tap' : 'side'
+        return
+      }
+      gesture.current = quiet ? 'wake' : 'tap'
     },
     onDblClick: () => {
       clearTimeout(singleClick.current)
@@ -208,16 +259,17 @@ export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambie
       else void element.current?.parentElement?.requestFullscreen?.().catch(() => {})
     },
     onClick: restore ?? (clickable ? event => {
-      if (gesture.current === 'wake') return
+      if (gesture.current === 'wake' || gesture.current === 'seek') return
       const video = element.current!
       const paused = video.paused
       const toggle = () => {
         if (paused) void video.play().catch(() => {})
         else video.pause()
       }
-      // Keep the first click of a fullscreen gesture from pausing and putting a button under the pointer.
+      // Keep the first click of a fullscreen or double-tap seek gesture from pausing.
       clearTimeout(singleClick.current)
-      if (!document.fullscreenEnabled || !event.detail || gesture.current === 'tap') toggle()
+      if (!document.fullscreenEnabled && gesture.current === 'pointer') toggle()
+      else if (!event.detail || gesture.current === 'tap') toggle()
       else if (event.detail === 1) singleClick.current = window.setTimeout(toggle, 240)
     } : undefined),
   }
@@ -225,6 +277,9 @@ export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambie
     {phase === 'active' && ambient.enabled && !storiesOpen && <Ambient video={picture ?? element.current!} options={ambient} />}
     <video ref={element} class="main-video" aria-label="Video" playsInline poster={poster} preload="metadata"
       data-clickable={clickable || undefined} {...gestures} />
+    {seekBadge && <span class={'seek-indicator ' + seekBadge.side} aria-hidden="true">
+      {seekBadge.delta > 0 ? '+' : ''}{seekBadge.delta}s
+    </span>}
     {phase === 'active' && live && !restore && !storiesOpen && prefs.liveDuringBreaks && stream && source?.preview &&
       <BreakPreview main={element.current!} stream={stream} resolve={source.preview} channel={target.id}
         audio={audio} onPicture={setPicture} gestures={gestures} />}

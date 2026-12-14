@@ -180,10 +180,11 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
       if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
         (e.target as Element).closest?.('button,input,select,textarea,a,[contenteditable=true],[role=log],dialog') ||
         document.querySelector('dialog[open], .player-settings, .chat-panel, .emote-picker, .flyout')) return
-      if (e.repeat && ['k', ' ', 'f', 'i', 'm'].includes(e.key.toLowerCase())) return
+      const lower = e.key.toLowerCase()
+      if (e.repeat && ['k', ' ', 'f', 'i', 'm', 'c'].includes(lower)) return
       // Directory scrolling stays with the page unless the viewer focuses the mini player.
-      if (surface.closest('.mini') && !surface.contains(e.target as Node) && e.key.toLowerCase() !== 'i') return
-      switch (e.key.toLowerCase()) {
+      if (surface.closest('.mini') && !surface.contains(e.target as Node) && lower !== 'i') return
+      switch (lower) {
         case 'i':
           if (!mini.current || document.fullscreenElement) return
           mini.current()
@@ -191,11 +192,21 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
         case 'k': case ' ': toggle(); break
         case 'm': mute(); break
         case 'f': fullscreen(); break
-        case 'arrowleft': rewind(); break
-        case 'arrowright': seek(video.currentTime + 10); break
+        case 'c': {
+          const captions = captionOptions(video)
+          if (!captions || !captions.names.length) return
+          captions.choose(captions.selected >= 0 ? -1 : 0)
+          refreshTracks()
+          break
+        }
+        case 'j': case 'arrowleft': rewind(); break
+        case 'l': case 'arrowright': seek(video.currentTime + 10); break
         case 'arrowup': audio.step(video, 1); break
         case 'arrowdown': audio.step(video, -1); break
-        default: return
+        default:
+          if (!/^[0-9]$/.test(lower) || stream.live || !Number.isFinite(video.duration) || video.duration <= 0) return
+          seek(video.duration * (Number(lower) / 10))
+          break
       }
       e.preventDefault()
       show()
