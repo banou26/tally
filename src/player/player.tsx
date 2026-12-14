@@ -12,6 +12,7 @@ import type { PlayerAudio } from './audio'
 import type { Source } from './source'
 import type { WatchDetails } from './details'
 import { attachMediaSession, type MediaSessionInfo } from './media-session'
+import { loadVodStoryboard, type VodStoryboard } from './storyboard'
 import { startPlayback } from './engine'
 import { sourceLink, watchPoster, watchSource } from './source'
 import { Controls, type PlayerSettings } from './controls'
@@ -31,6 +32,7 @@ type Props = PlayerSettings & {
   audio: PlayerAudio
   storiesOpen: boolean
   offlineImage?: string
+  storyboardUrl?: string
   mediaMeta?: MediaSessionInfo
   preferredQuality?: number
   onQuality?: (height?: number) => void
@@ -46,7 +48,7 @@ const load = async () => (await import('../platform')).default.fetch
 
 /** One primary video per selected target. The player never passes an external resource URL to the browser. */
 export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
-  offlineImage, mediaMeta, onPhase, onVideo, minimize, restore, handoff, lowLatency = true, onLowLatency, preferredQuality, onQuality, keepPlaying, onKeepPlaying }: Props) => {
+  offlineImage, storyboardUrl, mediaMeta, onPhase, onVideo, minimize, restore, handoff, lowLatency = true, onLowLatency, preferredQuality, onQuality, keepPlaying, onKeepPlaying }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
   const singleClick = useRef<number | undefined>(undefined)
   const seekTimer = useRef<number | undefined>(undefined)
@@ -58,6 +60,7 @@ export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambie
   const [poster, setPoster] = useState<string>()
   const [stream, setStream] = useState<StreamControls>()
   const [picture, setPicture] = useState<HTMLVideoElement>()
+  const [storyboard, setStoryboard] = useState<{ url: string, board: VodStoryboard }>()
   const [seekBadge, setSeekBadge] = useState<{ delta: number, side: 'left' | 'right' }>()
   const [phase, setPhase] = useState<PlayerPhase>('resolving')
   const [choosing, setChoosing] = useState(false)
@@ -121,6 +124,17 @@ export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambie
     activity(phase === 'active')
     onPhase?.(phase)
   }, [phase])
+  const hasBoard = !!storyboardUrl && storyboard?.url === storyboardUrl
+  const loadBoard = !live && !restore && !!storyboardUrl && !hasBoard && (phase === 'ready' || phase === 'active' || phase === 'loading')
+  useEffect(() => {
+    if (!loadBoard || !storyboardUrl) return
+    const controller = new AbortController()
+    const { signal } = controller
+    void load().then(send => signal.aborted ? undefined : loadVodStoryboard(storyboardUrl, send, signal)).then(board => {
+      if (!signal.aborted && board) setStoryboard({ url: storyboardUrl, board })
+    }, () => {})
+    return () => controller.abort()
+  }, [loadBoard, storyboardUrl])
 
   // The engine takes the initial timestamp. Subsequent links and history navigation reuse its buffers.
   useEffect(() => {
@@ -286,6 +300,7 @@ export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambie
     {overlay}
     {phase === 'active' && stream && <Controls video={element.current!} stream={stream} audio={audio}
       picture={picture} hasPreview={live && !!source?.preview}
+      storyboard={storyboardUrl && storyboard?.url === storyboardUrl ? storyboard.board : undefined}
       minimize={share ? minimize : undefined} restore={restore}
       onLowLatency={onLowLatency} keepPlaying={keepPlaying} onKeepPlaying={onKeepPlaying}
       prefs={prefs} change={change} ambient={ambient} onAmbient={onAmbient} />}

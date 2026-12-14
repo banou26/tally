@@ -1,9 +1,11 @@
 import type { StreamControls, TrackSetting } from './engine'
 import type { PlayerAudio } from './audio'
 import type { Preferences } from '../chat/preferences'
-import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ChevronLeft, ChevronRight, Maximize, Minimize, Minimize2, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
 import { clock, replayTargets, seekWindow } from '../replay'
+import type { VodStoryboard } from './storyboard'
+import { storyboardFrameAt } from './storyboard'
 import { VideoStats } from './video-stats'
 import { AmbientSettings, type AmbientOptions } from './ambient'
 
@@ -78,11 +80,12 @@ type Props = PlayerSettings & {
   stream: StreamControls
   audio: PlayerAudio
   hasPreview: boolean
+  storyboard?: VodStoryboard
 }
 
 /** Keep the main watch page independent of playback events. All clock and control state stays here. */
 export const Controls = ({ video, picture, stream, audio, prefs, change, ambient, onAmbient, minimize, restore, hasPreview,
-  onLowLatency, keepPlaying, onKeepPlaying }: Props) => {
+  storyboard, onLowLatency, keepPlaying, onKeepPlaying }: Props) => {
   const mini = useRef(minimize)
   mini.current = restore ?? minimize
   const [state, setState] = useState(() => snapshot(video, stream, audio))
@@ -99,6 +102,8 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
   const [preview, setPreview] = useState<number>()
   const [hover, setHover] = useState<number>()
   const [keyboardSeek, setKeyboardSeek] = useState(false)
+  const [brokenSprite, setBrokenSprite] = useState('')
+  useEffect(() => setBrokenSprite(''), [storyboard])
   const pointerTime = (x: number) => {
     const { left, width, start, end } = drag.current!
     return start + clamp((x - left) / width, 0, 1) * (end - start)
@@ -285,6 +290,13 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
   const time = stream.live ? end - pos >= 1 ? '-' + clock(end - pos) : 'Live'
     : clock(pos - start) + ' / ' + clock(end - start)
   const tip = preview === undefined ? hover : played / 100
+  const hoverLabel = tip === undefined ? ''
+    : stream.live ? (1 - tip) * (end - start) < 1 ? 'Live' : '-' + clock((1 - tip) * (end - start)) : clock(tip * (end - start))
+  const frame = !stream.live && tip !== undefined && end > start && storyboard
+    ? storyboardFrameAt(storyboard, tip * (end - start)) : undefined
+  const scale = frame ? Math.min(1, 176 / frame.width) : 0
+  const thumbWidth = frame ? frame.width * scale : 0
+  const thumbHeight = frame ? frame.height * scale : 0
   return <>
     {state.waiting && <span class="buffering" role="status" aria-label="Buffering" />}
     {state.paused && <button class="center-play" onClick={toggle} aria-label="Resume playback"><Play fill="currentColor" /></button>}
@@ -377,10 +389,20 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
         {document.fullscreenEnabled && <button aria-label={full ? 'Exit fullscreen' : 'Fullscreen'} onClick={fullscreen}>
           {full ? <Minimize /> : <Maximize />}</button>}
       </div>
-      {tip !== undefined && !options && end > start && <span aria-hidden="true" class="hover-time"
-        style={{ left: 'clamp(50px, ' + tip * 100 + '%, 100% - 50px)' }}>
-        {stream.live ? (1 - tip) * (end - start) < 1 ? 'Live' : '-' + clock((1 - tip) * (end - start)) : clock(tip * (end - start))}
-      </span>}
+      {tip !== undefined && !options && end > start && (frame && frame.url !== brokenSprite ? <div aria-hidden="true" class="seek-preview"
+        style={{ left: 'clamp(96px, ' + tip * 100 + '%, 100% - 96px)' }}>
+        <div class="seek-thumb" style={{ width: thumbWidth + 'px', height: thumbHeight + 'px' }}>
+          <img alt="" referrerPolicy="no-referrer" src={frame.url}
+            style={{
+              width: frame.cols * thumbWidth + 'px',
+              height: 'auto',
+              transform: 'translate(' + -(frame.col * thumbWidth) + 'px, ' + -(frame.row * thumbHeight) + 'px)',
+            }}
+            onError={() => setBrokenSprite(frame.url)} />
+        </div>
+        <span class="seek-preview-time">{hoverLabel}</span>
+      </div> : <span aria-hidden="true" class="hover-time"
+        style={{ left: 'clamp(50px, ' + tip * 100 + '%, 100% - 50px)' }}>{hoverLabel}</span>)}
       <input type="range" aria-label="Playback position" aria-valuetext={time} min={start} max={end} step="0.1"
         disabled={end <= start} value={pos}
         data-seeking={preview !== undefined ? 'drag' : keyboardSeek ? 'keyboard' : undefined}

@@ -185,6 +185,8 @@ const App = () => {
     coStream={current?.coStream}
     target={selected.kind === 'direct' ? undefined : selected}
     chat={channel || vodChat ? { shown: showChat, toggle: () => updateShowChat(!showChat) } : undefined}
+    shareAt={selected.kind === 'video' && !archive ? () =>
+      playerVideo && Number.isFinite(playerVideo.currentTime) ? Math.floor(playerVideo.currentTime) : 0 : undefined}
     actions={actions} signIn={() => chatSignIn.onClick()}>
     {archive && <button class="primary" onClick={returnLive}>Return to live</button>}
   </ChannelInfo>
@@ -318,6 +320,7 @@ const App = () => {
             <div class="video-wrap">
               <Player target={selected} key={playerKey} party={watch.party} audio={audio} storiesOpen={!!stories}
                 offlineImage={channel ? offlineImage : undefined}
+                storyboardUrl={selected.kind === 'video' && !archive ? media?.storyboardUrl : undefined}
                 mediaMeta={selected.kind !== 'direct' ? {
                   title: details.title || label,
                   artist: details.name || owner || 'Tally',

@@ -38,11 +38,13 @@ type Props = {
   actions: ReturnType<typeof useChannelActions>
   signIn: () => void
   chat?: { shown: boolean, toggle: () => void }
+  shareAt?: () => number
   children?: ComponentChildren
 }
 
 /** Both player layouts use the same selection. Never infer live status from a directory thumbnail. */
-export const ChannelInfo = ({ target, details, label, live, coStream, overlay, closeOverlay, actions, signIn, chat, children }: Props) => {
+export const ChannelInfo = ({ target, details, label, live, coStream, overlay, closeOverlay, actions, signIn, chat, shareAt, children }: Props) => {
+  const [shareTime, setShareTime] = useState(0)
   const login = target?.kind === 'live' ? target.id : details.login
   const name = details.name || label
   const heading = target?.kind === 'live' ? name : details.title || label
@@ -91,8 +93,11 @@ export const ChannelInfo = ({ target, details, label, live, coStream, overlay, c
         {live && login && <StreamAudience login={login} viewers={info ?? ''} game={details.game} title={details.title}
           startedAt={details.startedAt} coStream={coStream} />}
         {live && details.startedAt && <Uptime startedAt={details.startedAt} />}
-        {target && <Menu name="Share" icon={<Upload size={19} />}>
+        {target && <Menu name="Share" icon={<Upload size={19} />} onOpen={() => setShareTime(shareAt?.() ?? 0)}>
           <CopyLink href={shareLink(target)} label="Copy Tally link" />
+          {target.kind === 'video' && shareAt && shareTime > 0 &&
+            <CopyLink key={shareTime} href={shareLink({ kind: 'video', id: target.id, seconds: shareTime })}
+              label={'Copy link at ' + clock(shareTime)} />}
           {target.kind !== 'live' && login && <a href={channelHref(login)}>View channel</a>}
         </Menu>}
         {(chat || (login && actions.signed)) && <Menu name="More channel options" icon={<EllipsisVertical size={19} />}>

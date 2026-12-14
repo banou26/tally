@@ -57,6 +57,7 @@ it('parses rich video and clip details safely while filtering unsuitable entries
       lengthSeconds: 1800,
       viewCount: 15400,
       publishedAt: '2026-01-10T12:00:00Z',
+      seekPreviewsURL: 'https://d2nvs31859zcd8.cloudfront.net/abc/storyboards/321-info.json',
       game: { displayName: 'Art', slug: 'art' },
       owner: {
         id: '9001',
@@ -76,7 +77,11 @@ it('parses rich video and clip details safely while filtering unsuitable entries
     game: 'Art',
     color: '#11aa22',
     verified: true,
+    storyboardUrl: 'https://d2nvs31859zcd8.cloudfront.net/abc/storyboards/321-info.json',
   })
+  expect(parseVideoDetails({
+    video: { id: '322', seekPreviewsURL: 'https://unrelated.example/322-info.json' },
+  })?.storyboardUrl).toBeUndefined()
   expect(parseVideoDetails({ video: { id: '999', title: '18+ Late stream' } })).toBeUndefined()
 
   expect(parseClipDetails({

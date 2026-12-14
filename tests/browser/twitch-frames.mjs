@@ -361,6 +361,9 @@ const media = async (address, init) => {
     // The cloud transport rebuilds the response and leaves its URL empty.
     return new Response(local.body, { status: local.status, headers: local.headers })
   }
+  if (pathname.endsWith('-info.json') && window.storyboardSpec) {
+    return Response.json(window.storyboardSpec)
+  }
   throw Error('Unexpected request')
 }
 

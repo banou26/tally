@@ -1,6 +1,7 @@
 import type { Channel } from './twitch'
 import { readBytes, responseHead } from './player/request'
 import { desktopTwitch, targetOf } from './routes'
+import origins from './origins.json'
 import { coStreamFields, readCoStream, type CoStream } from './co-stream'
 
 /** Public catalog metadata. Playback and account access remain separate. */
@@ -28,6 +29,7 @@ export type MediaDetails = {
   date?: string
   duration?: number
   curator?: string
+  storyboardUrl?: string
   badges?: ReadonlyMap<string, { url: string, title: string }>
 }
 export type Selection = { kind: 'home' } | { kind: 'game', slug: string } | { kind: 'search', query: string }
@@ -370,11 +372,20 @@ const ownerDetails = (owner?: Broadcaster): Pick<MediaDetails, 'login' | 'name' 
   }
 }
 
+const storyboardAddress = (value: unknown) => {
+  const url = URL.parse(string(value, 512))
+  if (!url || url.protocol !== 'https:' || url.username || url.password || url.port || !/\.json$/i.test(url.pathname)) return
+  if (!origins['Recording playback'].includes(url.hostname) &&
+    !/^[a-z0-9-]+\.cloudfront\.net$/.test(url.hostname) &&
+    !/\.(?:ttvnw\.net|jtvnw\.net|twitch\.tv)$/.test(url.hostname)) return
+  return url.href
+}
+
 /** Parse public VOD metadata, creator identity, and channel/global badge artwork. */
 export const parseVideoDetails = (data: {
   video?: {
     id?: string, title?: string, lengthSeconds?: number, viewCount?: number, publishedAt?: string,
-    game?: Game, owner?: Broadcaster,
+    seekPreviewsURL?: unknown, game?: Game, owner?: Broadcaster,
   }
   badges?: Badge[]
 }): MediaDetails | undefined => {
@@ -392,6 +403,7 @@ export const parseVideoDetails = (data: {
     date: typeof video.publishedAt === 'string' && Number.isFinite(Date.parse(video.publishedAt)) ? video.publishedAt : undefined,
     duration: typeof video.lengthSeconds === 'number' && Number.isFinite(video.lengthSeconds) && video.lengthSeconds > 0
       ? video.lengthSeconds : undefined,
+    storyboardUrl: storyboardAddress(video.seekPreviewsURL),
     badges: badgeMap(globalBadges, video.owner?.broadcastBadges),
   }
 }
@@ -402,7 +414,7 @@ export const videoDetails = async (id: string, cancel: AbortSignal): Promise<Med
   if (!/^\d{1,24}$/.test(id)) return
   const query = `query TallyVideo($id: ID!, $global: Boolean!) {
     video(id: $id) {
-      id title lengthSeconds viewCount publishedAt
+      id title lengthSeconds viewCount publishedAt seekPreviewsURL
       game { name displayName slug }
       owner { ${profile} id broadcastBadges { ${badgeFields} } }
     }
