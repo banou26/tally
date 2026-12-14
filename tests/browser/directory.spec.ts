@@ -438,8 +438,9 @@ test('search offers loaded categories and brings keyboard choices into view with
   expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups') ?? [])).toEqual([])
 })
 
-test('theme changes stay in memory, support narrow screens and preserve video while toggling the rail', async ({ page }) => {
+test('theme changes persist cleanly, support narrow screens and preserve video while toggling the rail', async ({ page }) => {
   await directory(page)
+  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
   await page.getByRole('button', { name: 'User menu' }).click()
   await page.getByRole('button', { name: 'Dark Theme' }).click()
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(247, 247, 248)')
@@ -453,7 +454,9 @@ test('theme changes stay in memory, support narrow screens and preserve video wh
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   }
   expect(await video?.evaluate(v => v.isConnected)).toBe(true)
-  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
+  expect(await page.evaluate(() => [JSON.parse(localStorage.getItem('tally.prefs')!), sessionStorage.length])).toEqual([{ light: true }, 0])
+  await page.reload()
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(247, 247, 248)')
 })
 
 test('phone shows chat before About and keeps the same player in view while reading the profile', async ({ page }) => {

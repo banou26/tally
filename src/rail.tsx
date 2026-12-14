@@ -10,6 +10,7 @@ import { channelHref } from './routes'
 import { compactCount, viewerCount } from './catalog'
 import { Avatar, Menu } from './ui'
 import type { StoryHint } from './stories'
+import type { FollowOrder } from './preferences'
 import { StoryButton } from './story-viewer'
 import './rail.css'
 
@@ -22,6 +23,8 @@ type Props = {
   currentProfile?: Channel
   lists: Partial<Record<'following' | 'live', Channel[]>>
   shortcuts: Channel[]
+  followOrder?: FollowOrder
+  onFollowOrder?: (order: FollowOrder) => void
   reselect?: () => void
 }
 
@@ -89,13 +92,25 @@ const FollowSort = ({ order, choose }: { order: Order, choose: (order: Order) =>
   </div>
 }
 
+const orderKeys: Record<FollowOrder, Order> = {
+  recommended,
+  viewers: 'Viewers (descending)',
+  name: 'Name (A to Z)',
+}
+
 /** The rail stays mounted on channel changes so a manual width and its scroll position survive. */
-export const Rail = ({ connected, loading, stories, openStories, current, currentProfile, lists, shortcuts, reselect }: Props) => {
+export const Rail = ({ connected, loading, stories, openStories, current, currentProfile, lists, shortcuts, followOrder, onFollowOrder, reselect }: Props) => {
   const bar = useRef<HTMLElement>(null)
   const [override, setOverride] = useState<Partial<Record<'browse' | 'watch', boolean>>>({})
   const [width, setWidth] = useState(window.innerWidth)
   const [more, setMore] = useState<Record<string, boolean>>({})
-  const [order, setOrder] = useState<Order>(recommended)
+  const [localOrder, setLocalOrder] = useState<FollowOrder>('recommended')
+  const order = orderKeys[followOrder ?? localOrder]
+  const chooseOrder = (nextLabel: Order) => {
+    const next = (Object.keys(orderKeys) as FollowOrder[]).find(key => orderKeys[key] === nextLabel) ?? 'recommended'
+    setLocalOrder(next)
+    onFollowOrder?.(next)
+  }
   const [hint, setHint] = useState<{ login: string, y: number }>()
   const mode = current ? 'watch' : 'browse'
   const expanded = override[mode] ?? (current ? !connected && width >= 1340 : width >= 1061)
@@ -106,7 +121,6 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
   }, [])
   useEffect(() => { setHint(undefined) }, [current?.id, expanded])
   useEffect(() => {
-    setOrder(recommended)
     setMore({})
     setHint(undefined)
   }, [connected])
@@ -180,7 +194,7 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
       </button>}
     </>
   }
-  const sort = <FollowSort order={order} choose={setOrder} />
+  const sort = <FollowSort order={order} choose={chooseOrder} />
   const group = (title: string, url: string, entries: Channel[], Icon: typeof Heart, limit?: number, tools?: ComponentChildren) =>
     <section aria-label={title}>
       <div class="rail-section-head">

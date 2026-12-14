@@ -25,6 +25,8 @@ type Props = PlayerSettings & {
   party: Party
   audio: PlayerAudio
   storiesOpen: boolean
+  preferredQuality?: number
+  onQuality?: (height?: number) => void
   overlay?: ComponentChildren
   details: (info: WatchDetails) => void
   activity: (playing: boolean) => void
@@ -35,7 +37,7 @@ const load = async () => (await import('../platform')).default.fetch
 
 /** One primary video per selected target. The player never passes an external resource URL to the browser. */
 export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
-  minimize, restore, handoff, lowLatency = true, onLowLatency, keepPlaying, onKeepPlaying }: Props) => {
+  minimize, restore, handoff, lowLatency = true, onLowLatency, preferredQuality, onQuality, keepPlaying, onKeepPlaying }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
   const singleClick = useRef<number | undefined>(undefined)
   const gesture = useRef<'pointer' | 'tap' | 'wake'>('pointer')
@@ -53,6 +55,9 @@ export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambie
   const appliedPosition = useRef(position)
   const latencyPreference = useRef(lowLatency)
   latencyPreference.current = lowLatency
+  const qualityPreference = useRef(preferredQuality)
+  qualityPreference.current = preferredQuality
+  useEffect(() => { stream?.setLowLatency?.(lowLatency) }, [stream, lowLatency])
 
   const resolve = (retry = false, stalledAt?: string) => {
     if (target.kind === 'direct') {
@@ -170,7 +175,7 @@ export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambie
           video.muted = true
           void video.play().catch(() => {})
         })
-      }, finish, stalledAt, latencyPreference.current)
+      }, finish, stalledAt, latencyPreference.current, qualityPreference.current, onQuality)
     } catch { finish() }
   }
 

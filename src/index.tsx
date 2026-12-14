@@ -16,12 +16,13 @@ import { Explore } from './explore'
 import { Following } from './following-view'
 import { CreatorClips } from './creator-clips'
 import { Chat } from './chat/panel'
-import { defaults } from './chat/preferences'
+import type { Preferences } from './chat/preferences'
+import { loadStored, onStoredChange, saveStored, type FollowOrder, type StoredChatPreferences, type StoredPreferences } from './preferences'
 import type { Recording } from './twitch'
 import { recordingPosition } from './media'
 import { Player } from './player/player'
 import { playerAudio } from './player/audio'
-import { ambientDefaults } from './player/ambient'
+import { ambientDefaults, type AmbientOptions } from './player/ambient'
 import type { DirectVideo } from './player/player'
 import { sourceLink } from './player/source'
 import { Together } from './together'
@@ -38,6 +39,7 @@ const Privacy = () => <main class="privacy">
   </div>)}</dl>
   <p>Twitch handles sign-in through the FKN extension. With your permission, Tally reads the visible profile, channel lists, playback progress, follow status, notification settings, chat balances and recent messages. Tally applies your follow and notification choices through the connected channel controls.</p>
   <p>If you enable earlier guest messages, Tally sends the channel name to recent-messages.robotty.de without cookies. You can turn this off in Chat settings.</p>
+  <p>This browser remembers your theme, player, chat and sidebar preferences locally.</p>
   <p>This browser remembers whether to check Twitch when you open Tally. Disconnect clears that choice and your lists across Tally tabs. You stay signed in to Twitch.</p>
   <p>My clips reads titles, thumbnails and clip links from your Creator Dashboard. Choosing a download uses Twitch’s own control for the selected format. Download links stay in the dashboard.</p>
   <p>Tally requests public playback data, live playlists and video segments through FKN. Twitch serves the stream from hosts under ttvnw.net. Playback links stay out of the address bar and room messages.</p>
@@ -47,10 +49,17 @@ const Privacy = () => <main class="privacy">
 </main>
 
 const App = () => {
+  const [initial] = useState(loadStored)
+  const stored = useRef(initial)
+  const persist = (patch: Partial<StoredPreferences>) => {
+    const next = { ...stored.current, ...patch }
+    stored.current = next
+    saveStored(next)
+  }
   const [direct, setDirect] = useState<DirectVideo>()
   const [mini, setMini] = useState<Target>()
-  const [keepPlaying, setKeepPlaying] = useState(true)
-  const [lowLatency, setLowLatency] = useState(true)
+  const [keepPlaying, setKeepPlaying] = useState(initial.keepPlaying)
+  const [lowLatency, setLowLatency] = useState(initial.lowLatency)
   const playable = useRef<{ video: HTMLVideoElement, target: Target } | undefined>(undefined)
   const lastDirectory = useRef('#/')
   const [recording, setRecording] = useState<Recording>()
@@ -64,11 +73,51 @@ const App = () => {
     else location.hash = next
   }
   const [watch] = useState(() => watchParty(select))
-  const [audio] = useState(playerAudio)
-  const [ambient, setAmbient] = useState(ambientDefaults)
-  const [showChat, setShowChat] = useState(true)
-  const [prefs, setPrefs] = useState(defaults)
-  const [light, setLight] = useState(false)
+  const [audio] = useState(() => playerAudio(initial, sound => persist(sound)))
+  const [ambient, setAmbient] = useState<AmbientOptions>(initial.ambient)
+  const [showChat, setShowChat] = useState(initial.showChat)
+  const [quality, setQuality] = useState<number | undefined>(initial.quality)
+  const [railOrder, setRailOrder] = useState<FollowOrder>(initial.railOrder)
+  const [prefs, setPrefs] = useState<Preferences>(() => ({ ...initial.chat, theater: initial.chat.autoTheater }))
+  const [light, setLight] = useState(initial.light)
+  const updateChat = (patch: Partial<Preferences>) => {
+    setPrefs(old => ({ ...old, ...patch }))
+    const { theater: _ephemeral, ...rest } = { ...stored.current.chat, ...patch }
+    const changed = (Object.keys(rest) as (keyof StoredChatPreferences)[])
+      .some(key => rest[key] !== stored.current.chat[key])
+    if (changed) persist({ chat: rest })
+  }
+  const updateAmbient = (next: AmbientOptions) => {
+    setAmbient(next)
+    persist({ ambient: next })
+  }
+  const updateKeepPlaying = (next: boolean) => {
+    setKeepPlaying(next)
+    persist({ keepPlaying: next })
+  }
+  const updateLowLatency = (next: boolean) => {
+    setLowLatency(next)
+    persist({ lowLatency: next })
+  }
+  const updateShowChat = (next: boolean) => {
+    setShowChat(next)
+    persist({ showChat: next })
+  }
+  const updateQuality = (next?: number) => {
+    setQuality(next)
+    persist({ quality: next })
+  }
+  const updateRailOrder = (next: FollowOrder) => {
+    setRailOrder(next)
+    persist({ railOrder: next })
+  }
+  const toggleTheme = () => {
+    setLight(old => {
+      const next = !old
+      persist({ light: next })
+      return next
+    })
+  }
   const [full, setFull] = useState(false)
   const [watchInfo, setWatchInfo] = useState<{ key: string | number, info: WatchDetails }>()
   const [playing, setPlaying] = useState<string | number>()
@@ -128,7 +177,7 @@ const App = () => {
     }}
     coStream={current?.coStream}
     target={selected.kind === 'direct' ? undefined : selected}
-    chat={channel ? { shown: showChat, toggle: () => setShowChat(visible => !visible) } : undefined}
+    chat={channel ? { shown: showChat, toggle: () => updateShowChat(!showChat) } : undefined}
     actions={actions} signIn={() => chatSignIn.onClick()}>
     {archive && <button class="primary" onClick={returnLive}>Return to live</button>}
   </ChannelInfo>
@@ -196,6 +245,18 @@ const App = () => {
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = light ? 'light' : 'dark'
   }, [light])
+  useEffect(() => onStoredChange(next => {
+    stored.current = next
+    setLight(next.light)
+    setKeepPlaying(next.keepPlaying)
+    setLowLatency(next.lowLatency)
+    setShowChat(next.showChat)
+    setAmbient(next.ambient)
+    setQuality(next.quality)
+    setRailOrder(next.railOrder)
+    setPrefs(old => ({ ...next.chat, theater: old.theater }))
+    audio.sync(next, document.querySelector<HTMLVideoElement>('.player .main-video') ?? undefined)
+  }), [audio])
   useEffect(() => {
     const changed = () => setFull(!!document.fullscreenElement?.matches('.player'))
     document.addEventListener('fullscreenchange', changed)
@@ -223,8 +284,8 @@ const App = () => {
   return <>
     <Header view={view} loading={directory.loadingLists} connected={!!session} avatar={directory.avatar} disconnect={disconnect} openStories={openStories}
       known={[...directory.known, ...current?.channels ?? []]} games={directory.games} open={open}
-      keepPlaying={keepPlaying} togglePlaying={() => setKeepPlaying(value => !value)}
-      light={light} toggleTheme={() => setLight(v => !v)}>
+      keepPlaying={keepPlaying} togglePlaying={() => updateKeepPlaying(!keepPlaying)}
+      light={light} toggleTheme={toggleTheme}>
       <Together target={archive ?? target ?? (compact ? mini : undefined)} watch={watch} />
       {controls}
     </Header>
@@ -236,6 +297,7 @@ const App = () => {
     <div class="layout">
       {hash !== '#/privacy' && !(selected && prefs.theater) && <Rail loading={directory.loadingLists} connected={!!session} current={target} currentProfile={extra}
         openStories={openStories} stories={directory.stories}
+        followOrder={railOrder} onFollowOrder={updateRailOrder}
         lists={rail} shortcuts={current?.shortcuts.length ? current.shortcuts : directory.guest} reselect={archive ? returnLive : undefined} />}
       <div class="content">
         {view?.kind === 'clips' ? <CreatorClips key={view.tab} tab={view.tab} session={session} signIn={chatSignIn} restoring={restoring} /> :
@@ -248,11 +310,13 @@ const App = () => {
           <article>
             <div class="video-wrap">
               <Player target={selected} key={playerKey} party={watch.party} audio={audio} storiesOpen={!!stories}
-                ambient={compact ? ambientDefaults : ambient} onAmbient={setAmbient}
+                ambient={compact ? ambientDefaults : ambient} onAmbient={updateAmbient}
                 minimize={minimize} restore={restore}
-                lowLatency={lowLatency} onLowLatency={setLowLatency} keepPlaying={keepPlaying} onKeepPlaying={setKeepPlaying}
+                lowLatency={lowLatency} onLowLatency={updateLowLatency}
+                preferredQuality={quality} onQuality={updateQuality}
+                keepPlaying={keepPlaying} onKeepPlaying={updateKeepPlaying}
                 handoff={video => { playable.current = video && target ? { video, target } : undefined }}
-                prefs={prefs} change={patch => setPrefs(old => ({ ...old, ...patch }))}
+                prefs={prefs} change={updateChat}
                 details={info => setWatchInfo({ key: playerKey!, info })}
                 activity={active => setPlaying(active ? playerKey : undefined)}
                 overlay={compact ? <div class="mini-heading">
@@ -265,7 +329,7 @@ const App = () => {
                     aria-label="Close mini player" title="Close"><X size={20} /></button>
                 </div> : (prefs.theater || full) && channelInfo} />
               {channel && !showChat && <button type="button" class="icon-button show-chat" title="Show chat"
-                aria-label="Show chat" onClick={() => setShowChat(true)}><PanelRightOpen size={19} /></button>}
+                aria-label="Show chat" onClick={() => updateShowChat(true)}><PanelRightOpen size={19} /></button>}
               {prefs.theater && <button type="button" class="icon-button exit-theater" title="Exit theater"
                 aria-label="Exit theater" onClick={() => setPrefs(old => ({ ...old, theater: false }))}><X size={20} /></button>}
             </div>
@@ -288,7 +352,7 @@ const App = () => {
           </article>
           {channel && <Chat key={channel} login={channel} session={session} signIn={chatSignIn}
             avatar={directory.avatar} balances={actions.balances}
-            badges={current?.badges} hide={() => setShowChat(false)} prefs={prefs} change={setPrefs} />}
+            badges={current?.badges} hide={() => updateShowChat(false)} prefs={prefs} change={updateChat} />}
         </div>}
         {hash === '#/privacy' && <Privacy />}
         {!view && !selected && hash !== '#/privacy' && <main class="home">

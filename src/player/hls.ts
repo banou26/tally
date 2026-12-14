@@ -1,6 +1,7 @@
 import Hls, { CapLevelController, type Fragment, type LevelDetails } from 'hls.js'
 import workerPath from 'hls.js/dist/hls.worker.js?url'
 import type { PlaybackFailure, StreamControls, TrackSetting } from './engine'
+import { preferredLevelIndex } from './engine'
 import type { mediaRequest } from './request'
 import { streamLoader } from './loader'
 import { retainedStart, resumeTarget, seekWindow } from '../replay'
@@ -25,7 +26,7 @@ class PausableHls extends LiveHls {
 }
 
 // Audio and subtitle groups can change when switching rendition.
-const settings = (hls: Hls) => {
+const settings = (hls: Hls, onQuality?: (height?: number) => void) => {
   const tracks: TrackSetting[] = []
   if (hls.levels.length > 1) {
     const names = hls.levels.map(level => {
@@ -35,7 +36,12 @@ const settings = (hls: Hls) => {
     const current = names[hls.currentLevel]
     tracks.push({
       label: 'Quality', names, defaultName: current ? 'Auto (' + current + ')' : 'Auto',
-      selected: hls.manualLevel, choose: index => { hls.nextLevel = index },
+      selected: hls.manualLevel,
+      choose: index => {
+        hls.nextLevel = index
+        const height = index < 0 ? undefined : hls.levels[index]?.height
+        onQuality?.(height && height > 0 ? height : undefined)
+      },
     })
   }
   if (hls.audioTracks.length > 1) tracks.push({
@@ -53,6 +59,7 @@ const lastMedia = (details: LevelDetails) =>
 export const startHls = (
   video: HTMLVideoElement, url: string, request: ReturnType<typeof mediaRequest>, position: number, signal: AbortSignal,
   ready: (stream: StreamControls) => void, fail: (reason?: PlaybackFailure) => void, stalledAt?: string, lowLatency = true,
+  preferredQuality?: number, onQuality?: (height?: number) => void,
 ) => {
   if (!Hls.isSupported()) throw Error('MediaSource unavailable.')
   const hls = new PausableHls({
@@ -75,6 +82,16 @@ export const startHls = (
     maxBufferSize: 24 * 1024 * 1024,
   })
   signal.addEventListener('abort', () => hls.destroy(), { once: true })
+  if (preferredQuality) {
+    hls.once(Hls.Events.MANIFEST_PARSED, (_, data) => {
+      if (signal.aborted) return
+      const index = preferredLevelIndex(data.levels, preferredQuality)
+      if (index >= 0) {
+        hls.currentLevel = index
+        hls.nextLevel = index
+      }
+    })
+  }
   let playing: Fragment | undefined
   if (url.startsWith(liveRoot)) hls.on(Hls.Events.FRAG_CHANGED, (_, { frag }) => { playing = frag })
   let download: number | undefined
@@ -198,7 +215,7 @@ export const startHls = (
           for (const event of events) hls.off(event, refresh)
         }
       },
-      settings: () => settings(hls),
+      settings: () => settings(hls, onQuality),
       get lowLatency() { return hls.lowLatencyMode },
       setLowLatency: enabled => {
         if (signal.aborted || !stream.live || enabled === hls.lowLatencyMode) return

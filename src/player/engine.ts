@@ -41,17 +41,42 @@ export type StreamControls = {
   metrics?: () => StreamMetrics
 }
 
+/** Pick the best matching rendition for a preferred height, falling back to the highest rendition at or below it. */
+export const preferredLevelIndex = (levels: readonly { height?: number, bitrate?: number }[], preferredHeight?: number): number => {
+  if (!preferredHeight || levels.length <= 1) return -1
+  let exactIndex = -1
+  let exactBitrate = -1
+  let fallbackIndex = -1
+  let fallbackHeight = -1
+  let fallbackBitrate = -1
+  for (let i = 0; i < levels.length; i++) {
+    const height = levels[i]?.height ?? 0
+    const bitrate = levels[i]?.bitrate ?? 0
+    if (!height) continue
+    if (height === preferredHeight && bitrate >= exactBitrate) {
+      exactIndex = i
+      exactBitrate = bitrate
+    } else if (height <= preferredHeight && (height > fallbackHeight || (height === fallbackHeight && bitrate >= fallbackBitrate))) {
+      fallbackIndex = i
+      fallbackHeight = height
+      fallbackBitrate = bitrate
+    }
+  }
+  return exactIndex >= 0 ? exactIndex : fallbackIndex
+}
+
 /** Only a temporary blob or MediaSource reaches the video element. The caller owns cancellation. */
 export const startPlayback = async (
   video: HTMLVideoElement, source: Source, send: MediaFetch, position: number, signal: AbortSignal,
   ready: (stream: StreamControls) => void, fail: (reason?: PlaybackFailure) => void, stalledAt?: string, lowLatency = true,
+  preferredQuality?: number, onQuality?: (height?: number) => void,
 ) => {
   signal.throwIfAborted()
   const request = sourceRequest(send, source)
   if (source.type === 'hls') {
     const { startHls } = await import('./hls')
     signal.throwIfAborted()
-    startHls(video, source.url, request, position, signal, ready, fail, stalledAt, lowLatency)
+    startHls(video, source.url, request, position, signal, ready, fail, stalledAt, lowLatency, preferredQuality, onQuality)
     return
   }
   const { attachMp4 } = await import('./mp4')

@@ -1,0 +1,180 @@
+import { AMBIENT_SPREAD_MAX, AMBIENT_SPREAD_MIN, type AmbientArea, type AmbientFillMode } from '@banou/media-player/ambient'
+import { ambientDefaults, type AmbientOptions } from './player/ambient-options'
+import { defaults as chatDefaults, type Preferences as ChatPreferences } from './chat/preferences'
+
+/** Local key storing non-default viewer preferences in browser storage without identifiers or URLs. */
+export const PREFS_KEY = 'tally.prefs'
+
+/** Sidebar follow sort modes persisted across sessions. */
+export type FollowOrder = 'recommended' | 'viewers' | 'name'
+
+/** Global chat and watch choices excluding per-watch ephemeral theater state. */
+export type StoredChatPreferences = Omit<ChatPreferences, 'theater'>
+
+/** Persisted viewer preferences with safe fallback defaults. */
+export type StoredPreferences = {
+  light: boolean
+  keepPlaying: boolean
+  lowLatency: boolean
+  showChat: boolean
+  volume: number
+  audible: number
+  muted: boolean
+  quality?: number
+  railOrder: FollowOrder
+  ambient: AmbientOptions
+  chat: StoredChatPreferences
+}
+
+const areas = new Set<AmbientArea>(['around', 'sides', 'top-bottom', 'full-page'])
+const fills = new Set<AmbientFillMode>(['edge', 'stretch', 'average', 'vivid'])
+const orders = new Set<FollowOrder>(['recommended', 'viewers', 'name'])
+
+const initialChat = (): StoredChatPreferences => {
+  const { theater: _ephemeral, ...rest } = chatDefaults
+  return { ...rest }
+}
+
+/** Fresh default viewer preferences. */
+export const storedDefaults = (): StoredPreferences => ({
+  light: false,
+  keepPlaying: true,
+  lowLatency: true,
+  showChat: true,
+  volume: 1,
+  audible: 1,
+  muted: false,
+  quality: undefined,
+  railOrder: 'recommended',
+  ambient: { ...ambientDefaults },
+  chat: initialChat(),
+})
+
+const plainObject = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value)
+
+const unit = (value: unknown, min: number): number | undefined => {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > 1) return
+  return Math.round(value * 100) / 100
+}
+
+const validateAmbient = (raw: unknown): AmbientOptions => {
+  const next = { ...ambientDefaults }
+  if (!plainObject(raw)) return next
+  if (typeof raw.enabled === 'boolean') next.enabled = raw.enabled
+  if (typeof raw.area === 'string' && areas.has(raw.area as AmbientArea)) next.area = raw.area as AmbientArea
+  if (typeof raw.fill === 'string' && fills.has(raw.fill as AmbientFillMode)) next.fill = raw.fill as AmbientFillMode
+  if (typeof raw.spread === 'number' && Number.isFinite(raw.spread)) {
+    next.spread = Math.min(AMBIENT_SPREAD_MAX, Math.max(AMBIENT_SPREAD_MIN, Math.round(raw.spread)))
+  }
+  return next
+}
+
+const validateChat = (raw: unknown): StoredChatPreferences => {
+  const next = initialChat()
+  if (!plainObject(raw)) return next
+  for (const key of Object.keys(next) as (keyof StoredChatPreferences)[]) {
+    const value = raw[key]
+    if (key === 'highlight' || key === 'blocked') {
+      if (typeof value === 'string') next[key] = value.slice(0, 1000)
+    } else if (typeof value === 'boolean') {
+      next[key] = value
+    }
+  }
+  return next
+}
+
+const storage = (): Storage | undefined => {
+  try { return typeof localStorage === 'undefined' ? undefined : localStorage } catch { return }
+}
+
+/** Read and validate preferences without writing defaults or cleaning corrupt values on mount. */
+export const loadStored = (): StoredPreferences => {
+  const next = storedDefaults()
+  const store = storage()
+  if (!store) return next
+  let raw: string | null = null
+  try { raw = store.getItem(PREFS_KEY) } catch { return next }
+  if (!raw) return next
+  let parsed: unknown
+  try { parsed = JSON.parse(raw) } catch { return next }
+  if (!plainObject(parsed)) return next
+  if (typeof parsed.light === 'boolean') next.light = parsed.light
+  if (typeof parsed.keepPlaying === 'boolean') next.keepPlaying = parsed.keepPlaying
+  if (typeof parsed.lowLatency === 'boolean') next.lowLatency = parsed.lowLatency
+  if (typeof parsed.showChat === 'boolean') next.showChat = parsed.showChat
+  if (typeof parsed.muted === 'boolean') next.muted = parsed.muted
+  const volume = unit(parsed.volume, 0)
+  if (volume !== undefined) next.volume = volume
+  const audible = unit(parsed.audible, 0.01)
+  if (audible !== undefined) next.audible = audible
+  if (next.volume === 0) next.muted = true
+  else if (next.audible === 1 && volume !== undefined && volume < 1 && parsed.audible === undefined) next.audible = volume
+  if (typeof parsed.quality === 'number' && Number.isInteger(parsed.quality) && parsed.quality >= 144 && parsed.quality <= 4320) {
+    next.quality = parsed.quality
+  }
+  if (typeof parsed.railOrder === 'string' && orders.has(parsed.railOrder as FollowOrder)) {
+    next.railOrder = parsed.railOrder as FollowOrder
+  }
+  next.ambient = validateAmbient(parsed.ambient)
+  next.chat = validateChat(parsed.chat)
+  return next
+}
+
+const diffRecord = <T extends Record<string, unknown>>(value: T, base: T): Partial<T> | undefined => {
+  const out: Partial<T> = {}
+  let count = 0
+  for (const key of Object.keys(base) as (keyof T)[]) {
+    if (value[key] !== base[key]) {
+      out[key] = value[key]
+      count++
+    }
+  }
+  return count ? out : undefined
+}
+
+/** Persist only values differing from defaults, removing the key when matching clean defaults. */
+export const saveStored = (value: StoredPreferences) => {
+  const store = storage()
+  if (!store) return
+  const base = storedDefaults()
+  const validatedChat = validateChat(value.chat)
+  const validatedAmbient = validateAmbient(value.ambient)
+  const diff: Record<string, unknown> = {}
+  if (value.light !== base.light) diff.light = value.light
+  if (value.keepPlaying !== base.keepPlaying) diff.keepPlaying = value.keepPlaying
+  if (value.lowLatency !== base.lowLatency) diff.lowLatency = value.lowLatency
+  if (value.showChat !== base.showChat) diff.showChat = value.showChat
+  const volume = unit(value.volume, 0) ?? base.volume
+  const audible = unit(value.audible, 0.01) ?? base.audible
+  const muted = volume === 0 ? true : value.muted
+  if (volume !== base.volume) diff.volume = volume
+  if (audible !== base.audible) diff.audible = audible
+  if (muted !== base.muted) diff.muted = muted
+  if (typeof value.quality === 'number' && Number.isInteger(value.quality) && value.quality >= 144 && value.quality <= 4320) {
+    diff.quality = value.quality
+  }
+  if (orders.has(value.railOrder) && value.railOrder !== base.railOrder) diff.railOrder = value.railOrder
+  const ambientDiff = diffRecord(validatedAmbient, base.ambient)
+  if (ambientDiff) diff.ambient = ambientDiff
+  const chatDiff = diffRecord(validatedChat, base.chat)
+  if (chatDiff) diff.chat = chatDiff
+  try {
+    if (!Object.keys(diff).length) store.removeItem(PREFS_KEY)
+    else store.setItem(PREFS_KEY, JSON.stringify(diff))
+  } catch { /* Browser storage is optional, including inside the FKN shell. */ }
+}
+
+/** Notify when another same-origin tab updates or clears viewer preferences. */
+export const onStoredChange = (listener: (next: StoredPreferences) => void) => {
+  const changed = (event: StorageEvent) => {
+    // Same-origin frames also emit events for their tab-only storage.
+    const store = storage()
+    if (!store) return
+    try { if (event.storageArea !== store) return } catch { return }
+    if (event.key !== null && event.key !== PREFS_KEY) return
+    listener(loadStored())
+  }
+  window.addEventListener('storage', changed)
+  return () => window.removeEventListener('storage', changed)
+}
