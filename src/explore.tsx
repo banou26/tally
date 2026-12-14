@@ -152,6 +152,13 @@ export const Explore = ({ view, directory, connected, preview }: Props) => {
       </>}
       {(search ? (!games.length || tab === 'channels') && (!rows.length || tab === 'categories')
         : view.kind === 'browse' ? !games.length : !rows.length && !(genre && games.length && !languages.length)) && empty}
+      {(view.kind === 'browse' || view.kind === 'game') && (directory.expandError ?
+        <p class="no-results" role="status">Couldn’t load more. <button type="button" onClick={directory.expand}>Retry</button></p> :
+        directory.hasMore && <div class="expand-row">
+          <button type="button" onClick={directory.expand} disabled={directory.expanding}>
+            {directory.expanding ? 'Loading…' : 'Show more'}
+          </button>
+        </div>)}
     </>}
   </main>
 }

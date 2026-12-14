@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Session } from './auth'
-import { catalog, clipDetails, languageCatalog, shortcuts, videoDetails } from './catalog'
+import { catalog, clipDetails, expandCatalog, languageCatalog, mergeCatalog, shortcuts, videoDetails } from './catalog'
 import type { Catalog, MediaDetails, Selection } from './catalog'
 import type { Target } from './routes'
 import type { Channel, Listing, FollowingTab } from './twitch'
@@ -68,10 +68,19 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
   const [languages, setLanguages] = useState<string[]>([])
   const [shelf, setShelf] = useState<{ key: string, languages: string[], data?: Catalog }>()
   const [request, setRequest] = useState<{ more?: number }>({})
+  const [expanding, setExpanding] = useState<{ key: string, loading?: boolean, failed?: boolean }>()
+  const expandAbort = useRef<AbortController | undefined>(undefined)
   const key = view && JSON.stringify(view)
+  const expandKey = key ? (session ? '1:' : '0:') + key + ':' + languages.join(',') : ''
   const visible = page?.owner === session ? page : undefined
   const present = visible?.key === key ? visible : undefined
   const lists = account?.owner === session ? account : undefined
+
+  useLayoutEffect(() => {
+    expandAbort.current?.abort()
+    expandAbort.current = undefined
+    setExpanding(undefined)
+  }, [expandKey])
 
   useLayoutEffect(() => {
     setAccount(undefined)
@@ -159,7 +168,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
   // Keep local matches during a refresh. The public service can include recommendations in other languages.
   const matches = filter && [...new Map([...base?.channels ?? [], ...selected?.data?.channels ?? []]
     .map(row => [row.login, row])).values()].filter(row => row.language && filter.includes(row.language))
-  const data = matches ? { ...base ?? selected?.data ?? empty, channels: matches } : base
+  const data = matches ? { ...base ?? selected?.data ?? empty, channels: matches, moreStreams: selected?.data?.moreStreams } : base
   const pending = matches ? !selected && !matches.length : !!view && !present
   // The first read supplies both the sidebar and local suggestions. Keep known rows on later reads.
   const loadingLists = restoring || (pending && !data && !lists && (!!session || (!home && view?.kind !== 'following')))
@@ -185,6 +194,36 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
         members: followed ? old?.members : without(old?.members ?? []) }
     })
   }
+  const expandKind = view?.kind === 'browse' ? 'browse' : view?.kind === 'game' ? 'game' : undefined
+  const hasMore = expandKind === 'browse' ? !!data?.moreGames : expandKind === 'game' ? !!data?.moreStreams : false
+  const isExpanding = expanding?.key === expandKey && !!expanding.loading
+  const expandError = expanding?.key === expandKey && !!expanding.failed
+  const expand = () => {
+    if (!expandKind || isExpanding || !expandKey || !key) return
+    expandAbort.current?.abort()
+    const controller = new AbortController()
+    expandAbort.current = controller
+    const targetKey = expandKey
+    const pageKey = key
+    const activeFilter = filter
+    setExpanding({ key: targetKey, loading: true })
+    const options = expandKind === 'game'
+      ? { slug: (view as { kind: 'game', slug: string }).slug, languages: activeFilter }
+      : {}
+    void expandCatalog(expandKind, options, controller.signal).then(next => {
+      if (controller.signal.aborted) return
+      setExpanding({ key: targetKey })
+      if (expandKind === 'game' && activeFilter) {
+        setShelf(old => old?.key === pageKey && old.languages === activeFilter && old.data
+          ? { ...old, data: mergeCatalog(old.data, next, 'game') } : old)
+      } else {
+        setPage(old => old?.key === pageKey && old.owner === session
+          ? { ...old, data: mergeCatalog(old.data ?? data ?? empty, next, expandKind) } : { key: pageKey, owner: session, data: mergeCatalog(data ?? empty, next, expandKind) })
+      }
+    }, () => {
+      if (!controller.signal.aborted) setExpanding({ key: targetKey, failed: true })
+    })
+  }
   return {
     data, rail, guest, following, avatar: lists?.avatar, reconcile, languages, setLanguages,
     stories: lists?.stories,
@@ -194,6 +233,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
     pending, loadingLists,
     failed: matches ? !!selected && !selected.data && !matches.length : present?.failed, denied: present?.denied,
     loadingMore: present?.loadingMore, more: () => setRequest({ more: following?.next }),
+    hasMore, expanding: isExpanding, expandError, expand,
     retry: () => filter ? setLanguages([...filter]) : setRequest({}),
     games: [...new Map([...following?.games ?? [], ...data?.games ?? [], ...home?.games ?? []].map(game => [game.slug, game])).values()],
     known: [...members, ...matches ?? [], ...lists?.live ?? [], ...visible?.data?.channels ?? [], ...guest, ...home?.channels ?? []],

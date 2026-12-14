@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vite-plus/test'
 import { publicQuery } from '../../src/catalog'
-import { publicRecordings } from '../../src/library'
+import { publicRecordings, publicRecordingsPage } from '../../src/library'
 
 vi.mock('../../src/catalog', { spy: true })
 const query = vi.mocked(publicQuery)
@@ -65,4 +65,38 @@ it('stops before a request after navigation and for unsupported channel names', 
   await expect(publicRecordings({ kind: 'clips', login: 'studio' }, closed.signal)).rejects.toThrow()
   await expect(publicRecordings({ kind: 'videos', login: '../login' }, new AbortController().signal)).rejects.toThrow()
   expect(query).not.toHaveBeenCalled()
+})
+
+it('supports video type, sort, clip period filters and 100-item expansion without after cursors', async () => {
+  query.mockResolvedValueOnce({
+    user: { login: 'studio', videos: { pageInfo: { hasNextPage: true }, edges: [{ node: archive }] } },
+  })
+  const videos = await publicRecordingsPage(
+    { login: 'studio', kind: 'videos' },
+    { type: 'HIGHLIGHT', sort: 'VIEWS', limit: 48 },
+    new AbortController().signal,
+  )
+  expect(videos.hasMore).toBe(true)
+  expect(videos.items).toHaveLength(1)
+  expect(query.mock.calls.at(-1)?.[0]).toContain('videos(first: 48, type: HIGHLIGHT, sort: VIEWS)')
+  expect(query.mock.calls.at(-1)?.[0]).not.toContain('after:')
+
+  query.mockResolvedValueOnce({
+    user: { login: 'studio', clips: { pageInfo: { hasNextPage: true }, edges: [{ node: clip }] } },
+  })
+  const clips = await publicRecordingsPage(
+    { login: 'studio', kind: 'clips' },
+    { period: 'LAST_WEEK', limit: 100 },
+    new AbortController().signal,
+  )
+  expect(clips.hasMore).toBe(false)
+  expect(clips.items).toHaveLength(1)
+  expect(query.mock.calls.at(-1)?.[0]).toContain('clips(first: 100, criteria: { filter: LAST_WEEK })')
+  expect(query.mock.calls.at(-1)?.[1]).toEqual({ login: 'studio' })
+
+  await expect(publicRecordingsPage(
+    { login: 'studio', kind: 'videos' },
+    { type: 'BAD' as never },
+    new AbortController().signal,
+  )).rejects.toThrow()
 })

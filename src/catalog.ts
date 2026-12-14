@@ -11,6 +11,8 @@ export type Catalog = {
   profile?: Channel
   offline?: boolean
   coStream?: CoStream
+  moreStreams?: boolean
+  moreGames?: boolean
 }
 export type MediaDetails = {
   title?: string
@@ -48,13 +50,13 @@ const profile = 'login displayName description profileImageURL(width: 70) primar
 const game = 'name displayName slug boxArtURL(width: 188, height: 250)'
 const cover = game + ' viewersCount tags(tagType: CONTENT) { localizedName }'
 const stream = `viewersCount createdAt title type language isMature game { ${game} } freeformTags { name }`
-const live = `edges { node { ${stream} broadcaster { ${profile} } } }`
+const live = `edges { node { ${stream} broadcaster { ${profile} } } } pageInfo { hasNextPage }`
 const details = `${profile} stream { ${stream} }`
 const badgeFields = 'setID version title imageURL(size: DOUBLE)'
 const views = {
   home: `query TallyHome($logins: [String!]!) {
     streams(first: 30) { ${live} }
-    games(first: 30) { edges { node { ${cover} } } }
+    games(first: 30) { edges { node { ${cover} } } pageInfo { hasNextPage } }
     art: game(slug: "art") { ${cover} }
     music: game(slug: "music") { ${cover} }
     makers: game(slug: "makers-and-crafting") { ${cover} }
@@ -96,7 +98,7 @@ type Stream = {
   broadcaster?: Broadcaster, game?: Game, title?: string, viewersCount?: number, type?: string, isMature?: boolean,
   createdAt?: string, language?: string, freeformTags?: { name?: string }[]
 }
-type Rows<T> = { edges?: { node?: T, item?: T }[] }
+type Rows<T> = { edges?: { node?: T, item?: T }[], pageInfo?: { hasNextPage?: boolean } }
 type Directory = {
   streams?: Rows<Stream>, games?: Rows<Game>, users?: Broadcaster[], game?: Game & { streams?: Rows<Stream> },
   art?: Game, music?: Game, makers?: Game, dj?: Game
@@ -193,6 +195,8 @@ export const parseCatalog = (data: Directory): Catalog => {
     offline: data.user ? !data.user.stream : undefined,
     coStream: readCoStream(data.user, eligible),
     badges,
+    moreStreams: data.game?.streams?.pageInfo?.hasNextPage === true || undefined,
+    moreGames: !data.game && !data.searchFor ? data.games?.pageInfo?.hasNextPage === true || undefined : undefined,
   }
 }
 
@@ -276,6 +280,51 @@ export const languageCatalog = async (languages: string[], slug: string | undefi
     : await publicQuery<Directory>(`query TallyLiveLanguages($languages: [Language!]!) { ${streams} }`, { languages }, signal)
   if (!Array.isArray((slug ? data.game?.streams : data.streams)?.edges)) throw Error('Directory unavailable.')
   return parseCatalog(data)
+}
+
+/** Deduplicate expanded Browse categories or Category streams onto an already loaded page. */
+export const mergeCatalog = (
+  base: Catalog,
+  page: { channels?: Channel[], games?: Category[] },
+  kind: 'browse' | 'game',
+): Catalog => {
+  if (kind === 'browse') {
+    const games = [...new Map([...base.games, ...page.games ?? []].map(g => [g.slug, g])).values()]
+    return { ...base, games, moreGames: false }
+  }
+  const channels = [...new Map([...base.channels, ...page.channels ?? []].map(c => [c.login, c])).values()]
+  return { ...base, channels, moreStreams: false }
+}
+
+/** Load up to 100 public categories or category streams without cursor integrity challenges. */
+export const expandCatalog = async (
+  kind: 'browse' | 'game',
+  options: { slug?: string, languages?: string[] },
+  signal: AbortSignal,
+): Promise<{ channels: Channel[], games: Category[] }> => {
+  if (kind === 'browse') {
+    const data = await publicQuery<Directory>(
+      `query TallyMoreCategories { games(first: 100) { edges { node { ${cover} } } } }`,
+      {},
+      signal,
+    )
+    if (!Array.isArray(data.games?.edges)) throw Error('Directory unavailable.')
+    return { channels: [], games: parseCatalog(data).games }
+  }
+  if (!options.slug) throw Error('Directory unavailable.')
+  const hasLanguages = !!options.languages?.length
+  const query = hasLanguages
+    ? `query TallyMoreGameLanguages($slug: String!, $languages: [String!]!) {
+        game(slug: $slug) { ${cover} streams(first: 100, options: { languages: $languages }) { ${live} } }
+      }`
+    : `query TallyMoreCategory($slug: String!) {
+        game(slug: $slug) { ${cover} streams(first: 100) { ${live} } }
+      }`
+  const variables = hasLanguages ? { slug: options.slug, languages: options.languages } : { slug: options.slug }
+  const data = await publicQuery<Directory>(query, variables, signal)
+  if (!Array.isArray(data.game?.streams?.edges)) throw Error('Directory unavailable.')
+  const parsed = parseCatalog(data)
+  return { channels: parsed.channels, games: parsed.games }
 }
 
 let globalBadges: Badge[] | undefined

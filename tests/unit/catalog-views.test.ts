@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { compactCount, parseCatalog, parseClipDetails, parseVideoDetails, viewerCount } from '../../src/catalog'
+import { compactCount, mergeCatalog, parseCatalog, parseClipDetails, parseVideoDetails, viewerCount } from '../../src/catalog'
 
 it('orders audience values from public data, sidebar counts and Twitch card labels numerically', () => {
   expect(['12 viewers', '1.8K', '1,137 viewers', '2.4M viewers', '1 230', 'Live', '', '1,5 k'].map(viewerCount))
@@ -97,4 +97,28 @@ it('parses rich video and clip details safely while filtering unsuitable entries
     login: 'studio',
   })
   expect(parseClipDetails({ clip: { slug: 'Bad', game: { slug: 'slots' } } })).toBeUndefined()
+})
+
+it('tracks category expansion flags and deduplicates merged pages', () => {
+  const page1 = parseCatalog({
+    streams: { pageInfo: { hasNextPage: true }, edges: [{ node: stream }] },
+    games: { pageInfo: { hasNextPage: true }, edges: [{ node: game }] },
+  })
+  expect(page1.moreGames).toBe(true)
+  expect(page1.moreStreams).toBeUndefined()
+
+  const gamePage = parseCatalog({
+    game: { ...game, streams: { pageInfo: { hasNextPage: true }, edges: [{ node: stream }] } },
+  })
+  expect(gamePage.moreStreams).toBe(true)
+
+  const extraGame = { name: 'Music', slug: 'music', cover: cdn + 'music.jpg', viewers: '900 viewers', tags: [] }
+  const mergedBrowse = mergeCatalog(page1, { games: [page1.games[0]!, extraGame] }, 'browse')
+  expect(mergedBrowse.games.map(g => g.slug)).toEqual(['art', 'music'])
+  expect(mergedBrowse.moreGames).toBe(false)
+
+  const extraStream = { ...page1.channels[0]!, login: 'lake', name: 'Lake' }
+  const mergedGame = mergeCatalog(gamePage, { channels: [page1.channels[0]!, extraStream] }, 'game')
+  expect(mergedGame.channels.map(c => c.login)).toEqual(['studio', 'lake'])
+  expect(mergedGame.moreStreams).toBe(false)
 })

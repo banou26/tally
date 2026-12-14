@@ -5,19 +5,31 @@ import { targetOf } from './routes'
 
 /** Account lists may supply just the thumbnail, title and duration. */
 export type LibraryCard = Recording & { views?: string, date?: string, game?: string }
+export type VideoType = 'ARCHIVE' | 'HIGHLIGHT' | 'UPLOAD'
+export type VideoSort = 'TIME' | 'VIEWS'
+export type ClipPeriod = 'ALL_TIME' | 'LAST_MONTH' | 'LAST_WEEK' | 'LAST_DAY'
 
-const queries = {
-  videos: `query TallyBroadcasts($login: String!) {
-    user(login: $login) { login videos(first: 48, type: ARCHIVE, sort: TIME) { edges { node {
+const videoTypes = new Set<VideoType>(['ARCHIVE', 'HIGHLIGHT', 'UPLOAD'])
+const videoSorts = new Set<VideoSort>(['TIME', 'VIEWS'])
+const clipPeriods = new Set<ClipPeriod>(['ALL_TIME', 'LAST_MONTH', 'LAST_WEEK', 'LAST_DAY'])
+const limits = new Set([48, 100])
+
+const buildQuery = (kind: Library['kind'], limit: 48 | 100, type: VideoType, sort: VideoSort, period: ClipPeriod) => {
+  if (!limits.has(limit) || !videoTypes.has(type) || !videoSorts.has(sort) || !clipPeriods.has(period)) {
+    throw Error('Invalid shelf filter.')
+  }
+  return kind === 'videos'
+    ? `query TallyBroadcasts($login: String!) {
+    user(login: $login) { login videos(first: ${limit}, type: ${type}, sort: ${sort}) { pageInfo { hasNextPage } edges { node {
       id title lengthSeconds viewCount publishedAt previewThumbnailURL(width: 480, height: 270)
       game { displayName slug } resourceRestriction { type }
     } } } }
-  }`,
-  clips: `query TallyClips($login: String!) {
-    user(login: $login) { login clips(first: 48, criteria: { filter: ALL_TIME }) { edges { node {
+  }`
+    : `query TallyClips($login: String!) {
+    user(login: $login) { login clips(first: ${limit}, criteria: { filter: ${period} }) { pageInfo { hasNextPage } edges { node {
       slug title durationSeconds viewCount createdAt thumbnailURL(width: 480, height: 270) game { displayName slug }
     } } } }
-  }`,
+  }`
 }
 
 type Item = {
@@ -25,7 +37,7 @@ type Item = {
   publishedAt?: string, createdAt?: string, previewThumbnailURL?: string, thumbnailURL?: string,
   resourceRestriction?: { type: string } | null, game?: { displayName?: string, slug?: string }, isMature?: boolean,
 }
-type Shelf = { edges?: { node?: Item | null }[] }
+type Shelf = { pageInfo?: { hasNextPage?: boolean }, edges?: { node?: Item | null }[] }
 type Response = { user?: { login?: string, videos?: Shelf, clips?: Shelf } }
 
 const thumbnail = (src?: string) => {
@@ -34,18 +46,26 @@ const thumbnail = (src?: string) => {
     ? url.href : ''
 }
 
-/** Read a single shelf on demand. An explicit null restriction is required for guest recordings. */
-export const publicRecordings = async ({ kind, login }: Library, signal: AbortSignal) => {
+/** Read a single shelf with type, sort or period filters and optional 100-item expansion. */
+export const publicRecordingsPage = async (
+  { kind, login }: Library,
+  { type = 'ARCHIVE', sort = 'TIME', period = 'ALL_TIME', limit = 48 }: {
+    type?: VideoType, sort?: VideoSort, period?: ClipPeriod, limit?: 48 | 100,
+  },
+  signal: AbortSignal,
+): Promise<{ items: LibraryCard[], hasMore: boolean }> => {
   signal.throwIfAborted()
   if (!/^[a-z0-9_]{1,25}$/.test(login) || targetOf(login)?.kind !== 'live') throw Error('Invalid channel.')
-  const { user } = await publicQuery<Response>(queries[kind], { login }, signal)
+  const query = buildQuery(kind, limit, type, sort, period)
+  const { user } = await publicQuery<Response>(query, { login }, signal)
   signal.throwIfAborted()
-  const rows = user?.[kind]?.edges
+  const shelf = user?.[kind]
+  const rows = shelf?.edges
   if (user?.login?.toLowerCase() !== login || !Array.isArray(rows)) throw Error('List unavailable.')
 
   const videos = kind === 'videos'
   const cards = new Map<string, LibraryCard>()
-  for (const row of rows.slice(0, 48)) {
+  for (const row of rows.slice(0, limit)) {
     const node = row?.node
     if (!node || node.isMature || !eligible(node.game) || (videos && node.resourceRestriction !== null)) continue
     const id = videos ? node.id : node.slug
@@ -65,5 +85,12 @@ export const publicRecordings = async ({ kind, login }: Library, signal: AbortSi
       game: typeof node.game?.displayName === 'string' ? node.game.displayName.slice(0, 100) : undefined,
     })
   }
-  return [...cards.values()]
+  return {
+    items: [...cards.values()],
+    hasMore: limit < 100 && shelf?.pageInfo?.hasNextPage === true,
+  }
 }
+
+/** Read a single shelf on demand. An explicit null restriction is required for guest recordings. */
+export const publicRecordings = async (library: Library, signal: AbortSignal) =>
+  (await publicRecordingsPage(library, {}, signal)).items
