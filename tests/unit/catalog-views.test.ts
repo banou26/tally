@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { compactCount, parseCatalog, viewerCount } from '../../src/catalog'
+import { compactCount, parseCatalog, parseClipDetails, parseVideoDetails, viewerCount } from '../../src/catalog'
 
 it('orders audience values from public data, sidebar counts and Twitch card labels numerically', () => {
   expect(['12 viewers', '1.8K', '1,137 viewers', '2.4M viewers', '1 230', 'Live', '', '1,5 k'].map(viewerCount))
@@ -32,11 +32,69 @@ it('separates channel and category results, preserving offline channels and vali
   const icon = { setID: 'subscriber', version: '1', title: 'Default', imageURL: cdn + 'badges/v1/test/2' }
   const data = parseCatalog({
     searchFor: { channels: { edges: [{ item: person }] }, games: { edges: [{ item: game }] } },
-    user: { ...person, stream, broadcastBadges: [{ ...icon, title: 'Studio badge' }] },
+    user: { ...person, offlineImageURL: cdn + 'offline.jpg', stream, broadcastBadges: [{ ...icon, title: 'Studio badge' }] },
     badges: [icon, { ...icon, version: '2', imageURL: cdn + 'other/2' }],
   })
   expect(data.channels[0]).toMatchObject({ name: 'Studio', live: false })
   expect(data.games[0]?.slug).toBe('art')
   expect(data.profile?.title).toBe('Field sketches')
+  expect(data.profile?.offlineImage).toBe(cdn + 'offline.jpg')
+  expect(data.offline).toBe(false)
   expect([...data.badges!]).toEqual([['subscriber/1', { url: icon.imageURL, title: 'Studio badge' }]])
+
+  const offline = parseCatalog({
+    user: { ...person, offlineImageURL: 'https://example.com/bad.jpg', stream: null },
+  })
+  expect(offline.offline).toBe(true)
+  expect(offline.profile?.offlineImage).toBeUndefined()
+})
+
+it('parses rich video and clip details safely while filtering unsuitable entries', () => {
+  expect(parseVideoDetails({
+    video: {
+      id: '321',
+      title: 'Watercolor live',
+      lengthSeconds: 1800,
+      viewCount: 15400,
+      publishedAt: '2026-01-10T12:00:00Z',
+      game: { displayName: 'Art', slug: 'art' },
+      owner: {
+        id: '9001',
+        login: 'Studio',
+        displayName: 'Studio',
+        profileImageURL: cdn + 'avatar.jpg',
+        primaryColorHex: '11aa22',
+        roles: { isPartner: true },
+        broadcastBadges: [{ setID: 'subscriber', version: '1', title: 'Sub', imageURL: cdn + 'badges/v1/sub/2' }],
+      },
+    },
+  })).toMatchObject({
+    title: 'Watercolor live',
+    ownerId: '9001',
+    login: 'studio',
+    views: '15.4K views',
+    game: 'Art',
+    color: '#11aa22',
+    verified: true,
+  })
+  expect(parseVideoDetails({ video: { id: '999', isMature: true } })).toBeUndefined()
+
+  expect(parseClipDetails({
+    clip: {
+      slug: 'GreatShot',
+      title: 'Nice angle',
+      viewCount: 1,
+      createdAt: '2026-02-01T12:00:00Z',
+      durationSeconds: 30,
+      game: { displayName: 'Art', slug: 'art' },
+      broadcaster: { id: '9001', login: 'studio', displayName: 'Studio' },
+      curator: { displayName: 'SketchFan', login: 'sketchfan' },
+    },
+  })).toMatchObject({
+    title: 'Nice angle',
+    views: '1 view',
+    curator: 'SketchFan',
+    login: 'studio',
+  })
+  expect(parseClipDetails({ clip: { slug: 'Bad', game: { slug: 'slots' } } })).toBeUndefined()
 })

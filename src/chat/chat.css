@@ -151,6 +151,11 @@
 }
 .chat img.chat-badge { display: inline-block; object-fit: contain }
 .chat time { color: var(--muted); margin-inline-end: 5px; font-variant-numeric: tabular-nums }
+.chat button.vod-time {
+  display: inline; padding: 0 2px; margin-inline-end: 5px; background: transparent;
+  color: var(--muted); font: inherit; font-variant-numeric: tabular-nums; border: none; border-radius: 2px;
+}
+.chat button.vod-time:hover { color: var(--text); text-decoration: underline }
 .reply-preview {
   color: var(--muted);
   font-size: 12px;

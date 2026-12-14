@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { Clapperboard, MessageSquare, Video } from 'lucide-preact'
 import type { Session } from './auth'
 import type { Library, Recording } from './twitch'
@@ -10,7 +10,7 @@ import { Loading } from './loading'
 import './library.css'
 
 type LibraryProps = {
-  session?: Session, login: string, expire: () => void,
+  session?: Session, login: string, autoOpen?: boolean, expire: () => void,
   select: (recording: Recording) => void, remember: (recording: Recording) => void,
 }
 
@@ -64,11 +64,19 @@ const RecordingList = ({ kind, login, session, expire, remember, select }: Libra
 
 /** Loading the library is optional and never interrupts the current player or live chat. */
 export const Broadcasts = (access: LibraryProps) => {
-  const [tab, setTab] = useState<Library['kind']>()
+  const [tab, setTab] = useState<Library['kind'] | undefined>(() => access.autoOpen ? 'videos' : undefined)
+  const manual = useRef(false)
+  useEffect(() => {
+    if (access.autoOpen && !manual.current) setTab(old => old ?? 'videos')
+  }, [access.autoOpen])
+  const toggle = (next: Library['kind']) => {
+    manual.current = true
+    setTab(old => old === next ? undefined : next)
+  }
   return <section class="library" aria-label="Channel videos">
     <div class="tabs">
-      <button aria-pressed={tab === 'videos'} onClick={() => setTab(tab === 'videos' ? undefined : 'videos')}>Recent broadcasts</button>
-      <button aria-pressed={tab === 'clips'} onClick={() => setTab(tab === 'clips' ? undefined : 'clips')}>Clips</button>
+      <button aria-pressed={tab === 'videos'} onClick={() => toggle('videos')}>Recent broadcasts</button>
+      <button aria-pressed={tab === 'clips'} onClick={() => toggle('clips')}>Clips</button>
     </div>
     {tab && <RecordingList key={tab} {...access} kind={tab} />}
   </section>

@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import type { Session } from './auth'
-import { catalog, languageCatalog, shortcuts } from './catalog'
-import type { Catalog, Selection } from './catalog'
+import { catalog, clipDetails, languageCatalog, shortcuts, videoDetails } from './catalog'
+import type { Catalog, MediaDetails, Selection } from './catalog'
+import type { Target } from './routes'
 import type { Channel, Listing, FollowingTab } from './twitch'
 import { channels, followingTabs } from './twitch'
 import { accountRail, appendFollowing, followingPage, type AccountRail, type FollowingPage } from './following'
@@ -227,4 +228,20 @@ export const useChannel = (login?: string, rail = false) => {
     return () => { controller.abort(); clearTimeout(timer) }
   }, [login, rail])
   return result?.login === login ? result?.data : undefined
+}
+
+/** Load public metadata and badge artwork for VODs and clips outside live channel routes. */
+export const useMediaDetails = (target?: Target) => {
+  const key = target && target.kind !== 'live' ? target.kind + '/' + target.id : undefined
+  const [result, setResult] = useState<{ key: string, data: MediaDetails }>()
+  useEffect(() => {
+    if (!target || target.kind === 'live' || !key) return
+    const controller = new AbortController()
+    const request = target.kind === 'video' ? videoDetails(target.id, controller.signal) : clipDetails(target.id, controller.signal)
+    void request.then(data => {
+      if (!controller.signal.aborted && data) setResult({ key, data })
+    }, () => {})
+    return () => controller.abort()
+  }, [key])
+  return key && result?.key === key ? result.data : undefined
 }

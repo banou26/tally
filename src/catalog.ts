@@ -9,7 +9,24 @@ export type Catalog = {
   channels: Channel[], games: Category[], shortcuts: Channel[]
   badges?: ReadonlyMap<string, { url: string, title: string }>
   profile?: Channel
+  offline?: boolean
   coStream?: CoStream
+}
+export type MediaDetails = {
+  title?: string
+  name?: string
+  login?: string
+  ownerId?: string
+  avatar?: string
+  color?: string
+  verified?: boolean
+  game?: string
+  gameSlug?: string
+  views?: string
+  date?: string
+  duration?: number
+  curator?: string
+  badges?: ReadonlyMap<string, { url: string, title: string }>
 }
 export type Selection = { kind: 'home' } | { kind: 'game', slug: string } | { kind: 'search', query: string }
   | { kind: 'channel', login: string, badges: boolean, rail: boolean }
@@ -55,7 +72,7 @@ const views = {
   }`,
   channel: `query TallyChannel($login: String!, $badges: Boolean!, $global: Boolean!, $rail: Boolean!, $logins: [String!]!) {
     user(login: $login) {
-      ${profile} stream { ${stream} ${coStreamFields} }
+      ${profile} offlineImageURL stream { ${stream} ${coStreamFields} }
       broadcastBadges @include(if: $badges) { ${badgeFields} }
     }
     badges @include(if: $global) { ${badgeFields} }
@@ -70,8 +87,9 @@ type Game = {
   tags?: { localizedName?: string }[]
 }
 type Broadcaster = {
-  login?: string, displayName?: string, description?: string, profileImageURL?: string, primaryColorHex?: string,
-  roles?: { isPartner?: boolean }, stream?: Stream | null
+  id?: string, login?: string, displayName?: string, description?: string, profileImageURL?: string,
+  primaryColorHex?: string, offlineImageURL?: string, roles?: { isPartner?: boolean }, stream?: Stream | null
+  broadcastBadges?: Badge[]
 }
 type Stream = {
   costreamDetails?: unknown
@@ -129,6 +147,7 @@ const channel = (user?: Broadcaster, video = user?.stream): Channel[] => {
   const live = video != null && video.type === 'live'
   const language = string(video?.language).toUpperCase().replace('-', '_')
   const tint = string(user?.primaryColorHex)
+  const offlineImage = image(user?.offlineImageURL)
   const tags = Array.isArray(video?.freeformTags) ? video.freeformTags.map(t => string(t?.name, 34)).filter(Boolean) : []
   return [{
     name: string(user?.displayName, 60) || login, login, live, thumbnail: live ? previewURL(login) : '',
@@ -138,7 +157,19 @@ const channel = (user?: Broadcaster, video = user?.stream): Channel[] => {
     gameSlug: string(video?.game?.slug), tags: [...new Set(tags)].slice(0, 10),
     startedAt: string(video?.createdAt, 38), description: string(user?.description, 500),
     verified: user?.roles?.isPartner === true, color: /^[a-f\d]{6}$/i.test(tint) ? '#' + tint : undefined,
+    ...(offlineImage ? { offlineImage } : {}),
   }]
+}
+
+const badgeMap = (global: Badge[] = [], channel: Badge[] = []) => {
+  const badges = new Map<string, { url: string, title: string }>()
+  for (const item of [...global, ...channel]) {
+    const url = image(item?.imageURL)
+    if (!/^https:\/\/static-cdn\.jtvnw\.net\/badges\/v1\/[a-z0-9-]+\/[124]$/i.test(url)) continue
+    if (!item.setID || !item.version) continue
+    badges.set(item.setID + '/' + item.version, { url, title: string(item.title) })
+  }
+  return badges.size ? badges : undefined
 }
 
 /** Extract display fields only, omitting malformed cards and duplicate channels. */
@@ -149,13 +180,7 @@ export const parseCatalog = (data: Directory): Catalog => {
   const games = data.game ? category(data.game)
     : (data.searchFor?.games ?? data.games)?.edges?.flatMap(row => category(row?.node ?? row?.item)) ?? []
   games.push(...[data.art, data.music, data.makers, data.dj].flatMap(category))
-  const badges = new Map<string, { url: string, title: string }>()
-  for (const item of [...data.badges ?? [], ...data.user?.broadcastBadges ?? []]) {
-    const url = image(item?.imageURL)
-    if (!/^https:\/\/static-cdn\.jtvnw\.net\/badges\/v1\/[a-z0-9-]+\/[124]$/i.test(url)) continue
-    if (!item.setID || !item.version) continue
-    badges.set(item.setID + '/' + item.version, { url, title: string(item.title) })
-  }
+  const badges = badgeMap(data.badges, data.user?.broadcastBadges)
   return {
     channels: [...new Map((users ?? rows ?? []).map(c => [c.login, c])).values()],
     games: [...new Map(games.map(g => [g.slug, g])).values()],
@@ -165,8 +190,9 @@ export const parseCatalog = (data: Directory): Catalog => {
     profile: data.user ? channel(data.user)[0] ?? channel({
       login: data.user.login, displayName: data.user.displayName, roles: data.user.roles,
     })[0] : undefined,
+    offline: data.user ? !data.user.stream : undefined,
     coStream: readCoStream(data.user, eligible),
-    badges: badges.size ? badges : undefined,
+    badges,
   }
 }
 
@@ -275,4 +301,105 @@ export const catalog = async (view: Selection, cancel: AbortSignal): Promise<Cat
     throw Error('Directory unavailable.')
   }
   return result
+}
+
+const viewsCount = (value?: number) => value != null && Number.isSafeInteger(value) && value >= 0
+  ? compactCount(String(value)) + (value === 1 ? ' view' : ' views') : ''
+
+const ownerDetails = (owner?: Broadcaster): Pick<MediaDetails, 'login' | 'name' | 'ownerId' | 'avatar' | 'color' | 'verified'> => {
+  const login = string(owner?.login).toLowerCase()
+  const validLogin = targetOf(login)?.kind === 'live' && /^[a-z0-9_]{1,25}$/.test(login) ? login : undefined
+  const tint = string(owner?.primaryColorHex)
+  const id = typeof owner?.id === 'string' && /^\d+$/.test(owner.id) ? owner.id : undefined
+  return {
+    login: validLogin,
+    name: string(owner?.displayName, 60) || validLogin,
+    ownerId: id,
+    avatar: image(owner?.profileImageURL) || undefined,
+    color: /^[a-f\d]{6}$/i.test(tint) ? '#' + tint : undefined,
+    verified: owner?.roles?.isPartner === true,
+  }
+}
+
+/** Parse public VOD metadata, creator identity, and channel/global badge artwork. */
+export const parseVideoDetails = (data: {
+  video?: {
+    id?: string, title?: string, lengthSeconds?: number, viewCount?: number, publishedAt?: string, isMature?: boolean,
+    game?: Game, owner?: Broadcaster,
+  }
+  badges?: Badge[]
+}): MediaDetails | undefined => {
+  if (data.badges?.length) globalBadges = data.badges
+  const video = data.video
+  if (!video || video.isMature || !eligible(video.game)) return
+  const title = string(video.title, 200)
+  if (/\b18\s*\+/.test(title)) return
+  return {
+    ...ownerDetails(video.owner),
+    title: title || undefined,
+    game: string(video.game?.displayName) || string(video.game?.name) || undefined,
+    gameSlug: string(video.game?.slug) || undefined,
+    views: viewsCount(video.viewCount) || undefined,
+    date: typeof video.publishedAt === 'string' && Number.isFinite(Date.parse(video.publishedAt)) ? video.publishedAt : undefined,
+    duration: typeof video.lengthSeconds === 'number' && Number.isFinite(video.lengthSeconds) && video.lengthSeconds > 0
+      ? video.lengthSeconds : undefined,
+    badges: badgeMap(globalBadges, video.owner?.broadcastBadges),
+  }
+}
+
+/** Public VOD metadata, creator identity, and channel/global badge artwork. */
+export const videoDetails = async (id: string, cancel: AbortSignal): Promise<MediaDetails | undefined> => {
+  cancel.throwIfAborted()
+  if (!/^\d{1,24}$/.test(id)) return
+  const query = `query TallyVideo($id: ID!, $global: Boolean!) {
+    video(id: $id) {
+      id title lengthSeconds viewCount publishedAt isMature
+      game { name displayName slug }
+      owner { ${profile} id broadcastBadges { ${badgeFields} } }
+    }
+    badges @include(if: $global) { ${badgeFields} }
+  }`
+  const data = await publicQuery<Parameters<typeof parseVideoDetails>[0]>(query, { id, global: !globalBadges }, cancel)
+  return parseVideoDetails(data)
+}
+
+/** Parse public clip metadata including view count, category, broadcaster, and curator. */
+export const parseClipDetails = (data: {
+  clip?: {
+    slug?: string, title?: string, viewCount?: number, createdAt?: string, durationSeconds?: number,
+    game?: Game, broadcaster?: Broadcaster, curator?: { login?: string, displayName?: string },
+  }
+}): MediaDetails | undefined => {
+  const clip = data.clip
+  if (!clip || !eligible(clip.game)) return
+  const title = string(clip.title, 200)
+  if (/\b18\s*\+/.test(title)) return
+  const curator = string(clip.curator?.displayName, 60) || string(clip.curator?.login, 60)
+  return {
+    ...ownerDetails(clip.broadcaster),
+    title: title || undefined,
+    game: string(clip.game?.displayName) || string(clip.game?.name) || undefined,
+    gameSlug: string(clip.game?.slug) || undefined,
+    views: viewsCount(clip.viewCount) || undefined,
+    date: typeof clip.createdAt === 'string' && Number.isFinite(Date.parse(clip.createdAt)) ? clip.createdAt : undefined,
+    duration: typeof clip.durationSeconds === 'number' && Number.isFinite(clip.durationSeconds) && clip.durationSeconds > 0
+      ? clip.durationSeconds : undefined,
+    curator: curator || undefined,
+  }
+}
+
+/** Public clip metadata including view count, category, broadcaster, and curator. */
+export const clipDetails = async (slug: string, cancel: AbortSignal): Promise<MediaDetails | undefined> => {
+  cancel.throwIfAborted()
+  if (!/^[\w-]{1,128}$/.test(slug)) return
+  const query = `query TallyClip($slug: ID!) {
+    clip(slug: $slug) {
+      slug title viewCount createdAt durationSeconds
+      game { name displayName slug }
+      broadcaster { ${profile} id }
+      curator { login displayName }
+    }
+  }`
+  const data = await publicQuery<Parameters<typeof parseClipDetails>[0]>(query, { slug }, cancel)
+  return parseClipDetails(data)
 }

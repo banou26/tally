@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { EllipsisVertical, MessageSquare, RefreshCw, Upload } from 'lucide-preact'
 import { clock } from './replay'
 import type { WatchDetails } from './player/details'
+import type { MediaDetails } from './catalog'
 import type { Target } from './routes'
 import { channelHref, shareLink } from './routes'
 import { Avatar, CopyLink, Logo, Menu, Verified } from './ui'
@@ -24,9 +25,11 @@ const Uptime = ({ startedAt }: { startedAt: string }) => {
   return <time title="Stream uptime" dateTime={startedAt}>{clock((now - start) / 1000)}</time>
 }
 
+const publishedDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', numberingSystem: 'latn' })
+
 type Props = {
   target?: Target
-  details: WatchDetails & { gameSlug?: string, color?: string }
+  details: WatchDetails & MediaDetails & { gameSlug?: string, color?: string }
   label: string
   live: boolean
   coStream?: CoStream
@@ -68,7 +71,15 @@ export const ChannelInfo = ({ target, details, label, live, coStream, overlay, c
         {login && target?.kind !== 'live' && <a href={channelHref(login)} onClick={link?.onClick}>{name}</a>}
         <div class="stream-tags">
           <GameLink row={{ game: details.game ?? '', gameSlug: details.gameSlug }} />
-          {overlay ? live && info && <span>{info} {info === '1' ? 'viewer' : 'viewers'}</span> : <Tags tags={details.tags} />}
+          {overlay ? live && info && <span>{info} {info === '1' ? 'viewer' : 'viewers'}</span> : <>
+            <Tags tags={details.tags} />
+            {target && target.kind !== 'live' && <>
+              {details.views && <span>{details.views}</span>}
+              {details.date && Number.isFinite(Date.parse(details.date)) &&
+                <time dateTime={details.date}>{publishedDate.format(new Date(details.date))}</time>}
+              {details.curator && <span>Clipped by {details.curator}</span>}
+            </>}
+          </>}
         </div>
       </div>
     </div>
@@ -84,9 +95,9 @@ export const ChannelInfo = ({ target, details, label, live, coStream, overlay, c
           <CopyLink href={shareLink(target)} label="Copy Tally link" />
           {target.kind !== 'live' && login && <a href={channelHref(login)}>View channel</a>}
         </Menu>}
-        {login && chat && <Menu name="More channel options" icon={<EllipsisVertical size={19} />}>
-          <button type="button" onClick={chat.toggle}><MessageSquare size={18} />{chat.shown ? 'Hide chat' : 'Show chat'}</button>
-          {actions.signed && <button type="button" disabled={actions.busy} onClick={() => actions.run('read')}>
+        {(chat || (login && actions.signed)) && <Menu name="More channel options" icon={<EllipsisVertical size={19} />}>
+          {chat && <button type="button" onClick={chat.toggle}><MessageSquare size={18} />{chat.shown ? 'Hide chat' : 'Show chat'}</button>}
+          {login && actions.signed && <button type="button" disabled={actions.busy} onClick={() => actions.run('read')}>
             <RefreshCw size={18} />Refresh channel status
           </button>}
         </Menu>}

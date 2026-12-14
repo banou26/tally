@@ -26,6 +26,7 @@ export type Channel = {
   gameSlug?: string
   verified?: boolean
   startedAt?: string
+  offlineImage?: string
 }
 
 /** A recording or clip that Twitch lists on the selected channel. */

@@ -49,6 +49,15 @@ it('treats a missing or unrelated shelf differently from a valid empty response'
   expect(await load('videos', [])).toEqual([])
 })
 
+it('requests up to 48 items per public shelf', async () => {
+  query.mockResolvedValueOnce({ user: { login: 'studio', videos: { edges: Array.from({ length: 48 }, (_, i) => ({
+    node: { ...archive, id: String(100 + i) },
+  })) } } })
+  const shelf = await publicRecordings({ login: 'studio', kind: 'videos' }, new AbortController().signal)
+  expect(shelf).toHaveLength(48)
+  expect(query.mock.calls.at(-1)?.[0]).toContain('first: 48')
+})
+
 it('stops before a request after navigation and for unsupported channel names', async () => {
   query.mockClear()
   const closed = new AbortController()

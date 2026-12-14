@@ -77,6 +77,17 @@
   height: 100%;
   padding: 15px;
   background: #0a0a0dd9;
+  overflow: hidden;
+}
+.player-message > *:not(.offline-banner) { position: relative; z-index: 1 }
+.player .offline-banner {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: .35;
+  pointer-events: none;
 }
 .player-message > svg { color: #adadb8 }
 .player-message strong { font-size: 16px; text-align: center }

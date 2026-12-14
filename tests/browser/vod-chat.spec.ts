@@ -1,0 +1,211 @@
+import { expect, test } from '@playwright/test'
+import { serve } from './fixture'
+
+const cdn = 'https://static-cdn.jtvnw.net/'
+
+test('VOD pages load rich metadata, sync chat replay with seeks, and jump on timestamp click', async ({ page }) => {
+  await serve(page, 'dist')
+  const offsetQueries: number[] = []
+  await page.addInitScript(() => {
+    Reflect.set(window, 'catalogPage', true)
+    Reflect.set(window, 'mediaPage', true)
+  })
+  await page.route(cdn + '**', route => route.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36"/>',
+  }))
+  await page.route('https://gql.twitch.tv/gql', route => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
+    const request = route.request()
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    const { query, variables } = request.postDataJSON()
+    if (query.includes('query TallyVideo(')) {
+      return route.fulfill({
+        headers,
+        json: {
+          data: {
+            video: {
+              id: '123',
+              title: 'Watercolor Afternoon',
+              lengthSeconds: 24,
+              viewCount: 12400,
+              publishedAt: '2026-01-10T12:00:00Z',
+              isMature: false,
+              game: { displayName: 'Art', slug: 'art' },
+              owner: {
+                id: '9001',
+                login: 'studio',
+                displayName: 'Studio',
+                profileImageURL: cdn + 'avatar.jpg',
+                primaryColorHex: '0a9e80',
+                roles: { isPartner: true },
+                broadcastBadges: [{ setID: 'subscriber', version: '1', title: 'Studio sub', imageURL: cdn + 'badges/v1/abc/2' }],
+              },
+            },
+            badges: [],
+          },
+        },
+      })
+    }
+    if (query.includes('query TallyVideoComments')) {
+      expect(query).not.toContain('after:')
+      offsetQueries.push(variables.offset)
+      const edges = variables.offset <= 1 ? [
+        {
+          node: {
+            id: 'm1',
+            contentOffsetSeconds: 1,
+            commenter: { id: '2', login: 'alice', displayName: 'Alice' },
+            message: {
+              userColor: '#9147ff',
+              userBadges: [{ setID: 'subscriber', version: '1' }],
+              fragments: [{ text: 'Opening wave ', emote: null }, { text: 'Kappa', emote: { emoteID: '25' } }],
+            },
+          },
+        },
+        {
+          node: {
+            id: 'm2',
+            contentOffsetSeconds: 8,
+            commenter: { id: '3', login: 'bob', displayName: 'Bob' },
+            message: {
+              userColor: '#00a403',
+              userBadges: [],
+              fragments: [{ text: 'Midway brushstroke', emote: null }],
+            },
+          },
+        },
+      ] : []
+      return route.fulfill({ headers, json: { data: { video: { comments: { edges } } } } })
+    }
+    return route.fulfill({ headers, json: { data: {} } })
+  })
+
+  await page.goto('/#/video/123')
+  const info = page.locator('.channel-info')
+  await expect(info).toContainText('Watercolor Afternoon')
+  await expect(info).toContainText('12.4K views')
+  await expect(info).toContainText('Art')
+  await expect(info.getByRole('link', { name: 'Studio' })).toHaveAttribute('href', '#/live/studio')
+
+  const video = page.locator('.player video')
+  await expect(video).toHaveJSProperty('paused', false)
+
+  const replay = page.getByRole('complementary', { name: 'Chat replay' })
+  await expect(replay).toContainText('Opening wave')
+  await expect(replay).not.toContainText('Midway brushstroke')
+  await expect(replay.getByAltText('Kappa')).toBeVisible()
+  await expect(replay.getByAltText('Studio sub')).toBeVisible()
+  expect(offsetQueries[0]).toBe(0)
+
+  await video.evaluate((v: HTMLVideoElement) => { v.currentTime = 9 })
+  await expect(replay).toContainText('Midway brushstroke')
+
+  await replay.getByRole('button', { name: '0:01' }).click()
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeLessThan(3)
+  await expect(replay).not.toContainText('Midway brushstroke')
+})
+
+test('clip pages display curator and broadcaster metadata', async ({ page }) => {
+  await serve(page, 'dist')
+  await page.addInitScript(() => {
+    Reflect.set(window, 'catalogPage', true)
+    Reflect.set(window, 'mediaPage', true)
+  })
+  await page.route('https://gql.twitch.tv/gql', route => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    const { query } = route.request().postDataJSON()
+    if (query.includes('query TallyClip')) {
+      return route.fulfill({
+        headers,
+        json: {
+          data: {
+            clip: {
+              slug: 'Example',
+              title: 'Perfect brush line',
+              viewCount: 540,
+              createdAt: '2026-02-14T12:00:00Z',
+              durationSeconds: 30,
+              game: { displayName: 'Art', slug: 'art' },
+              broadcaster: { id: '1', login: 'studio', displayName: 'Studio' },
+              curator: { login: 'palettefan', displayName: 'PaletteFan' },
+            },
+          },
+        },
+      })
+    }
+    return route.fulfill({ headers, json: { data: {} } })
+  })
+
+  await page.goto('/#/clip/Example')
+  const info = page.locator('.channel-info')
+  await expect(info).toContainText('Perfect brush line')
+  await expect(info).toContainText('540 views')
+  await expect(info).toContainText('Clipped by PaletteFan')
+  await expect(info.getByRole('link', { name: 'Studio' })).toHaveAttribute('href', '#/live/studio')
+})
+
+test('offline channels render their offline banner and auto-open recent broadcasts', async ({ page }) => {
+  await serve(page, 'dist')
+  await page.addInitScript(() => {
+    Reflect.set(window, 'catalogPage', true)
+    Reflect.set(window, 'channelPage', true)
+    Reflect.set(window, 'playlistStatus', 404)
+  })
+  await page.route(cdn + '**', route => route.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="72"/>',
+  }))
+  await page.route('https://gql.twitch.tv/gql', route => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    const { query } = route.request().postDataJSON()
+    if (query.includes('query TallyChannel')) {
+      return route.fulfill({
+        headers,
+        json: {
+          data: {
+            user: {
+              login: 'twitchdev',
+              displayName: 'TwitchDev',
+              offlineImageURL: cdn + 'offline-banner.jpg',
+              stream: null,
+            },
+          },
+        },
+      })
+    }
+    if (query.includes('query TallyBroadcasts')) {
+      return route.fulfill({
+        headers,
+        json: {
+          data: {
+            user: {
+              login: 'twitchdev',
+              videos: {
+                edges: [{
+                  node: {
+                    id: '900',
+                    title: 'Yesterday live coding',
+                    lengthSeconds: 600,
+                    viewCount: 300,
+                    publishedAt: '2026-02-01T10:00:00Z',
+                    previewThumbnailURL: cdn + 'thumb.jpg',
+                    resourceRestriction: null,
+                    game: { displayName: 'Software', slug: 'software' },
+                  },
+                }],
+              },
+            },
+          },
+        },
+      })
+    }
+    return route.fulfill({ headers, json: { data: {} } })
+  })
+
+  await page.goto('/#/live/twitchdev')
+  await expect(page.getByText('Channel is offline')).toBeVisible()
+  await expect(page.locator('.player img.offline-banner')).toHaveAttribute('src', cdn + 'offline-banner.jpg')
+  await expect(page.locator('.library .tile')).toHaveAttribute('href', '#/video/900')
+  await expect(page.locator('.library')).toContainText('Yesterday live coding')
+})

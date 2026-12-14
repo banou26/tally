@@ -8,13 +8,13 @@ export type LibraryCard = Recording & { views?: string, date?: string, game?: st
 
 const queries = {
   videos: `query TallyBroadcasts($login: String!) {
-    user(login: $login) { login videos(first: 24, type: ARCHIVE, sort: TIME) { edges { node {
+    user(login: $login) { login videos(first: 48, type: ARCHIVE, sort: TIME) { edges { node {
       id title lengthSeconds viewCount publishedAt previewThumbnailURL(width: 480, height: 270)
       game { displayName slug } resourceRestriction { type }
     } } } }
   }`,
   clips: `query TallyClips($login: String!) {
-    user(login: $login) { login clips(first: 24, criteria: { filter: ALL_TIME }) { edges { node {
+    user(login: $login) { login clips(first: 48, criteria: { filter: ALL_TIME }) { edges { node {
       slug title durationSeconds viewCount createdAt thumbnailURL(width: 480, height: 270) game { displayName slug }
     } } } }
   }`,
@@ -45,7 +45,7 @@ export const publicRecordings = async ({ kind, login }: Library, signal: AbortSi
 
   const videos = kind === 'videos'
   const cards = new Map<string, LibraryCard>()
-  for (const row of rows.slice(0, 24)) {
+  for (const row of rows.slice(0, 48)) {
     const node = row?.node
     if (!node || node.isMature || !eligible(node.game) || (videos && node.resourceRestriction !== null)) continue
     const id = videos ? node.id : node.slug

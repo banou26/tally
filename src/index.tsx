@@ -11,19 +11,19 @@ import { ChannelAbout } from './channel-about'
 import { StoryViewer } from './story-viewer'
 import { useChannelActions } from './channel-actions'
 import type { WatchDetails } from './player/details'
-import { viewOf, searchLink, useDirectory, useChannel } from './directory'
+import { viewOf, searchLink, useDirectory, useChannel, useMediaDetails } from './directory'
 import { Explore } from './explore'
 import { Following } from './following-view'
 import { CreatorClips } from './creator-clips'
 import { Chat } from './chat/panel'
+import { VodChat } from './chat/vod-panel'
 import type { Preferences } from './chat/preferences'
 import { loadStored, onStoredChange, saveStored, type FollowOrder, type StoredChatPreferences, type StoredPreferences } from './preferences'
 import type { Recording } from './twitch'
 import { recordingPosition } from './media'
-import { Player } from './player/player'
+import { Player, type DirectVideo, type PlayerPhase } from './player/player'
 import { playerAudio } from './player/audio'
 import { ambientDefaults, type AmbientOptions } from './player/ambient'
-import type { DirectVideo } from './player/player'
 import { sourceLink } from './player/source'
 import { Together } from './together'
 import { watchParty } from './party'
@@ -120,6 +120,8 @@ const App = () => {
   }
   const [full, setFull] = useState(false)
   const [watchInfo, setWatchInfo] = useState<{ key: string | number, info: WatchDetails }>()
+  const [playerPhase, setPlayerPhase] = useState<PlayerPhase>('resolving')
+  const [playerVideo, setPlayerVideo] = useState<HTMLVideoElement>()
   const [playing, setPlaying] = useState<string | number>()
   const [archiveLabel, setArchiveLabel] = useState<Recording>()
   const { session, controls, restoring, prompt, chatSignIn, disconnect } = useAccount(() => setArchiveLabel(undefined))
@@ -139,18 +141,22 @@ const App = () => {
   const channel = target?.kind === 'live' ? target.id : undefined
   const active = playing === playerKey && !!playerKey
   const current = useChannel(channel, !directory.rail.live?.length)
+  const media = useMediaDetails(archive || compact || direct ? undefined : target)
   const rail = current?.channels.length ? { ...directory.rail, live: current.channels } : directory.rail
   const match = directory.known.find(row => row.login === channel)
   const extra = current?.profile?.login === channel ? current?.profile : undefined
   const info = watchInfo?.key === playerKey ? watchInfo?.info : undefined
   const saved = selected && archiveLabel?.target.kind === selected.kind &&
     archiveLabel.target.id === selected.id ? archiveLabel : undefined
+  const offlineImage = extra?.offlineImage || match?.offlineImage
   const details = target?.kind === 'live' && !archive ?
     { ...match, ...info, ...extra, name: extra?.name || info?.name || match?.name || target.id,
       title: extra?.title || info?.title || match?.title, game: extra?.game || info?.game || match?.game,
       avatar: extra?.avatar || info?.avatar || match?.avatar, viewers: extra?.viewers || info?.viewers || match?.viewers,
-      description: extra?.description || info?.description || match?.description }
-    : { ...info, title: info?.title || recording?.title || saved?.title }
+      description: extra?.description || info?.description || match?.description, offlineImage }
+    : { ...media, ...info, name: info?.name || media?.name, title: info?.title || media?.title || recording?.title || saved?.title,
+      game: info?.game || media?.game, gameSlug: media?.gameSlug, avatar: info?.avatar || media?.avatar,
+      color: media?.color, login: info?.login || media?.login, verified: info?.verified ?? media?.verified }
   const label = target ? (target.kind === 'video' ? 'Video ' : target.kind === 'clip' ? 'Clip ' : '') + target.id : mediaTitle
   const minimize = target && !archive ? () => {
     setMini(target)
@@ -159,6 +165,7 @@ const App = () => {
   } : undefined
   const restore = compact ? () => select(route(mini)) : undefined
   const live = !!channel && active && !archive
+  const vodChat = selected?.kind === 'video' && !archive
   const owner = compact || direct ? undefined : channel && !archive ? channel : details.login
   const actions = useChannelActions({
     session, login: owner, known: directory.isFollowing(owner), connecting: chatSignIn.disabled,
@@ -177,7 +184,7 @@ const App = () => {
     }}
     coStream={current?.coStream}
     target={selected.kind === 'direct' ? undefined : selected}
-    chat={channel ? { shown: showChat, toggle: () => updateShowChat(!showChat) } : undefined}
+    chat={channel || vodChat ? { shown: showChat, toggle: () => updateShowChat(!showChat) } : undefined}
     actions={actions} signIn={() => chatSignIn.onClick()}>
     {archive && <button class="primary" onClick={returnLive}>Return to live</button>}
   </ChannelInfo>
@@ -310,10 +317,12 @@ const App = () => {
           <article>
             <div class="video-wrap">
               <Player target={selected} key={playerKey} party={watch.party} audio={audio} storiesOpen={!!stories}
+                offlineImage={channel ? offlineImage : undefined}
                 ambient={compact ? ambientDefaults : ambient} onAmbient={updateAmbient}
                 minimize={minimize} restore={restore}
                 lowLatency={lowLatency} onLowLatency={updateLowLatency}
                 preferredQuality={quality} onQuality={updateQuality}
+                onPhase={setPlayerPhase} onVideo={setPlayerVideo}
                 keepPlaying={keepPlaying} onKeepPlaying={updateKeepPlaying}
                 handoff={video => { playable.current = video && target ? { video, target } : undefined }}
                 prefs={prefs} change={updateChat}
@@ -328,7 +337,7 @@ const App = () => {
                   <button type="button" class="icon-button" onClick={() => setMini(undefined)}
                     aria-label="Close mini player" title="Close"><X size={20} /></button>
                 </div> : (prefs.theater || full) && channelInfo} />
-              {channel && !showChat && <button type="button" class="icon-button show-chat" title="Show chat"
+              {(channel || vodChat) && !compact && !showChat && <button type="button" class="icon-button show-chat" title="Show chat"
                 aria-label="Show chat" onClick={() => updateShowChat(true)}><PanelRightOpen size={19} /></button>}
               {prefs.theater && <button type="button" class="icon-button exit-theater" title="Exit theater"
                 aria-label="Exit theater" onClick={() => setPrefs(old => ({ ...old, theater: false }))}><X size={20} /></button>}
@@ -345,7 +354,8 @@ const App = () => {
                 })}</div>
               </div>}
               {channel && <Broadcasts key={channel + (session ? '/account' : '')} select={setRecording} remember={setArchiveLabel}
-                session={session} expire={disconnect} login={channel} />}
+                session={session} expire={disconnect} login={channel}
+                autoOpen={playerPhase === 'offline' && !session && !!current?.offline} />}
               {channel && <ChannelAbout login={channel} name={details.name || channel}
                 description={details.description} verified={details.verified} />}
             </>}
@@ -353,6 +363,9 @@ const App = () => {
           {channel && <Chat key={channel} login={channel} session={session} signIn={chatSignIn}
             avatar={directory.avatar} balances={actions.balances}
             badges={current?.badges} hide={() => updateShowChat(false)} prefs={prefs} change={updateChat} />}
+          {!channel && vodChat && !compact && <VodChat key={selected.id} videoId={selected.id} ownerId={media?.ownerId}
+            initialOffset={target?.kind === 'video' ? target.seconds : 0}
+            video={playerVideo} badges={media?.badges} hide={() => updateShowChat(false)} prefs={prefs} change={updateChat} />}
         </div>}
         {hash === '#/privacy' && <Privacy />}
         {!view && !selected && hash !== '#/privacy' && <main class="home">

@@ -17,6 +17,9 @@ import { Ambient } from './ambient'
 import { BreakPreview, type VideoGestures } from './break-preview'
 import './player.css'
 
+/** Visible state of the player viewport. */
+export type PlayerPhase = 'resolving' | 'ready' | 'unavailable' | 'offline' | 'loading' | 'active' | 'failed' | 'stalled' | 'ended'
+
 /** Standalone media lives only in the active tab and never becomes a public Twitch target. */
 export type DirectVideo = { kind: 'direct', source: Source, sequence: number }
 
@@ -25,8 +28,11 @@ type Props = PlayerSettings & {
   party: Party
   audio: PlayerAudio
   storiesOpen: boolean
+  offlineImage?: string
   preferredQuality?: number
   onQuality?: (height?: number) => void
+  onPhase?: (phase: PlayerPhase) => void
+  onVideo?: (video?: HTMLVideoElement) => void
   overlay?: ComponentChildren
   details: (info: WatchDetails) => void
   activity: (playing: boolean) => void
@@ -37,7 +43,7 @@ const load = async () => (await import('../platform')).default.fetch
 
 /** One primary video per selected target. The player never passes an external resource URL to the browser. */
 export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
-  minimize, restore, handoff, lowLatency = true, onLowLatency, preferredQuality, onQuality, keepPlaying, onKeepPlaying }: Props) => {
+  offlineImage, onPhase, onVideo, minimize, restore, handoff, lowLatency = true, onLowLatency, preferredQuality, onQuality, keepPlaying, onKeepPlaying }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
   const singleClick = useRef<number | undefined>(undefined)
   const gesture = useRef<'pointer' | 'tap' | 'wake'>('pointer')
@@ -47,7 +53,7 @@ export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambie
   const [poster, setPoster] = useState<string>()
   const [stream, setStream] = useState<StreamControls>()
   const [picture, setPicture] = useState<HTMLVideoElement>()
-  const [phase, setPhase] = useState<'resolving' | 'ready' | 'unavailable' | 'offline' | 'loading' | 'active' | 'failed' | 'stalled' | 'ended'>('resolving')
+  const [phase, setPhase] = useState<PlayerPhase>('resolving')
   const [choosing, setChoosing] = useState(false)
   const [invalid, setInvalid] = useState(false)
   const live = target.kind === 'live'
@@ -88,8 +94,10 @@ export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambie
   useEffect(() => {
     const video = element.current!
     audio.apply(video)
+    onVideo?.(video)
     resolve()
     return () => {
+      onVideo?.(undefined)
       clearTimeout(singleClick.current)
       active.current?.abort()
       video.pause()
@@ -97,7 +105,10 @@ export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambie
       video.load()
     }
   }, [])
-  useEffect(() => activity(phase === 'active'), [phase])
+  useEffect(() => {
+    activity(phase === 'active')
+    onPhase?.(phase)
+  }, [phase])
 
   // The engine takes the initial timestamp. Subsequent links and history navigation reuse its buffers.
   useEffect(() => {
@@ -227,6 +238,7 @@ export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambie
     {phase === 'ready' && source && <button class="center-play" onClick={() => void play(source)}
       aria-label="Play" title="Play"><Play fill="currentColor" /></button>}
     {['unavailable', 'offline', 'failed', 'stalled', 'ended'].includes(phase) && <div class="player-message">
+      {phase === 'offline' && offlineImage && <img class="offline-banner" alt="" referrerPolicy="no-referrer" src={offlineImage} />}
       {live ? <Radio size={34} /> : <Video size={34} />}
       <strong role="status">{message}</strong>
       {manual && choosing ? <form onSubmit={event => {

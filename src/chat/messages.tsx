@@ -9,6 +9,7 @@ import { useState } from 'preact/hooks'
 
 import { tokenize } from './emotes'
 import { classify, nameColor } from './preferences'
+import { clock as vodClock } from '../replay'
 import { channelHref, targetOf } from '../routes'
 import { Avatar } from '../ui'
 
@@ -78,13 +79,19 @@ export const ViewerCard = ({ row, readable, badges, mention }: AuthorProps & { m
 const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', numberingSystem: 'latn' })
 
 /** A reply preview comes from the visible room history. Removed and filtered messages cannot resurface as quotes. */
-export const Message = memo(({ row, parent, prefs, emotes, badges, inspect }: {
+export const Message = memo(({ row, parent, prefs, emotes, badges, inspect, offset, seek }: {
   row: Row, parent?: Row, prefs: Preferences, emotes: EmoteMap, badges?: ChatBadges, inspect: Inspect,
+  offset?: number, seek?: (seconds: number) => void,
 }) => <div class={row.removed ? 'removed' : classify(row, prefs)}>
   {parent && !parent.removed && !row.removed && <div class="reply-preview">
     <MessageSquareReply size={15} aria-hidden="true" />Replying to @<bdi>{parent.displayName}</bdi>: {parent.text}
   </div>}
-  {prefs.timestamps && row.sentAt && <time dateTime={new Date(row.sentAt).toISOString()}>{clock.format(row.sentAt)}</time>}
+  {offset !== undefined && seek && (
+    <button type="button" class="vod-time" title={'Jump to ' + vodClock(offset)} onClick={() => seek(offset)}>
+      {vodClock(offset)}
+    </button>
+  )}
+  {offset === undefined && prefs.timestamps && row.sentAt && <time dateTime={new Date(row.sentAt).toISOString()}>{clock.format(row.sentAt)}</time>}
   <Author row={row} readable={prefs.readable} badges={badges} inspect={inspect} />{': '}
   {row.removed && <em>Removed </em>}
   {(!row.removed || prefs.restore) && <span class="chat-text" dir="auto">{tokenize(row.text, row.emotes, emotes).map(token =>
