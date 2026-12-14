@@ -204,23 +204,6 @@ test('cancelling inline sign-in closes the frame, and denial requires a new clic
   expect(await visits(page)).toHaveLength(2)
 })
 
-test('missing extension offers FKN setup on demand, without opening a cloud document', async ({ page }) => {
-  await serve(page)
-  await page.goto('/')
-  await page.evaluate(() => Reflect.set(window, 'extensionMissing', true))
-  expect(await page.evaluate(() => Reflect.get(window, 'installRequested'))).toBeUndefined()
-  const start = page.getByRole('button', { name: 'Sign in', exact: true })
-  await start.click()
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'installRequested'))).toBe(true)
-  await expect(start).toBeVisible()
-  await expect(page.locator('dialog[open]')).toHaveCount(0)
-  await expect(page.getByRole('alert')).toHaveCount(0)
-  expect(await visits(page)).toBeUndefined()
-  await page.evaluate(() => Reflect.set(window, 'extensionMissing', false))
-  await signIn(page)
-  await expect(page.locator('.tiles')).toContainText('TwitchDev')
-})
-
 test('a reload rechecks Twitch before resuming and disconnect forgets that choice', async ({ page }) => {
   await serve(page)
   await page.goto('/#/live/twitchdev')

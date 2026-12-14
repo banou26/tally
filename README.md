@@ -24,7 +24,7 @@ Tally reads public directory data, badges and images directly from Twitch in the
 
 ## Connect Twitch
 
-Choose **Log In**, **Sign Up** or **Sign in to chat**. FKN offers its extension when needed. Tally uses [`attachFrame`](https://docs.fkn.dev/guides/frames/) with `cookies: 'native'` to check for an existing Twitch session and open the requested Twitch form for a guest. If sign-in finishes on another page, return to Tally. It checks automatically and closes its dialog when it sees your account. **Check sign-in** runs the same check on demand without replacing the form.
+Choose **Log In**, **Sign Up** or **Sign in to chat**. With the FKN extension, Tally uses [`attachFrame`](https://docs.fkn.dev/guides/frames/) with `cookies: 'native'` to check for an existing Twitch session in your browser and open the requested Twitch form for a guest. Without the extension, Twitch’s form opens through FKN’s cloud with `cookies: 'persistent'`, and Twitch’s cookies stay in FKN’s jar in this browser. A saved connection rechecks the same path on reload and never switches to the other one by itself. If sign-in finishes on another page, return to Tally. It checks automatically and closes its dialog when it sees your account. **Check sign-in** runs the same check on demand without replacing the form.
 
 Twitch handles account requests inside its own pages. Tally never reads or stores your password, browser cookies or account tokens. With permission, Tally reads your profile image, visible directory cards, follow status, notification preference and the balances displayed in chat. Your account lists stay in memory. After sign-in, Tally remembers one preference in this browser and checks Twitch when you open a new tab or reload. If local storage is blocked, the preference lasts only in that tab. **Log Out** ends the Twitch session Tally used, then clears the preference and account lists across Tally tabs. With the FKN extension that is Twitch’s own Log Out, so twitch.tv tabs in the same browser that share the session are logged out too. With cloud sign-in, Tally removes Twitch’s cookies from FKN’s jar, which other fkn.app apps share. If Twitch’s session expires, Tally only clears its own state.
 
@@ -156,10 +156,8 @@ The package build checks its file digests, content types, network and embedding 
 
 To check an archive, run `npm pack ./dist`, install the resulting tarball in an empty temporary directory with `npm install --offline --ignore-scripts`, and set `TALLY_TEST_PACKAGE` to that installation's `node_modules/@banou/tally` directory when running the `--fkn` check. This serves only the local files for a test session in fkn.app. It does not sign or publish anything.
 
-### Cloud sign-in compatibility check
+### Cloud sign-in checks
 
-Production builds use the extension. The isolated `cloud-check` mode tries FKN’s persistent cloud attachment when the extension is absent. A saved connection rechecks the same backend on reload. The browser tests use fictional accounts.
-
-The live check needs a memory-capped runner and a fresh headless browser. Build with `npm run build -- --mode cloud-check`, then run `node tests/live/cloud-login.mjs firefox`. The check opens the Twitch form without entering credentials, observes it for 26 seconds and closes it. It ends early at 24 frames because the current cloud renderer can create nested frames continuously. Run `npm run build` afterward to restore the regular site build.
+The browser tests use fictional accounts. The live check needs a memory-capped runner and a fresh headless browser without the extension. After `npm run build`, run `node tests/live/cloud-login.mjs firefox`. The check opens the Twitch form without entering credentials, observes it for 26 seconds and closes it. It ends early at 24 frames, since a page that keeps creating nested frames would exhaust the browser.
 
 `node tests/live/cloud-clear.mjs firefox` checks the other half, Log Out: it attaches FKN’s jar for Twitch without loading Twitch and asks FKN to remove Twitch’s cookies. A fresh browser holds none, so the check proves that the deployed platform accepts the call and releases its frames.

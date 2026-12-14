@@ -38,7 +38,7 @@ const Privacy = () => <main class="privacy">
   <dl>{Object.entries(origins).map(([purpose, hosts]) => <div key={purpose}>
     <dt>{purpose}</dt><dd>{hosts.join(', ')}</dd>
   </div>)}</dl>
-  <p>Twitch handles sign-in through the FKN extension. With your permission, Tally reads the visible profile, channel lists, playback progress, follow status, notification settings, chat balances and recent messages. Tally applies your follow and notification choices through the connected channel controls.</p>
+  <p>Twitch handles sign-in in its own pages. The FKN extension opens them with your browser’s Twitch session. Without the extension they load through FKN, which keeps Twitch’s cookies in this browser. With your permission, Tally reads the visible profile, channel lists, playback progress, follow status, notification settings, chat balances and recent messages. Tally applies your follow and notification choices through the connected channel controls.</p>
   <p>If you enable earlier guest messages, Tally sends the channel name to recent-messages.robotty.de without cookies. You can turn this off in Chat settings.</p>
   <p>This browser remembers your theme, player, chat and sidebar preferences locally.</p>
   <p>This browser remembers whether to check Twitch when you open Tally. Log Out clears that choice and your lists across Tally tabs, and logs you out of Twitch in this browser.</p>

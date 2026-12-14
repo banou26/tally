@@ -15,15 +15,15 @@ const avatar = menu + ' img'
 const logOut = '[data-a-target="dropdown-logout"]'
 const leaving = 'Log out of Twitch'
 
-/** Only explicit viewer actions may show FKN's extension setup. Dismissing it leaves playback alone. */
+/** The browser's own Twitch session when FKN's extension is present, FKN's cloud jar otherwise. */
 export const accountClient = async (restore: Backend | undefined, signal: AbortSignal): Promise<Client | undefined> => {
   const client = (await import('./platform')).default
   signal.throwIfAborted()
   // Restoring must never silently switch Twitch accounts when extension availability changes.
-  if (restore === 'cloud') return client.cloudLogin ? { ...client, backend: 'cloud' } : undefined
-  if (client.isExtensionExposed()) return { ...client, backend: 'native' }
-  if (restore || client.cloudLogin) {
-    // FKN's normal exposure wait offers installation on timeout. A tab restore must stay silent.
+  if (restore === 'cloud') return { ...client, backend: 'cloud' }
+  // The extension announces itself after the page starts. FKN's own wait allows it two seconds.
+  const patience = 2000 - performance.now()
+  if (!client.isExtensionExposed() && patience > 0) {
     await new Promise<void>(resolve => {
       const done = () => {
         clearTimeout(timer)
@@ -32,20 +32,14 @@ export const accountClient = async (restore: Backend | undefined, signal: AbortS
         resolve()
       }
       const changed = () => { if (client.isExtensionExposed()) done() }
-      const timer = setTimeout(done, 2000)
+      const timer = setTimeout(done, patience)
       client.extensionEvents.addEventListener('statuschange', changed)
       signal.addEventListener('abort', done, { once: true })
     })
     signal.throwIfAborted()
-    if (client.isExtensionExposed()) return { ...client, backend: 'native' }
-    return restore ? undefined : { ...client, backend: 'cloud' }
   }
-  try {
-    await client.waitForExtensionExposure()
-    return { ...client, backend: 'native' }
-  } catch {
-    return
-  }
+  if (client.isExtensionExposed()) return { ...client, backend: 'native' }
+  return restore ? undefined : { ...client, backend: 'cloud' }
 }
 
 const visible = async (frame: Frame, selector: string) => {
@@ -88,7 +82,7 @@ const nextStatus = async (client: Client, frame: Frame, active: AbortSignal) => 
 const attach = (client: Client, iframe: HTMLIFrameElement, onClose?: () => void, area: 'viewer' | 'clips' = 'viewer') => {
   const options = { iframe, domains: [area === 'clips' ? 'dashboard.twitch.tv' : 'www.twitch.tv'], onClose }
   return client.backend === 'cloud'
-    ? client.cloudLogin!({ ...options, cookies: 'persistent' })
+    ? client.cloudLogin({ ...options, cookies: 'persistent' })
     : client.attachFrame({ ...options, cookies: 'native' })
 }
 

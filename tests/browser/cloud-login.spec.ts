@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test'
 import { serve } from './fixture'
 
-test('without an extension, the cloud trial uses a single backend for login, Following and restore', async ({ page }) => {
+test('without an extension, cloud sign-in uses a single backend for login, Following and restore', async ({ page }) => {
   await serve(page)
   await page.addInitScript(() => {
-    Object.assign(window, { cloudTrial: true, extensionMissing: true })
+    Reflect.set(window, 'extensionMissing', true)
     if (localStorage.getItem('tally.reconnect') === 'cloud') {
       Object.assign(window, { fixtureReturning: true, extensionMissing: false })
     }
@@ -19,7 +19,6 @@ test('without an extension, the cloud trial uses a single backend for login, Fol
   await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'twitchVisits') as string[][])
     .some(([url]) => url?.includes('/directory/following')))).toBe(true)
   const verify = async () => {
-    expect(await page.evaluate(() => Reflect.has(window, 'installRequested'))).toBe(false)
     expect(await page.evaluate(() => ({ ...localStorage }))).toEqual({ 'tally.reconnect': 'cloud' })
     expect(await page.evaluate(() => [...new Set((Reflect.get(window, 'twitchVisits') as string[][])
       .map(([, cookies]) => cookies))])).toEqual(['persistent'])
@@ -48,7 +47,7 @@ test('without an extension, the cloud trial uses a single backend for login, Fol
 
 test('a cloud jar that refuses the removal keeps the viewer connected until they choose', async ({ page }) => {
   await serve(page)
-  await page.addInitScript(() => Object.assign(window, { cloudTrial: true, extensionMissing: true, failLogout: true }))
+  await page.addInitScript(() => Object.assign(window, { extensionMissing: true, failLogout: true }))
   await page.goto('/')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await button('Sign in').click()
@@ -64,22 +63,21 @@ test('a cloud jar that refuses the removal keeps the viewer connected until they
   expect(await page.evaluate(() => [localStorage.length, Reflect.get(window, 'cookieClears')])).toEqual([0, undefined])
 })
 
-test('the cloud trial does not switch an existing native connection to another account', async ({ page }) => {
+test('a missing extension does not switch an existing native connection to the cloud jar', async ({ page }) => {
   await serve(page)
   await page.addInitScript(() => {
     localStorage.setItem('tally.reconnect', '1')
-    Object.assign(window, { cloudTrial: true, extensionMissing: true, fixtureReturning: true })
+    Object.assign(window, { extensionMissing: true, fixtureReturning: true })
   })
   await page.goto('/')
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
   expect(await page.evaluate(() => Reflect.has(window, 'twitchVisits'))).toBe(false)
-  expect(await page.evaluate(() => Reflect.has(window, 'installRequested'))).toBe(false)
 })
 
 test('the cloud form opens without a directory preload or periodic copies of Twitch', async ({ page }) => {
   await serve(page)
   await page.clock.install()
-  await page.addInitScript(() => Object.assign(window, { cloudTrial: true, extensionMissing: true }))
+  await page.addInitScript(() => Reflect.set(window, 'extensionMissing', true))
   await page.goto('/')
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   const form = page.frameLocator('iframe[title="Twitch sign-in"]').getByText('Continue')
@@ -96,4 +94,26 @@ test('the cloud form opens without a directory preload or periodic copies of Twi
   // The connected Home view can already be reading /directory/all.
   const checks = (await visits() as string[][]).filter(([url]) => url === 'https://www.twitch.tv/directory?no-mobile-redirect=true')
   expect(checks).toEqual([['https://www.twitch.tv/directory?no-mobile-redirect=true', 'persistent']])
+})
+
+test('a fresh page waits for the extension first, and a page open for two seconds opens the cloud form at once', async ({ page }) => {
+  await serve(page)
+  await page.clock.install()
+  await page.addInitScript(() => Reflect.set(window, 'extensionMissing', true))
+  await page.goto('/')
+  const start = page.getByRole('button', { name: 'Sign in', exact: true })
+  const form = page.frameLocator('iframe[title="Twitch sign-in"]').getByText('Continue')
+  // With the page clock stopped, only a wait that needs no timer can complete.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 100)
+  await start.click()
+  await page.waitForTimeout(700)
+  expect(await page.evaluate(() => Reflect.has(window, 'twitchVisits'))).toBe(false)
+  await page.clock.runFor(2000)
+  await expect(form).toBeVisible()
+  await page.getByRole('button', { name: 'Close sign-in', exact: true }).click()
+  await expect(start).toBeVisible()
+  await start.click()
+  await expect(form).toBeVisible()
+  expect(await page.evaluate(() => Reflect.get(window, 'twitchVisits'))).toEqual(
+    Array(2).fill(['https://www.twitch.tv/login', 'persistent']))
 })

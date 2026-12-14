@@ -56,7 +56,6 @@ test('an expired Twitch sign-in clears the shared choice without showing a form'
     await expect(login(page)).toBeVisible()
     await expect(other.locator('dialog[open]')).toHaveCount(0)
     expect(await memory(page)).toEqual({ local: {}, tab: {} })
-    expect(await other.evaluate(() => Reflect.has(window, 'installRequested'))).toBe(false)
   } finally { await other.close() }
 })
 

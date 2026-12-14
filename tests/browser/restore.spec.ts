@@ -24,7 +24,6 @@ test('a delayed extension restores the connected tab without setup or interrupti
   const video = await page.locator('.player video').elementHandle()
   await expose(page)
   await expect(page.getByRole('link', { name: 'Following', exact: true })).toBeVisible({ timeout: 3200 })
-  expect(await page.evaluate(() => Reflect.get(window, 'installRequested'))).toBeUndefined()
   expect(await page.evaluate(() => Reflect.get(window, 'twitchVisits'))).toEqual([['https://www.twitch.tv/directory?no-mobile-redirect=true', 'native']])
   await expect(page.getByTitle('Twitch sign-in')).toHaveCount(0)
   expect(await video?.evaluate(v => v.isConnected)).toBe(true)
@@ -43,7 +42,6 @@ test('cancelling the extension wait prevents a late account connection', async (
 test('a missing extension quietly returns to the guest view', async ({ page }) => {
   await open(page)
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
-  expect(await page.evaluate(() => Reflect.get(window, 'installRequested'))).toBeUndefined()
   expect(await page.evaluate(() => Reflect.get(window, 'twitchVisits'))).toBeUndefined()
   await expect(page.locator('iframe')).toHaveCount(0)
   await expect(page.locator('.player video')).toHaveJSProperty('paused', false)

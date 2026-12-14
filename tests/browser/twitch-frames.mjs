@@ -407,15 +407,11 @@ const media = async (address, init) => {
 export default {
   fetch: media,
   attachFrame,
-  cloudLogin: window.cloudTrial ? options => attachFrame(options, true) : undefined,
+  cloudLogin: options => attachFrame(options, true),
   extensionEvents: window.extensionEvents = new EventTarget(),
   isExtensionExposed: () => {
     window.checkedExtension = true
     return !window.extensionMissing
-  },
-  waitForExtensionExposure: async () => {
-    window.installRequested = true
-    if (window.extensionMissing) throw Error('Not installed')
   },
   isPermissionDenied: e => e?.name === 'PermissionDeniedError',
   isLocatorInvalid: () => false,
