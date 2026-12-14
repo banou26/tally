@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { serve } from './fixture'
+import pkg from '../../package.json' with { type: 'json' }
 
 const card = (login: string, name: string, viewers: string, game = 'Art') => `<article>
   <a data-a-target="preview-card-image-link" href="/${login}">
@@ -375,4 +376,21 @@ test('opening a channel far down the list keeps the sort control and selected ch
   await expect(trigger).toBeInViewport({ ratio: 1 })
   await expect(chosen).toBeInViewport({ ratio: 1 })
   await expect.poll(reachable).toBe(true)
+})
+
+test('the sidebar footer shows the version of this build at both widths', async ({ page }) => {
+  const { version } = pkg
+  const { rail } = await connect(page)
+  const number = rail.locator('[data-app-version]')
+  for (const collapsed of [false, true]) {
+    if (collapsed) await rail.locator('.rail-heading button').click()
+    await expect(number).toHaveText('v' + version)
+    await expect(number).toHaveAttribute('data-app-version', version)
+    await number.scrollIntoViewIfNeeded()
+    await expect(number).toBeInViewport()
+    expect(await rail.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    const y = await number.evaluate(el => el.getBoundingClientRect().bottom)
+    const bottom = await rail.evaluate(el => el.getBoundingClientRect().bottom)
+    expect(bottom - y).toBeLessThan(24)
+  }
 })

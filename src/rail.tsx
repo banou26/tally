@@ -12,6 +12,7 @@ import { Avatar, Menu } from './ui'
 import type { StoryHint } from './stories'
 import type { FollowOrder } from './preferences'
 import { StoryButton } from './story-viewer'
+import { version } from '../package.json'
 import './rail.css'
 
 type Props = {
@@ -246,6 +247,7 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
       {!connected && list(title, live.length ? live : picks)}
       {(connected || !!live.length) && !!picks.length && group('Channel shortcuts', '#/', picks, Star)}
     </>}
+    <small class="rail-version" data-app-version={version} title={'Tally v' + version}>v{version}</small>
     {preview && <div id="channel-hint" role="tooltip" style={{ '--y': hint.y + 'px' }}>
       <div><strong>{preview.name || preview.login}</strong>
         {preview.live && <span class="live-dot">{preview.viewers || 'Live'}</span>}</div>
