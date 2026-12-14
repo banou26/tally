@@ -150,6 +150,18 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
           doc.body.innerHTML = login
           return
         }
+        if (pathname.startsWith('/subs/')) {
+          const subscribed = window.fixtureSubscriptions?.includes(pathname.split('/').at(-1))
+          doc.body.innerHTML = '<main><div data-a-target="sub-modal">' +
+            '<div data-a-target="sub-tier-row-2000"></div><div data-a-target="sub-tier-row-3000"></div></div></main>'
+          const mount = () => doc.querySelector('[data-a-target="sub-modal"]')?.insertAdjacentHTML('afterbegin', subscribed
+            ? '<button aria-label="Manage your Tier 1 subscription">Subscribed</button>' +
+              '<p data-test-selector="upgrade-subscription-text__tier-upgrade-pay-immediately">Upgrade</p>'
+            : '<div data-a-target="sub-tier-row-1000"><button data-a-target="subscribe-button-tier-1000">Subscribe</button></div>')
+          if (window.waitForSubscription) window.finishSubscription = mount
+          else mount()
+          return
+        }
         window.fixtureFollows ??= { studio: 'off', bluehour: 'always' }
         if (pathname === '/directory/following/channels' && window.lazyAccount) {
           const wanted = window.lazyAccount

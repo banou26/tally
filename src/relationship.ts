@@ -17,6 +17,12 @@ export type NotificationLevel = keyof typeof levels
 export type Relationship = { following: boolean, notifications?: NotificationLevel }
 export type Balances = { bits?: string, points?: string, recent?: ChatMessage[] }
 export type ChannelAction = 'read' | 'follow' | 'unfollow' | 'notifications' | NotificationLevel
+export type SubscriptionSignals = {
+  hasManage: boolean
+  hasUpgradeNotice: boolean
+  hasUpdateCta: boolean
+  hasTier1Button: boolean
+}
 
 const site = 'https://www.twitch.tv'
 const listPath = '/directory/following/channels'
@@ -27,11 +33,39 @@ const labels: Record<NotificationLevel, string> = {
   live: 'Only receive Go Live notifications',
   off: 'Turn notifications off',
 }
-const reads = { reason: 'Show your follow and channel notification settings, balances and recent chat', timeout: 1600 }
+const reads = { reason: 'Show your follow and channel notification settings, subscription status, balances and recent chat', timeout: 1600 }
 
 /** Keep only the numeric labels displayed beside the chat editor. Never open a transaction. */
 export const balanceText = (value: string) =>
   /^\d[\d,.\u00a0 ]{0,12}[kmb]?$/i.test(value.trim()) ? value.trim() : undefined
+
+/** Confirm active or unsubscribed state only from explicit opposing controls on `/subs/<login>`. */
+export const parseSubscriptionState = (s: SubscriptionSignals): boolean | undefined => {
+  const positive = s.hasManage || s.hasUpgradeNotice || s.hasUpdateCta
+  if (positive !== s.hasTier1Button) return positive
+}
+
+const readSubscription = async (frame: Frame, login: string, signal: AbortSignal): Promise<boolean | undefined> => {
+  const path = '/subs/' + login
+  signal.throwIfAborted()
+  await frame.goto(desktopTwitch(site + path), { waitUntil: 'commit', timeout: 10_000 })
+  await checkPage(frame, path, signal)
+  const result = await waitFor(signal, 16, async () => {
+    if (await frame.locator('[data-a-target="passport-login-button"], [data-a-target="login-button"]').count()) return null
+    if (!await visible(frame, '[data-a-target="sub-modal"]')) return
+    const [hasManage, hasUpgradeNotice, hasUpdateCta, hasTier1Button] = await Promise.all([
+      visible(frame, '[data-a-target="sub-modal"] button[aria-label^="Manage your " i][aria-label*="subscription" i]'),
+      visible(frame, '[data-a-target="sub-modal"] [data-test-selector="upgrade-subscription-text__tier-upgrade-pay-immediately"]'),
+      visible(frame, '[data-a-target="sub-modal"] button[data-test-selector="subscribe-button__subscribe-tier-button"][aria-label^="Update Subscription" i]'),
+      visible(frame, '[data-a-target="sub-modal"] [data-a-target="subscribe-button-tier-1000"]'),
+    ])
+    return parseSubscriptionState({
+      hasManage, hasUpgradeNotice, hasUpdateCta, hasTier1Button,
+    })
+  })
+  await checkPage(frame, path, signal)
+  return typeof result === 'boolean' ? result : undefined
+}
 
 const readBalances = async (frame: Frame, login: string, signal: AbortSignal) => {
   const path = '/popout/' + login + '/chat'
@@ -259,11 +293,23 @@ const waitForReturn = (signal: AbortSignal) => new Promise<void>(resolve => {
   signal.addEventListener('abort', done)
 })
 
+/** Read the viewer's active subscription status from Twitch's non-checkout `/subs/<login>` view. */
+export const subscriptionStatus = async (session: Session, login: string, cancel: AbortSignal) => {
+  if (!/^[a-z0-9_]{1,25}$/.test(login) || targetOf(login)?.kind !== 'live') throw Error('Invalid channel.')
+  return withChannelFrame(session, cancel, (frame, _, signal) => readSubscription(frame, login, signal))
+}
+
 /** Use Twitch's non-playing viewer card and followed-channel directory. Never load a channel player here. */
 export const channelAction = async (
   session: Session, login: string, action: ChannelAction, cancel: AbortSignal,
   report: (value: Relationship) => void, hydrate: (data: AccountRail) => void,
-  chat: { allowed: () => boolean, ready: (value: Relationship) => void, show: (balances: Balances) => void },
+  chat: {
+    allowed: () => boolean
+    ready: (value: Relationship) => void
+    show: (balances: Balances) => void
+    subscribable?: () => boolean
+    subscribed?: (value?: boolean) => void
+  },
 ) => {
   if (!/^[a-z0-9_]{1,25}$/.test(login) || targetOf(login)?.kind !== 'live') throw Error('Invalid channel.')
   const path = '/popout/' + login + '/viewercard/' + login
@@ -276,6 +322,10 @@ export const channelAction = async (
       const amounts = await readBalances(frame, login, signal)
       if (amounts && !signal.aborted) chat.show(amounts)
     } catch { /* Missing balances must not invalidate a confirmed follow or bell. */ }
+  }
+  const readSub = async (frame: Frame, signal: AbortSignal) => {
+    const active = await readSubscription(frame, login, signal).catch(() => undefined)
+    if (!signal.aborted) chat.subscribed?.(active)
   }
   const inspect = async (frame: Frame, iframe: HTMLIFrameElement, signal: AbortSignal): Promise<Relationship> => {
     const visit = async (address: string) => {
@@ -316,10 +366,15 @@ export const channelAction = async (
       hydrate(rail)
     }
     const finish = async (state: Relationship) => {
-      if (action === 'read' && chat.allowed()) {
+      const wantChat = chat.allowed()
+      const wantSub = !!chat.subscribable?.()
+      if (action === 'read' && (wantChat || wantSub)) {
         chat.ready(state)
         if (document.hidden) deferred = true
-        else await balances(frame, signal)
+        else {
+          if (wantChat) await balances(frame, signal)
+          if (chat.subscribable?.()) await readSub(frame, signal)
+        }
       }
       return state
     }
@@ -341,10 +396,12 @@ export const channelAction = async (
     // Hidden tabs can suspend lazy loading. Only reopen the list if the bell was missing.
     const active = AbortSignal.any([session.signal, cancel])
     await waitForReturn(active)
-    if (!active.aborted && chat.allowed()) {
+    if (!active.aborted && (chat.allowed() || chat.subscribable?.())) {
       if (result.following && !result.notifications) return withChannelFrame(session, active, inspect)
       await withChannelFrame(session, active, async (frame, _, signal) => {
-        if (!document.hidden && chat.allowed()) await balances(frame, signal)
+        if (document.hidden) return
+        if (chat.allowed()) await balances(frame, signal)
+        if (chat.subscribable?.()) await readSub(frame, signal)
       })
     }
   }

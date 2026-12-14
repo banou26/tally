@@ -40,7 +40,7 @@ const Privacy = () => <main class="privacy">
   <dl>{Object.entries(origins).map(([purpose, hosts]) => <div key={purpose}>
     <dt>{purpose}</dt><dd>{hosts.join(', ')}</dd>
   </div>)}</dl>
-  <p>Twitch handles sign-in and purchases in its own pages. If you sign in with the FKN extension, they open with your browser’s Twitch session. If you sign in without it, they load through FKN, which keeps Twitch’s cookies in this browser, and other fkn.app apps use the same Twitch sign-in. Tally keeps to the way you signed in until you log out. With your permission, Tally reads the visible profile, channel lists, playback progress, follow status, notification settings, chat balances and recent messages. Tally applies your follow and notification choices through the connected channel controls. Subscribe, Gift a Sub and Get Bits open Twitch’s own subscription and Bits pages inside an attached frame where Twitch handles payment details directly; Tally never reads or stores payment methods.</p>
+  <p>Twitch handles sign-in and purchases in its own pages. If you sign in with the FKN extension, they open with your browser’s Twitch session. If you sign in without it, they load through FKN, which keeps Twitch’s cookies in this browser, and other fkn.app apps use the same Twitch sign-in. Tally keeps to the way you signed in until you log out. With your permission, Tally reads the visible profile, channel lists, playback progress, follow status, notification settings, subscription status, chat balances and recent messages. Tally applies your follow and notification choices through the connected channel controls. Subscribe, Gift a Sub and Get Bits open Twitch’s own subscription and Bits pages inside an attached frame where Twitch handles payment details directly; Tally never reads or stores payment methods.</p>
   <p>If you enable earlier guest messages, Tally sends the channel name to recent-messages.robotty.de without cookies. You can turn this off in Chat settings.</p>
   <p>This browser remembers your theme, player, chat and sidebar preferences locally.</p>
   <p>This browser remembers whether to check Twitch when you open Tally. Log Out clears that choice and your lists across Tally tabs. After a sign-in with the extension, it also logs you out of Twitch in this browser. After a sign-in without it, it removes Twitch’s cookies from FKN, which signs other fkn.app apps out of Twitch too. That does not tell Twitch and leaves twitch.tv in your browser as it was.</p>
@@ -187,6 +187,7 @@ const App = () => {
   const actions = useChannelActions({
     session, login: owner, known: directory.isFollowing(owner), connecting: chatSignIn.disabled,
     expire: disconnect, revoke: directory.revoke, chat: !!channel && !prefs.anonymous,
+    subscribable: details.subscribable,
     record: (state, rail) => {
       if (!owner) return
       directory.reconcile({ login: owner, name: details.name || owner, avatar: details.avatar,
@@ -337,9 +338,9 @@ const App = () => {
         reSignIn()
       }}
       close={opened => {
-        const wasBits = purchase.intent.kind === 'bits'
+        const refresh = purchase.intent.kind === 'bits' || purchase.intent.kind === 'subscribe'
         setPurchase(undefined)
-        if (opened && wasBits && owner && actions.signed) actions.run('read')
+        if (opened && refresh && owner && actions.signed) actions.run('read')
       }} />}
     <div class="layout">
       {hash !== '#/privacy' && !(selected && prefs.theater) && <Rail loading={directory.loadingLists} connected={!!session} current={target} currentProfile={extra}

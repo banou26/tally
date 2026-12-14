@@ -21,6 +21,8 @@
   display: flex; width: 38px; height: 32px; padding: 0;
 }
 .channel-actions > button svg { flex: none }
+.channel-actions .subscribe.subscribed { background: color-mix(in srgb, var(--accent) 20%, var(--button)); color: var(--text) }
+.channel-actions .subscribe.subscribed svg { color: var(--accent) }
 .channel-actions { position: relative; flex-wrap: wrap }
 .bits-total {
   display: flex; align-items: center; gap: 5px; padding: 4px 8px; min-height: 30px; border-radius: 24px;
@@ -70,6 +72,8 @@
 .stream-overlay .stream-tags a { color: #fff }
 .stream-overlay .channel-notifications > button.icon-button, .stream-overlay .channel-actions > button:not(.primary) { background: #49494fde; color: white }
 .stream-overlay .channel-actions > button:not(.primary):hover { background: #606067 }
+.stream-overlay .channel-actions .subscribe.subscribed { background: color-mix(in srgb, var(--primary) 72%, #202026); color: #fff }
+.stream-overlay .channel-actions .subscribe.subscribed svg { color: #fff }
 .stream-overlay .unfollow-dialog { text-shadow: none }
 .player:has(.controls[data-quiet]) .stream-overlay:not(:focus-within):not(:has(dialog[open])) { opacity: 0; visibility: hidden }
 @media (prefers-reduced-motion: no-preference) { .stream-overlay { transition: opacity .15s } }

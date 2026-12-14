@@ -3,7 +3,7 @@ import { Bell, BellDot, BellOff, BellRing, Check, ChevronDown, Diamond, Gift, He
 import type { Session } from './auth'
 import type { AccountRail } from './following'
 import type { PurchaseIntent } from './purchase'
-import { channelAction, levels, type Balances, type ChannelAction, type NotificationLevel, type Relationship } from './relationship'
+import { channelAction, levels, subscriptionStatus, type Balances, type ChannelAction, type NotificationLevel, type Relationship } from './relationship'
 import { Menu } from './ui'
 
 type Result = {
@@ -13,6 +13,8 @@ type Result = {
   busy: boolean
   message?: string
   balances?: Balances
+  subscribed?: boolean
+  subChecked?: boolean
 }
 
 type Options = {
@@ -20,6 +22,7 @@ type Options = {
   login?: string
   known: boolean
   chat: boolean
+  subscribable?: boolean
   connecting: boolean
   expire: () => void
   revoke: () => void
@@ -27,12 +30,15 @@ type Options = {
 }
 
 /** Keep a single request per selection across theater, fullscreen and toolbar remounts. */
-export const useChannelActions = ({ session, login, known, chat, connecting, expire, revoke, record }: Options) => {
+export const useChannelActions = ({ session, login, known, chat, subscribable, connecting, expire, revoke, record }: Options) => {
   const [result, setResult] = useState<Result>()
   const work = useRef<AbortController | undefined>(undefined)
+  const subWork = useRef<AbortController | undefined>(undefined)
   const readingBalances = useRef(false)
   const chatAllowed = useRef(chat)
   chatAllowed.current = chat
+  const subscribableRef = useRef(!!subscribable)
+  subscribableRef.current = !!subscribable
   const current = session && result?.login === login && result?.owner === session ? result : undefined
   const update = useRef(record)
   update.current = record
@@ -40,6 +46,8 @@ export const useChannelActions = ({ session, login, known, chat, connecting, exp
     if (!session || !login || session.signal.aborted) return
     if (work.current && !readingBalances.current) return
     work.current?.abort()
+    subWork.current?.abort()
+    subWork.current = undefined
     readingBalances.current = false
     const controller = new AbortController()
     work.current = controller
@@ -47,9 +55,17 @@ export const useChannelActions = ({ session, login, known, chat, connecting, exp
     const active = () => !signal.aborted && !session.signal.aborted && work.current === controller
     let account: AccountRail | undefined
     let balances = action === 'read' ? undefined : current?.balances
+    let subscribed = current?.subscribed
+    let subChecked = action === 'read' ? false : current?.subChecked
     let value = current?.value ?? (known ? { following: true } : undefined)
     const show = (busy: boolean, message?: string) => {
-      if (active()) setResult({ login, owner: session, value, busy, message, balances: chatAllowed.current ? balances : undefined })
+      if (active()) {
+        setResult({
+          login, owner: session, value, busy, message,
+          balances: chatAllowed.current ? balances : undefined,
+          subscribed, subChecked,
+        })
+      }
     }
     show(true)
     void channelAction(session, login, action, signal, next => {
@@ -69,9 +85,22 @@ export const useChannelActions = ({ session, login, known, chat, connecting, exp
         value = next
         show(false)
       },
-      show: data => { if (active()) balances = data },
+      show: data => {
+        if (!active()) return
+        balances = data
+        show(false)
+      },
+      subscribable: () => subscribableRef.current,
+      subscribed: flag => {
+        if (!active()) return
+        subscribed = flag
+        subChecked = true
+        show(false)
+      },
     }).then(next => {
       if (!active()) return
+      work.current = undefined
+      readingBalances.current = false
       value = next
       update.current(next, account)
       show(false)
@@ -82,6 +111,7 @@ export const useChannelActions = ({ session, login, known, chat, connecting, exp
       if (refused && (action === 'read' || error.category === 'storage')) {
         balances = undefined
         value = undefined
+        subscribed = undefined
         revoke()
       }
       show(false, refused ? 'Permission declined.' : action === 'read' ? 'Status unavailable.' :
@@ -96,6 +126,8 @@ export const useChannelActions = ({ session, login, known, chat, connecting, exp
     return () => {
       work.current?.abort()
       work.current = undefined
+      subWork.current?.abort()
+      subWork.current = undefined
     }
   }, [session, login])
   useLayoutEffect(() => {
@@ -110,8 +142,28 @@ export const useChannelActions = ({ session, login, known, chat, connecting, exp
     }
     setResult(old => old?.balances ? { ...old, balances: undefined } : old)
   }, [chat])
-  return { signed: !!session, value: current?.value, busy: connecting || (current?.busy ?? !!session), message: current?.message,
-    balances: chat ? current?.balances : undefined, run }
+  useLayoutEffect(() => {
+    if (!session || !login || !subscribable || !current?.value || current.busy ||
+      current.subscribed !== undefined || current.subChecked || work.current || subWork.current || document.hidden) return
+    const controller = new AbortController()
+    subWork.current = controller
+    const signal = AbortSignal.any([controller.signal, session.signal])
+    void subscriptionStatus(session, login, signal).then(flag => {
+      if (signal.aborted || subWork.current !== controller) return
+      setResult(old => old && old.login === login && old.owner === session
+        ? { ...old, subChecked: true, ...(typeof flag === 'boolean' && { subscribed: flag }) }
+        : old)
+    }).catch(() => {
+      if (signal.aborted || subWork.current !== controller) return
+      setResult(old => old && old.login === login && old.owner === session ? { ...old, subChecked: true } : old)
+    }).finally(() => {
+      if (subWork.current === controller) subWork.current = undefined
+    })
+  }, [subscribable, session, login, current?.value, current?.busy, current?.subscribed, current?.subChecked])
+  return {
+    signed: !!session, value: current?.value, busy: connecting || (current?.busy ?? !!session), message: current?.message,
+    balances: chat ? current?.balances : undefined, subscribed: current?.subscribed, run,
+  }
 }
 
 const symbols = { personalized: BellDot, always: BellRing, live: Radio, off: BellOff }
@@ -129,6 +181,7 @@ export const ChannelActions = ({ login, state, signIn, overlay, subscribable, ch
   const Icon = level ? symbols[level] : Bell
   const label = followed ? 'Unfollow' : 'Follow'
   const pending = (signed || busy) && !value
+  const subscribed = !!state.subscribed
   return <div class="channel-actions" aria-busy={busy}>
     {pending ? busy ? <span class="follow-status" role="status" aria-label="Checking follow status"><LoaderCircle size={18} /></span>
       : <button type="button" class="retry-status" title={message} aria-label="Retry follow status" onClick={() => run('read')}>
@@ -176,14 +229,16 @@ export const ChannelActions = ({ login, state, signIn, overlay, subscribable, ch
         <Gift size={17} />
         {!overlay && <span>Gift a Sub</span>}
       </button>
-      <button type="button" class="subscribe" title="Subscribe" aria-label="Subscribe" aria-haspopup="dialog"
+      <button type="button" class={'subscribe' + (subscribed ? ' subscribed' : '')}
+        title={subscribed ? 'Manage subscription' : 'Subscribe'}
+        aria-label={subscribed ? 'Subscribed' : 'Subscribe'} aria-haspopup="dialog"
         disabled={!signed && busy} onClick={event => {
           event.currentTarget.focus({ preventScroll: true })
           if (!signed) return signIn()
-          purchase?.({ kind: 'subscribe', login, name: channelName })
+          purchase?.({ kind: 'subscribe', login, name: channelName, ...(subscribed && { subscribed: true }) })
         }}>
-        <Star size={17} />
-        {!overlay && <span>Subscribe</span>}
+        <Star size={17} fill={subscribed ? 'currentColor' : 'none'} />
+        {!overlay && <span>{subscribed ? 'Subscribed' : 'Subscribe'}</span>}
       </button>
     </>}
     {state.balances?.bits && !overlay && <button type="button" class="bits-total" title="Get Bits"

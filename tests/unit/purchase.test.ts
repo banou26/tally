@@ -2,6 +2,7 @@ import type { Frame } from '@fkn/lib'
 import { expect, it, vi } from 'vite-plus/test'
 import type { Session } from '../../src/auth'
 import { openPurchase, purchaseAddress, purchaseLink, purchaseTitle } from '../../src/purchase'
+import { parseSubscriptionState } from '../../src/relationship'
 
 it('builds canonical Twitch purchase URLs and rejects invalid channel targets', () => {
   expect(purchaseLink({ kind: 'subscribe', login: 'studio' })).toBe('https://www.twitch.tv/subs/studio')
@@ -21,6 +22,7 @@ it('builds canonical Twitch purchase URLs and rejects invalid channel targets', 
 it('formats purchase dialog titles cleanly with display name fallback', () => {
   expect(purchaseTitle({ kind: 'subscribe', login: 'studio', name: 'Studio' })).toBe('Subscribe to Studio')
   expect(purchaseTitle({ kind: 'subscribe', login: 'studio' })).toBe('Subscribe to studio')
+  expect(purchaseTitle({ kind: 'subscribe', login: 'studio', name: 'Studio', subscribed: true })).toBe('Subscription for Studio')
   expect(purchaseTitle({ kind: 'gift', login: 'studio', name: 'Studio' })).toBe('Gift a Sub to Studio')
   expect(purchaseTitle({ kind: 'gift', login: 'studio' })).toBe('Gift a Sub to studio')
   expect(purchaseTitle({ kind: 'bits' })).toBe('Get Bits')
@@ -94,4 +96,14 @@ it('reports guest when Twitch shows a login gate and accepts main-region fallbac
   expect(await pending).toBe('open')
   expect(ready).toHaveBeenCalledTimes(1)
   vi.useRealTimers()
+})
+
+it('detects subscribed vs unsubscribed states from explicit Twitch /subs DOM signals', () => {
+  const base = { hasManage: false, hasUpgradeNotice: false, hasUpdateCta: false, hasTier1Button: false }
+  expect(parseSubscriptionState({ ...base, hasManage: true, hasUpgradeNotice: true, hasUpdateCta: true })).toBe(true)
+  expect(parseSubscriptionState({ ...base, hasUpgradeNotice: true })).toBe(true)
+  expect(parseSubscriptionState({ ...base, hasManage: true })).toBe(true)
+  expect(parseSubscriptionState({ ...base, hasTier1Button: true })).toBe(false)
+  expect(parseSubscriptionState(base)).toBeUndefined()
+  expect(parseSubscriptionState({ ...base, hasManage: true, hasTier1Button: true })).toBeUndefined()
 })
