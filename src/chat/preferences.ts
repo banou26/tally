@@ -25,7 +25,6 @@ export const defaults = {
   theater: false,
   autoTheater: false,
   clickVideo: true,
-  scrollVolume: true,
   liveDuringBreaks: true,
   anonymous: false,
   guestHistory: false,

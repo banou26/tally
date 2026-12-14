@@ -44,7 +44,7 @@ it('reads clean defaults without eager writes and rejects invalid or corrupt val
     ambient: { enabled: 1, area: 'mars', fill: 'neon', spread: 999 },
     chat: {
       timestamps: true, theater: true, highlight: 'a'.repeat(2000), trackedUsers: 'b'.repeat(2000),
-      hideBots: true, left: 'nope',
+      hideBots: true, left: 'nope', scrollVolume: false,
     },
   }))
   const loaded = loadStored()
@@ -59,6 +59,7 @@ it('reads clean defaults without eager writes and rejects invalid or corrupt val
   expect(loaded.chat.left).toBe(false)
   expect(loaded.chat.highlight).toHaveLength(1000)
   expect(loaded.chat).not.toHaveProperty('trackedUsers')
+  expect(loaded.chat).not.toHaveProperty('scrollVolume')
 })
 
 it('stores only non-default values and deletes the key when restored to defaults', () => {

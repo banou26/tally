@@ -57,7 +57,6 @@ const snapshot = (video: HTMLVideoElement, stream: StreamControls, audio: Player
 
 const choices = {
   clickVideo: 'Click video to play or pause',
-  scrollVolume: 'Scroll to adjust volume',
   autoTheater: 'Start in theater mode',
 }
 type Options = Pick<Preferences, keyof typeof choices | 'theater' | 'liveDuringBreaks'>
@@ -292,7 +291,7 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
     surface.addEventListener('pointermove', show)
     surface.addEventListener('focusin', show)
     document.addEventListener('keydown', key)
-    if (prefs.scrollVolume) volumeControl.addEventListener('wheel', wheel, { passive: false })
+    volumeControl.addEventListener('wheel', wheel, { passive: false })
     document.addEventListener('fullscreenchange', changed)
     refresh()
     refreshTracks()
@@ -310,7 +309,7 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
       volumeControl.removeEventListener('wheel', wheel)
       document.removeEventListener('fullscreenchange', changed)
     }
-  }, [video, stream, audio, prefs.scrollVolume])
+  }, [video, stream, audio])
 
   useLayoutEffect(() => {
     if (!options) return

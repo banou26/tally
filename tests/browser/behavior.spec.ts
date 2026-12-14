@@ -15,7 +15,8 @@ type Scroll = Pick<WheelEventInit, 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'
 const scroll = (page: Page, options: Scroll) => page.getByLabel('Volume', { exact: true }).evaluate((v, init) =>
   v.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init })), options)
 
-test('turning click and wheel controls off leaves autoplay, keyboard controls and ordinary scrolling intact', async ({ page }) => {
+test('turning off click to pause leaves autoplay, keyboard controls and wheel volume intact', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('tally.prefs', JSON.stringify({ chat: { scrollVolume: false } })))
   await open(page)
   const original = await video(page).elementHandle()
   await settings(page).click()
@@ -23,12 +24,13 @@ test('turning click and wheel controls off leaves autoplay, keyboard controls an
   const wheel = page.getByLabel('Scroll to adjust volume')
   await expect(click).toBeFocused()
   await expect(click).toBeChecked()
-  await expect(wheel).toBeChecked()
+  await expect(wheel).toHaveCount(0)
   await click.uncheck()
-  await wheel.uncheck()
   await page.keyboard.press('Escape')
   await expect(settings(page)).toBeFocused()
-  expect(await scroll(page, { deltaY: 100 })).toBe(true)
+  expect(await scroll(page, { deltaY: 100 })).toBe(false)
+  await expect(video(page)).toHaveJSProperty('volume', 0.95)
+  expect(await scroll(page, { deltaY: -100 })).toBe(false)
   await video(page).click()
   await expect(video(page)).toHaveJSProperty('paused', false)
   await expect(video(page)).toHaveJSProperty('volume', 1)
@@ -44,7 +46,7 @@ test('turning click and wheel controls off leaves autoplay, keyboard controls an
   await expect(video(page)).toHaveJSProperty('paused', false)
   await settings(page).click()
   await expect(click).not.toBeChecked()
-  await expect(wheel).not.toBeChecked()
+  await expect(wheel).toHaveCount(0)
   await click.check()
   await page.keyboard.press('Escape')
   await video(page).click()
