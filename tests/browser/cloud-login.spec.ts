@@ -94,6 +94,6 @@ test('the cloud form opens without a directory preload or periodic copies of Twi
   await page.getByRole('button', { name: 'Check sign-in' }).click()
   await expect(page.getByRole('link', { name: 'Following', exact: true })).toBeVisible()
   // The connected Home view can already be reading /directory/all.
-  const checks = (await visits() as string[][]).filter(([url]) => url === 'https://www.twitch.tv/directory')
-  expect(checks).toEqual([['https://www.twitch.tv/directory', 'persistent']])
+  const checks = (await visits() as string[][]).filter(([url]) => url === 'https://www.twitch.tv/directory?no-mobile-redirect=true')
+  expect(checks).toEqual([['https://www.twitch.tv/directory?no-mobile-redirect=true', 'persistent']])
 })
