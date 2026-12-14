@@ -1,7 +1,8 @@
 import { ArrowDown, ArrowLeftFromLine, ArrowRightFromLine, ArrowUp, Pin, Settings, UsersRound, X } from 'lucide-preact'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Preferences } from './preferences'
-import { classify } from './preferences'
+import { toggleUserInList } from './filters'
+import { classify, isTracked } from './preferences'
 import type { EmoteMap } from './emotes'
 import { loadEmotes } from './emotes'
 import { Message, RecentChatters, ViewerCard, type ChatBadges } from './messages'
@@ -204,7 +205,10 @@ export const VodChat = ({ videoId, ownerId, initialOffset = 0, video, prefs, cha
           }}><X size={18} /></button>
         </div>
         {panel.kind === 'chatters' && <RecentChatters rows={shown} readable={prefs.readable} badges={badges} inspect={inspect} />}
-        {viewer && <ViewerCard row={viewer} readable={prefs.readable} badges={badges} />}
+        {viewer && <ViewerCard row={viewer} readable={prefs.readable} badges={badges}
+          history={shown.filter(row => row.login === viewer.login)}
+          tracked={isTracked(viewer.login, prefs)}
+          onToggleTrack={() => change({ ...prefs, trackedUsers: toggleUserInList(prefs.trackedUsers, viewer.login) })} />}
         {panel.kind === 'settings' && <>
           <div class="chat-options">
             {(Object.keys(labels) as (keyof typeof labels)[]).map(key =>
@@ -234,7 +238,7 @@ export const VodChat = ({ videoId, ownerId, initialOffset = 0, video, prefs, cha
             }}>
             {(prefs.reverse ? shown.toReversed() : shown).map(row =>
               <Message key={row.id} row={row} prefs={prefs} emotes={emotes} badges={badges}
-                inspect={inspect} offset={row.offsetSeconds} seek={video ? jumpTo : undefined} />)}
+                inspect={inspect} tracked={isTracked(row.login, prefs)} offset={row.offsetSeconds} seek={video ? jumpTo : undefined} />)}
           </div>
           {!follow && <button class={'jump-chat' + (prefs.reverse ? ' top' : '')} onClick={() => setFollow(true)}>
             {prefs.reverse ? <ArrowUp size={16} /> : <ArrowDown size={16} />} Resume scroll

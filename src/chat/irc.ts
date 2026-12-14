@@ -4,6 +4,20 @@ export type TwitchEmote = { id: string, start: number, end: number }
 /** A Twitch badge set and version. Only the separate badge-info tag supplies subscriber tenure. */
 export type ChatBadge = { set: string, version: string, months?: number, url?: string, title?: string }
 
+/** Twitch subscription, gift, raid and announcement metadata carried on USERNOTICE events. */
+export type ChatNoticeKind = 'sub' | 'resub' | 'subgift' | 'submysterygift' | 'raid' | 'announcement' | 'other'
+export type ChatNoticeColor = 'primary' | 'blue' | 'green' | 'orange' | 'purple'
+export type ChatNotice = {
+  kind: ChatNoticeKind
+  msgId: string
+  systemMessage: string
+  color?: ChatNoticeColor
+  months?: number
+  giftCount?: number
+  viewers?: number
+  recipient?: string
+}
+
 /** A message in the current room. Untagged names and colors fall back to login and an empty string. */
 export type ChatMessage = {
   id: string
@@ -17,6 +31,9 @@ export type ChatMessage = {
   badges?: ChatBadge[]
   sentAt?: number
   replyTo?: string
+  action?: boolean
+  bits?: number
+  notice?: ChatNotice
 }
 
 /** ROOMSTATE updates contain only changed settings. Followers use minutes (-1 off, 0 immediate), slow mode seconds. */
@@ -103,20 +120,83 @@ const parseBadges = (tags: Tags) => {
   return badges.length ? badges : undefined
 }
 
-const chatMessage = (id: string, login: string, text: string, tags: Tags): ChatMessage => {
-  const messageText = text.startsWith('\x01ACTION ') && text.endsWith('\x01') ? text.slice(8, -1) : text
+const noticeColors = new Set<ChatNoticeColor>(['primary', 'blue', 'green', 'orange', 'purple'])
+const noticeKinds: Record<string, ChatNoticeKind> = {
+  sub: 'sub',
+  resub: 'resub',
+  subgift: 'subgift',
+  anonsubgift: 'subgift',
+  giftpaidupgrade: 'subgift',
+  anongiftpaidupgrade: 'subgift',
+  primepaidupgrade: 'subgift',
+  communitypayforward: 'subgift',
+  standardpayforward: 'subgift',
+  submysterygift: 'submysterygift',
+  raid: 'raid',
+  announcement: 'announcement',
+}
+
+const parseCount = (value?: string) =>
+  value && /^[1-9]\d{0,7}$/.test(value) ? Number(value) : undefined
+
+const parseNotice = (tags: Tags): ChatNotice | undefined => {
+  const msgId = tags['msg-id']?.trim() || ''
+  const kind: ChatNoticeKind = Object.hasOwn(noticeKinds, msgId) ? noticeKinds[msgId]! : 'other'
+  const rawSystem = (tags['system-msg'] ?? '').trim().slice(0, 400)
+  const systemMessage = !rawSystem && kind === 'announcement' ? 'Announcement' : rawSystem
+  if (!msgId && !systemMessage) return
+  const months = parseCount(tags['msg-param-cumulative-months'] ?? tags['msg-param-months'])
+  const giftCount = parseCount(tags['msg-param-mass-gift-count'])
+  const viewers = parseCount(tags['msg-param-viewerCount'] ?? tags['msg-param-viewer-count'])
+  const recipient = (tags['msg-param-recipient-display-name'] || tags['msg-param-recipient-user-name'] || '').trim().slice(0, 64) || undefined
+  const rawColor = kind === 'announcement' ? tags['msg-param-color']?.trim().toLowerCase() as ChatNoticeColor | undefined : undefined
+  const color = rawColor && noticeColors.has(rawColor) ? rawColor : undefined
   return {
-    id,
-    login,
-    userId: tags['user-id'] ?? '',
-    displayName: tags['display-name'] || login,
-    color: /^#[0-9a-f]{6}$/i.test(tags.color ?? '') ? tags.color! : '',
+    kind,
+    msgId,
+    systemMessage,
+    ...(color ? { color } : {}),
+    ...(months ? { months } : {}),
+    ...(giftCount ? { giftCount } : {}),
+    ...(viewers ? { viewers } : {}),
+    ...(recipient ? { recipient } : {}),
+  }
+}
+
+const baseMessage = (id: string, login: string, displayName: string, text: string, tags: Tags): ChatMessage => ({
+  id,
+  login,
+  userId: tags['user-id'] ?? '',
+  displayName,
+  color: /^#[0-9a-f]{6}$/i.test(tags.color ?? '') ? tags.color! : '',
+  first: false,
+  text,
+  emotes: parseEmotes(text, tags.emotes),
+  badges: parseBadges(tags),
+  sentAt: /^\d{13}$/.test(tags['tmi-sent-ts'] ?? '') ? Number(tags['tmi-sent-ts']) : undefined,
+})
+
+const chatMessage = (id: string, login: string, text: string, tags: Tags): ChatMessage => {
+  const action = text.startsWith('\x01ACTION ') && text.endsWith('\x01')
+  const messageText = action ? text.slice(8, -1) : text
+  const bits = parseCount(tags.bits)
+  return {
+    ...baseMessage(id, login, tags['display-name'] || login, messageText, tags),
     first: tags['first-msg'] === '1',
-    text: messageText,
-    emotes: parseEmotes(messageText, tags.emotes),
-    badges: parseBadges(tags),
-    sentAt: /^\d{13}$/.test(tags['tmi-sent-ts'] ?? '') ? Number(tags['tmi-sent-ts']) : undefined,
     replyTo: /^[\w-]{1,128}$/.test(tags['reply-parent-msg-id'] ?? '') ? tags['reply-parent-msg-id'] : undefined,
+    ...(action ? { action: true } : {}),
+    ...(bits ? { bits } : {}),
+  }
+}
+
+const userNoticeMessage = (id: string, text: string, tags: Tags): ChatMessage | undefined => {
+  const notice = parseNotice(tags)
+  if (!notice || (!notice.systemMessage && !text)) return
+  const rawLogin = (tags.login ?? '').toLowerCase()
+  const login = loginPattern.test(rawLogin) ? rawLogin : ''
+  return {
+    ...baseMessage(id, login, tags['display-name'] || login || 'Twitch', text, tags),
+    notice,
   }
 }
 
@@ -124,10 +204,11 @@ const chatMessage = (id: string, login: string, text: string, tags: Tags): ChatM
 export const earlierMessage = (line: unknown, channel: string) => {
   if (typeof line !== 'string' || line.length > 8192 || /[\r\n]/.test(line)) return
   const item = parseLine(line)
-  if (!item || item.command !== 'PRIVMSG' || item.target !== '#' + channel) return
-  const { tags, login, text } = item
-  if (!login || !loginPattern.test(login) || !text || !tags.id || !/^[\w-]{1,128}$/.test(tags.id) ||
-    tags['rm-deleted'] === '1' || text.length > 1200) return
+  if (!item || item.target !== '#' + channel || (item.command !== 'PRIVMSG' && item.command !== 'USERNOTICE')) return
+  const { command, tags, login, text } = item
+  if (!tags.id || !/^[\w-]{1,128}$/.test(tags.id) || tags['rm-deleted'] === '1' || text.length > 1200) return
+  if (command === 'USERNOTICE') return userNoticeMessage(tags.id, text, tags)
+  if (!login || !loginPattern.test(login) || !text) return
   return chatMessage(tags.id, login, text, tags)
 }
 
@@ -221,6 +302,16 @@ export const joinChat = (
     }
     if (command === 'CLEARCHAT') {
       onEvent({ type: 'clear', login: text.toLowerCase() || undefined, userId: tags['target-user-id'] || undefined })
+    }
+
+    if (command === 'USERNOTICE') {
+      const id = tags.id
+      if (!id || seen.has(id) || text.length > 1200) return
+      const message = userNoticeMessage(id, text, tags)
+      if (!message) return
+      remember(id)
+      onEvent({ type: 'message', message })
+      return
     }
 
     if (command !== 'PRIVMSG' || !login || !text) return

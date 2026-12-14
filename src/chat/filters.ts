@@ -1,0 +1,156 @@
+import type { Row } from './history'
+import type { ChatBadge, ChatMessage, TwitchEmote } from './irc'
+
+export const KNOWN_BOTS: ReadonlySet<string> = new Set([
+  'nightbot',
+  'streamelements',
+  'moobot',
+  'fossabot',
+  'wizebot',
+  'streamlabs',
+  'sery_bot',
+  'soundalerts',
+  'botrixoficial',
+  'kofistreambot',
+  'commanderroot',
+  'pokemoncommunitygame',
+  'creatisbot',
+  'pretzelrocks',
+])
+
+export type ChatRole = 'broadcaster' | 'moderator' | 'vip' | 'subscriber'
+
+export type TextSegment = {
+  text: string
+  spoiler: boolean
+  emotes: TwitchEmote[]
+}
+
+const botBadges = new Set(['bot-badge', 'bot', 'chatbot'])
+
+/** Detect explicit bot badges or known public chat bots without misclassifying the broadcaster. */
+export const isBotMessage = (message: ChatMessage): boolean => {
+  if (message.badges?.some(badge => badge.set === 'broadcaster')) return false
+  return Boolean(
+    message.badges?.some(badge => botBadges.has(badge.set)) ||
+    KNOWN_BOTS.has(message.login.toLowerCase()),
+  )
+}
+
+/** Return the highest-priority viewer role present on the message badges. */
+export const primaryRole = (badges?: readonly ChatBadge[]): ChatRole | undefined => {
+  if (!badges?.length) return
+  if (badges.some(badge => badge.set === 'broadcaster')) return 'broadcaster'
+  if (badges.some(badge => badge.set === 'moderator')) return 'moderator'
+  if (badges.some(badge => badge.set === 'vip')) return 'vip'
+  if (badges.some(badge => badge.set === 'founder' || badge.set === 'subscriber')) return 'subscriber'
+}
+
+const normalizeHandle = (value: string) => value.trim().replace(/^@+/, '').toLowerCase()
+
+/** Parse comma-separated usernames into a normalized lowercase set. */
+export const parseUserList = (value: string): Set<string> => {
+  const users = new Set<string>()
+  for (const part of value.split(',')) {
+    const handle = normalizeHandle(part)
+    if (handle) users.add(handle)
+  }
+  return users
+}
+
+/** Add or remove a login in a comma-separated user list while keeping clean formatting. */
+export const toggleUserInList = (value: string, login: string): string => {
+  const target = normalizeHandle(login)
+  const items = [...parseUserList(value)]
+  if (!target) return items.join(', ')
+  const index = items.indexOf(target)
+  if (index >= 0) items.splice(index, 1)
+  else items.push(target)
+  return items.join(', ')
+}
+
+const sliceEmotes = (native: readonly TwitchEmote[], start: number, end: number): TwitchEmote[] =>
+  native
+    .filter(span => span.start >= start && span.end <= end)
+    .map(span => ({ id: span.id, start: span.start - start, end: span.end - start }))
+
+/** Split ||spoiler|| spans and preserve shifted Twitch native emote indices within each segment. */
+export const splitSpoilers = (text: string, native: readonly TwitchEmote[]): TextSegment[] => {
+  if (!text) return []
+  const segments: TextSegment[] = []
+  let cursor = 0
+  for (const match of text.matchAll(/\|\|([^\r\n]+?)\|\|/g)) {
+    const index = match.index
+    const full = match[0]
+    const inner = match[1]!
+    if (index > cursor) {
+      segments.push({ text: text.slice(cursor, index), spoiler: false, emotes: sliceEmotes(native, cursor, index) })
+    }
+    const innerStart = index + 2
+    const innerEnd = innerStart + inner.length
+    segments.push({ text: inner, spoiler: true, emotes: sliceEmotes(native, innerStart, innerEnd) })
+    cursor = index + full.length
+  }
+  if (cursor < text.length) {
+    segments.push({ text: text.slice(cursor), spoiler: false, emotes: sliceEmotes(native, cursor, text.length) })
+  }
+  return segments
+}
+
+/** Secondary views have no reveal control. Never quote the concealed portion there. */
+export const previewText = (text: string) => text.replace(/\|\|[^\r\n]+?\|\|/g, '[spoiler]')
+
+/** Match an in-chat `/search` command before sending anything to Twitch. */
+export const parseSearchCommand = (draft: string): { matched: true, query: string } | { matched: false } => {
+  const match = /^\/search(?:\s+(.*))?$/i.exec(draft.trim())
+  if (!match) return { matched: false }
+  return { matched: true, query: (match[1] ?? '').trim() }
+}
+
+/** Filter session chat rows by substrings and `from:user` terms (logical AND across tokens). */
+export const matchesSearch = (row: Row, query: string): boolean => {
+  const trimmed = query.trim()
+  if (!trimmed) return true
+  const login = row.login.toLowerCase()
+  const display = row.displayName.toLowerCase()
+  const body = row.text.toLowerCase()
+  const notice = (row.notice?.systemMessage ?? '').toLowerCase()
+  for (const token of trimmed.split(/\s+/)) {
+    const from = /^from:@?([a-z0-9_]+)$/i.exec(token)
+    if (from) {
+      if (login !== from[1]!.toLowerCase()) return false
+      continue
+    }
+    const term = token.toLowerCase()
+    if (!body.includes(term) && !display.includes(term) && !login.includes(term) && !notice.includes(term)) {
+      return false
+    }
+  }
+  return true
+}
+
+/** Return all non-removed messages sharing the root reply chain of anchorId in chronological order. */
+export const threadMessages = (rows: readonly Row[], anchorId: string): Row[] => {
+  const byId = new Map(rows.map(row => [row.id, row]))
+  if (!byId.has(anchorId)) return []
+  const rootOf = (id: string): string => {
+    let current = id
+    const seen = new Set<string>([current])
+    while (true) {
+      const parentId = byId.get(current)?.replyTo
+      if (!parentId || seen.has(parentId) || !byId.has(parentId)) return current
+      seen.add(parentId)
+      current = parentId
+    }
+  }
+  const root = rootOf(anchorId)
+  return rows.filter(row => !row.removed && rootOf(row.id) === root)
+}
+
+/** Group back-to-back plain messages from the same author within two minutes. */
+export const isGroupedContinuation = (prev: Row | undefined, row: Row): boolean => {
+  if (!prev || prev.removed || row.removed || prev.notice || row.notice || row.replyTo || row.bits) return false
+  if (!prev.login || prev.login !== row.login) return false
+  if (prev.sentAt !== undefined && row.sentAt !== undefined && Math.abs(row.sentAt - prev.sentAt) > 120_000) return false
+  return true
+}

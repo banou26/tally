@@ -6,7 +6,7 @@ import type { Preferences } from './preferences'
 
 import {
   ArrowDown, ArrowDownUp, ArrowLeft, ArrowLeftFromLine, ArrowRightFromLine, ArrowUp, LockKeyhole, MessageSquareText, Pin,
-  Coins, Diamond, Info, Settings, Smile, UserRoundPen, UsersRound, X,
+  Activity, Coins, Diamond, Info, Search, Settings, Smile, UserRoundPen, UsersRound, X,
 } from 'lucide-preact'
 import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
@@ -18,8 +18,10 @@ import { prependHistory, updateRows, type Moderation } from './history'
 import { guestHistory } from './recent'
 import type { Balances } from '../relationship'
 import { complete, draftEmotes, loadEmotes } from './emotes'
-import { classify } from './preferences'
+import { isGroupedContinuation, matchesSearch, parseSearchCommand, threadMessages, toggleUserInList } from './filters'
+import { classify, isBlocked, isTracked } from './preferences'
 import { Message, RecentChatters, ViewerCard, type ChatBadges } from './messages'
+import { ActivityFeed, addActivity, type ActivityItem } from './activity'
 import './chat.css'
 
 type Options = {
@@ -34,12 +36,47 @@ type Options = {
   balances?: Balances
   buyBits?: () => void
 }
-const labels = {
-  anonymous: 'Anonymous chat', left: 'Chat on the left', reverse: 'Newest first',
-  timestamps: 'Show timestamps',
-  stripes: 'Alternate row colors', readable: 'Readable names', restore: 'Show removed messages',
-  first: 'Highlight first messages', pinned: 'Pin latest highlight', sound: 'Sound on highlights', theater: 'Theater mode',
-}
+type ChatFlag =
+  | 'anonymous' | 'left' | 'reverse' | 'timestamps' | 'stripes' | 'readable' | 'theater'
+  | 'groupConsecutive' | 'hideBadges' | 'hideEmotes' | 'roleStyle'
+  | 'first' | 'pinned' | 'sound' | 'restore'
+  | 'hideBots' | 'hideCommands' | 'hideActions'
+
+const settingsGroups: ReadonlyArray<{ heading: string, items: ReadonlyArray<[ChatFlag, string]> }> = [
+  {
+    heading: 'Layout & display',
+    items: [
+      ['anonymous', 'Anonymous chat'],
+      ['left', 'Chat on the left'],
+      ['reverse', 'Newest first'],
+      ['timestamps', 'Show timestamps'],
+      ['stripes', 'Alternate row colors'],
+      ['readable', 'Readable names'],
+      ['theater', 'Theater mode'],
+      ['groupConsecutive', 'Group consecutive messages'],
+      ['hideBadges', 'Hide badges'],
+      ['hideEmotes', 'Hide emotes'],
+      ['roleStyle', 'Role styling'],
+    ],
+  },
+  {
+    heading: 'Highlights & alerts',
+    items: [
+      ['first', 'Highlight first messages'],
+      ['pinned', 'Pin latest highlight'],
+      ['sound', 'Sound on highlights'],
+      ['restore', 'Show removed messages'],
+    ],
+  },
+  {
+    heading: 'Filters & anti-spam',
+    items: [
+      ['hideBots', 'Hide bot messages'],
+      ['hideCommands', 'Hide !commands'],
+      ['hideActions', 'Hide /me actions'],
+    ],
+  },
+]
 
 const modeLabel = ({ followers, slow, subscribers, emotes, unique }: ChatModes) => {
   const labels: string[] = []
@@ -138,8 +175,9 @@ const EmotePicker = ({ emotes, select, close }: { emotes: EmoteMap, select: (cod
   </div>
 }
 
-const Composer = ({ emotes, rows, open, signIn, ready, tools, insert, avatar, modesId }: {
-  emotes: EmoteMap, rows: Row[], open: (intent: ChatIntent) => void, signIn?: Options['signIn'], ready: boolean, tools: ComponentChildren,
+const Composer = ({ emotes, rows, open, onSearch, signIn, ready, tools, insert, avatar, modesId }: {
+  emotes: EmoteMap, rows: Row[], open: (intent: ChatIntent) => void, onSearch: (query: string) => void,
+  signIn?: Options['signIn'], ready: boolean, tools: ComponentChildren,
   insert: Ref<(text: string) => void>,
   avatar?: string, modesId?: string,
 }) => {
@@ -224,6 +262,14 @@ const Composer = ({ emotes, rows, open, signIn, ready, tools, insert, avatar, mo
     {choosing && <EmotePicker emotes={draftEmotes(emotes, rows)} select={select} close={close} />}
     <form class="compose" onSubmit={event => {
       event.preventDefault()
+      const command = parseSearchCommand(draft)
+      if (command.matched) {
+        edit('')
+        setChoosing(false)
+        cycle.current = undefined
+        onSearch(command.query)
+        return
+      }
       if (signIn || !valid || !input.current) return
       const field = input.current
       const token = ++revision.current
@@ -249,6 +295,11 @@ const Composer = ({ emotes, rows, open, signIn, ready, tools, insert, avatar, mo
             if (event.key === 'Enter' && (event.isComposing || event.repeat)) { event.preventDefault(); return }
             if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return
             const field = event.currentTarget
+            if (event.key === 'Enter' && parseSearchCommand(field.value).matched) {
+              event.preventDefault()
+              field.form?.requestSubmit()
+              return
+            }
             if (event.key === 'Tab') {
               if (tab(field, event.shiftKey)) event.preventDefault()
               return
@@ -280,6 +331,14 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const feedSize = useRef({ width: 0, height: 0 })
   const insert = useRef<((text: string) => void) | null>(null)
   const [follow, setFollow] = useState(true)
+  const [readMarkId, setReadMarkId] = useState<string>()
+  const [activity, setActivity] = useState<ActivityItem[]>([])
+  const [showActivity, setShowActivity] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [threadId, setThreadId] = useState<string>()
+  const searchInput = useRef<HTMLInputElement>(null)
+  const searchButton = useRef<HTMLButtonElement>(null)
   const audio = useRef<AudioContext | undefined>(undefined)
   const [request, setRequest] = useState<{ session: Session, login: string, intent: ChatIntent }>()
   const latest = useRef(prefs)
@@ -312,14 +371,23 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   useLayoutEffect(() => {
     moderation.current = []
     setRows([])
+    setActivity([])
+    setShowActivity(false)
     setFollow(true)
+    setReadMarkId(undefined)
+    setSearchOpen(false)
+    setSearchQuery('')
+    setThreadId(undefined)
   }, [login])
+  useLayoutEffect(() => {
+    if (searchOpen) searchInput.current?.focus({ preventScroll: true })
+  }, [searchOpen])
   const earlier = auth ? balances?.recent : undefined
   useLayoutEffect(() => {
     const controller = new AbortController()
     const insertEarlier = (messages: Row[]) => {
       if (controller.signal.aborted) return
-      const allowed = messages.filter(row => classify(row, latest.current) !== 'hidden')
+      const allowed = messages.filter(row => !isBlocked(row, latest.current))
       const changes = moderation.current.slice()
       setRows(old => prependHistory(old, allowed, changes))
     }
@@ -344,9 +412,15 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
         else moderation.current = [{ type: 'clear' }]
       }
       if (event.type === 'message') {
+        if (isBlocked(event.message, current)) return
         const kind = classify(event.message, current)
-        if (kind === 'hidden') return
-        if (kind === 'highlight' && current.sound && audio.current) chime(audio.current)
+        if (kind !== 'hidden' && (kind === 'highlight' || isTracked(event.message.login, current)) && current.sound && audio.current) {
+          chime(audio.current)
+        }
+      }
+      if (event.type !== 'message' || event.message.bits || event.message.notice) {
+        const time = Date.now()
+        setActivity(old => addActivity(old, event, time))
       }
       setRows(old => updateRows(old, event, current.restore))
     })
@@ -368,7 +442,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   useLayoutEffect(() => setFollow(true), [prefs.reverse])
   useLayoutEffect(() => {
     if (feed.current && follow) feed.current.scrollTop = prefs.reverse ? 0 : feed.current.scrollHeight
-  }, [rows, prefs, emotes, follow, status, notice])
+  }, [rows, prefs, emotes, follow, status, notice, searchQuery, threadId])
   useLayoutEffect(() => {
     const list = feed.current
     if (!list || !follow) return
@@ -387,13 +461,24 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   useLayoutEffect(() => {
     if (panel?.kind === 'viewer' && !viewer) setPanel(undefined)
   }, [panel, viewer])
+  const threadRows = threadId ? threadMessages(visible, threadId) : undefined
+  useLayoutEffect(() => {
+    if (threadId && !threadRows?.length) setThreadId(undefined)
+  }, [threadId, threadRows?.length])
   const inspect = useCallback((login: string, trigger: HTMLButtonElement) => {
     setPanel({ kind: 'viewer', login, trigger })
   }, [])
+  const toggleMark = useCallback((id: string) => {
+    setReadMarkId(old => old === id ? undefined : id)
+  }, [])
+  const openThread = useCallback((id: string) => {
+    setThreadId(id)
+  }, [])
   const pinned = prefs.pinned && visible.findLast(row => !row.earlier && !row.removed && classify(row, prefs) === 'highlight')
   const parents = visible.some(row => row.replyTo) ? new Map(visible.map(row => [row.id, row])) : undefined
-  const renderRow = (row: Row) => <Message key={row.id} row={row} prefs={prefs} emotes={emotes} badges={badges}
-    inspect={inspect} parent={row.replyTo ? parents?.get(row.replyTo) : undefined} />
+  const filtered = threadRows?.length ? threadRows
+    : searchQuery.trim() ? visible.filter(row => matchesSearch(row, searchQuery)) : visible
+  const ordered = prefs.reverse ? filtered.toReversed() : filtered
   const order = prefs.reverse ? 'Show newest at bottom' : 'Show newest at top'
   const toggle = (kind: 'settings' | 'chatters', trigger: HTMLButtonElement) => setPanel(panel?.kind === kind ? undefined : { kind, trigger })
   const tools = <>
@@ -425,29 +510,62 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
             {prefs.left ? <ArrowLeftFromLine size={18} /> : <ArrowRightFromLine size={18} />}
           </button>}
         <strong>Stream Chat</strong>
-        <button type="button" class="chat-icon" title="Recent chatters" aria-label="Recent chatters" aria-haspopup="dialog"
-          aria-expanded={panel?.kind === 'chatters'} onClick={event => toggle('chatters', event.currentTarget)}>
-          <UsersRound size={19} />
-        </button>
+        <div class="chat-head-tools">
+          <button type="button" class="chat-icon" title="Activity feed" aria-label="Activity feed"
+            aria-expanded={showActivity} onClick={() => setShowActivity(value => !value)}>
+            <Activity size={18} />
+          </button>
+          <button ref={searchButton} type="button" class="chat-icon" title="Search messages" aria-label="Search messages"
+            aria-expanded={searchOpen} onClick={() => {
+              if (searchOpen) {
+                setSearchOpen(false)
+                setSearchQuery('')
+              } else {
+                setSearchOpen(true)
+              }
+            }}>
+            <Search size={18} />
+          </button>
+          <button type="button" class="chat-icon" title="Recent chatters" aria-label="Recent chatters" aria-haspopup="dialog"
+            aria-expanded={panel?.kind === 'chatters'} onClick={event => toggle('chatters', event.currentTarget)}>
+            <UsersRound size={19} />
+          </button>
+        </div>
       </div>
       {panel && <ChatPanel panel={panel} dismiss={() => setPanel(undefined)}>
         {panel.kind === 'chatters' && <RecentChatters rows={visible} readable={prefs.readable} badges={badges} inspect={inspect} />}
         {viewer && <ViewerCard row={viewer} readable={prefs.readable} badges={badges}
+          history={visible.filter(row => !row.removed && row.login === viewer.login)}
+          tracked={isTracked(viewer.login, prefs)}
+          onToggleTrack={() => change({ ...prefs, trackedUsers: toggleUserInList(prefs.trackedUsers, viewer.login) })}
+          onFilter={() => {
+            setPanel(undefined)
+            setThreadId(undefined)
+            setSearchOpen(true)
+            setSearchQuery('from:' + viewer.login)
+          }}
           mention={prefs.anonymous || editor ? undefined : () => {
             setPanel(undefined)
             insert.current?.('@' + viewer.login)
           }} />}
         {panel.kind === 'settings' && <div class="chat-options">
-          {(Object.keys(labels) as (keyof typeof labels)[]).map(key =>
-            <label class="toggle" key={key}><input type="checkbox" checked={prefs[key]}
-              onChange={event => change({ ...prefs, [key]: event.currentTarget.checked })} />{labels[key]}</label>)}
+          {settingsGroups.map(group => <div key={group.heading}>
+            <h3 class="chat-group">{group.heading}</h3>
+            {group.items.map(([key, label]) =>
+              <label class="toggle" key={key}><input type="checkbox" checked={prefs[key]}
+                onChange={event => change({ ...prefs, [key]: event.currentTarget.checked })} />{label}</label>)}
+          </div>)}
           {!auth && <>
             <label class="toggle"><input type="checkbox" checked={prefs.guestHistory}
               onChange={event => change({ ...prefs, guestHistory: event.currentTarget.checked })} />Load earlier guest messages</label>
             <small><a href="https://recent-messages.robotty.de/" target="_blank" rel="noopener noreferrer">Recent Messages</a> receives the channel name to load up to 50 messages.</small>
           </>}
-          {(['highlight', 'blocked'] as const).map(key => <label key={key}>
-            {key === 'highlight' ? 'Highlight words' : 'Blocked words'}
+          {([
+            ['highlight', 'Highlight words'],
+            ['blocked', 'Blocked words'],
+            ['trackedUsers', 'Tracked users'],
+          ] as const).map(([key, label]) => <label key={key}>
+            {label}
             <input value={prefs[key]} placeholder="Separate with commas" maxLength={300}
               onInput={event => change({ ...prefs, [key]: event.currentTarget.value })} />
           </label>)}
@@ -455,7 +573,31 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
       </ChatPanel>}
       {auth && editor && <AttachedChat session={auth} login={login} intent={editor} close={() => setRequest(undefined)} />}
       <div class="chat-body" hidden={!!auth && !!editor}>
-        {pinned && <div class="pin"><Pin size={16} aria-label="Pinned" />{renderRow(pinned)}</div>}
+        {showActivity && <ActivityFeed items={activity} prefs={prefs} />}
+        {searchOpen && <div class="chat-search">
+          <input ref={searchInput} type="search" aria-label="Search messages" placeholder="Search messages or from:user"
+            value={searchQuery} onInput={event => setSearchQuery(event.currentTarget.value)}
+            onKeyDown={event => {
+              if (event.key !== 'Escape') return
+              event.preventDefault()
+              event.stopPropagation()
+              setSearchOpen(false)
+              setSearchQuery('')
+              searchButton.current?.focus({ preventScroll: true })
+            }} />
+          {searchQuery.trim() && <small aria-live="polite">{filtered.length}</small>}
+          <button type="button" class="chat-icon" aria-label="Close search" title="Close search" onClick={() => {
+            setSearchOpen(false)
+            setSearchQuery('')
+            searchButton.current?.focus({ preventScroll: true })
+          }}><X size={16} /></button>
+        </div>}
+        {threadRows && threadRows.length > 0 && <div class="chat-thread-bar">
+          <span>Thread ({threadRows.length})</span>
+          <button type="button" onClick={() => setThreadId(undefined)}>Back to all chat</button>
+        </div>}
+        {pinned && <div class="pin"><Pin size={16} aria-label="Pinned" /><Message key={pinned.id} row={pinned} prefs={prefs} emotes={emotes} badges={badges}
+          inspect={inspect} parent={pinned.replyTo ? parents?.get(pinned.replyTo) : undefined} /></div>}
         <div class="chat-feed">
           <div class={'messages' + (prefs.stripes ? ' stripes' : '')} ref={feed} role="log" tabIndex={0}
             aria-label="Messages" onScroll={event => {
@@ -464,7 +606,21 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
               if (follow && (el.clientWidth !== feedSize.current.width || el.clientHeight !== feedSize.current.height)) return
               setFollow(prefs.reverse ? el.scrollTop < 30 : el.scrollHeight - el.scrollTop - el.clientHeight < 30)
             }}>
-            {(prefs.reverse ? visible.toReversed() : visible).map(renderRow)}
+            {ordered.flatMap((row, index) => {
+              const grouped = !prefs.reverse && prefs.groupConsecutive && isGroupedContinuation(ordered[index - 1], row)
+              const marked = row.id === readMarkId
+              const node = <Message key={row.id} row={row} prefs={prefs} emotes={emotes} badges={badges}
+                inspect={inspect} parent={row.replyTo ? parents?.get(row.replyTo) : undefined}
+                grouped={grouped} tracked={isTracked(row.login, prefs)} marked={marked}
+                onMark={toggleMark} onThread={row.replyTo && parents?.has(row.replyTo) ? openThread : undefined} />
+              if (!marked) return [node]
+              const divider = <div key={'mark:' + row.id} class="read-mark" role="separator" aria-label="Read up to here">
+                <span>Read up to here</span>
+                <button type="button" class="read-mark-clear" aria-label="Clear read mark" title="Clear read mark"
+                  onClick={() => setReadMarkId(undefined)}><X size={13} /></button>
+              </div>
+              return prefs.reverse ? [divider, node] : [node, divider]
+            })}
           </div>
           {!follow && <button class={'jump-chat' + (prefs.reverse ? ' top' : '')} onClick={() => setFollow(true)}>
             {prefs.reverse ? <ArrowUp size={16} /> : <ArrowDown size={16} />} Jump to latest
@@ -480,6 +636,11 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
         {prefs.anonymous ? <div class="chat-actions"><p class="guest"><LockKeyhole size={15} />Anonymous chat</p>{tools}</div>
           : <Composer emotes={emotes} rows={visible} insert={insert} avatar={auth ? avatar : undefined}
             modesId={mode ? modesId : undefined} ready={status === 'joined' || status === 'unavailable'}
+            onSearch={query => {
+              setThreadId(undefined)
+              setSearchOpen(true)
+              setSearchQuery(query)
+            }}
             signIn={auth ? undefined : signIn} tools={tools} open={openEditor} />}
       </div>
     </div>

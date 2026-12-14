@@ -2,7 +2,7 @@ import type { ChatMessage } from '../../../src/chat/irc'
 
 import { expect, it } from 'vitest'
 
-import { classify, defaults, nameColor } from '../../../src/chat/preferences'
+import { classify, defaults, isBlocked, isFilteredOut, isTracked, nameColor } from '../../../src/chat/preferences'
 
 const message: ChatMessage = {
   text: 'First hello [a-z] from me', first: true, id: '1',
@@ -15,6 +15,26 @@ it('matches literal phrases and keeps blocked first messages out of highlights',
   expect(classify(message, { ...defaults, highlight: ', , FIRST Hello, next' })).toBe('highlight')
   expect(classify(message, { ...defaults, highlight: ', , HELLO.+, next' })).toBe('normal')
   expect(classify(message, { ...defaults, first: true, highlight: 'hello', blocked: 'other, [A-Z]' })).toBe('hidden')
+})
+
+it('filters bots, !commands, /me actions, blocked notices, and tracks specified chatters', () => {
+  const bot: ChatMessage = { ...message, login: 'Nightbot', first: false, text: 'Stream live' }
+  const cmd: ChatMessage = { ...message, first: false, text: '!schedule' }
+  const action: ChatMessage = { ...message, first: false, action: true, text: 'waves' }
+  const notice: ChatMessage = {
+    ...message, first: false, text: 'gg',
+    notice: { kind: 'raid', msgId: 'raid', systemMessage: '42 raiders from Alpha have joined!' },
+  }
+
+  expect(isFilteredOut(bot, { ...defaults, hideBots: true })).toBe(true)
+  expect(isBlocked(bot, { ...defaults, hideBots: true })).toBe(false)
+  expect(classify(bot, { ...defaults, hideBots: true })).toBe('hidden')
+  expect(classify(cmd, { ...defaults, hideCommands: true })).toBe('hidden')
+  expect(classify(action, { ...defaults, hideActions: true })).toBe('hidden')
+  expect(classify(notice, { ...defaults, highlight: 'raiders' })).toBe('highlight')
+  expect(classify(notice, { ...defaults, blocked: 'alpha' })).toBe('hidden')
+  expect(isTracked('viewer', { ...defaults, trackedUsers: '@Viewer, friend' })).toBe(true)
+  expect(isTracked('other', { ...defaults, trackedUsers: '@Viewer, friend' })).toBe(false)
 })
 
 it('keeps valid optional colors and rejects arbitrary style values', () => {

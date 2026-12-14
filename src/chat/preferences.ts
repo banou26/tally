@@ -1,6 +1,7 @@
 import type { ChatMessage } from './irc'
+import { isBotMessage, parseUserList } from './filters'
 
-/** Keep deleted text, pinned messages and audio off until requested. */
+/** Keep deleted text, pinned messages, audio and optional filters off until requested. */
 export const defaults = {
   left: false,
   reverse: false,
@@ -13,6 +14,14 @@ export const defaults = {
   pinned: false,
   highlight: '',
   blocked: '',
+  trackedUsers: '',
+  hideBots: false,
+  hideCommands: false,
+  hideActions: false,
+  groupConsecutive: false,
+  hideBadges: false,
+  hideEmotes: false,
+  roleStyle: false,
   theater: false,
   autoTheater: false,
   clickVideo: true,
@@ -25,15 +34,35 @@ export const defaults = {
 /** Chat and player choices for this viewer. Keyword lists use commas between literal phrases. */
 export type Preferences = typeof defaults
 
-/** A block also prevents a mention or first message from triggering an alert. */
-export const classify = (message: ChatMessage, prefs: Preferences): 'hidden' | 'highlight' | 'normal' => {
+const matchesPhrases = (message: ChatMessage, phrases: string) => {
   const text = message.text.toLowerCase()
-  const matches = (phrases: string) => phrases.toLowerCase().split(',').some(phrase => {
+  const system = message.notice?.systemMessage.toLowerCase() ?? ''
+  return phrases.toLowerCase().split(',').some(phrase => {
     const term = phrase.trim()
-    return term && text.includes(term)
+    return term && (text.includes(term) || system.includes(term))
   })
-  if (prefs.blocked && matches(prefs.blocked)) return 'hidden'
-  if ((prefs.first && message.first) || (prefs.highlight && matches(prefs.highlight))) return 'highlight'
+}
+
+/** Check whether a chatter login is in the viewer's tracked users list. */
+export const isTracked = (login: string, prefs: Preferences): boolean =>
+  Boolean(login && parseUserList(prefs.trackedUsers).has(login.toLowerCase()))
+
+/** Match explicit blocked-phrase rules only, independent of toggleable display filters. */
+export const isBlocked = (message: ChatMessage, prefs: Preferences): boolean =>
+  Boolean(prefs.blocked && matchesPhrases(message, prefs.blocked))
+
+/** Match toggleable anti-spam and display filters (bots, commands, /me actions). */
+export const isFilteredOut = (message: ChatMessage, prefs: Preferences): boolean =>
+  Boolean(
+    (prefs.hideBots && isBotMessage(message)) ||
+    (prefs.hideCommands && !message.notice && message.text.trimStart().startsWith('!')) ||
+    (prefs.hideActions && message.action),
+  )
+
+/** A block or filter also prevents a mention or first message from triggering an alert. */
+export const classify = (message: ChatMessage, prefs: Preferences): 'hidden' | 'highlight' | 'normal' => {
+  if (isBlocked(message, prefs) || isFilteredOut(message, prefs)) return 'hidden'
+  if ((prefs.first && message.first) || (prefs.highlight && matchesPhrases(message, prefs.highlight))) return 'highlight'
   return 'normal'
 }
 

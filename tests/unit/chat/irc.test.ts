@@ -2,7 +2,7 @@ import type { ChatEvent } from '../../../src/chat/irc'
 
 import { afterEach, expect, it, vi } from 'vitest'
 
-import { joinChat } from '../../../src/chat/irc'
+import { earlierMessage, joinChat } from '../../../src/chat/irc'
 
 const fakeSocket = (url: string) => {
   const socket = Object.assign(new EventTarget(), {
@@ -71,6 +71,7 @@ it('preserves text and maps inclusive emote ranges to JS slices after emoji and 
     type: 'message',
     message: {
       id: 'm', login: 'ab', userId: '33', first: true, color: '#Ff7700', displayName: 'A B;',
+      action: true,
       text: '🎨 Kappa ok Kappa :D',
       emotes: [{ id: '25', start: 3, end: 8 }, { id: 'emotesv2_ok', start: 9, end: 11 }, { id: '25', start: 12, end: 17 }],
     },
@@ -312,4 +313,52 @@ it('ignores malformed room settings, other channels and commands that only look 
   )
   expect(events.filter(e => e.type === 'modes')).toEqual([{ type: 'modes', changes: { slow: 15 } }])
   client.leave()
+})
+
+it('parses USERNOTICE stream events, cheers with bits, and deduplicates notice IDs', () => {
+  const { join, receive, events, client } = setup()
+  join()
+  receive(
+    '@id=sub1;login=alice;display-name=Alice;msg-id=sub;msg-param-cumulative-months=1;system-msg=Alice\\ssubscribed\\sat\\sTier\\s1. :tmi.twitch.tv USERNOTICE #studio',
+    '@id=resub1;login=bob;display-name=Bob;badges=subscriber/12;badge-info=subscriber/14;msg-id=resub;msg-param-cumulative-months=14;system-msg=Bob\\ssubscribed\\sfor\\s14\\smonths! :tmi.twitch.tv USERNOTICE #studio :Keep it up!',
+    '@id=resub1;login=bob;msg-id=resub;system-msg=Duplicate :tmi.twitch.tv USERNOTICE #studio :dup',
+    '@id=gift1;login=carol;msg-id=subgift;msg-param-recipient-display-name=Dan;system-msg=Carol\\sgifted\\sa\\sTier\\s1\\ssub\\sto\\sDan! :tmi.twitch.tv USERNOTICE #studio',
+    '@id=mgift1;login=carol;msg-id=submysterygift;msg-param-mass-gift-count=5;system-msg=Carol\\sis\\sgifting\\s5\\ssubs! :tmi.twitch.tv USERNOTICE #studio',
+    '@id=raid1;login=raider;msg-id=raid;msg-param-viewerCount=42;system-msg=42\\sraiders\\sfrom\\sraider\\shave\\sjoined! :tmi.twitch.tv USERNOTICE #studio',
+    '@id=ann1;login=studio;display-name=Studio;msg-id=announcement;msg-param-color=BLUE :tmi.twitch.tv USERNOTICE #studio :Stream schedule moved',
+    '@id=other1;msg-id=bitsbadgetier;system-msg=Unlocked\\sa\\snew\\sBits\\sbadge :tmi.twitch.tv USERNOTICE #studio',
+    '@id=cheer1;bits=250 :donor!d@d PRIVMSG #studio :Cheer250 nice play',
+    '@id=cheerbad;bits=0 :donor!d@d PRIVMSG #studio :Not bits',
+    '@id=cheerabc;bits=abc :donor!d@d PRIVMSG #studio :Still not bits',
+    '@id=empty;msg-id=sub :tmi.twitch.tv USERNOTICE #studio',
+    '@id=wrongroom;msg-id=sub;system-msg=Wrong :tmi.twitch.tv USERNOTICE #other',
+  )
+  const msgs = events.filter(e => e.type === 'message').map(e => e.message)
+  expect(msgs.map(m => m.id)).toEqual(['sub1', 'resub1', 'gift1', 'mgift1', 'raid1', 'ann1', 'other1', 'cheer1', 'cheerbad', 'cheerabc'])
+  expect(msgs[0]?.notice).toEqual({ kind: 'sub', msgId: 'sub', systemMessage: 'Alice subscribed at Tier 1.', months: 1 })
+  expect(msgs[1]?.notice).toEqual({ kind: 'resub', msgId: 'resub', systemMessage: 'Bob subscribed for 14 months!', months: 14 })
+  expect(msgs[1]?.text).toBe('Keep it up!')
+  expect(msgs[2]?.notice).toEqual({ kind: 'subgift', msgId: 'subgift', systemMessage: 'Carol gifted a Tier 1 sub to Dan!', recipient: 'Dan' })
+  expect(msgs[3]?.notice).toEqual({ kind: 'submysterygift', msgId: 'submysterygift', systemMessage: 'Carol is gifting 5 subs!', giftCount: 5 })
+  expect(msgs[4]?.notice).toEqual({ kind: 'raid', msgId: 'raid', systemMessage: '42 raiders from raider have joined!', viewers: 42 })
+  expect(msgs[5]?.notice).toEqual({ kind: 'announcement', msgId: 'announcement', systemMessage: 'Announcement', color: 'blue' })
+  expect(msgs[5]?.text).toBe('Stream schedule moved')
+  expect(msgs[6]?.displayName).toBe('Twitch')
+  expect(msgs[6]?.notice).toEqual({ kind: 'other', msgId: 'bitsbadgetier', systemMessage: 'Unlocked a new Bits badge' })
+  expect(msgs[7]?.bits).toBe(250)
+  expect(msgs[8]?.bits).toBeUndefined()
+  expect(msgs[9]?.bits).toBeUndefined()
+  client.leave()
+})
+
+it('reads historical PRIVMSG bits and USERNOTICE lines via earlierMessage', () => {
+  const ann = earlierMessage(
+    '@id=h1;login=studio;msg-id=announcement;msg-param-color=green :tmi.twitch.tv USERNOTICE #studio :Rules reminder',
+    'studio',
+  )
+  expect(ann?.notice).toEqual({ kind: 'announcement', msgId: 'announcement', systemMessage: 'Announcement', color: 'green' })
+  expect(ann?.text).toBe('Rules reminder')
+  const cheer = earlierMessage('@id=h2;bits=100 :fan!f@f PRIVMSG #studio :Cheer100 hype', 'studio')
+  expect(cheer?.bits).toBe(100)
+  expect(earlierMessage('@id=h3;rm-deleted=1;msg-id=sub;system-msg=Deleted :tmi.twitch.tv USERNOTICE #studio', 'studio')).toBeUndefined()
 })

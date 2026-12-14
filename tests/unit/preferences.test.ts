@@ -42,7 +42,10 @@ it('reads clean defaults without eager writes and rejects invalid or corrupt val
     quality: 1080.5,
     railOrder: 'bogus',
     ambient: { enabled: 1, area: 'mars', fill: 'neon', spread: 999 },
-    chat: { timestamps: true, theater: true, highlight: 'a'.repeat(2000), left: 'nope' },
+    chat: {
+      timestamps: true, theater: true, highlight: 'a'.repeat(2000), trackedUsers: 'b'.repeat(2000),
+      hideBots: true, left: 'nope',
+    },
   }))
   const loaded = loadStored()
   expect(loaded.light).toBe(false)
@@ -52,8 +55,10 @@ it('reads clean defaults without eager writes and rejects invalid or corrupt val
   expect(loaded.railOrder).toBe('recommended')
   expect(loaded.ambient).toEqual({ enabled: false, area: 'around', fill: 'edge', spread: 200 })
   expect(loaded.chat.timestamps).toBe(true)
+  expect(loaded.chat.hideBots).toBe(true)
   expect(loaded.chat.left).toBe(false)
   expect(loaded.chat.highlight).toHaveLength(1000)
+  expect(loaded.chat).not.toHaveProperty('trackedUsers')
 })
 
 it('stores only non-default values and deletes the key when restored to defaults', () => {
@@ -69,7 +74,7 @@ it('stores only non-default values and deletes the key when restored to defaults
     quality: 720,
     railOrder: 'viewers' as const,
     ambient: { enabled: true, area: 'full-page' as const, fill: 'vivid' as const, spread: 140 },
-    chat: { ...storedDefaults().chat, timestamps: true, reverse: true },
+    chat: { ...storedDefaults().chat, timestamps: true, reverse: true, roleStyle: true, trackedUsers: 'alice' },
   }
   saveStored(dirty)
   expect(JSON.parse(store.getItem(PREFS_KEY)!)).toEqual({
@@ -80,7 +85,7 @@ it('stores only non-default values and deletes the key when restored to defaults
     quality: 720,
     railOrder: 'viewers',
     ambient: { enabled: true, area: 'full-page', fill: 'vivid', spread: 140 },
-    chat: { timestamps: true, reverse: true },
+    chat: { timestamps: true, reverse: true, roleStyle: true },
   })
 
   saveStored(storedDefaults())

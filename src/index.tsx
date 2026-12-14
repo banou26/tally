@@ -42,7 +42,7 @@ const Privacy = () => <main class="privacy">
   </div>)}</dl>
   <p>Twitch handles sign-in and purchases in its own pages. If you sign in with the FKN extension, they open with your browser’s Twitch session. If you sign in without it, they load through FKN, which keeps Twitch’s cookies in this browser, and other fkn.app apps use the same Twitch sign-in. Tally keeps to the way you signed in until you log out. With your permission, Tally reads the visible profile, channel lists, playback progress, follow status, notification settings, subscription status, chat balances and recent messages. Tally applies your follow and notification choices through the connected channel controls. Subscribe, Gift a Sub and Get Bits open Twitch’s own subscription and Bits pages inside an attached frame where Twitch handles payment details directly; Tally never reads or stores payment methods.</p>
   <p>If you enable earlier guest messages, Tally sends the channel name to recent-messages.robotty.de without cookies. You can turn this off in Chat settings.</p>
-  <p>This browser remembers your theme, player, chat and sidebar preferences locally.</p>
+  <p>This browser remembers your theme, player, chat and sidebar preferences locally. Tracked chat names and activity stay in this tab and clear on reload.</p>
   <p>This browser remembers whether to check Twitch when you open Tally. Log Out clears that choice and your lists across Tally tabs. After a sign-in with the extension, it also logs you out of Twitch in this browser. After a sign-in without it, it removes Twitch’s cookies from FKN, which signs other fkn.app apps out of Twitch too. That does not tell Twitch and leaves twitch.tv in your browser as it was.</p>
   <p>My clips reads titles, thumbnails and clip links from your Creator Dashboard. Choosing a download uses Twitch’s own control for the selected format. Download links stay in the dashboard.</p>
   <p>Tally requests public playback data, live playlists and video segments through FKN. Twitch serves the stream from hosts under ttvnw.net. Playback links stay out of the address bar and room messages.</p>
@@ -82,11 +82,11 @@ const App = () => {
   const [quality, setQuality] = useState<number | undefined>(initial.quality)
   const [playbackRate, setPlaybackRate] = useState(initial.playbackRate)
   const [railOrder, setRailOrder] = useState<FollowOrder>(initial.railOrder)
-  const [prefs, setPrefs] = useState<Preferences>(() => ({ ...initial.chat, theater: initial.chat.autoTheater }))
+  const [prefs, setPrefs] = useState<Preferences>(() => ({ ...initial.chat, trackedUsers: '', theater: initial.chat.autoTheater }))
   const [light, setLight] = useState(initial.light)
   const updateChat = (patch: Partial<Preferences>) => {
     setPrefs(old => ({ ...old, ...patch }))
-    const { theater: _ephemeral, ...rest } = { ...stored.current.chat, ...patch }
+    const { theater: _ephemeral, trackedUsers: _names, ...rest } = { ...stored.current.chat, ...patch }
     const changed = (Object.keys(rest) as (keyof StoredChatPreferences)[])
       .some(key => rest[key] !== stored.current.chat[key])
     if (changed) persist({ chat: rest })
@@ -282,7 +282,7 @@ const App = () => {
     setQuality(next.quality)
     setPlaybackRate(next.playbackRate)
     setRailOrder(next.railOrder)
-    setPrefs(old => ({ ...next.chat, theater: old.theater }))
+    setPrefs(old => ({ ...next.chat, trackedUsers: old.trackedUsers, theater: old.theater }))
     audio.sync(next, document.querySelector<HTMLVideoElement>('.player .main-video') ?? undefined)
   }), [audio])
   useEffect(() => {

@@ -10,7 +10,7 @@ export const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const
 export type FollowOrder = 'recommended' | 'viewers' | 'name'
 
 /** Global chat and watch choices excluding per-watch ephemeral theater state. */
-export type StoredChatPreferences = Omit<ChatPreferences, 'theater'>
+export type StoredChatPreferences = Omit<ChatPreferences, 'theater' | 'trackedUsers'>
 
 /** Persisted viewer preferences with safe fallback defaults. */
 export type StoredPreferences = {
@@ -35,7 +35,7 @@ const validRate = (value: unknown): value is number =>
   typeof value === 'number' && (PLAYBACK_RATES as readonly number[]).includes(value)
 
 const initialChat = (): StoredChatPreferences => {
-  const { theater: _ephemeral, ...rest } = chatDefaults
+  const { theater: _ephemeral, trackedUsers: _names, ...rest } = chatDefaults
   return { ...rest }
 }
 
