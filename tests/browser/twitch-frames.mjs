@@ -200,7 +200,7 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         doc.body.innerHTML = loggedIn + '<main>' + (dest.pathname === '/bits'
           ? '<div data-a-target="bits-buy-card"><h2>Buy Bits</h2><button data-a-target="bits-purchase-button-500">500 Bits</button></div>'
           : dest.searchParams.get('gift') === 'true'
-            ? '<div data-a-target="sub-modal" role="dialog"><h2>Gift to the Community</h2><button data-a-target="gift-button-1">Gift 1 Sub</button></div>'
+            ? '<div data-a-target="sub-modal" role="dialog"><h2>Gift to the Community</h2><button data-a-target="gift-button-oneclick-1">Gift 1 Sub</button></div>'
             : '<div data-a-target="sub-modal"><h2>Subscribe</h2><button data-a-target="subscribe-button-tier-1000">Subscribe $5.99</button></div>') + '</main>'
         return
       }

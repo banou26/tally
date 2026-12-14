@@ -1,13 +1,18 @@
 import type { Frame } from '@fkn/lib'
 import { expect, it, vi } from 'vite-plus/test'
 import type { Session } from '../../src/auth'
-import { openPurchase, purchaseAddress, purchaseTitle } from '../../src/purchase'
+import { openPurchase, purchaseAddress, purchaseLink, purchaseTitle } from '../../src/purchase'
 
 it('builds canonical Twitch purchase URLs and rejects invalid channel targets', () => {
+  expect(purchaseLink({ kind: 'subscribe', login: 'studio' })).toBe('https://www.twitch.tv/subs/studio')
+  expect(purchaseLink({ kind: 'gift', login: 'studio' })).toBe('https://www.twitch.tv/subs/studio?gift=true')
+  expect(purchaseLink({ kind: 'bits' })).toBe('https://www.twitch.tv/bits')
   expect(purchaseAddress({ kind: 'subscribe', login: 'studio' })).toBe('https://www.twitch.tv/subs/studio?no-mobile-redirect=true')
   expect(purchaseAddress({ kind: 'gift', login: 'studio' })).toBe('https://www.twitch.tv/subs/studio?gift=true&no-mobile-redirect=true')
   expect(purchaseAddress({ kind: 'bits' })).toBe('https://www.twitch.tv/bits?no-mobile-redirect=true')
   for (const login of ['', 'directory', '../login', 'Upper', 'foo?x=1', 'a'.repeat(26)]) {
+    expect(() => purchaseLink({ kind: 'subscribe', login })).toThrow('Invalid channel.')
+    expect(() => purchaseLink({ kind: 'gift', login })).toThrow('Invalid channel.')
     expect(() => purchaseAddress({ kind: 'subscribe', login })).toThrow('Invalid channel.')
     expect(() => purchaseAddress({ kind: 'gift', login })).toThrow('Invalid channel.')
   }
@@ -29,7 +34,10 @@ const makeSession = (url: string, matches: string[], steps = 1) => {
     currentUrl: async () => url,
     url: () => url,
     locator: (selector: string) => {
-      const hit = matches.some(token => selector.includes(token))
+      const hit = matches.some(token => selector.split(',').some(part => {
+        const prefix = part.match(/\[data-a-target\^="([^"]+)"\]/)?.[1]
+        return prefix ? token.startsWith(prefix) : part.includes(token)
+      }))
       return {
         count: async () => hit && step >= steps ? 1 : 0,
         first: () => ({ isVisible: async () => hit && step >= steps }),
@@ -63,6 +71,10 @@ it('attaches subscribe, gift and bits pages without requesting extra clicks or p
   const gift = makeSession('https://www.twitch.tv/subs/studio?gift=true', ['gift-button-1'], 0)
   expect(await openPurchase(gift.session, {} as HTMLIFrameElement, { kind: 'gift', login: 'studio' }, new AbortController().signal, ready, close)).toBe('open')
   expect(gift.goto).toHaveBeenCalledWith('https://www.twitch.tv/subs/studio?gift=true&no-mobile-redirect=true', { waitUntil: 'commit', timeout: 25_000 })
+
+  const giftOneClick = makeSession('https://www.twitch.tv/subs/studio?gift=true', ['gift-button-oneclick-1'], 0)
+  expect(await openPurchase(giftOneClick.session, {} as HTMLIFrameElement, { kind: 'gift', login: 'studio' }, new AbortController().signal, ready, close)).toBe('open')
+  expect(giftOneClick.goto).toHaveBeenCalledWith('https://www.twitch.tv/subs/studio?gift=true&no-mobile-redirect=true', { waitUntil: 'commit', timeout: 25_000 })
 
   const bits = makeSession('https://www.twitch.tv/bits', ['bits-buy-card'], 0)
   expect(await openPurchase(bits.session, {} as HTMLIFrameElement, { kind: 'bits' }, new AbortController().signal, ready, close)).toBe('open')

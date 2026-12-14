@@ -2,7 +2,7 @@ import { X } from 'lucide-preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Session } from './auth'
 import { frameTask } from './auth'
-import { openPurchase, purchaseTitle, type PurchaseIntent } from './purchase'
+import { openPurchase, purchaseLink, purchaseTitle, type PurchaseIntent } from './purchase'
 import './purchase-dialog.css'
 
 /** Render Twitch's own subscription or Bits page in an attached frame while playback continues. */
@@ -52,6 +52,7 @@ export const PurchaseDialog = ({ session, intent, onGuest, close }: {
     const iframe = document.createElement('iframe')
     iframe.title = intent.kind === 'bits' ? 'Purchase Bits' : 'Twitch subscriptions'
     iframe.referrerPolicy = 'no-referrer'
+    iframe.allow = 'payment'
     iframe.inert = true
     opened.current = false
     setState('loading')
@@ -85,6 +86,8 @@ export const PurchaseDialog = ({ session, intent, onGuest, close }: {
 
   const finish = () => end.current(opened.current)
   const heading = purchaseTitle(intent)
+  let external: string | undefined
+  try { external = purchaseLink(intent) } catch {}
 
   return <dialog ref={dialog} class="purchase-dialog" aria-label={heading} aria-modal="true"
     onClick={event => { if (event.target === event.currentTarget) finish() }}>
@@ -100,6 +103,7 @@ export const PurchaseDialog = ({ session, intent, onGuest, close }: {
           <div class="purchase-actions">
             {state === 'guest' && <button type="button" class="primary" onClick={() => guestAction.current()}>Sign in</button>}
             <button type="button" onClick={() => setAttempt(n => n + 1)}>Retry</button>
+            {state === 'unavailable' && external && <a class="purchase-external" href={external} target="_blank" rel="noopener noreferrer">Open on Twitch</a>}
           </div>
         </>}
       </div>}

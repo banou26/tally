@@ -54,6 +54,18 @@
   text-align: center;
 }
 .purchase-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center }
+.purchase-external {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  text-decoration: none;
+  font: inherit;
+  font-weight: 500;
+}
+.purchase-external:hover { background: var(--hover) }
 body:has(.purchase-dialog[open]) { overflow: hidden }
 @media (max-width: 640px) {
   .purchase-dialog[open] { padding: var(--fkn-inset-top, 0px) 0 0 }

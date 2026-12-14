@@ -95,6 +95,7 @@ export const useAccount = (clearLists: () => void) => {
   const recheck = useRef<(() => void) | undefined>(undefined)
   const reopen = useRef(false)
   const [verification, setVerification] = useState<Verification>('idle')
+  const [cloudForm, setCloudForm] = useState(false)
   const [session, setSession] = useState<Session>()
   const [busy, setBusy] = useState(() => !!returning())
   const [restoring, setRestoring] = useState(busy)
@@ -134,6 +135,7 @@ export const useAccount = (clearLists: () => void) => {
     host.current?.replaceChildren()
     dialog.current?.close()
     setVerification('idle')
+    setCloudForm(false)
     setRestoring(false)
     setBusy(false)
   }
@@ -151,6 +153,7 @@ export const useAccount = (clearLists: () => void) => {
     const { signal } = controller
     const sharedCheck = reconnect ? shared() : undefined
     setError(false)
+    setCloudForm(false)
     setBusy(true)
     setRestoring(reconnect)
     setRegister(signup)
@@ -177,6 +180,17 @@ export const useAccount = (clearLists: () => void) => {
       if (sharedCheck && shared() !== sharedCheck) return
       if (!connected && reconnect) return remember()
       if (!connected) {
+        if (!native) {
+          const promote = () => {
+            if (signal.aborted || pending.current !== controller || !client.isExtensionExposed()) return
+            finish()
+            void start(false, signup)
+          }
+          client.extensionEvents.addEventListener('statuschange', promote)
+          signal.addEventListener('abort', () => client.extensionEvents.removeEventListener('statuschange', promote), { once: true })
+          if (client.isExtensionExposed()) return promote()
+          setCloudForm(true)
+        }
         const frame = document.createElement('iframe')
         frame.title = 'Twitch sign-in'
         frame.referrerPolicy = 'no-referrer'
@@ -261,6 +275,7 @@ export const useAccount = (clearLists: () => void) => {
         </button>
         <button type="button" aria-label="Close sign-in" onClick={finish}><X size={18} /></button>
       </div>
+      {cloudForm && <p class="auth-mode">Using FKN cloud. If the FKN extension is enabled, allow it on all sites or click it to use your browser’s Twitch session.</p>}
       {verification === 'guest' && <p role="status">You’re still signed out. Finish signing in, then check again.</p>}
       {verification === 'failed' && <p role="status">Couldn’t check sign-in.</p>}
       <div class="twitch-host" ref={host} />

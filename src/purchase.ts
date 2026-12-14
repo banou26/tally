@@ -29,12 +29,15 @@ const checkLocation = async (frame: Frame, intent: PurchaseIntent): Promise<'mat
   return url.pathname.toLowerCase() === '/subs/' + intent.login ? 'match' : 'wrong'
 }
 
-/** Resolve the Twitch checkout URL for a channel subscription, gift sub, or Bits purchase. */
-export const purchaseAddress = (intent: PurchaseIntent) => {
-  if (intent.kind === 'bits') return desktopTwitch(site + '/bits')
+/** Canonical Twitch URL for a channel subscription, gift sub, or Bits purchase. */
+export const purchaseLink = (intent: PurchaseIntent) => {
+  if (intent.kind === 'bits') return site + '/bits'
   if (!/^[a-z0-9_]{1,25}$/.test(intent.login) || targetOf(intent.login)?.kind !== 'live') throw Error('Invalid channel.')
-  return desktopTwitch(site + '/subs/' + intent.login + (intent.kind === 'gift' ? '?gift=true' : ''))
+  return site + '/subs/' + intent.login + (intent.kind === 'gift' ? '?gift=true' : '')
 }
+
+/** Resolve the desktop Twitch checkout URL for an attached subscription, gift sub, or Bits frame. */
+export const purchaseAddress = (intent: PurchaseIntent) => desktopTwitch(purchaseLink(intent))
 
 /** Human-readable heading shown for the in-app Twitch purchase dialog. */
 export const purchaseTitle = (intent: PurchaseIntent) => intent.kind === 'bits' ? 'Get Bits'
@@ -52,7 +55,7 @@ export const openPurchase = async (
   await frame.goto(destination, { waitUntil: 'commit', timeout: 25_000 })
   const target = intent.kind === 'bits'
     ? '[data-a-target="bits-buy-card"], [data-a-target^="bits-purchase-button-"]'
-    : '[data-a-target="sub-modal"], [data-a-target="subscribe-button-tier-1000"], [data-a-target="sub-view-gift-button"], [data-a-target="gift-button-1"]'
+    : '[data-a-target="sub-modal"], [data-a-target="subscribe-button-tier-1000"], [data-a-target="sub-view-gift-button"], [data-a-target^="gift-button-"]'
   for (let step = 0; step < 40; step++) {
     signal.throwIfAborted()
     if (await visible(frame, '[data-a-target="passport-login-button"], [data-a-target="login-button"]')) return 'guest'

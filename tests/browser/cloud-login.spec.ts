@@ -122,3 +122,24 @@ test('a fresh page waits for the extension first, and a page open for two second
   expect(await page.evaluate(() => Reflect.get(window, 'twitchVisits'))).toEqual(
     Array(2).fill(['https://www.twitch.tv/login', 'persistent']))
 })
+
+test('exposing the FKN extension during cloud sign-in promotes straight to the native session', async ({ page }) => {
+  await serve(page)
+  await page.addInitScript(() => Reflect.set(window, 'extensionMissing', true))
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Sign in to Twitch' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.locator('.auth-mode')).toBeVisible()
+  await expect(page.frameLocator('iframe[title="Twitch sign-in"]').getByText('Continue')).toBeVisible({ timeout: 5200 })
+
+  await page.evaluate(() => {
+    Reflect.set(window, 'extensionMissing', false)
+    Reflect.set(window, 'fixtureReturning', true)
+    Reflect.get(window, 'extensionEvents').dispatchEvent(new CustomEvent('statuschange', { detail: { enabled: true } }))
+  })
+
+  await expect(page.getByRole('link', { name: 'Following', exact: true })).toBeVisible()
+  await expect(dialog).toHaveCount(0)
+  expect(await page.evaluate(() => localStorage.getItem('tally.reconnect'))).toBe('1')
+})
