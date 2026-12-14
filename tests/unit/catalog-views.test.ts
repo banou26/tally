@@ -77,7 +77,7 @@ it('parses rich video and clip details safely while filtering unsuitable entries
     color: '#11aa22',
     verified: true,
   })
-  expect(parseVideoDetails({ video: { id: '999', isMature: true } })).toBeUndefined()
+  expect(parseVideoDetails({ video: { id: '999', title: '18+ Late stream' } })).toBeUndefined()
 
   expect(parseClipDetails({
     clip: {

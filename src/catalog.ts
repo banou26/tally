@@ -324,14 +324,14 @@ const ownerDetails = (owner?: Broadcaster): Pick<MediaDetails, 'login' | 'name' 
 /** Parse public VOD metadata, creator identity, and channel/global badge artwork. */
 export const parseVideoDetails = (data: {
   video?: {
-    id?: string, title?: string, lengthSeconds?: number, viewCount?: number, publishedAt?: string, isMature?: boolean,
+    id?: string, title?: string, lengthSeconds?: number, viewCount?: number, publishedAt?: string,
     game?: Game, owner?: Broadcaster,
   }
   badges?: Badge[]
 }): MediaDetails | undefined => {
   if (data.badges?.length) globalBadges = data.badges
   const video = data.video
-  if (!video || video.isMature || !eligible(video.game)) return
+  if (!video || !eligible(video.game)) return
   const title = string(video.title, 200)
   if (/\b18\s*\+/.test(title)) return
   return {
@@ -353,7 +353,7 @@ export const videoDetails = async (id: string, cancel: AbortSignal): Promise<Med
   if (!/^\d{1,24}$/.test(id)) return
   const query = `query TallyVideo($id: ID!, $global: Boolean!) {
     video(id: $id) {
-      id title lengthSeconds viewCount publishedAt isMature
+      id title lengthSeconds viewCount publishedAt
       game { name displayName slug }
       owner { ${profile} id broadcastBadges { ${badgeFields} } }
     }

@@ -19,6 +19,7 @@ test('VOD pages load rich metadata, sync chat replay with seeks, and jump on tim
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
     const { query, variables } = request.postDataJSON()
     if (query.includes('query TallyVideo(')) {
+      expect(query).not.toContain('isMature')
       return route.fulfill({
         headers,
         json: {
@@ -29,7 +30,6 @@ test('VOD pages load rich metadata, sync chat replay with seeks, and jump on tim
               lengthSeconds: 24,
               viewCount: 12400,
               publishedAt: '2026-01-10T12:00:00Z',
-              isMature: false,
               game: { displayName: 'Art', slug: 'art' },
               owner: {
                 id: '9001',
