@@ -5,7 +5,7 @@ import type { Target } from './routes'
 import { accountStatus, directoryFrame, frameTask } from './auth'
 import { delay } from './delay'
 import type { Card } from './card-fields'
-import { attribute, avatar, batch, gameSlug, image, preview, readOptions, site, target, text } from './card-fields'
+import { attribute, avatar, batch, channelLabel, gameSlug, image, preview, readOptions, site, target, text } from './card-fields'
 import { eligible } from './catalog'
 import { desktopTwitch, targetOf } from './routes'
 
@@ -96,8 +96,11 @@ const readCard = async (card: Card, view: Listing | Library): Promise<Channel | 
   if (!destination) return
   if (view.kind === 'search') {
     if (destination.kind !== 'live') return
-    const name = (await anchor.textContent(readOptions)).trim()
-    return { login: destination.id, name: name || destination.id, thumbnail: '', live: false, game: '', title: '', viewers: '' }
+    const { name, verified } = await channelLabel(anchor, undefined, 60)
+    return {
+      login: destination.id, name: name || destination.id, thumbnail: '', live: false, game: '', title: '', viewers: '',
+      ...(verified && { verified: true }),
+    }
   }
   const picture = anchor.locator('img')
   const heading = view.kind === 'clips' ? picture : card.locator('h4')
@@ -113,14 +116,14 @@ const readCard = async (card: Card, view: Listing | Library): Promise<Channel | 
   }
   if (destination.kind !== 'live') return
   // The outer link wraps both a heading and a nested channel name on signed-in pages.
-  const [name, game, href, pictureURL, labels] = await Promise.all([
-    text(card, channelName, 60), text(card, gameName), attribute(card, gameName, 'href'),
+  const [label, game, href, pictureURL, labels] = await Promise.all([
+    channelLabel(card, channelName, 60), text(card, gameName), attribute(card, gameName, 'href'),
     attribute(card, ':is([data-test-selector="preview-card-avatar"], .preview-card-avatar) img', 'src'), tags(card),
   ])
   const slug = gameSlug(href)
   if (!eligible({ slug: slug || game }) || /\b18\s*\+/.test(base.title)) return
-  return { ...base, login: destination.id, name: name || destination.id, viewers: stat, game, live: true,
-    ...(slug && { gameSlug: slug }), ...(labels.length && { tags: labels }), avatar: avatar(pictureURL) }
+  return { ...base, login: destination.id, name: label.name || destination.id, viewers: stat, game, live: true,
+    ...(label.verified && { verified: true }), ...(slug && { gameSlug: slug }), ...(labels.length && { tags: labels }), avatar: avatar(pictureURL) }
 }
 
 /** Read visible card fields with FKN's site-data permission, in small batches to bound bridge traffic. */

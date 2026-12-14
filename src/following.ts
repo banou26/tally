@@ -4,7 +4,7 @@ import type { Channel, FollowingTab, Recording } from './twitch'
 import type { Category } from './catalog'
 import type { Card } from './card-fields'
 import { eligible } from './catalog'
-import { attribute, avatar, batch, gameSlug, image, preview, readOptions, target, text } from './card-fields'
+import { attribute, avatar, batch, channelLabel, gameSlug, hasVerifiedBadge, image, preview, readOptions, target, text } from './card-fields'
 import { durationSeconds } from './media'
 import { directoryPage, streams } from './twitch'
 import { storyHint, type StoryHint } from './stories'
@@ -14,6 +14,7 @@ export type FollowedVideo = Recording & {
   target: { kind: 'video', id: string, seconds: number }
   channel?: string
   name: string
+  verified?: boolean
   avatar?: string
   game: string
   gameSlug?: string
@@ -46,16 +47,17 @@ const videoKey = (row: FollowedVideo) => (row.continueWatching ? 'resume/' : 'la
 const channelCard = async (card: Card, sidebar = false): Promise<Channel | undefined> => {
   const link = target(await card.getAttribute('href', readOptions))
   if (link?.kind !== 'live') return
-  const [name, src, game, number] = await Promise.all([
-    text(card, sidebar ? '[data-a-target="side-nav-title"]' : 'strong', 60),
+  const [label, src, game, number] = await Promise.all([
+    channelLabel(card, sidebar ? '[data-a-target="side-nav-title"]' : 'strong', 60),
     attribute(card, 'img', 'src'),
     sidebar ? text(card, '.side-nav-card__metadata p') : '',
     sidebar ? text(card, '[data-a-target="side-nav-live-status"] span', 24) : '',
   ])
   if (!eligible({ slug: game })) return
+  const verified = label.verified || await hasVerifiedBadge(card)
   const count = /^[\d,. ]+[km]?$/i.test(number) ? number : ''
-  return { login: link.id, name: name || link.id, avatar: avatar(src), thumbnail: '', game, title: '',
-    live: !!count, viewers: count ? count + ' viewers' : '' }
+  return { login: link.id, name: label.name || link.id, avatar: avatar(src), thumbnail: '', game, title: '',
+    live: !!count, viewers: count ? count + ' viewers' : '', ...(verified && { verified: true }) }
 }
 
 /** Reuse only the marked following rows in the page the viewer has already permitted. */
@@ -101,8 +103,8 @@ const recording = async (card: Card): Promise<FollowedVideo | undefined> => {
   const stats = link.locator('.tw-media-card-stat')
   const statCount = Math.min(3, await stats.count())
   const bar = '[role="progressbar"][aria-valuemin="0"]'
-  const [name, login, photo, picture, position, total, labels] = await Promise.all([
-    text(card, author, 60), attribute(card, author, 'href'), attribute(card, '.preview-card-avatar img', 'src'),
+  const [label, login, photo, picture, position, total, labels] = await Promise.all([
+    channelLabel(card, author, 60), attribute(card, author, 'href'), attribute(card, '.preview-card-avatar img', 'src'),
     attribute(link, 'img', 'src'), attribute(link, bar, 'aria-valuenow'), attribute(link, bar, 'aria-valuemax'),
     Promise.all(Array.from({ length: statCount }, (_, i) => stats.nth(i).textContent(readOptions))),
   ])
@@ -111,7 +113,8 @@ const recording = async (card: Card): Promise<FollowedVideo | undefined> => {
   const cue = resumeCue(duration, position, total)
   return {
     target: { ...dest, seconds: cue?.seconds ?? dest.seconds }, progress: cue?.progress, continueWatching: !!cue,
-    title, name, avatar: avatar(photo), channel: owner?.kind === 'live' ? owner.id : undefined,
+    title, name: label.name, ...(label.verified && { verified: true }), avatar: avatar(photo),
+    channel: owner?.kind === 'live' ? owner.id : undefined,
     game, gameSlug: slug, thumbnail: image(picture), duration: durationSeconds(duration) ? duration : '', views, date,
   }
 }

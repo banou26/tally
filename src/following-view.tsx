@@ -5,7 +5,7 @@ import type { FollowedVideo } from './following'
 import type { Channel, FollowingTab, Recording } from './twitch'
 import { followingTabs } from './twitch'
 import { Categories, Channels, GameLink } from './featured'
-import { Avatar, CopyLink, Menu } from './ui'
+import { Avatar, CopyLink, Menu, Verified } from './ui'
 import { channelHref, route, shareLink } from './routes'
 import { Loading } from './loading'
 import './following.css'
@@ -88,7 +88,7 @@ const People = ({ channels }: { channels: Channel[] }) => {
       <div class="person-card" key={channel.login}>
         <a class="person" href={channelHref(channel.login)}>
           <Avatar name={channel.name} src={channel.avatar} size={50} />
-          <strong>{channel.name}</strong>
+          <strong>{channel.name}{channel.verified && <Verified />}</strong>
         </a>
         <div class="person-links">
           {channel.live && <span class="live-label">LIVE</span>}
@@ -102,7 +102,7 @@ const VideoCard = ({ entry, remember }: { entry: FollowedVideo, remember: Props[
   const [failed, setFailed] = useState(false)
   const { target, thumbnail, progress, title, duration, name, avatar, views, date, channel } = entry
   const start = { ...target, seconds: 0 }
-  const owner = <><Avatar name={name || title} src={avatar} /><span>{name || channel}</span></>
+  const owner = <><Avatar name={name || title} src={avatar} /><span>{name || channel}{entry.verified && <Verified />}</span></>
   return <div class="following-video">
     <a class="tile" href={route(target)} onClick={() => remember(entry)}
       aria-label={(progress ? 'Resume ' : 'Play ') + title}>
@@ -163,8 +163,10 @@ export const Following = ({ tab, directory, remember }: Props) => {
       <Shelf title="Latest videos" videos={videos.filter(v => !v.continueWatching)} remember={remember} />
     </>}
     {tab === 'games' && following && !blank && <><h2>Followed categories</h2><Categories games={following.games} /></>}
-    {tab === 'channels' && !!rows.length && <People channels={rows.map(row =>
-      shortcuts.find(live => live.login === row.login) ?? row)} />}
+    {tab === 'channels' && !!rows.length && <People channels={rows.map(row => {
+      const live = shortcuts.find(item => item.login === row.login)
+      return live && row.verified && !live.verified ? { ...live, verified: true } : live ?? row
+    })} />}
     {blank && <div class="following-empty" role="status">
       <Heart size={30} /><h2>{empty[tab]}</h2>
       <a class="primary" href={tab === 'games' ? '#/directory' : '#/directory/all'}>Browse</a>

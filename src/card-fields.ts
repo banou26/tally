@@ -48,6 +48,61 @@ export const attribute = async (scope: Pick<Frame, 'locator'>, selector: string,
   return await match.count() ? match.first().getAttribute(key, readOptions) : null
 }
 
+const verifiedBadgePath = /^M10 2 6 1 2 2 1 6\b/
+
+const isVerifiedSvg = (ariaLabel: string | null, role: string | null, title: string, pathD: string | null) =>
+  (ariaLabel !== null && /verified/i.test(ariaLabel)) ||
+  (pathD !== null && verifiedBadgePath.test(pathD.trim())) ||
+  (role === 'img' && title.length > 0)
+
+/** Split an embedded badge title from channel label text before truncation when verified is set. */
+export const parseChannelLabel = (raw: string, badgeTitle = '', verified = false, max = 60): { name: string, verified: boolean } => {
+  let name = raw.trim()
+  const title = badgeTitle.trim()
+  if (verified && title && name.endsWith(title)) {
+    name = name.slice(0, -title.length).trimEnd()
+  }
+  return { name: name.slice(0, max), verified }
+}
+
+const readBadgeInfo = async (element: Card, svgCount?: number): Promise<{ verified: boolean, title: string }> => {
+  const count = svgCount ?? await element.locator('svg').count()
+  if (!count) return { verified: false, title: '' }
+  const svgs = element.locator('svg')
+  const checks = Array.from({ length: Math.min(count, 4) }, async (_, i) => {
+    const svg = i ? svgs.nth(i) : svgs.first()
+    const [ariaLabel, role, title, pathD] = await Promise.all([
+      svg.getAttribute('aria-label', readOptions),
+      svg.getAttribute('role', readOptions),
+      text(svg, 'title', 60),
+      attribute(svg, 'path', 'd'),
+    ])
+    return isVerifiedSvg(ariaLabel, role, title, pathD) ? { verified: true, title } : undefined
+  })
+  const hit = (await Promise.all(checks)).find(Boolean)
+  return hit ?? { verified: false, title: '' }
+}
+
+/** Report whether a locator contains a Twitch verified partner SVG badge. */
+export const hasVerifiedBadge = async (element: Card) => (await readBadgeInfo(element)).verified
+
+/** Read channel name text and strip any embedded verified badge SVG title text. */
+export const channelLabel = async (scope: Card, selector?: string, max = 60): Promise<{ name: string, verified: boolean }> => {
+  let element = scope
+  if (selector) {
+    const match = scope.locator(selector)
+    if (!await match.count()) return { name: '', verified: false }
+    element = match.first()
+  }
+  const [raw, svgCount] = await Promise.all([
+    element.textContent(readOptions),
+    element.locator('svg').count(),
+  ])
+  if (!svgCount) return parseChannelLabel(raw, '', false, max)
+  const badge = await readBadgeInfo(element, svgCount)
+  return parseChannelLabel(raw, badge.title, badge.verified, max)
+}
+
 /** Work in small batches so aborting a page change stops the remaining bridge calls. */
 export const batch = async <T>(
   cards: Card, signal: AbortSignal, read: (card: Card, index: number) => Promise<T | undefined>, offset = 0, limit = 24,
