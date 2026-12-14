@@ -4,7 +4,7 @@ import { checkCatalog, listing } from '../../scripts/catalog'
 import origins from '../../src/origins.json'
 
 const app = {
-  name: '@banou/tally', version: '0.0.0', private: true, license: 'MIT',
+  name: '@banou/tally', version: '0.0.0', private: true, license: 'MIT', keywords: ['fkn-type:app'],
   fkn: { url: 'https://tally.fkn.app/', network: Object.values(origins).flat(), embed: ['*'], ...listing },
 }
 const appId = 'fkn:app:1' + 'a'.repeat(52)
@@ -26,6 +26,14 @@ test('Tally catalog uses FKN file digests, MIME types and the declared store art
   expect(contents.types?.[icon.src]).toBe('image/svg+xml')
   expect(contents.types?.[listing.cover]).toBe('image/webp')
   expect(contents.files[listing.cover]).not.toEqual(contents.files[listing.background])
+})
+
+test('only the app discovery tag belongs in the catalog', () => {
+  for (const keywords of [[], ['fkn'], ['fkn-type-app'], ['fkn-type:app', 'fkn-type:plugin']]) {
+    const invalid = files()
+    invalid.set('package.json', Buffer.from(JSON.stringify({ ...app, keywords })))
+    expect(() => checkCatalog(invalid)).toThrow(/discovery keyword/)
+  }
 })
 
 test('the package needs a local icon, its screenshots and a private manifest', () => {
@@ -68,7 +76,7 @@ test('the package refuses invalid hosts, unrestricted access and invalid embeddi
 test('registered public manifests validate app identity and require fkn.json when signed', () => {
   const registered = files()
   registered.set('package.json', Buffer.from(JSON.stringify({
-    name: app.name, version: '0.1.0', license: 'MIT',
+    name: app.name, version: '0.1.0', license: 'MIT', keywords: app.keywords,
     fkn: { ...app.fkn, app: appId, signed: true },
   })))
   const unsigned = checkCatalog(registered)
@@ -90,7 +98,7 @@ test('registered public manifests validate app identity and require fkn.json whe
 
   const badApp = new Map(registered)
   badApp.set('package.json', Buffer.from(JSON.stringify({
-    name: app.name, version: '0.1.0', license: 'MIT',
+    name: app.name, version: '0.1.0', license: 'MIT', keywords: app.keywords,
     fkn: { ...app.fkn, app: 'fkn:app:invalid', signed: true },
   })))
   expect(() => checkCatalog(badApp)).toThrow(/app identifier/i)

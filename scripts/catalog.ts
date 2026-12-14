@@ -7,7 +7,7 @@ import { getPublicSuffix } from 'tldts'
 export const listing = {
   background: 'store/background.webp',
   cover: 'store/cover.webp',
-  screenshots: ['store/watch.webp', 'store/phone.webp'],
+  screenshots: ['store/watch.webp', 'store/activity.webp', 'store/phone.webp'],
 }
 
 /** Exercise the same file, network and listing rules as FKN for private or registered public packages. */
@@ -17,7 +17,10 @@ export const checkCatalog = (files: ReadonlyMap<string, Uint8Array>, options: { 
     if (!bytes) throw Error('Missing ' + path)
     return JSON.parse(new TextDecoder().decode(bytes))
   }
-  const { name, version, license, private: unpublished, fkn } = json('package.json')
+  const { name, version, license, keywords, private: unpublished, fkn } = json('package.json')
+  if (!Array.isArray(keywords) || !keywords.includes('fkn-type:app') || keywords.includes('fkn-type:plugin')) {
+    throw Error('Expected the FKN app discovery keyword')
+  }
   if (typeof license !== 'string' || !license.trim()) throw Error('Missing package license')
   if (!files.has('README.md') || !files.has('LICENSE')) throw Error('Missing package README or LICENSE')
   if (fkn?.app !== undefined) {

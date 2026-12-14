@@ -1,6 +1,6 @@
 # Tally
 
-[Tally](https://tally.fkn.app) is a Twitch client for the browser and FKN. It uses a native video element with its own controls.
+[Tally](https://tally.fkn.app) is a Twitch client for the browser and FKN. Open it on [FKN](https://fkn.app/app/npm:@banou/tally) or use the [website](https://tally.fkn.app).
 
 **Click a live channel, recording or clip to start watching.** Tally loads public Twitch video through FKN and plays it in the page. If the browser blocks autoplay with sound, Tally starts muted. Use the speaker button to unmute.
 
@@ -43,7 +43,7 @@ On a channel, the filled heart means you already follow it. Tally checks that sp
 
 - Choose **Follow** to follow a channel. Pressing the filled heart asks you to confirm before unfollowing.
 - Use the bell to select **Personalized**, **Always**, **Go Live Only** or **Off**. Tally requests permission for the relevant interaction and checks the channel's updated controls before showing the change.
-- Partner and Affiliate channels offer **Subscribe** and **Gift a Sub** beside **Follow**. Clicking **Get Bits** in the user menu or your Bits balance opens Twitch's Bits page inside an attached frame where Twitch handles payment details directly; Tally never reads or stores payment methods. Bits and Channel Points balances stay read-only. Anonymous chat hides them.
+- Partner and Affiliate channels offer **Subscribe** and **Gift a Sub** beside **Follow**. For signed-in viewers, **Subscribed** opens the current subscription when Twitch confirms it. Tally refreshes the status when the dialog closes. Clicking **Get Bits** in the user menu or your Bits balance opens Twitch's Bits page inside an attached frame where Twitch handles payment details directly; Tally never reads or stores payment methods. Bits and Channel Points balances stay read-only. Anonymous chat hides them.
 
 ## Playback
 
@@ -91,6 +91,10 @@ Serve all variants and segments from the same origin. The player also recognizes
 
 ## Chat and sharing
 
+- Open **Activity feed** above chat to see recent subscriptions, gifts, raids, Cheers, announcements and moderation actions. The feed holds the last 50 events in this room.
+- Click a message to mark where you stopped reading. Click its reply preview to isolate the conversation, or choose **Search messages** and search by text or `from:login`. Entering `/search` with a query runs a local search.
+- Click a name for message history, **Track** to highlight that chatter in this tab, or **Filter chat** to isolate their messages. Tracked names clear on reload. Double bars such as `||the ending||` hide spoilers until you reveal them.
+- **Chat settings** includes badge and emote display, role styling, message grouping, and filters for bots, commands and actions.
 - Public chat uses the browser’s WebSocket. **Retry chat** reconnects without reloading the video. Chat can switch sides, reverse order, alternate row colors, show timestamps, highlight first messages, pin highlights, filter words and optionally retain removed text. Chat is limited to 300 rows. A notice above the composer reports room restrictions and the minimum follow time when Twitch provides it.
 - Signed-in chat loads up to 25 earlier messages when Twitch offers them in the connected chat. Guests can enable **Load earlier guest messages** in **Chat settings**. This sends the channel name to [Recent Messages](https://recent-messages.robotty.de/) without cookies to request up to 50 messages. The setting starts off and lasts for this tab. Live chat continues if history is unavailable.
 - Click a name in chat or **Recent chatters** to see its current badges, open the channel or insert a mention. Reply previews use visible messages from this channel. **Chat identity** opens the badge and name color picker in the chat pane when available.
@@ -111,7 +115,7 @@ npm run gate
 
 For optional checks with another installed browser, use `npm run test:browser -- --browser=webkit` or `npm run test:browser -- --browser=firefox`. The media fixtures use H.264 and AAC.
 
-Use `tests/live/playback.mjs` after a build to check the local site, an existing deployment with `--site`, or the private package in the real FKN shell with `--fkn`. The last check serves `dist/` from a browser-only test origin and allows the declared sites in a fresh profile. It does not publish or install a package. To test an unpacked FKN extension, set `TALLY_TEST_EXTENSION` and optionally set `CHROMIUM_BIN` to a full Chromium build.
+Use `tests/live/playback.mjs` after a build to check the local site, an existing deployment with `--site`, or the local package in the real FKN shell with `--fkn`. The last check serves `dist/` from a browser-only test origin and allows the declared sites in a fresh profile. It does not publish or install a package. To test an unpacked FKN extension, set `TALLY_TEST_EXTENSION` and optionally set `CHROMIUM_BIN` to a full Chromium build.
 
 ```sh
 node tests/live/playback.mjs --local click/turtlesandchill
@@ -149,9 +153,11 @@ The `party` check uses a public recording longer than 20 seconds and two separat
 
 ## Distribution
 
-`build/` is the static site. Its `/.well-known/fkn.json` declares embedding policy. `dist/` is a private, unsigned package from the same code. FKN supplies its own HTML document, so the package entry adds the app root and stylesheet before starting. The root package manifest for signing requires a registered identity and keys. CI verifies builds only.
+`build/` is the static site. Its `/.well-known/fkn.json` declares embedding policy. `dist/` contains the FKN package. The repository root stays private to npm. The distributed manifest declares the registered app ID and the `fkn-type:app` discovery keyword. FKN supplies the HTML document, so the package entry adds the app root and stylesheet before starting.
 
-The package build checks its file digests, content types, network and embedding rules, icon and store images with `@fkn/package-manifest`. The browser gate decodes the packaged artwork and checks its dimensions. The site does not ship the catalog images. To refresh them, run `npm run build` and `npm run store-art` with Playwright Chromium and FFmpeg with libx264 installed. This captures the built app at desktop and phone sizes using local HLS, a fictional desktop account and simulated chat. Review the four WebPs in `store/` before committing them.
+After **Verify Tally** passes on `main`, [Publish](.github/workflows/publish-lib.yml) signs new versions with the registered FKN key. npm trusts the GitHub Actions workflow `banou26/tally` / `publish-lib.yml` through OIDC. The workflow checks the published files against the FKN signature. Local builds are unsigned until the signing step.
+
+The package build checks its file digests, content types, network and embedding rules, icon and store images with `@fkn/package-manifest`. The browser gate decodes the packaged artwork and checks its dimensions. The site does not ship the catalog images. To refresh them, run `npm run build` and `npm run store-art` with Playwright Chromium and FFmpeg with libx264 installed. This captures the built app in desktop, theater and phone layouts using local HLS, a fictional desktop account and simulated chat. Review the five WebPs in `store/` before committing them.
 
 To check an archive, run `npm pack ./dist`, install the resulting tarball in an empty temporary directory with `npm install --offline --ignore-scripts`, and set `TALLY_TEST_PACKAGE` to that installation's `node_modules/@banou/tally` directory when running the `--fkn` check. This serves only the local files for a test session in fkn.app. It does not sign or publish anything.
 

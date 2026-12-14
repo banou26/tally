@@ -10,16 +10,9 @@
 name: Publish
 
 on:
-  workflow_run:
-    workflows: [Verify Tally]
-    types: [completed]
+  push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      force:
-        description: 'Publish even when no green Verify Tally run exists for this commit'
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -29,36 +22,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    uses: $/.github/workflows/ci.yml
   publish:
-    if: >-
-      github.event_name == 'workflow_dispatch' || (
-        github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.event == 'push' &&
-        github.event.workflow_run.head_sha == github.sha
-      )
+    needs: verify
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       id-token: write
       contents: read
-      actions: read
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Require a green Verify Tally run for this commit
-        if: github.event_name == 'workflow_dispatch' && inputs.force != true
+      - name: Only release the current main commit
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          GREEN=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq .total_count)
-          if ! [ "$GREEN" -ge 1 ]; then
-            echo "::error::no green Verify Tally run for $GITHUB_SHA: wait for ci, or dispatch again with force"
-            exit 1
-          fi
-          echo "::notice::$GREEN green Verify Tally run(s) for $GITHUB_SHA"
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
 
       # NO registry-url on purpose: that writes an .npmrc pinning auth to ${NODE_AUTH_TOKEN}, which is
       # empty here and causes npm to skip the OIDC exchange.
@@ -66,12 +49,8 @@ jobs:
         with:
           node-version-file: .node-version
 
-      - name: Use an npm that supports trusted publishing
-        run: |
-          npm install -g npm@12.2.2
-          echo "npm $(npm --version)"
-
-      - run: npm ci
+      # Node 24.21.0 includes npm 11.19, which supports trusted publishing.
+      - run: npm ci --ignore-scripts
 
       - name: The manifest has to name this repository
         run: |
@@ -137,7 +116,8 @@ jobs:
           APP_ID: ${{ steps.validate.outputs.app_id }}
         run: |
           set -o pipefail
-          curl -fsS "https://api.fkn.app/v1/apps/$APP_ID/keys" | jq .list > "$RUNNER_TEMP/fkn-keys.json"
+          curl -fsS --retry 3 "https://api.fkn.app/v1/apps/$APP_ID/keys" |
+            jq -e --arg id "$APP_ID" '.list | select(.app == $id and .name == "Tally" and (.members | length) > 0)' > "$RUNNER_TEMP/fkn-keys.json"
 
       - name: Sign the package in place
         if: steps.decide.outputs.changed == 'true'
@@ -148,19 +128,18 @@ jobs:
             echo "::error::FKN_RELEASE_KEY repository secret is not set"
             exit 1
           fi
-          npx --yes @fkn/sign@0.0.20 release ./dist --npm --list "$RUNNER_TEMP/fkn-keys.json"
+          ./node_modules/.bin/fkn-sign release ./dist --npm --list "$RUNNER_TEMP/fkn-keys.json"
           node scripts/package.mjs --check-signed
 
       - name: Publish
         id: publish
         if: steps.decide.outputs.changed == 'true'
         env:
-          NPM_CONFIG_LOGLEVEL: verbose
           NAME: ${{ steps.decide.outputs.name }}
           VERSION: ${{ steps.decide.outputs.version }}
         run: |
           set +e
-          npm publish ./dist --access public 2>&1 | tee "$RUNNER_TEMP/publish.log"
+          npm publish ./dist --access public --provenance --ignore-scripts 2>&1 | tee "$RUNNER_TEMP/publish.log"
           CODE=${PIPESTATUS[0]}
           set -e
           if [ "$CODE" != "0" ] && grep -qF "Cannot publish over previously staged version \"$VERSION\"" "$RUNNER_TEMP/publish.log"; then
@@ -196,7 +175,7 @@ jobs:
         run: |
           for attempt in $(seq 1 40); do
             set +e
-            npx --yes @fkn/sign@0.0.20 verify "npm:@banou/tally@$VERSION" --list "$RUNNER_TEMP/fkn-keys.json"
+            ./node_modules/.bin/fkn-sign verify "npm:@banou/tally@$VERSION" --list "$RUNNER_TEMP/fkn-keys.json"
             CODE=$?
             set -e
             if [ "$CODE" = "0" ]; then exit 0; fi

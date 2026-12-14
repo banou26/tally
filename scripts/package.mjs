@@ -7,7 +7,9 @@ const checkSigned = process.argv.includes('--check-signed')
 const read = name => readFileSync(name, 'utf8')
 const rootPkg = JSON.parse(read('package.json'))
 const { name, version, description, license, keywords, homepage, repository } = rootPkg
-const registered = typeof rootPkg.fkn?.app === 'string' && rootPkg.fkn.app.length > 0
+// Keep placeholder builds private even after registering the app. Only release versions are signed.
+const registered = version !== '0.0.0'
+if (registered && !rootPkg.fkn?.app) throw Error('Missing Tally app ID')
 const network = Object.values(JSON.parse(read('src/origins.json'))).flat()
 const { embed } = JSON.parse(read('public/.well-known/fkn.json'))
 const html = read('dist/index.html')

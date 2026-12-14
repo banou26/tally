@@ -2,7 +2,10 @@
   "name": "@banou/tally",
   "version": "0.0.0",
   "private": true,
-  "description": "Watch Twitch and chat on FKN.",
+  "description": "Watch Twitch streams, rewind live video, browse clips and follow chat with community emotes.",
+  "fkn": {
+    "app": "fkn:app:1dd7zbwlwd47hfdoxzjicoor5cd45aol6yypr5mrwdzzt4sht7ewa"
+  },
   "license": "MIT",
   "keywords": [
     "fkn",
@@ -35,6 +38,7 @@
   },
   "devDependencies": {
     "@fkn/package-manifest": "0.1.18",
+    "@fkn/sign": "0.0.20",
     "@playwright/test": "1.61.1",
     "@preact/preset-vite": "2.10.5",
     "@types/node": "24.13.3",

@@ -1,4 +1,4 @@
-// Rebuild the four catalog images from the app, its own icon and a local sample broadcast.
+// Rebuild the catalog images from the app, its own icon and a local sample broadcast.
 import { chromium } from '@playwright/test'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { serve } from '../tests/browser/fixture.ts'
 import { dusk } from './dusk.mjs'
 
-const sendChat = (socket, phone) => {
+const sendChat = (socket, phone, activity) => {
   const people = [
     ['PinePress', '#3ddcb6'], ['softOchre', '#ff9359'], ['TidalSketch', '#80a3ff'],
     ['OwlInks', '#c089ff'], ['PocketMap', '#f07fb6'], ['ashOnPaper', '#e8c274'],
@@ -30,6 +30,13 @@ const sendChat = (socket, phone) => {
     if (command.startsWith('NICK')) send(':tmi.twitch.tv 001 guest :ready')
     if (!command.startsWith('JOIN')) return
     send('@room-id=1 :tmi.twitch.tv ROOMSTATE #tallystudio')
+    if (activity) {
+      for (const [id, kind, message] of [
+        ['1', 'raid', 'InkRoom is raiding with 42 viewers'],
+        ['2', 'resub', 'PinePress subscribed for 8 months'],
+        ['3', 'subgift', 'OwlInks gifted a sub to PocketMap'],
+      ]) send(`@id=event${id};msg-id=${kind};tmi-sent-ts=${Date.UTC(2026, 0, 1, 19, 40 + Number(id))};system-msg=${message.replaceAll(' ', '\\s')} :tmi.twitch.tv USERNOTICE #tallystudio`)
+    }
     lines.slice(phone ? -12 : -29).forEach((line, i) => {
       const [name, color] = people[[0, 2, 3, 1, 5, 3, 0, 4, 2, 1, 3][i % 11]]
       const badges = name === 'PinePress' ? 'moderator/1' : name === 'OwlInks' ? 'vip/1' : ''
@@ -76,12 +83,14 @@ const sample = (image, cwd) => {
 const image = svg => 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64')
 const scene = image(dusk)
 const icon = image(readFileSync('src/favicon.svg'))
+const font = readFileSync('node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2').toString('base64')
 const styles = `<style>
+  @font-face { font-family:Inter; src:url(data:font/woff2;base64,${font}) format("woff2"); font-weight:100 900 }
   body { margin:0; background:#15132e; overflow:hidden; color:white; text-align:center }
   main { position:absolute; inset:0; display:grid; justify-items:center; align-content:center; gap:20px }
   img { position:absolute; width:100%; height:100%; object-fit:cover; top:0; left:0 }
   main img { position:static; width:222px; height:222px }
-  strong { font:900 134px/1 system-ui,sans-serif; letter-spacing:-6px }
+  strong { font:760 138px/1 Inter,sans-serif; letter-spacing:-7px }
 </style>`
 
 const browser = await chromium.launch({ headless: true, chromiumSandbox: true, args: ['--mute-audio'] })
@@ -109,13 +118,15 @@ try {
   await canvas.setContent(styles + `<img src="${scene}" style="opacity:.54;object-position:50% 54%"><main><img src="${icon}"></main>`)
   await save('background', canvas)
   await canvas.setViewportSize({ width: 900, height: 1350 })
-  await canvas.setContent(styles + `<img src="${scene}" style="object-position:63% center">
-    <main style="bottom:66%;gap:12px"><img style="width:182px;height:182px" src="${icon}"><strong>Tally</strong></main>`)
+  await canvas.setContent(styles + `<img src="${scene}" style="object-position:60% center">
+    <div style="position:absolute;inset:0;background:linear-gradient(#12101c11 12%,#12101c26 42%,#0e0e10ed 73%,#0e0e10 89%)"></div>
+    <main style="top:32%;gap:40px"><img style="width:226px;height:226px" src="${icon}"><strong>Tally</strong></main>`)
+  await canvas.evaluate(() => document.fonts.ready.then(() => true))
   await save('cover', canvas)
 
-  for (const [name, width, height, scale] of [['watch', 1920, 1080, 2], ['phone', 384, 960, 4]]) {
+  for (const [name, width, height, scale] of [['watch', 1920, 1080, 2], ['phone', 384, 960, 4], ['activity', 1536, 864, 2]]) {
     const page = await browser.newPage({
-      viewport: { width, height }, deviceScaleFactor: scale, reducedMotion: 'reduce', serviceWorkers: 'block',
+      viewport: { width, height }, deviceScaleFactor: scale, timezoneId: 'UTC', reducedMotion: 'reduce', serviceWorkers: 'block',
     })
     page.setDefaultTimeout(12_000)
     await serve(page, 'build', false, tmp)
@@ -133,7 +144,7 @@ try {
       }
     }, { name, portrait })
     await directory(page)
-    await page.routeWebSocket(/irc-ws\.chat\.twitch\.tv/, socket => sendChat(socket, name === 'phone'))
+    await page.routeWebSocket(/irc-ws\.chat\.twitch\.tv/, socket => sendChat(socket, name === 'phone', name === 'activity'))
     await page.goto('https://tally.test/#/live/tallystudio')
     if (name === 'watch') {
       await page.getByRole('button', { name: 'Notifications: Off' }).waitFor()
@@ -142,7 +153,7 @@ try {
     await page.getByText('And more of those stars').waitFor()
     await page.getByText('Painting the last light at Pine Lake').waitFor()
     await page.evaluate(() => document.fonts.ready.then(() => true))
-    await page.waitForFunction(() => {
+    if (name !== 'activity') await page.waitForFunction(() => {
       const feed = document.querySelector('.messages')
       return feed && feed.scrollHeight === feed.clientHeight
     })
@@ -150,12 +161,17 @@ try {
       const video = document.querySelector('.player video')
       return video?.videoWidth === 2560 && video.currentTime > 0 && !video.paused && document.querySelector('.edge')
     })
+    if (name === 'activity') {
+      await page.getByRole('button', { name: 'Theater mode', exact: true }).click()
+      await page.getByRole('button', { name: 'Activity feed' }).click()
+      await page.getByRole('region', { name: 'Activity feed' }).getByText('PinePress subscribed for 8 months').waitFor()
+    }
     await page.locator('.player').hover()
     await save(name, page)
     await page.close()
   }
   mkdirSync('store', { recursive: true })
-  for (const name of ['background', 'cover', 'watch', 'phone']) {
+  for (const name of ['background', 'cover', 'watch', 'phone', 'activity']) {
     writeFileSync('store/' + name + '.webp', readFileSync(join(tmp, name + '.webp')))
   }
 } finally {
