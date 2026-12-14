@@ -50,7 +50,8 @@ const readSubscription = async (frame: Frame, login: string, signal: AbortSignal
   signal.throwIfAborted()
   await frame.goto(desktopTwitch(site + path), { waitUntil: 'commit', timeout: 10_000 })
   await checkPage(frame, path, signal)
-  const result = await waitFor(signal, 16, async () => {
+  // The modal can show only the higher tiers for several seconds before the account controls arrive.
+  const result = await waitFor(signal, 30, async () => {
     if (await frame.locator('[data-a-target="passport-login-button"], [data-a-target="login-button"]').count()) return null
     if (!await visible(frame, '[data-a-target="sub-modal"]')) return
     const [hasManage, hasUpgradeNotice, hasUpdateCta, hasTier1Button] = await Promise.all([

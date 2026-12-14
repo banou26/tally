@@ -2,7 +2,7 @@ import type { Frame } from '@fkn/lib'
 import { expect, it, vi } from 'vite-plus/test'
 import type { Session } from '../../src/auth'
 import { openPurchase, purchaseAddress, purchaseLink, purchaseTitle } from '../../src/purchase'
-import { parseSubscriptionState } from '../../src/relationship'
+import { parseSubscriptionState, subscriptionStatus } from '../../src/relationship'
 
 it('builds canonical Twitch purchase URLs and rejects invalid channel targets', () => {
   expect(purchaseLink({ kind: 'subscribe', login: 'studio' })).toBe('https://www.twitch.tv/subs/studio')
@@ -106,4 +106,31 @@ it('detects subscribed vs unsubscribed states from explicit Twitch /subs DOM sig
   expect(parseSubscriptionState({ ...base, hasTier1Button: true })).toBe(false)
   expect(parseSubscriptionState(base)).toBeUndefined()
   expect(parseSubscriptionState({ ...base, hasManage: true, hasTier1Button: true })).toBeUndefined()
+})
+
+it('waits for viewer controls that arrive several seconds after the subscription modal', async () => {
+  vi.useFakeTimers()
+  const remove = vi.fn()
+  vi.stubGlobal('document', { createElement: () => ({ remove }), body: { append: vi.fn() } })
+  try {
+    const { session } = makeSession('https://www.twitch.tv/subs/studio', [], 0)
+    const started = Date.now()
+    session.attach = async () => ({
+      goto: async () => {},
+      currentUrl: async () => 'https://www.twitch.tv/subs/studio',
+      requestPermissions: async () => [{ allow: true }],
+      locator: (selector: string) => {
+        const shown = selector === '[data-a-target="sub-modal"]' ||
+          (selector.includes('Manage your') && Date.now() - started >= 6000)
+        return { count: async () => Number(shown), first: () => ({ isVisible: async () => shown }) }
+      },
+    } as unknown as Frame)
+    const result = subscriptionStatus(session, 'studio', new AbortController().signal)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(await result).toBe(true)
+    expect(remove).toHaveBeenCalledOnce()
+  } finally {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  }
 })
