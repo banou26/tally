@@ -93,12 +93,15 @@ test('the cloud form opens without a directory preload or periodic copies of Twi
   await page.clock.fastForward(10_000)
   await expect(form).toBeVisible()
   expect(await visits()).toEqual(first)
+  await page.getByRole('button', { name: 'Check sign-in' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'still signed out' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Log in on Twitch' })).toHaveCount(0)
   await page.evaluate(() => Reflect.set(window, 'fixtureReturning', true))
   await page.getByRole('button', { name: 'Check sign-in' }).click()
   await expect(page.getByRole('link', { name: 'Following', exact: true })).toBeVisible()
   // The connected Home view can already be reading /directory/all.
   const checks = (await visits() as string[][]).filter(([url]) => url === 'https://www.twitch.tv/directory?no-mobile-redirect=true')
-  expect(checks).toEqual([['https://www.twitch.tv/directory?no-mobile-redirect=true', 'persistent']])
+  expect(checks).toEqual(Array(2).fill(['https://www.twitch.tv/directory?no-mobile-redirect=true', 'persistent']))
 })
 
 test('a fresh page waits for the extension first, and a page open for two seconds opens the cloud form at once', async ({ page }) => {

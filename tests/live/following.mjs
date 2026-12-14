@@ -13,15 +13,25 @@ export const checkFollowing = async (page, open, mode) => {
   const avatar = '<button data-a-target="user-menu-toggle" onclick="this.nextElementSibling.hidden = false">' +
     '<img width="30" height="30" src="' + image('me') + '"></button>' +
     '<a data-a-target="dropdown-logout" href="/fixture/logout" hidden>Log Out</a>'
-  await context.route('https://www.twitch.tv/**', route => {
+  await context.route('https://www.twitch.tv/**', async route => {
     const path = new URL(route.request().url()).pathname
     if (mode === 'second-tab' && path === '/fixture/complete') {
-      connected = true
-      return route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Signed in on a second page</p>' })
+      return route.fulfill({
+        contentType: 'text/html',
+        headers: { 'Set-Cookie': 'tally-fixture=present; Domain=twitch.tv; Path=/; Secure; HttpOnly; SameSite=Lax' },
+        body: '<!doctype html><p>Signed in on a second page</p>',
+      })
+    }
+    // Routing intercepts before Chromium attaches cookies. Only the extension can copy
+    // the second page's marker into the local app's partition in this disposable profile.
+    if (mode === 'second-tab' && path === '/directory') {
+      const jar = await context.cookies('https://www.twitch.tv/')
+      connected = jar.some(cookie => cookie.name === 'tally-fixture' && cookie.partitionKey === 'https://localhost')
     }
     if (connected && path === '/fixture/logout') {
       connected = false
       logouts++
+      if (mode === 'second-tab') await context.clearCookies({ name: 'tally-fixture' })
       return route.fulfill({ contentType: 'text/html', body: guest })
     }
     if (!connected && (path === '/login' || path === '/directory')) {

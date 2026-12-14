@@ -119,7 +119,13 @@ export const connect = async (client: Client, iframe: HTMLIFrameElement, signal:
   return frameTask(active, async () => {
     const frame = await attach(client, iframe, () => closed.abort())
     active.throwIfAborted()
-    await frame.goto(reconnect ? desktopTwitch(twitch + '/directory') : signup ? twitch + '/signup' : login, { waitUntil: 'commit', timeout: 15_000 })
+    const destination = reconnect ? desktopTwitch(twitch + '/directory') : signup ? twitch + '/signup' : login
+    // The extension copies children of a named host, never its parent. A first-party
+    // sign-in can belong to twitch.tv even though the directory is on www.twitch.tv.
+    await frame.goto(destination, {
+      waitUntil: 'commit', timeout: 15_000,
+      ...(client.backend === 'native' && { domains: ['twitch.tv'] }),
+    })
     while (true) {
       const state = await nextStatus(client, frame, active)
       if (state === 'connected') {

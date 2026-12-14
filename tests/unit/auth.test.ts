@@ -98,7 +98,9 @@ it('waits for confirmation, then attaches account pages on the same browser sess
   const result = connect(lib, iframe, new AbortController().signal)
   expect(attach).toHaveBeenCalledWith({ iframe, cookies: 'native', domains: ['www.twitch.tv'], onClose: expect.any(Function) })
   await vi.advanceTimersByTimeAsync(650)
-  expect(frame.goto).toHaveBeenCalledWith('https://www.twitch.tv/login', expect.objectContaining({ waitUntil: 'commit' }))
+  expect(frame.goto).toHaveBeenCalledWith('https://www.twitch.tv/login', expect.objectContaining({
+    waitUntil: 'commit', domains: ['twitch.tv'],
+  }))
   show('account')
   await vi.advanceTimersByTimeAsync(650)
   const session = (await result)!
@@ -117,7 +119,8 @@ it('reconnect checks an ordinary Twitch page and stops on a guest state', async 
   const result = connect(lib, iframe, new AbortController().signal, true)
   await vi.advanceTimersByTimeAsync(700)
   expect(await result).toBeUndefined()
-  expect(frame.goto).toHaveBeenCalledWith('https://www.twitch.tv/directory?no-mobile-redirect=true', expect.any(Object))
+  expect(frame.goto).toHaveBeenCalledWith('https://www.twitch.tv/directory?no-mobile-redirect=true',
+    expect.objectContaining({ domains: ['twitch.tv'] }))
   expect(frame.goto).toHaveBeenCalledOnce()
 })
 
@@ -319,6 +322,7 @@ it('on the cloud, commits Twitch\u2019s new cookies to FKN\u2019s jar before the
   const result = connect(lib, iframe, new AbortController().signal).then(value => session = value)
   await vi.advanceTimersByTimeAsync(700)
   expect(frame.flushCookies).toHaveBeenCalledExactlyOnceWith()
+  expect(vi.mocked(frame.goto).mock.calls[0]?.[1]).not.toHaveProperty('domains')
   expect(session).toBeUndefined()
   release()
   expect(await result).toBeDefined()
@@ -351,6 +355,7 @@ it('flushes only a new cloud sign-in, never a restore or the browser\u2019s own 
   const restored = connect(cloud.lib, cloud.iframe, new AbortController().signal, true)
   await vi.advanceTimersByTimeAsync(700)
   expect(await restored).toBeDefined()
+  expect(vi.mocked(cloud.frame.goto).mock.calls[0]?.[1]).not.toHaveProperty('domains')
   expect(cloud.frame.flushCookies).not.toHaveBeenCalled()
   const native = fixture()
   await native.signedIn()

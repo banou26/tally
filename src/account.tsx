@@ -276,7 +276,9 @@ export const useAccount = (clearLists: () => void) => {
         <button type="button" aria-label="Close sign-in" onClick={finish}><X size={18} /></button>
       </div>
       {cloudForm && <p class="auth-mode">Using FKN cloud. If the FKN extension is enabled, allow it on all sites or click it to use your browser’s Twitch session.</p>}
-      {verification === 'guest' && <p role="status">You’re still signed out. Finish signing in, then check again.</p>}
+      {verification === 'guest' && <p role="status">You’re still signed out. {cloudForm
+        ? 'Finish signing in, then check again.'
+        : <a href="https://www.twitch.tv/login" target="_blank" rel="noopener noreferrer">Log in on Twitch</a>}</p>}
       {verification === 'failed' && <p role="status">Couldn’t check sign-in.</p>}
       <div class="twitch-host" ref={host} />
     </dialog>
