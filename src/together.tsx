@@ -6,16 +6,34 @@ import { defaultName } from '@banou/social/names'
 import { inviteFromHash } from '@banou/watch-together/invite'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
-import { showActivity } from './party'
-import type { watchParty } from './party'
+import { activityController, type ActivityInfo, type watchParty } from './party'
 import { route } from './routes'
 
-const Activity = ({ social, target }: { social: Social, target: Target }) => {
-  const stop = useRef<(() => void) | undefined>(undefined)
+const playbackOf = (target: Target, video?: HTMLVideoElement): ActivityInfo['playback'] => {
+  if (target.kind === 'live' || !video || !Number.isFinite(video.currentTime)) return
+  return {
+    position: Math.max(0, video.currentTime),
+    duration: Number.isFinite(video.duration) && video.duration > 0 ? video.duration : undefined,
+    rate: Number.isFinite(video.playbackRate) && video.playbackRate > 0 ? video.playbackRate : 1,
+    paused: video.paused,
+  }
+}
+
+const Activity = ({ social, target, info, video }: {
+  social: Social
+  target: Target
+  info?: Omit<ActivityInfo, 'playback'>
+  video?: HTMLVideoElement
+}) => {
+  const controller = useRef<ReturnType<typeof activityController> | undefined>(undefined)
   const [state, setState] = useState<'off' | 'asking' | 'active' | 'declined'>('off')
+  const merged = (): ActivityInfo | undefined => {
+    const playback = playbackOf(target, video)
+    return info || playback ? { ...info, playback } : undefined
+  }
   const clear = () => {
-    stop.current?.()
-    stop.current = undefined
+    controller.current?.stop()
+    controller.current = undefined
     setState('off')
   }
   useLayoutEffect(() => {
@@ -27,21 +45,46 @@ const Activity = ({ social, target }: { social: Social, target: Target }) => {
     return () => {
       document.removeEventListener('ended', ended, true)
       window.removeEventListener('pagehide', clear)
-      stop.current?.()
+      controller.current?.stop()
     }
   }, [])
+  useEffect(() => {
+    if (state !== 'asking' && state !== 'active') return
+    controller.current?.update(merged())
+    if (state !== 'active' || target.kind === 'live' || !video) return
+    const push = (event: Event) => {
+      if (video.ended) return
+      if (event.type === 'seeked' && Number.isFinite(video.duration) && video.duration - video.currentTime < 1) return
+      controller.current?.update(merged())
+    }
+    const events = ['play', 'pause', 'seeked', 'ratechange'] as const
+    for (const name of events) video.addEventListener(name, push)
+    return () => {
+      for (const name of events) video.removeEventListener(name, push)
+    }
+  }, [state, info?.title, info?.name, info?.game, info?.image, info?.avatar, target.kind, target.id, video])
   return <>
     <button type="button" onClick={() => {
       if (state === 'active' || state === 'asking') return clear()
       setState('asking')
-      stop.current = showActivity(social, target, active => setState(active ? 'active' : 'declined'))
+      controller.current = activityController(
+        social,
+        target,
+        active => setState(active ? 'active' : 'declined'),
+        merged(),
+      )
     }}>{state === 'active' ? 'Stop sharing activity' : state === 'asking' ? 'Cancel sharing' : 'Show this on Social'}</button>
     {state === 'declined' && <p role="status">Activity sharing is off.</p>}
   </>
 }
 
 /** Keeps one party across navigation. Social sharing is requested separately for each selection. */
-export const Together = ({ target, watch }: { target: Target | undefined, watch: ReturnType<typeof watchParty> }) => {
+export const Together = ({ target, watch, activityInfo, video }: {
+  target: Target | undefined
+  watch: ReturnType<typeof watchParty>
+  activityInfo?: Omit<ActivityInfo, 'playback'>
+  video?: HTMLVideoElement
+}) => {
   const dialog = useRef<HTMLDialogElement>(null)
   const next = useRef<HTMLSelectElement>(null)
   const { party } = watch
@@ -132,7 +175,7 @@ export const Together = ({ target, watch }: { target: Target | undefined, watch:
             {state.status === 'failed' && <p role="alert">Could not connect. Try again.</p>}
             {state.status === 'ended' && state.reason !== 'left' && <p role="status">Party ended.</p>}
           </>}
-        {target && social && <Activity key={hash} social={social} target={target} />}
+        {target && social && <Activity key={hash} social={social} target={target} info={activityInfo} video={video} />}
         {error && <p role="alert">{error}</p>}
         <button type="button" onClick={() => dialog.current?.close()}>Close</button>
       </form>

@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { browserRoute, clickedChannel, fromRoute, leavePublicRoute, route, targetOf } from './routes'
 import type { Target } from './routes'
 import origins from './origins.json'
+import { previewURL } from './catalog'
 import { useAccount } from './account'
 import { Broadcasts } from './browse'
 import { Header } from './header'
@@ -301,7 +302,17 @@ const App = () => {
       known={[...directory.known, ...current?.channels ?? []]} games={directory.games} open={open}
       keepPlaying={keepPlaying} togglePlaying={() => updateKeepPlaying(!keepPlaying)}
       light={light} toggleTheme={toggleTheme}>
-      <Together target={archive ?? target ?? (compact ? mini : undefined)} watch={watch} />
+      <Together target={archive ?? target ?? (compact ? mini : undefined)} watch={watch}
+        video={!direct ? playerVideo : undefined}
+        activityInfo={(archive ?? target ?? (compact ? mini : undefined)) && !direct ? {
+          title: details.title || label,
+          name: details.name,
+          game: details.game,
+          image: (archive ?? target ?? (compact ? mini : undefined))?.kind === 'live'
+            ? previewURL((archive ?? target ?? (compact ? mini : undefined))!.id)
+            : undefined,
+          avatar: details.avatar,
+        } : undefined} />
       {controls}
     </Header>
     {prompt}

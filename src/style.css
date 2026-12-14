@@ -141,6 +141,7 @@ button.primary:hover:not(:disabled), a.primary:hover { background: var(--primary
 .flyout svg, .suggestions svg { flex: none }
 .flyout hr { margin: 6px; border: 0; border-top: 1px solid var(--line) }
 .flyout input { width: 100% }
+.flyout .menu-status { padding: 4px 7px 6px; margin: 0; font-size: 13px; color: var(--muted) }
 .suggestions { left: -6px; width: calc(100% + 12px); padding: 6px }
 .suggestions button { font-size: 14px }
 .suggestions button > :is(strong,span:last-child) { min-width: 0; text-overflow: ellipsis; white-space: nowrap; overflow: hidden }

@@ -3,7 +3,7 @@ import type { RoomEventLike, RoomLike, RoomsApi } from '@banou/watch-together'
 
 import { expect, it, vi } from 'vitest'
 
-import { showActivity, syncPlayback, watchParty } from '../../src/party'
+import { activityController, buildActivity, showActivity, syncPlayback, watchParty } from '../../src/party'
 
 const roomPair = () => {
   const invite = 'k'.repeat(43) + '.https://example.org/studio'
@@ -163,4 +163,71 @@ it('ends sharing once when access is lost and never restarts on a later grant', 
   expect(session.set).toHaveBeenCalledOnce()
   expect(unsubscribe).toHaveBeenCalledOnce()
   expect(changed.mock.calls).toEqual([[true], [false]])
+})
+
+it('formats rich Social live activity, validates media origins, and limits playback to non-live targets', () => {
+  expect(buildActivity({ kind: 'live', id: 'alice' }, {
+    title: 'Speedrunning',
+    name: 'Alice',
+    game: 'Retro',
+    image: 'https://static-cdn.jtvnw.net/previews-ttv/live_user_alice-440x248.jpg',
+    avatar: 'https://evil.example/a.png',
+    playback: { position: 25, paused: true },
+  })).toEqual({
+    kind: 'watching',
+    title: 'Speedrunning',
+    detail: 'Alice · Retro',
+    link: 'https://www.twitch.tv/alice',
+    image: 'https://static-cdn.jtvnw.net/previews-ttv/live_user_alice-440x248.jpg',
+    imageText: 'Retro',
+    buttons: [{ label: 'Watch on Tally', url: 'https://tally.fkn.app/alice' }],
+  })
+
+  expect(buildActivity({ kind: 'video', id: '99', seconds: 0 }, {
+    title: 'Run VOD',
+    name: 'Alice',
+    avatar: 'https://static-cdn.jtvnw.net/jtv_user_pictures/alice.png',
+    playback: { position: 42.9, duration: 120.4, rate: 1.5, paused: true },
+  })).toEqual({
+    kind: 'watching',
+    title: 'Run VOD',
+    detail: 'Alice',
+    link: 'https://www.twitch.tv/videos/99',
+    icon: 'https://static-cdn.jtvnw.net/jtv_user_pictures/alice.png',
+    buttons: [{ label: 'Watch on Tally', url: 'https://tally.fkn.app/#/video/99' }],
+    playback: { position: 42, duration: 120, rate: 1.5, paused: true },
+  })
+})
+
+it('deduplicates repeated activity updates and flushes the latest metadata once permission is granted', async () => {
+  const session = { set: vi.fn(), end: vi.fn() }
+  const pending = Promise.withResolvers<Access>()
+  const social = {
+    ask: vi.fn(() => pending.promise),
+    activity: vi.fn(() => session),
+    onAccess: vi.fn(() => () => {}),
+  }
+  const changed = vi.fn()
+  const ctrl = activityController(social, { kind: 'video', id: '99', seconds: 0 }, changed, { title: 'First' })
+  ctrl.update({ title: 'Updated', name: 'Studio' })
+  expect(session.set).not.toHaveBeenCalled()
+
+  pending.resolve({ ready: true, activity: true, posts: [], asked: [] })
+  await pending.promise
+  expect(session.set).toHaveBeenCalledTimes(1)
+  expect(session.set).toHaveBeenLastCalledWith({
+    kind: 'watching',
+    title: 'Updated',
+    detail: 'Studio',
+    link: 'https://www.twitch.tv/videos/99',
+    buttons: [{ label: 'Watch on Tally', url: 'https://tally.fkn.app/#/video/99' }],
+  })
+
+  ctrl.update({ title: 'Updated', name: 'Studio' })
+  expect(session.set).toHaveBeenCalledTimes(1)
+
+  ctrl.update({ title: 'Updated', name: 'Studio', playback: { position: 10, paused: true } })
+  expect(session.set).toHaveBeenCalledTimes(2)
+  ctrl.stop()
+  expect(session.end).toHaveBeenCalledOnce()
 })

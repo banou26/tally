@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import type { ShareAnswer, Social } from '@banou/social'
 import { EllipsisVertical, MessageSquare, RefreshCw, Upload } from 'lucide-preact'
 import { clock } from './replay'
 import type { WatchDetails } from './player/details'
@@ -45,6 +46,31 @@ type Props = {
 /** Both player layouts use the same selection. Never infer live status from a directory thumbnail. */
 export const ChannelInfo = ({ target, details, label, live, coStream, overlay, closeOverlay, actions, signIn, chat, shareAt, children }: Props) => {
   const [shareTime, setShareTime] = useState(0)
+  const [socialStatus, setSocialStatus] = useState('')
+  const socialRef = useRef<{ ask?: unknown, share?: Social['share'] } | undefined>(undefined)
+  const socialLoad = useRef<Promise<typeof socialRef.current> | undefined>(undefined)
+  const preloadSocial = () => {
+    if (socialRef.current) return Promise.resolve(socialRef.current)
+    return socialLoad.current ??= import('@banou/social')
+      .then(mod => (socialRef.current = mod.social))
+      .catch(() => undefined)
+  }
+  const shareSocial = (url: string, title: string) => {
+    const finish = (result?: ShareAnswer) => {
+      if (!result) setSocialStatus('Social unavailable.')
+      else if (!result.ok) setSocialStatus(result.reason === 'blocked' ? 'Allow popups to share on Social.' : 'Couldn\u2019t share to Social.')
+      else setSocialStatus('')
+    }
+    const loaded = socialRef.current
+    if (loaded?.share) {
+      void loaded.share({ url, title }).then(finish, () => setSocialStatus('Couldn\u2019t share to Social.'))
+      return
+    }
+    void preloadSocial().then(mod => {
+      if (!mod?.share) return setSocialStatus('Social unavailable.')
+      return mod.share({ url, title }).then(finish, () => setSocialStatus('Couldn\u2019t share to Social.'))
+    }, () => setSocialStatus('Social unavailable.'))
+  }
   const login = target?.kind === 'live' ? target.id : details.login
   const name = details.name || label
   const heading = target?.kind === 'live' ? name : details.title || label
@@ -93,11 +119,22 @@ export const ChannelInfo = ({ target, details, label, live, coStream, overlay, c
         {live && login && <StreamAudience login={login} viewers={info ?? ''} game={details.game} title={details.title}
           startedAt={details.startedAt} coStream={coStream} />}
         {live && details.startedAt && <Uptime startedAt={details.startedAt} />}
-        {target && <Menu name="Share" icon={<Upload size={19} />} onOpen={() => setShareTime(shareAt?.() ?? 0)}>
+        {target && <Menu name="Share" icon={<Upload size={19} />} onOpen={() => {
+          setShareTime(shareAt?.() ?? 0)
+          setSocialStatus('')
+        }}>
           <CopyLink href={shareLink(target)} label="Copy Tally link" />
           {target.kind === 'video' && shareAt && shareTime > 0 &&
             <CopyLink key={shareTime} href={shareLink({ kind: 'video', id: target.id, seconds: shareTime })}
               label={'Copy link at ' + clock(shareTime)} />}
+          <button type="button" onClick={event => {
+            event.stopPropagation()
+            const shareTarget = target.kind === 'video' && shareAt && shareTime > 0
+              ? { kind: 'video' as const, id: target.id, seconds: shareTime }
+              : target
+            shareSocial(shareLink(shareTarget), heading || label)
+          }}>Share via Social</button>
+          {socialStatus && <p class="menu-status" role="status">{socialStatus}</p>}
           {target.kind !== 'live' && login && <a href={channelHref(login)}>View channel</a>}
         </Menu>}
         {(chat || (login && actions.signed)) && <Menu name="More channel options" icon={<EllipsisVertical size={19} />}>

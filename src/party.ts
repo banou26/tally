@@ -1,4 +1,4 @@
-import type { ActivitySession, Social } from '@banou/social'
+import type { ActivitySession, LiveActivity, Social } from '@banou/social'
 import type { Party, PlaybackLink, RoomLike, RoomsLoader } from '@banou/watch-together'
 import type { Room } from '@fkn/lib/rooms'
 import type { Target } from './routes'
@@ -6,7 +6,8 @@ import type { ProgramClock } from './player/program'
 
 import { createParty, defineFeature, isPlaybackState, linkMedia, toLocalTime } from '@banou/watch-together'
 
-import { fromRoute, route, twitchLink } from './routes'
+import origins from './origins.json'
+import { fromRoute, route, shareLink, twitchLink } from './routes'
 
 // Rooms now answers send with a receipt. Watch Together only needs delivery or failure.
 const adapt = (room: Room): RoomLike => ({
@@ -105,15 +106,107 @@ export const watchParty = (follow: (hash: string) => void, rooms: RoomsLoader = 
   return { party, select }
 }
 
-/** Call in the click itself. Cleanup also cancels a pending permission request for the previous selection. */
-export const showActivity = (
+/** Optional public Twitch metadata and playback position enriching Social live activity. */
+export type ActivityInfo = {
+  title?: string
+  name?: string
+  game?: string
+  image?: string
+  avatar?: string
+  playback?: {
+    position: number
+    duration?: number
+    rate?: number
+    paused?: boolean
+  }
+}
+
+const mediaHosts = new Set(origins['Thumbnails, clips and Twitch emotes'])
+
+const fallbackTitle = (target: Target) =>
+  target.kind === 'live' ? target.id : (target.kind === 'video' ? 'Video ' : 'Clip ') + target.id
+
+const clipText = (value?: string, max = 120) => {
+  const clean = value?.trim().slice(0, max)
+  return clean || undefined
+}
+
+const activityImage = (value?: string) => {
+  if (!value) return
+  const url = URL.parse(value)
+  if (!url || url.protocol !== 'https:' || url.username || url.password || url.port) return
+  if (!mediaHosts.has(url.hostname)) return
+  return url.href
+}
+
+/** Build a Social LiveActivity payload, preserving minimal fields when metadata is absent. */
+export const buildActivity = (target: Target, info?: ActivityInfo): LiveActivity => {
+  if (!info) {
+    return {
+      kind: 'watching',
+      title: fallbackTitle(target),
+      detail: 'Twitch',
+      link: twitchLink(target),
+    }
+  }
+  const rawTitle = clipText(info.title)
+  const rawName = clipText(info.name)
+  const rawGame = clipText(info.game)
+  const title = rawTitle || rawName || fallbackTitle(target)
+  const detail = rawName && rawGame && title !== rawName
+    ? clipText(rawName + ' · ' + rawGame)!
+    : rawGame || (rawName && rawName !== title ? rawName : undefined) || 'Twitch'
+  const image = activityImage(info.image)
+  const icon = activityImage(info.avatar)
+  const buttonTarget = target.kind === 'video' ? { kind: 'video' as const, id: target.id, seconds: 0 } : target
+  const out: LiveActivity = {
+    kind: 'watching',
+    title,
+    detail,
+    link: twitchLink(target),
+    buttons: [{ label: 'Watch on Tally', url: shareLink(buttonTarget) }],
+  }
+  if (image) {
+    out.image = image
+    out.imageText = clipText(rawGame || rawName || 'Twitch')
+  }
+  if (icon) out.icon = icon
+  if (target.kind !== 'live' && info.playback && Number.isFinite(info.playback.position) && info.playback.position >= 0) {
+    const playback: NonNullable<LiveActivity['playback']> = {
+      position: Math.floor(info.playback.position),
+    }
+    if (typeof info.playback.duration === 'number' && Number.isFinite(info.playback.duration) && info.playback.duration > 0) {
+      playback.duration = Math.floor(info.playback.duration)
+    }
+    if (typeof info.playback.rate === 'number' && Number.isFinite(info.playback.rate) && info.playback.rate > 0) {
+      playback.rate = info.playback.rate
+    }
+    if (typeof info.playback.paused === 'boolean') playback.paused = info.playback.paused
+    out.playback = playback
+  }
+  return out
+}
+
+/** Call in the click itself. Updates deduplicate repeated states and cleanup ends sharing. */
+export const activityController = (
   social: Pick<Social, 'ask' | 'activity' | 'onAccess'>,
   target: Target,
   changed: (active: boolean) => void,
+  initialInfo?: ActivityInfo,
 ) => {
   let session: ActivitySession | undefined
   let unsubscribe: (() => void) | undefined
   let cancelled = false
+  let current = initialInfo
+  let lastSent = ''
+  const push = () => {
+    if (cancelled || !session) return
+    const next = buildActivity(target, current)
+    const encoded = JSON.stringify(next)
+    if (encoded === lastSent) return
+    lastSent = encoded
+    session.set(next)
+  }
   const stop = () => {
     if (cancelled) return
     cancelled = true
@@ -132,13 +225,22 @@ export const showActivity = (
     if (cancelled) return off()
     unsubscribe = off
     session = social.activity()
-    session.set({
-      kind: 'watching',
-      title: target.kind === 'live' ? target.id : (target.kind === 'video' ? 'Video ' : 'Clip ') + target.id,
-      detail: 'Twitch',
-      link: twitchLink(target),
-    })
+    push()
     changed(true)
   })
-  return stop
+  return {
+    update(info?: ActivityInfo) {
+      current = info
+      push()
+    },
+    stop,
+  }
 }
+
+/** Call in the click itself. Cleanup also cancels a pending permission request for the previous selection. */
+export const showActivity = (
+  social: Pick<Social, 'ask' | 'activity' | 'onAccess'>,
+  target: Target,
+  changed: (active: boolean) => void,
+  info?: ActivityInfo,
+) => activityController(social, target, changed, info).stop
