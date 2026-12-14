@@ -70,6 +70,7 @@ test('the notification picker commits only the selected mode and keeps other acc
     await expect(menu.getByRole('button')).toHaveCount(4)
     await menu.getByRole('button', { name, exact: true }).click()
     await expect(bell(page)).toHaveAccessibleName('Notifications: ' + name)
+    await expect(bell(page)).toBeEnabled()
     await expect(menu).toHaveCount(0)
   }
   expect(await log(page)).toEqual(['lake personalized', 'lake always', 'lake live', 'lake off'])
@@ -320,6 +321,7 @@ test('anonymous chat selected during a pending account read prevents the chat vi
     Reflect.get(window, 'resumeAccount')()
   })
   await expect(bell(page)).toHaveAccessibleName('Notifications: Off')
+  await expect(bell(page)).toBeEnabled()
   await expect(page.getByTitle('Channel controls')).toHaveCount(0)
   expect(await page.evaluate(() => Reflect.get(window, 'accountVisits'))).not.toContain('/popout/lake/chat')
   await expect(page.getByTitle('Bits balance')).toHaveCount(0)

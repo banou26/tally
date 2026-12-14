@@ -99,11 +99,11 @@ export const useChannelActions = ({ session, login, known, chat, subscribable, c
       },
     }).then(next => {
       if (!active()) return
-      work.current = undefined
-      readingBalances.current = false
       value = next
       update.current(next, account)
       show(false)
+      work.current = undefined
+      readingBalances.current = false
     }).catch(error => {
       if (!active()) return
       if (error?.status === 401) return expire()
