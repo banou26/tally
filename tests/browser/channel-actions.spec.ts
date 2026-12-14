@@ -108,12 +108,15 @@ test('a followed channel beyond the initial grid receives its own bell and read-
     '/popout/lake/viewercard/lake', '/directory/following/channels', '/popout/lake/chat',
   ])
   await expect(page.getByTitle('Channel controls')).toHaveCount(0)
+  expect(await page.evaluate(() => [Object.keys(sessionStorage), { ...localStorage }])).toEqual([[], { 'tally.reconnect': '1' }])
   await button(page, 'Chat settings').click()
   await page.getByLabel('Anonymous chat').check()
   await button(page, 'Done').click()
   await expect(page.getByTitle('Bits balance')).toHaveCount(0)
   await expect(page.getByTitle('Channel Points balance')).toHaveCount(0)
-  expect(await page.evaluate(() => [Object.keys(sessionStorage), { ...localStorage }])).toEqual([[], { 'tally.reconnect': '1' }])
+  expect(await page.evaluate(() => [Object.keys(sessionStorage), { ...localStorage }])).toEqual([
+    [], { 'tally.reconnect': '1', 'tally.prefs': JSON.stringify({ chat: { anonymous: true } }) },
+  ])
 })
 
 test('a full first page of 64 follows can stay unchanged until a later viewport reveals the bell', async ({ page }) => {
