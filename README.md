@@ -65,7 +65,9 @@ On a channel, the filled heart means you already follow it. Tally checks that sp
 
 ### Authorized media delivery
 
-Tally reads the public web playback configuration from the selected Twitch page as data. It runs no Twitch scripts or embedded player. The player requests guest playback for that selection only. A simultaneous picture requires its own grant for the same channel during a marked break. Pausing, hiding the page without picture-in-picture, switching to the mini player or leaving the stream releases that picture. An explicit grant allows the player to request HLS or MP4 and lasts only in memory. A refusal stops playback. This depends on Twitch’s current web page format and covers public content only.
+Tally starts with the public playback decision for the selected channel, recording or clip. An explicit grant allows the player to request HLS or MP4 and lasts only in memory. A refusal stops playback. A simultaneous picture requires its own grant for the same channel during a marked break. Pausing, hiding the page without picture-in-picture, switching to the mini player or leaving the stream releases that picture.
+
+When Twitch confirms a subscription on a live channel, Tally asks FKN for permission to run a [playback check](src/player/subscriber.ts) in that channel’s Twitch page. The page uses its own live playback decision to request the master playlist. Tally receives the rendition lines and switches matching qualities on their next refresh, keeping the existing video and rewind buffer. Declining permission, an unavailable result or a failed refresh leaves public playback available. Twitch decides which breaks apply. This depends on Twitch’s current page format and applies only to live video.
 
 The playback operation and live playlists use the current second in their request headers so a cached playlist cannot freeze the live window. Segment and byte-range requests stay unchanged. On pages without a playback operation, Tally also understands media links in HTTP or HTML alternates, video elements, social metadata and structured video data.
 

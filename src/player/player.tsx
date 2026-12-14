@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Play, Radio, Video } from 'lucide-preact'
 
 import type { Target } from '../routes'
+import type { Session } from '../auth'
 import { route } from '../routes'
 import { seekWindow } from '../replay'
 import { syncPlayback } from '../party'
@@ -19,6 +20,7 @@ import { sourceLink, watchPoster, watchSource } from './source'
 import { Controls, type PlayerSettings } from './controls'
 import { Ambient } from './ambient'
 import { BreakPreview, type VideoGestures } from './break-preview'
+import { subscriberPlaylist } from './subscriber'
 import './player.css'
 
 /** Visible state of the player viewport. */
@@ -31,6 +33,7 @@ type Props = PlayerSettings & {
   target: Target | DirectVideo
   party: Party
   audio: PlayerAudio
+  subscriber?: Session
   storiesOpen: boolean
   offlineImage?: string
   storyboardUrl?: string
@@ -48,7 +51,7 @@ type Props = PlayerSettings & {
 const load = async () => (await import('../platform')).default.fetch
 
 /** One primary video per selected target. The player never passes an external resource URL to the browser. */
-export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
+export const Player = ({ target, party, audio, subscriber, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
   offlineImage, storyboardUrl, mediaMeta, onPhase, onVideo, minimize, restore, handoff, lowLatency = true, onLowLatency, preferredQuality, onQuality, playbackRate = 1, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
   const singleClick = useRef<number | undefined>(undefined)
@@ -76,6 +79,15 @@ export const Player = ({ target, party, audio, storiesOpen, prefs, change, ambie
   const qualityPreference = useRef(preferredQuality)
   qualityPreference.current = preferredQuality
   useEffect(() => { stream?.setLowLatency?.(lowLatency) }, [stream, lowLatency])
+  useEffect(() => {
+    if (!subscriber || target.kind !== 'live' || !stream?.useViewerPlaylist || phase !== 'active') return
+    const stop = new AbortController()
+    const signal = AbortSignal.any([subscriber.signal, stop.signal])
+    void subscriberPlaylist(subscriber, target.id, signal).then(master => {
+      if (master && !signal.aborted) stream.useViewerPlaylist?.(master, signal)
+    }).catch(() => { /* The original playback grant remains usable. */ })
+    return () => stop.abort()
+  }, [subscriber, stream, phase])
 
   const resolve = (retry = false, stalledAt?: string) => {
     if (target.kind === 'direct') {

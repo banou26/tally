@@ -10,6 +10,7 @@ import { bufferLimits, liveHistory, shareBuffer } from './history'
 import { liveRoot } from './twitch'
 import { breakSegment } from './breaks'
 import { bufferCodecs, LiveHls } from './live-hls'
+import { viewerLevels } from './viewer-levels'
 
 // hls.js can move a paused, short buffer on each playlist update. Keep the sync point available
 // to Go live while suspending automatic jumps with the rest of media buffering.
@@ -62,8 +63,9 @@ export const startHls = (
   preferredQuality?: number, onQuality?: (height?: number) => void,
 ) => {
   if (!Hls.isSupported()) throw Error('MediaSource unavailable.')
+  const viewer = url.startsWith(liveRoot) ? viewerLevels(request) : undefined
   const hls = new PausableHls({
-    loader: streamLoader(request),
+    loader: streamLoader(viewer?.read ?? request),
     workerPath,
     enableWorker: true,
     lowLatencyMode: lowLatency,
@@ -216,6 +218,7 @@ export const startHls = (
         }
       },
       settings: () => settings(hls, onQuality),
+      useViewerPlaylist: startedLive && viewer ? (master, stop) => viewer.use(hls.levels, master, stop) : undefined,
       get lowLatency() { return hls.lowLatencyMode },
       setLowLatency: enabled => {
         if (signal.aborted || !stream.live || enabled === hls.lowLatencyMode) return

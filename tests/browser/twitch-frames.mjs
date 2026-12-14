@@ -65,6 +65,7 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
   if (domains.join(',') !== 'www.twitch.tv') throw Error('Unexpected host')
   const doc = iframe.contentDocument
   const accountFrame = iframe.title === 'Channel controls'
+  const viewer = iframe.title === 'Subscriber playback'
   const storyFrame = iframe.title === 'Stories viewer'
   const purchaseFrame = iframe.title === 'Twitch subscriptions' || iframe.title === 'Purchase Bits'
   const leavingFrame = iframe.title === 'Twitch sign-out'
@@ -85,7 +86,17 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
       connected = false
       window.fixtureReturning = false
     },
+    evaluate: async (_, channel) => {
+      if (!viewer || !window.viewerGrant || new URL(current).pathname !== '/' + channel) throw Error('Wrong playback scope')
+      if (window.holdViewer) await new Promise(resolve => { window.resumeViewer = resolve })
+      return '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=98000,RESOLUTION=192x108\nhttps://region.playlist.ttvnw.net/member/tiles.m3u8\n'
+    },
     requestPermissions: async asks => {
+      if (viewer) {
+        if (asks.length !== 1 || asks[0].category !== 'evaluation' || !asks[0].reason) throw Error('Wrong playback request')
+        window.viewerAsks = (window.viewerAsks ?? 0) + 1
+        return [{ allow: window.viewerGrant = !window.denyViewer }]
+      }
       if (leavingFrame) {
         if (asks.length !== 1 || asks[0].category !== 'interaction' || asks[0].reason !== 'Log out of Twitch') throw Error('Wrong sign-out request')
         if (window.holdLogout) await new Promise(resolve => { window.answerLogout = resolve })
@@ -112,6 +123,14 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
     goto: async url => {
       if (!iframe.isConnected) throw Error('Detached')
       const { pathname } = new URL(url)
+      if (viewer) {
+        if (!connected || !window.viewerGrant || !window.fixtureSubscriptions?.includes(pathname.slice(1)) ||
+          new URL(url).origin !== 'https://www.twitch.tv' || iframe.allow !== "autoplay 'none'") throw Error('Wrong viewer page')
+        current = url
+        window.viewerVisits ??= []
+        window.viewerVisits.push([pathname, cookies])
+        return
+      }
       if (leavingFrame) {
         if (cloud || pathname !== '/directory') throw Error('Wrong sign-out page')
         if (window.failLogout) throw Error('Navigation failed')

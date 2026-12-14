@@ -45,7 +45,7 @@ const Privacy = () => <main class="privacy">
   <p>This browser remembers your theme, player, chat and sidebar preferences locally. Tracked chat names and activity stay in this tab and clear on reload.</p>
   <p>This browser remembers whether to check Twitch when you open Tally. Log Out clears that choice and your lists across Tally tabs. After a sign-in with the extension, it also logs you out of Twitch in this browser. After a sign-in without it, it removes Twitch’s cookies from FKN, which signs other fkn.app apps out of Twitch too. That does not tell Twitch and leaves twitch.tv in your browser as it was.</p>
   <p>My clips reads titles, thumbnails and clip links from your Creator Dashboard. Choosing a download uses Twitch’s own control for the selected format. Download links stay in the dashboard.</p>
-  <p>Tally requests public playback data, live playlists and video segments through FKN. Twitch serves the stream from hosts under ttvnw.net. Playback links stay out of the address bar and room messages.</p>
+  <p>Tally requests public playback data, live playlists and video segments through FKN. With your permission, Tally also requests live playback options from your signed-in Twitch page on channels you subscribe to. Twitch serves the stream from hosts under ttvnw.net. Playback links stay out of the address bar and room messages.</p>
   <p>Chat and Enter submit your message through the connected channel’s chat. Tally keeps drafts in this tab. Chat history, including any removed text you choose to keep, closes with the channel.</p>
   <p>Watch Together shares the leader’s Twitch link, position, speed and pause state with the room through FKN. Live streams use broadcast timestamps when available. Entered media links and their timing stay private. Social shares a link only when you choose to share. Anyone with a room invite can join.</p>
   <a href="#/">Back to Tally</a>
@@ -358,6 +358,7 @@ const App = () => {
           <article>
             <div class="video-wrap">
               <Player target={selected} key={playerKey} party={watch.party} audio={audio} storiesOpen={!!stories}
+                subscriber={actions.subscribed && selected.kind === 'live' && owner === selected.id ? session : undefined}
                 offlineImage={channel ? offlineImage : undefined}
                 storyboardUrl={selected.kind === 'video' && !archive ? media?.storyboardUrl : undefined}
                 mediaMeta={selected.kind !== 'direct' ? {

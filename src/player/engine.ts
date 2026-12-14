@@ -36,6 +36,7 @@ export type StreamControls = {
   window: () => { start: number, end: number } | undefined
   onChange?: (refresh: () => void) => () => void
   settings?: () => TrackSetting[]
+  useViewerPlaylist?: (master: string, signal: AbortSignal) => void
   readonly lowLatency?: boolean
   setLowLatency?: (enabled: boolean) => void
   metrics?: () => StreamMetrics
