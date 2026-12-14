@@ -1,6 +1,6 @@
 import {
-  ALL_URLS, CONTENTS_FILE_MAX_BYTES, contentsOf, contentTypeOf, embedOf, fileDigestOf, isAppUrl,
-  LISTING_IMAGE_MAX_BYTES, listingImageTypeOf, listingOf, nameRefusalOf, networkOf,
+  ALL_URLS, APP_ID, CONTENTS_FILE_MAX_BYTES, contentsOf, contentTypeOf, embedOf, fileDigestOf, isAppUrl,
+  LISTING_IMAGE_MAX_BYTES, listingImageTypeOf, listingOf, nameRefusalOf, networkOf, RELEASE_MAX_BYTES,
 } from '@fkn/package-manifest'
 import { getPublicSuffix } from 'tldts'
 
@@ -10,15 +10,29 @@ export const listing = {
   screenshots: ['store/watch.webp', 'store/phone.webp'],
 }
 
-/** Exercise the same file, network and listing rules as FKN without a key or a published identity. */
-export const checkCatalog = (files: ReadonlyMap<string, Uint8Array>) => {
+/** Exercise the same file, network and listing rules as FKN for private or registered public packages. */
+export const checkCatalog = (files: ReadonlyMap<string, Uint8Array>, options: { signed?: boolean } = {}) => {
   const json = (path: string) => {
     const bytes = files.get(path)
     if (!bytes) throw Error('Missing ' + path)
     return JSON.parse(new TextDecoder().decode(bytes))
   }
-  const { name, version, private: unpublished, fkn } = json('package.json')
-  if (unpublished !== true || fkn.app || fkn.signed) throw Error('Expected a private unsigned package')
+  const { name, version, license, private: unpublished, fkn } = json('package.json')
+  if (typeof license !== 'string' || !license.trim()) throw Error('Missing package license')
+  if (!files.has('README.md') || !files.has('LICENSE')) throw Error('Missing package README or LICENSE')
+  if (fkn?.app !== undefined) {
+    if (unpublished === true) throw Error('Registered public package cannot set private: true')
+    if (typeof fkn.app !== 'string' || !APP_ID.test(fkn.app)) throw Error('Invalid fkn.app identifier')
+    if (fkn.signed !== true) throw Error('Registered package must declare fkn.signed: true')
+    if (options.signed) {
+      const release = files.get('fkn.json')
+      if (!release || !release.byteLength || release.byteLength > RELEASE_MAX_BYTES) {
+        throw Error('Missing or oversized fkn.json signed release manifest')
+      }
+    }
+  } else if (unpublished !== true || fkn?.signed || options.signed || files.has('fkn.json')) {
+    throw Error('Expected a private unsigned package')
+  }
   if (!isAppUrl(fkn.url)) throw Error('Invalid app URL')
   const network = networkOf(fkn, host => getPublicSuffix(host, { allowPrivateDomains: true }) === host)
   const embed = embedOf(fkn)
@@ -29,7 +43,8 @@ export const checkCatalog = (files: ReadonlyMap<string, Uint8Array>) => {
     throw Error('Expected explicit browser hosts')
   }
 
-  const contents = contentsOf(name, version, Array.from(files, ([path, bytes]) => {
+  const packed = Array.from(files).filter(([path]) => path !== 'fkn.json')
+  const contents = contentsOf(name, version, packed.map(([path, bytes]) => {
     if (bytes.length > CONTENTS_FILE_MAX_BYTES) throw Error('Oversize package file ' + path)
     return { path, type: contentTypeOf(path), digest: fileDigestOf(bytes) }
   }))

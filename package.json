@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Watch Twitch and chat on FKN.",
+  "license": "MIT",
   "keywords": [
     "fkn",
     "fkn-type:app",

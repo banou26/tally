@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { LISTING_IMAGE_MAX_SIDE } from '@fkn/package-manifest'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { serve } from './fixture'
 
 test('the private FKN package includes decodable store images without loading them on launch', async ({ page }) => {
@@ -12,9 +12,18 @@ test('the private FKN package includes decodable store images without loading th
   expect(art).toEqual([])
   await expect.poll(() => page.evaluate(async () => (await document.fonts.load('600 14px Inter')).length)).toBeGreaterThan(0)
   expect(readFileSync('dist/inter-license.txt', 'utf8')).toContain('SIL OPEN FONT LICENSE')
-  const { fkn, version, private: unpublished } = JSON.parse(readFileSync('dist/package.json', 'utf8'))
-  expect(unpublished).toBe(true)
-  expect(version).toBe('0.0.0')
+  expect(existsSync('dist/README.md')).toBe(true)
+  expect(existsSync('dist/LICENSE')).toBe(true)
+  const { fkn, license, version, private: unpublished } = JSON.parse(readFileSync('dist/package.json', 'utf8'))
+  expect(license).toBe('MIT')
+  if (fkn.app) {
+    expect(unpublished).toBeUndefined()
+    expect(fkn.signed).toBe(true)
+    expect(version).not.toBe('0.0.0')
+  } else {
+    expect(unpublished).toBe(true)
+    expect(version).toBe('0.0.0')
+  }
   expect(fkn.embed).toEqual(JSON.parse(readFileSync('build/.well-known/fkn.json', 'utf8')).embed)
   const { icons } = JSON.parse(readFileSync('dist/app.webmanifest', 'utf8'))
   const sizes = await page.evaluate(async paths => {

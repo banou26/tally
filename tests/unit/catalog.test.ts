@@ -4,13 +4,16 @@ import { checkCatalog, listing } from '../../scripts/catalog'
 import origins from '../../src/origins.json'
 
 const app = {
-  name: '@banou/tally', version: '0.0.0', private: true,
+  name: '@banou/tally', version: '0.0.0', private: true, license: 'MIT',
   fkn: { url: 'https://tally.fkn.app/', network: Object.values(origins).flat(), embed: ['*'], ...listing },
 }
+const appId = 'fkn:app:1' + 'a'.repeat(52)
 const icon = { src: 'assets/mark.svg', type: 'image/svg+xml', sizes: 'any', purpose: 'any' }
 const files = () => new Map([
   ['package.json', Buffer.from(JSON.stringify(app))],
   ['app.webmanifest', Buffer.from(JSON.stringify({ name: 'Tally', icons: [icon] }))],
+  ['README.md', readFileSync('README.md')],
+  ['LICENSE', readFileSync('LICENSE')],
   [icon.src, readFileSync('src/favicon.svg')],
   ...[listing.background, listing.cover, ...listing.screenshots].map(path => [path, readFileSync(path)] as const),
 ])
@@ -60,4 +63,35 @@ test('the package refuses invalid hosts, unrestricted access and invalid embeddi
     invalid.set('package.json', Buffer.from(JSON.stringify({ ...app, fkn: { ...app.fkn, ...value } })))
     expect(() => checkCatalog(invalid)).toThrow()
   }
+})
+
+test('registered public manifests validate app identity and require fkn.json when signed', () => {
+  const registered = files()
+  registered.set('package.json', Buffer.from(JSON.stringify({
+    name: app.name, version: '0.1.0', license: 'MIT',
+    fkn: { ...app.fkn, app: appId, signed: true },
+  })))
+  const unsigned = checkCatalog(registered)
+  expect(unsigned.files['fkn.json']).toBeUndefined()
+  expect(() => checkCatalog(registered, { signed: true })).toThrow(/fkn\.json/i)
+
+  const signed = new Map(registered)
+  signed.set('fkn.json', Buffer.from('{"v":0}'))
+  const contents = checkCatalog(signed, { signed: true })
+  expect(contents.files['fkn.json']).toBeUndefined()
+  expect(contents.files['README.md']).toBeTypeOf('string')
+  expect(contents.files['LICENSE']).toBeTypeOf('string')
+
+  const badPrivate = new Map(registered)
+  badPrivate.set('package.json', Buffer.from(JSON.stringify({
+    ...app, version: '0.1.0', fkn: { ...app.fkn, app: appId, signed: true },
+  })))
+  expect(() => checkCatalog(badPrivate)).toThrow(/private/i)
+
+  const badApp = new Map(registered)
+  badApp.set('package.json', Buffer.from(JSON.stringify({
+    name: app.name, version: '0.1.0', license: 'MIT',
+    fkn: { ...app.fkn, app: 'fkn:app:invalid', signed: true },
+  })))
+  expect(() => checkCatalog(badApp)).toThrow(/app identifier/i)
 })
