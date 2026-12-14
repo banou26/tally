@@ -42,7 +42,7 @@ export const checkActions = async (page, stories = false) => {
     if (url.origin === 'https://www.twitch.tv') {
       if (url.pathname === '/directory') return route.fulfill({
         contentType: 'text/html',
-        body: '<!doctype html><button data-a-target="user-menu-toggle"><img alt="Account" width="30" height="30"></button>',
+        body: '<!doctype html><nav><a href="/directory">Browse</a><button data-a-target="user-menu-toggle"><img alt="Account" width="30" height="30"></button></nav>',
       })
       if (stories && url.pathname === '/directory/following') return route.fulfill({
         contentType: 'text/html',

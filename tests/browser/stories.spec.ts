@@ -101,8 +101,25 @@ test('an ordinary channel URL cannot be revealed as a Stories carousel', async (
   expect(await played(page)).toBe(1)
 })
 
+for (const mode of ['legacy', 'transition']) {
+  test('opens once when the frame address is ' + (mode === 'legacy' ? 'unsupported by the extension' : 'between documents'), async ({ page }) => {
+    await setup(page, mode)
+    await entry(page).click()
+    const host = story(page).locator('.story-document[data-ready]')
+    if (mode === 'transition') {
+      await expect.poll(() => page.evaluate(() => Reflect.get(window, 'waitingForStoryUrl'))).toBe(true)
+      await expect(host).toHaveCount(0)
+      await page.evaluate(() => Reflect.get(window, 'finishStoryNavigation')())
+    }
+    await expect(host).toBeVisible({ timeout: 3000 })
+    await expect(page.frameLocator('iframe[title="Stories viewer"]').getByText('Painting day')).toBeVisible()
+    await button(page, 'Close stories').click()
+    expect(await played(page)).toBe(1)
+  })
+}
+
 for (const [mode, message] of [['empty', 'No stories right now.'], ['signed-out', 'Sign in to see stories.'], ['denied', 'Permission declined.'],
-  ['wrong', 'Stories unavailable.'], ['ambiguous', 'Stories unavailable.']] as const) {
+  ['wrong', 'Stories unavailable.'], ['ambiguous', 'Stories unavailable.'], ['blocked', 'Stories unavailable.']] as const) {
   test('the ' + mode + ' state cannot expose the underlying page or start a story', async ({ page }) => {
     await setup(page, mode)
     await entry(page).click()

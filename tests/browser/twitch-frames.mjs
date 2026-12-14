@@ -156,6 +156,10 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         mountStoryView(doc, window.storyCase, () => {
           window.storyClicks = (window.storyClicks ?? 0) + 1
           if (window.storyCase === 'carousel') current = 'https://www.twitch.tv/fixturelake/stories'
+          if (window.storyCase === 'transition') {
+            current = ''
+            window.finishStoryNavigation = () => { current = 'https://www.twitch.tv/fixturelake/stories' }
+          }
           if (window.storyCase === 'channel') current = 'https://www.twitch.tv/fixturelake'
         })
         return
@@ -304,7 +308,15 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         observer.observe(image)
       }
     },
-    currentUrl: async () => current,
+    url: () => storyFrame ? 'https://www.twitch.tv/directory/following?no-mobile-redirect=true' : current,
+    currentUrl: async () => {
+      if (storyFrame && window.storyCase === 'legacy') {
+        throw Object.assign(Error('Unsupported'), { name: 'ExtensionOperationUnsupportedError', operation: 'currentUrl' })
+      }
+      if (storyFrame && window.storyCase === 'blocked') throw Object.assign(Error('Blocked'), { name: 'LocatorDeniedError' })
+      if (storyFrame && !current) window.waitingForStoryUrl = true
+      return current
+    },
     locator: selector => locator(() => doc, selector),
   }
 }

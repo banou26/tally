@@ -1,5 +1,5 @@
 import type { Frame } from '@fkn/lib'
-import type { Session } from './auth'
+import { lacksCurrentUrl, type Session } from './auth'
 import { attribute, avatar, site } from './card-fields'
 import { delay } from './delay'
 import { channelPath, desktopTwitch } from './routes'
@@ -37,8 +37,21 @@ const visible = async (frame: Frame, selector: string) => {
   const parts = frame.locator(selector)
   return await parts.count({ timeout: 1200 }) > 0 && parts.first().isVisible({ timeout: 1200 })
 }
-const atFollowing = async (frame: Frame, viewing = false) => {
-  const url = URL.parse(await frame.currentUrl())
+const atFollowing = async (frame: Frame, signal: AbortSignal, viewing = false) => {
+  let address: string
+  try {
+    address = await frame.currentUrl()
+    // A new document can be announced before its address. Never click again during this gap.
+    for (let i = 0; !address && i < 10; i++) {
+      await delay(150, signal)
+      address = await frame.currentUrl()
+    }
+  } catch (error) {
+    if (!lacksCurrentUrl(error)) throw error
+    // The requested Following URL and the host-scoped Stories control are both required.
+    address = frame.url()
+  }
+  const url = URL.parse(address)
   if (url?.origin !== site) return false
   const path = url.pathname.replace(/\/$/, '')
   if (path === following) return true
@@ -65,17 +78,17 @@ export const openStories = async (session: Session, iframe: HTMLIFrameElement, s
       await visible(frame, 'nav a[href="/directory/following"]') &&
       await visible(frame, 'main a[href="/directory/following/live"]')
     loaded = complete ? loaded + 1 : 0
-    if (loaded >= 7 && await atFollowing(frame) && await frame.locator(entry).count() === 0) return 'empty'
+    if (loaded >= 7 && await atFollowing(frame, signal) && await frame.locator(entry).count() === 0) return 'empty'
     await delay(250, signal)
   }
-  if (!await atFollowing(frame) || await frame.locator(entry).count() !== 1 || !await visible(frame, entry)) return 'unavailable'
+  if (!await atFollowing(frame, signal) || await frame.locator(entry).count() !== 1 || !await visible(frame, entry)) return 'unavailable'
   if (!await visible(frame, enabled)) return 'empty'
   const reason = 'Open Stories from your Following page'
   signal.throwIfAborted()
   const [permission] = await frame.requestPermissions([{ category: 'interaction', reason }])
   signal.throwIfAborted()
   if (!permission?.allow) return 'denied'
-  if (!await atFollowing(frame) || await frame.locator(entry).count() !== 1 || !await visible(frame, enabled) ||
+  if (!await atFollowing(frame, signal) || await frame.locator(entry).count() !== 1 || !await visible(frame, enabled) ||
     await visible(frame, viewer)) return 'unavailable'
   signal.throwIfAborted()
   if (!iframe.isConnected || document.hidden) return 'unavailable'
@@ -84,7 +97,7 @@ export const openStories = async (session: Session, iframe: HTMLIFrameElement, s
   let shown = false
   let misses = 0
   while (!signal.aborted) {
-    if (!await atFollowing(frame, true)) return 'unavailable'
+    if (!await atFollowing(frame, signal, true)) return 'unavailable'
     const open = await visible(frame, viewer)
     signal.throwIfAborted()
     if (open) {

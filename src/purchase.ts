@@ -1,5 +1,5 @@
 import type { Frame } from '@fkn/lib'
-import type { Session } from './auth'
+import { lacksCurrentUrl, type Session } from './auth'
 import { site } from './card-fields'
 import { delay } from './delay'
 import { desktopTwitch, targetOf } from './routes'
@@ -19,8 +19,7 @@ const checkLocation = async (frame: Frame, intent: PurchaseIntent): Promise<'mat
   try {
     url = new URL(await frame.currentUrl())
   } catch (error) {
-    if (!(error instanceof Error) || error.name !== 'ExtensionOperationUnsupportedError' ||
-      !('operation' in error) || error.operation !== 'currentUrl') throw error
+    if (!lacksCurrentUrl(error)) throw error
     return URL.parse(frame.url())?.origin === site ? 'match' : 'wrong'
   }
   if (url.origin !== site) return 'wrong'

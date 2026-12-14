@@ -1,5 +1,5 @@
 import type { Frame } from '@fkn/lib'
-import { directoryFrame, frameTask, type Session } from './auth'
+import { directoryFrame, frameTask, lacksCurrentUrl, type Session } from './auth'
 import { accountRail, type AccountRail } from './following'
 import { delay } from './delay'
 import { desktopTwitch, targetOf } from './routes'
@@ -126,8 +126,7 @@ const checkPage = async (frame: Frame, path: string, signal: AbortSignal) => {
     url = new URL(await frame.currentUrl())
   } catch (error) {
     // Older extensions only identify the host. The scoped channel link remains mandatory.
-    if (!(error instanceof Error) || error.name !== 'ExtensionOperationUnsupportedError' ||
-        !('operation' in error) || error.operation !== 'currentUrl') throw error
+    if (!lacksCurrentUrl(error)) throw error
     if (URL.parse(frame.url())?.origin !== site) throw Error('Wrong site.')
   }
   signal.throwIfAborted()

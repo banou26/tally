@@ -47,6 +47,10 @@ const visible = async (frame: Frame, selector: string) => {
   return await match.count({ timeout: 1000 }) > 0 && match.first().isVisible({ timeout: 1000 })
 }
 
+/** Extensions before 0.1.65 identify the missing operation separately from denied or failed reads. */
+export const lacksCurrentUrl = (error: unknown) => error instanceof Error &&
+  error.name === 'ExtensionOperationUnsupportedError' && 'operation' in error && error.operation === 'currentUrl'
+
 /** The menu exists for guests too. Only Twitch's signed-in avatar can confirm an account. */
 export const accountStatus = async (frame: Frame) => {
   if (await visible(frame, signedOut)) return 'guest'
@@ -55,8 +59,7 @@ export const accountStatus = async (frame: Frame) => {
     const url = URL.parse(await frame.currentUrl())
     return url?.origin === twitch && !/^\/(login|signup)(\/|$)/.test(url.pathname) ? 'connected' : 'pending'
   } catch (error) {
-    if (!(error instanceof Error) || error.name !== 'ExtensionOperationUnsupportedError'
-      || !('operation' in error) || error.operation !== 'currentUrl') throw error
+    if (!lacksCurrentUrl(error)) throw error
     // Through extension 0.1.64, url() identifies the requested host only. FKN scopes the live
     // locators to that host. Twitch's navigation distinguishes the main app from its login page.
     return URL.parse(frame.url())?.origin === twitch && await visible(frame, 'nav a[href="/directory"]')
