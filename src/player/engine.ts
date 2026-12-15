@@ -29,7 +29,8 @@ export type StreamMetrics = {
 /** Controls that require the media engine rather than the video element. */
 export type StreamControls = {
   readonly live: boolean
-  readonly broadcast?: { kind: 'live' | 'break' | 'unknown', update: string, time?: number }
+  /** The fragment under the playhead, independent of how often its playlist refreshes. */
+  readonly broadcast?: { kind: 'live' | 'break' | 'unknown', segment: string, time?: number }
   breakReport?: BreakReport
   pictureRetryAt?: number
   program?: ProgramClock

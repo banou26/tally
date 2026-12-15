@@ -50,11 +50,14 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
 
   useLayoutEffect(() => {
     const watch = new AbortController()
-    let clean: string | undefined
+    let liveSegment: string | undefined
     let confirming: number | undefined
-    const finish = (restored = false) => {
+    const cancelConfirmation = () => {
       clearTimeout(confirming)
-      clean = undefined
+      confirming = undefined
+    }
+    const finish = (restored = false) => {
+      cancelConfirmation()
       const last = stream.breakReport
       if (restored && last?.state === 'alternate_playing') report({ ...last, state: 'original_restored' })
       else if (last?.state === 'alternate_playing' || last?.state === 'ad_detected') reset()
@@ -62,33 +65,36 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
     }
     const refresh = () => {
       const now = stream.broadcast
-      if (now?.kind === 'live') refused.current = false
       const starting = !main.played.length && now?.kind === 'break'
-      const playing = !main.paused && !main.ended && (starting || (!main.seeking && main.readyState >= 2))
+      const settled = !main.seeking && main.readyState >= 2
+      // Multiple playlist updates can describe one playing fragment. Require two
+      // successive live fragments before restoring the main video or allowing a retry.
+      const live = settled && now?.kind === 'live' ? now.segment : undefined
+      const recovered = live != null && liveSegment != null && live !== liveSegment
+      liveSegment = live
+      if (recovered) refused.current = false
       const edge = stream.window()?.end
       // A viewer who has rewound, selected another audio track or turned on captions keeps the primary.
-      if (!stream.live || !playing || !visible(main) || refused.current || edge == null || (!starting && edge - main.currentTime > 6) ||
+      if (!stream.live || main.paused || main.ended || !visible(main) || refused.current ||
+        (!starting && edge != null && edge - main.currentTime > 6) ||
         Array.from(main.textTracks).some(t => t.mode === 'showing') ||
         stream.settings?.().some(t => t.label === 'Audio track')) return finish()
-      if (now?.kind === 'break') {
-        clearTimeout(confirming)
-        clean = undefined
+      if (recovered) return finish(true)
+      if ((starting || settled) && edge != null && now?.kind === 'break') {
+        cancelConfirmation()
         if (stream.pictureRetryAt && Date.now() < stream.pictureRetryAt) return
         return setActive(true)
       }
-      if (now?.kind === 'live' && stream.breakReport?.state === 'alternate_playing') {
-        // Confirm recovery on two distinct playlist updates. Never wait indefinitely for a stale playlist.
-        if (clean == null) {
-          clean = now.update
-          confirming = window.setTimeout(() => {
-            report({ ...stream.breakReport, state: 'original_fallback', reason: 'Playlist stopped advancing' })
-            finish()
-          }, 4000)
-        }
-        if (clean === now.update) return
-        return finish(true)
-      }
-      finish()
+      // A missing range or a brief seek is inconclusive. Keep the same decoder
+      // and the viewer's choice, but never extend the deadline on repeated misses.
+      const state = stream.breakReport?.state
+      if (state !== 'alternate_playing' && state !== 'ad_detected') return
+      confirming ??= window.setTimeout(() => {
+        if (refused.current) return
+        refused.current = true
+        report({ ...stream.breakReport, state: 'original_fallback', reason: 'Could not confirm live playback' })
+        finish()
+      }, 4000)
     }
     const unsubscribe = stream.onChange?.(refresh)
     for (const name of ['play', 'playing', 'pause', 'ended', 'seeking', 'seeked']) {
@@ -104,7 +110,7 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
     document.addEventListener('visibilitychange', refresh, { signal: watch.signal })
     refresh()
     return () => {
-      clearTimeout(confirming)
+      cancelConfirmation()
       watch.abort()
       unsubscribe?.()
       reset()

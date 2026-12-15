@@ -203,7 +203,7 @@ export const startHls = (
         const stamp = current.programDateTime
         const time = stamp != null && Number.isFinite(stamp) && offset >= 0 && offset < current.duration
           ? stamp / 1000 + offset : undefined
-        return { kind, update: lastMedia(level), time }
+        return { kind, segment: current.cc + '/' + current.sn, time }
       },
       window: () => {
         const range = playlist()

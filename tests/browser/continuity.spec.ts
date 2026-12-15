@@ -5,6 +5,7 @@ import { serve } from './fixture'
 const media = 'tests/fixtures/media/continuity/'
 const picture = (page: Page) => page.locator('video.break-preview[data-size="large"]')
 const main = (page: Page) => page.locator('video.main-video')
+const position = (page: Page) => main(page).evaluate(v => (v as HTMLVideoElement).currentTime)
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const reads = (page: Page) => page.evaluate(() => Reflect.get(window, 'previewLookups') ?? [])
 const status = (page: Page) => page.locator('[data-break-state]').first()
@@ -18,9 +19,13 @@ const advanced = async (page: Page) => {
 type Scenario = {
   start?: number, end?: number, skew?: number, failure?: number, missingClock?: boolean, anotherBreak?: boolean,
   rejectFirst?: boolean, pending?: boolean, longWindow?: boolean, lateClock?: boolean,
+  omitMarker?: number[], liveParts?: number[],
 }
 
-const play = async (page: Page, { start = 0, end = 26, skew = 0, failure, missingClock, anotherBreak, rejectFirst, pending, longWindow, lateClock }: Scenario = {}) => {
+const play = async (page: Page, {
+  start = 0, end = 26, skew = 0, failure, missingClock, anotherBreak, rejectFirst, pending, longWindow, lateClock,
+  omitMarker, liveParts,
+}: Scenario = {}) => {
   await serve(page)
   await page.route(/\/assets\/platform-[\w-]+\.js$/, r => r.fulfill({
     path: 'tests/browser/continuity-media.mjs', contentType: 'text/javascript',
@@ -77,14 +82,14 @@ const play = async (page: Page, { start = 0, end = 26, skew = 0, failure, missin
       const first = Math.min(16 - size, Math.floor((Date.now() - origin) / 2000))
       const sequence = first + (other ? 700 : 100)
       const commercial = !other || anotherBreak || (rejectFirst && route.request().url().endsWith('?medium'))
-      const marker = commercial ? '#EXT-X-DATERANGE:ID="message",CLASS="twitch-stitched-ad",START-DATE="' +
+      const marker = commercial && !omitMarker?.includes(first) ? '#EXT-X-DATERANGE:ID="message",CLASS="twitch-stitched-ad",START-DATE="' +
         at(start) + '",DURATION=' + (end - start) + '\n' : ''
       const clock = other && missingClock ? '' : '#EXT-X-PROGRAM-DATE-TIME:' + at(first * 2 + (other ? skew : 0)) + '\n'
       const top = longWindow ? header!.replace('TARGETDURATION:2', 'TARGETDURATION:6') : header!
       const body = top.replace('SEQUENCE:0', 'SEQUENCE:' + sequence) + (lateClock && !first ? '' : marker + clock) +
         parts.slice(first, first + size).map((segment, i) => {
           const time = (i + first) * 2
-          const title = commercial && time >= start && time < end ? '' : 'live'
+          const title = commercial && time >= start && time < end && !liveParts?.includes(time) ? '' : 'live'
           return segment.replace('2.000000,', '2.000000,' + title)
         }).join('')
       return route.fulfill({ body: other ? body.replaceAll('live.mp4', 'live.mp4?fixture=1') : body })
@@ -101,7 +106,7 @@ const play = async (page: Page, { start = 0, end = 26, skew = 0, failure, missin
   }
   await page.goto('/#/live/twitchdev')
   await expect(main(page)).toHaveJSProperty('paused', false)
-  await expect.poll(() => main(page).evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(8)
+  await expect.poll(() => position(page)).toBeGreaterThan(8)
 }
 
 const sample = (page: Page) => page.locator('.player').evaluate(root =>
@@ -234,6 +239,68 @@ test('timestamps first seen in a later window are sufficient to align a live pic
   await play(page, { start: 12, end: 16, lateClock: true })
   await expect(picture(page)).toBeVisible({ timeout: 7800 })
   await expect(status(page)).toHaveAttribute('data-break-state', 'alternate_playing')
+})
+
+test('a moving break keeps one preview and its audio across missing markers until the programme returns', async ({ page }) => {
+  await play(page, { end: 20, omitMarker: [1, 3] })
+  await expect(picture(page)).toBeVisible()
+  const first = await picture(page).elementHandle()
+  await page.getByLabel('Volume', { exact: true }).fill('0.4')
+  await expect.poll(() => position(page), { timeout: 12_000 }).toBeGreaterThan(18.25)
+  expect(await reads(page)).toEqual(['twitchdev'])
+  expect(await first!.evaluate(v => v.isConnected && v.getAttribute('data-size') === 'large')).toBe(true)
+  await expect(picture(page)).toHaveJSProperty('muted', false)
+  await expect(main(page)).toHaveJSProperty('muted', true)
+  await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 7500 })
+  await expect(page.locator('.break-preview')).toHaveCount(0)
+  await expect(main(page)).toHaveJSProperty('volume', 0.4)
+  await expect(main(page)).toHaveJSProperty('muted', false)
+})
+
+test('a small seek in the same break preserves a manual swap without another lookup', async ({ page }) => {
+  await play(page)
+  await expect(picture(page)).toBeVisible()
+  const first = await picture(page).elementHandle()
+  await button(page, 'Swap pictures').click()
+  const inset = page.locator('.break-preview[data-size="small"]')
+  await expect(inset).toBeVisible()
+  await main(page).evaluate(v => { (v as HTMLVideoElement).currentTime += 0.1 })
+  await expect.poll(() => position(page)).toBeGreaterThan(12)
+  expect(await reads(page)).toEqual(['twitchdev'])
+  expect(await first!.evaluate(v => v.isConnected && v.getAttribute('data-size') === 'small')).toBe(true)
+  await expect(inset).toHaveJSProperty('muted', true)
+  await expect(main(page)).toHaveJSProperty('muted', false)
+})
+
+test('one live fragment across multiple playlist reloads cannot displace a working preview', async ({ page }) => {
+  await play(page, { liveParts: [12] })
+  await expect(picture(page)).toBeVisible()
+  const first = await picture(page).elementHandle()
+  // Keep the same live-labelled fragment under the playhead across a playlist refresh.
+  await main(page).evaluate(v => { (v as HTMLVideoElement).playbackRate = 0.75 })
+  await expect.poll(() => position(page), { timeout: 9500 }).toBeGreaterThan(15)
+  expect(await reads(page)).toEqual(['twitchdev'])
+  expect(await first!.evaluate(v => v.isConnected && v.getAttribute('data-size') === 'large')).toBe(true)
+})
+
+test('one live segment cannot retry a refused preview but a later break can', async ({ page }) => {
+  await play(page, { failure: 403, liveParts: [12, 16, 18] })
+  await expect(status(page)).toHaveAttribute('data-break-state', 'original_fallback')
+  await expect.poll(() => position(page), { timeout: 8000 }).toBeGreaterThan(15)
+  expect(await reads(page)).toEqual(['twitchdev'])
+  await expect.poll(() => reads(page), { timeout: 8500 }).toEqual(['twitchdev', 'twitchdev'])
+  await expect(main(page)).toHaveJSProperty('paused', false)
+})
+
+test('a long unmarked stretch falls back once and ignores the same break when the range reappears', async ({ page }) => {
+  await play(page, { omitMarker: [1, 2, 3, 4] })
+  await expect(picture(page)).toBeVisible()
+  await expect(status(page)).toHaveAttribute('data-break-state', 'original_fallback', { timeout: 9000 })
+  await expect(page.locator('.break-preview')).toHaveCount(0)
+  await expect.poll(() => position(page), { timeout: 8500 }).toBeGreaterThan(21)
+  await expect(main(page)).toHaveJSProperty('paused', false)
+  await expect(main(page)).toHaveJSProperty('muted', false)
+  expect(await reads(page)).toEqual(['twitchdev'])
 })
 
 test('turning on captions during a break restores the original without losing the caption choice', async ({ page }) => {
