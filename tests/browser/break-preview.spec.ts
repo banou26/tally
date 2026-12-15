@@ -41,7 +41,9 @@ test('during the playing break a muted live picture fills the player, swaps and 
   await openBreak(page)
   const video = main(page)
   const saved = await video.elementHandle()
-  const original = await video.evaluate((v: HTMLVideoElement) => [v.volume, v.muted])
+  // The main video can still be temporarily muted while this video-only preview loads.
+  const sound = () => video.evaluate((v: HTMLVideoElement) => [v.volume, v.muted])
+  await page.getByLabel('Volume', { exact: true }).fill('0.5')
   const preview = companion(page)
   const swap = swaps(page)
   await expect(swap).toBeVisible({ timeout: 2900 })
@@ -53,6 +55,7 @@ test('during the playing break a muted live picture fills the player, swaps and 
   expect(large).toBe(width)
   expect(small).toBeLessThan(width! * .45)
   await expect(preview).toHaveJSProperty('muted', true)
+  expect(await sound()).toEqual([0.5, false])
   const moving = () => page.locator('.player video').evaluateAll((videos: HTMLVideoElement[]) => videos.every(v =>
     v.currentSrc.startsWith('blob:') && v.videoWidth > 0 && !v.paused && v.getVideoPlaybackQuality().totalVideoFrames > 6))
   await expect.poll(moving).toBe(true)
@@ -61,9 +64,10 @@ test('during the playing break a muted live picture fills the player, swaps and 
   await expect.poll(dimensions).toEqual([large, small, width])
   await swap.press('Enter')
   await expect.poll(dimensions).toEqual([small, large, width])
-  expect(await video.evaluate((v: HTMLVideoElement) => [v.volume, v.muted])).toEqual(original)
+  expect(await sound()).toEqual([0.5, false])
   await video.evaluate((v: HTMLVideoElement) => { v.currentTime = 22.25 })
-  await expect(preview).toHaveCount(0)
+  // An explicit seek past the break should not wait for the four-second stall timeout.
+  await expect(preview).toHaveCount(0, { timeout: 1800 })
   await expect(swap).toHaveCount(0)
   await expect.poll(() => video.evaluate(v => v.clientWidth)).toBe(width)
   expect(await saved?.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)

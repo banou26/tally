@@ -68,6 +68,7 @@ export const startPreview = (
   let videoCodec: string | undefined
   let aligned = false
   let presented = false
+  let waitingForMain = false
   let expected = -1
   let spare = -1
   let firstTime: number | undefined
@@ -110,7 +111,11 @@ export const startPreview = (
   })
   const verify = () => {
     if (signal.aborted || video.paused || video.seeking || video.readyState < 2 || !video.videoWidth) return
-    if (main.paused || main.seeking || main.readyState < (presented ? 3 : 2) || !main.played.length) return
+    if (main.paused || !main.played.length) return
+    if (main.seeking || main.readyState < (presented ? 3 : 2)) {
+      waitingForMain = presented && !main.seeking
+      return
+    }
     if (hls.currentLevel !== expected) return
     const level = hls.latestLevelDetails
     if (!level?.live) return
@@ -134,9 +139,10 @@ export const startPreview = (
     if (Math.abs(difference) > (presented ? 1.25 : 0.65)) {
       // After a stall at the boundary, let the second live fragment confirm the
       // return. The four-second deadline still applies if the feed stays unclear.
-      if (presented && stream.broadcast?.kind === 'live') return
+      if (waitingForMain && stream.broadcast?.kind === 'live') return
       return fail('Clock drift')
     }
+    waitingForMain = false
     if (firstTime == null) {
       firstTime = video.currentTime
       // A late announcement may leave no preparation time. Recheck on the next
