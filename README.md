@@ -49,6 +49,7 @@ On a channel, the filled heart means you already follow it. Tally checks that sp
 
 ## Playback
 
+- After a brief interruption leaves you less than five seconds behind the selected live point, Tally plays at 1.05× until it catches up. It waits for enough buffered video and keeps normal speed for longer rewinds. Watch Together manages its own timing. Catch-up never changes the saved speed for recordings or clips.
 - Opening a channel from Browse, Following, search, the sidebar or a direct channel link starts playback. Selecting the same channel while watching a recording with live chat returns to live and keeps chat connected.
 - Tally retries a temporary lookup failure once. If a live playlist stops advancing and playback runs out of video, Tally refreshes the stream once. An unchanged stream, offline channel or access refusal keeps chat open and offers **Retry**. When a broadcast finishes, **Stream ended** replaces the last frame.
 - Tally uses [FKN fetch](https://docs.fkn.dev/guides/fetch/) for watch metadata, posters, playlists, segments and MP4 ranges. FKN uses the browser extension when available and otherwise its cloud transport. Media requests omit account credentials. The browser video element receives only a local object URL.

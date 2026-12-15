@@ -14,6 +14,7 @@ import type { Source } from './source'
 import type { WatchDetails } from './details'
 import { attachMediaSession, type MediaSessionInfo } from './media-session'
 import { createSpeedBoostController } from './speed-boost'
+import { attachLiveCatchUp } from './live-catchup'
 import { loadVodStoryboard, type VodStoryboard } from './storyboard'
 import { startPlayback } from './engine'
 import { sourceLink, watchPoster, watchSource } from './source'
@@ -79,6 +80,10 @@ export const Player = ({ target, party, audio, subscriber, storiesOpen, prefs, c
   const qualityPreference = useRef(preferredQuality)
   qualityPreference.current = preferredQuality
   useEffect(() => { stream?.setLowLatency?.(lowLatency) }, [stream, lowLatency])
+  useEffect(() => {
+    const video = element.current
+    if (video && stream?.live && phase === 'active') return attachLiveCatchUp(video, stream, party)
+  }, [stream, phase, party])
   useEffect(() => {
     if (!subscriber || target.kind !== 'live' || !stream?.useViewerPlaylist || phase !== 'active') return
     const stop = new AbortController()

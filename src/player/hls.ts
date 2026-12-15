@@ -69,6 +69,8 @@ export const startHls = (
     workerPath,
     enableWorker: true,
     lowLatencyMode: lowLatency,
+    // A stall should not permanently move the point we are trying to catch up to.
+    liveSyncOnStallIncrease: 0,
     liveDurationInfinity: true,
     capLevelToPlayerSize: true,
     // Keep Auto sized to the watch surface during a break. The inset would otherwise
