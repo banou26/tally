@@ -19,12 +19,12 @@ const advanced = async (page: Page) => {
 type Scenario = {
   start?: number, end?: number, skew?: number, failure?: number, missingClock?: boolean, anotherBreak?: boolean,
   rejectFirst?: boolean, pending?: boolean, windowSegments?: 13 | 15, lateClock?: boolean,
-  omitMarker?: number[], liveParts?: number[],
+  omitMarker?: number[], liveParts?: number[], resumePrimary?: Promise<void>,
 }
 
 const play = async (page: Page, {
   start = 0, end = 26, skew = 0, failure, missingClock, anotherBreak, rejectFirst, pending, windowSegments, lateClock,
-  omitMarker, liveParts,
+  omitMarker, liveParts, resumePrimary,
 }: Scenario = {}) => {
   await serve(page)
   await page.route(/\/assets\/platform-[\w-]+\.js$/, r => r.fulfill({
@@ -76,7 +76,8 @@ const play = async (page: Page, {
     const [header, ...parts] = readFileSync(media + which + '.m3u8', 'utf8').replace('#EXT-X-ENDLIST', '').split(/(?=#EXTINF:)/)
     const bytes = readFileSync(media + which + '.mp4')
     const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 12) + s * 1000).toISOString()
-    await page.route('**/fixture/clock/' + which + '.m3u8*', route => {
+    await page.route('**/fixture/clock/' + which + '.m3u8*', async route => {
+      if (!other && origin && resumePrimary) await resumePrimary
       origin ||= Date.now()
       const size = windowSegments ?? 8
       const first = Math.min(16 - size, Math.floor((Date.now() - origin) / 2000))
@@ -348,6 +349,49 @@ test('a moving break keeps one preview and its audio across missing markers unti
   await expect(page.locator('.break-preview')).toHaveCount(0)
   expect((await sample(page))[0]!.volume).toBeCloseTo(0.4, 5)
   await expect(main(page)).toHaveJSProperty('muted', false)
+})
+
+const stalledReturn = async (page: Page) => {
+  const resume = Promise.withResolvers<void>()
+  page.once('close', () => resume.resolve())
+  await play(page, { end: 16, resumePrimary: resume.promise })
+  await expect(picture(page)).toBeVisible()
+  await page.getByLabel('Volume', { exact: true }).fill('0.4')
+  const pip = await page.evaluate(() => document.pictureInPictureEnabled)
+  if (pip) await button(page, 'Picture in picture').click()
+  await expect.poll(() => main(page).evaluate((v: HTMLVideoElement) => v.currentTime > 15.8 && v.readyState < 3),
+    { timeout: 8500, intervals: [100] }).toBe(true)
+  return { pip, resume: resume.resolve }
+}
+
+test('a stalled last break frame never takes the floating window from a moving live preview', async ({ page }) => {
+  const { pip, resume } = await stalledReturn(page)
+  // Hold longer than the 1.25s clock drift limit while only the preview advances.
+  await page.waitForTimeout(1650)
+  const [original, live] = await sample(page)
+  expect(original!.ready).toBeLessThan(3)
+  expect(live).toMatchObject({ paused: false, muted: false })
+  expect(live!.time).toBeGreaterThan(original!.time + 1.25)
+  if (pip) expect(await picture(page).evaluate(v => v === document.pictureInPictureElement)).toBe(true)
+  resume()
+  await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 5500 })
+  await expect(main(page)).toHaveJSProperty('muted', false)
+  await expect(page.locator('.break-preview')).toHaveCount(0)
+  if (pip) {
+    await expect.poll(() => main(page).evaluate(v => v === document.pictureInPictureElement)).toBe(true)
+    await page.evaluate(() => document.exitPictureInPicture())
+  }
+  expect(await reads(page)).toEqual(['twitchdev'])
+})
+
+test('a sustained primary stall still releases the preview at the confirmation deadline', async ({ page }) => {
+  const { pip, resume } = await stalledReturn(page)
+  await expect(status(page)).toHaveAttribute('data-break-state', 'original_fallback', { timeout: 5200 })
+  await expect(page.locator('.break-preview')).toHaveCount(0)
+  resume()
+  await expect.poll(() => position(page)).toBeGreaterThan(16.5)
+  if (pip) await page.evaluate(() => document.exitPictureInPicture())
+  expect(await reads(page)).toEqual(['twitchdev'])
 })
 
 test('a small seek in the same break preserves a manual swap without another lookup', async ({ page }) => {

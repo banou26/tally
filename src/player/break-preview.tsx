@@ -98,7 +98,7 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
     const refresh = () => {
       const now = stream.broadcast
       const starting = !main.played.length && now?.kind === 'break'
-      const settled = !main.seeking && main.readyState >= 2
+      const settled = !main.seeking && main.readyState >= (stream.breakReport?.state === 'alternate_playing' ? 3 : 2)
       // Multiple playlist updates can describe one playing fragment. Require two
       // successive live fragments before restoring the main video or allowing a retry.
       const live = settled && now?.kind === 'live' ? now.segment : undefined
@@ -131,7 +131,7 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
         if (settled) setStage('idle')
         return
       }
-      // A missing range or a brief seek is inconclusive. Keep the same decoder
+      // A missing range, frozen frame or brief seek is inconclusive. Keep the same decoder
       // and the viewer's choice, but never extend the deadline on repeated misses.
       const state = stream.breakReport?.state
       if (state !== 'alternate_playing' && state !== 'ad_detected') return
@@ -143,7 +143,7 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       }, 4000)
     }
     const unsubscribe = stream.onChange?.(refresh)
-    for (const name of ['play', 'playing', 'pause', 'ended', 'seeking', 'seeked', 'timeupdate']) {
+    for (const name of ['play', 'playing', 'waiting', 'pause', 'ended', 'seeking', 'seeked', 'timeupdate']) {
       main.addEventListener(name, refresh, { signal: watch.signal })
     }
     // Chromium briefly has no PiP owner between leave and enter. Let the switch
