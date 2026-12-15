@@ -253,7 +253,7 @@ test('a moving break keeps one preview and its audio across missing markers unti
   await expect(main(page)).toHaveJSProperty('muted', true)
   await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 7500 })
   await expect(page.locator('.break-preview')).toHaveCount(0)
-  await expect(main(page)).toHaveJSProperty('volume', 0.4)
+  expect((await sample(page))[0]!.volume).toBeCloseTo(0.4, 5)
   await expect(main(page)).toHaveJSProperty('muted', false)
 })
 
