@@ -47,6 +47,7 @@ const Privacy = () => <main class="privacy">
   <p>My clips reads titles, thumbnails and clip links from your Creator Dashboard. Choosing a download uses Twitch’s own control for the selected format. Download links stay in the dashboard.</p>
   <p>Tally requests public playback data, live playlists and video segments through FKN. With your permission, Tally also requests live playback options from your signed-in Twitch page on channels you subscribe to. Twitch serves the stream from hosts under ttvnw.net. Playback links stay out of the address bar and room messages.</p>
   <p>Chat and Enter submit your message through the connected channel’s chat. Tally keeps drafts in this tab. Chat history, including any removed text you choose to keep, closes with the channel.</p>
+  <p>When you open Tally inside magni.fkn.app, choosing Share 8 seconds sends a short audio clip from the current player to Magni for one song search. Tally does not save the clip.</p>
   <p>Watch Together shares the leader’s Twitch link, position, speed and pause state with the room through FKN. Live streams use broadcast timestamps when available. Entered media links and their timing stay private. Social shares a link only when you choose to share. Anyone with a room invite can join.</p>
   <a href="#/">Back to Tally</a>
 </main>

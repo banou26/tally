@@ -377,3 +377,25 @@
   .player-message > svg { display: none }
   .player-message form input { flex: 1 1 100% }
 }
+
+.magni-share {
+  position: absolute;
+  z-index: 3;
+  top: 12px;
+  inset-inline: 12px;
+  margin: auto;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  color: var(--text);
+  background: var(--panel);
+  box-shadow: 0 3px 12px #0006;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.magni-share button { min-height: 34px }

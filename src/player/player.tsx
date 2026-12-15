@@ -18,6 +18,7 @@ import { attachLiveCatchUp } from './live-catchup'
 import { loadVodStoryboard, type VodStoryboard } from './storyboard'
 import { startPlayback } from './engine'
 import { sourceLink, watchPoster, watchSource } from './source'
+import { MagniShare } from './magni'
 import { Controls, type PlayerSettings } from './controls'
 import { Ambient } from './ambient'
 import { BreakPreview, type VideoGestures } from './break-preview'
@@ -368,6 +369,11 @@ export const Player = ({ target, party, audio, subscriber, storiesOpen, prefs, c
       <BreakPreview main={element.current!} stream={stream} resolve={source.preview} channel={target.id}
         audio={audio} onPicture={setPicture} gestures={gestures} />}
     {overlay}
+    {import.meta.env.MODE !== 'package' && window.parent !== window && target.kind !== 'direct' && !restore && !storiesOpen &&
+      <MagniShare phase={phase} published={!!share} output={() => {
+        const current = element.current && audio.output(element.current)
+        return current instanceof HTMLVideoElement ? current : undefined
+      }} />}
     {phase === 'active' && stream && <Controls video={element.current!} stream={stream} audio={audio}
       picture={picture} hasPreview={live && !!source?.preview}
       storyboard={storyboardUrl && storyboard?.url === storyboardUrl ? storyboard.board : undefined}
