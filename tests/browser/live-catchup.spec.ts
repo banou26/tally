@@ -15,22 +15,17 @@ const stream = async (page: Page, slow = false) => {
     return route.fulfill({ body: header!.replace('SEQUENCE:0', 'SEQUENCE:' + first) +
       parts.slice(first, first + 15).join('') + (end ? '#EXT-X-ENDLIST\n' : '') })
   })
+  const release = Promise.withResolvers<void>()
   if (slow) {
+    page.once('close', () => release.resolve())
     const offset = parts[15]!.match(/BYTERANGE:\d+@(\d+)/)![1]
     await page.route('**/fixture/tiles.mp4', async route => {
       if (route.request().headers().range?.startsWith('bytes=' + offset + '-')) {
-        await page.waitForFunction(() => Reflect.get(window, 'ranDry'), undefined, { timeout: 6500 })
-        await new Promise(resolve => setTimeout(resolve, 1300))
+        await release.promise
       }
       return route.fallback()
     })
   }
-  await page.addInitScript(() => {
-    document.addEventListener('waiting', event => {
-      const video = event.target
-      if (video instanceof HTMLVideoElement && video.currentTime > 14.5 && !video.seeking) Reflect.set(window, 'ranDry', true)
-    }, true)
-  })
   await page.goto('/#/live/twitchdev')
   const video = page.locator('.main-video')
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(11)
@@ -38,14 +33,23 @@ const stream = async (page: Page, slow = false) => {
     await page.evaluate(() => Reflect.set(window, 'broadcastEnded', true))
     end = true
   }
-  return { video, finish }
+  return { video, finish, release: release.resolve }
 }
 
 test('a short buffer underrun recovers near live without skipping or changing the saved playback speed', async ({ page }) => {
   test.setTimeout(55_000)
-  const { video } = await stream(page, true)
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'ranDry')), { timeout: 7500 }).toBe(true)
-  await expect(video).toHaveJSProperty('playbackRate', 1)
+  const { video, release } = await stream(page, true)
+  try {
+    // WebKit can hold the last decoded frame without dispatching waiting.
+    const time = () => video.evaluate((v: HTMLVideoElement) => v.currentTime)
+    await expect.poll(time, { intervals: [80], timeout: 6500 }).toBeGreaterThan(14.8)
+    await page.waitForTimeout(450)
+    const stopped = await time()
+    await page.waitForTimeout(900)
+    expect(await time()).toBeCloseTo(stopped, 2)
+    await expect(video).toHaveJSProperty('paused', false)
+    await expect(video).toHaveJSProperty('playbackRate', 1)
+  } finally { release() }
   const rate = () => video.evaluate((v: HTMLVideoElement) => v.playbackRate)
   await expect.poll(rate, { timeout: 5000 }).toBeCloseTo(1.05, 4)
   const initial = await video.evaluate((v: HTMLVideoElement) => {
