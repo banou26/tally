@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { breakAhead, breakSegment, compatibleCodecs, pictureLevels, pictureOffset, picturePosition } from '../../../src/player/breaks'
+import { breakAhead, breakRange, compatibleCodecs, pictureLevels, pictureOffset, picturePosition } from '../../../src/player/breaks'
 
 const commercial = { class: 'twitch-stitched-ad', startDate: new Date(10_000), endDate: new Date(22_000), plannedDuration: null }
 const part = { programDateTime: 12_000, duration: 2, title: 'commercial' }
@@ -17,31 +17,43 @@ it('prepares only a matching imminent break and never looks across a gap', () =>
   }
 })
 
+it('uses a prior time range only for nearby commercial fragments while the preview is playing', () => {
+  const active = breakRange(part, { commercial })
+  const next = { ...part, start: 18, programDateTime: 18_000 }
+  expect(breakAhead(13, [next], {}, active)).toBe(true)
+  expect(breakAhead(12.99, [next], { commercial }, active)).toBe(false)
+  expect(breakAhead(16, [next], {})).toBe(false)
+  for (const invalid of [{ gap: true }, { title: 'live' }, { programDateTime: null }, { programDateTime: 22_000 }]) {
+    expect(breakAhead(16, [{ ...next, ...invalid }], {}, active)).toBe(false)
+  }
+})
+
 it('limits the break to a playing segment within a dated, finite Twitch commercial', () => {
-  expect(breakSegment(part, { commercial })).toBe(true)
-  expect(breakSegment(part, { commercial: { ...commercial, endDate: null, plannedDuration: 5 } })).toBe(true)
-  expect(breakSegment({ ...part, programDateTime: 9_960 }, { commercial })).toBe(true)
+  expect(breakRange(part, { commercial })).toEqual({ start: 10_000, end: 22_000 })
+  expect(breakRange(part, { commercial: { ...commercial, endDate: null, plannedDuration: 5 } })).toEqual({ start: 10_000, end: 15_000 })
+  expect(breakRange(part, { commercial: { ...commercial, endDate: null, plannedDuration: Infinity } })).toBeUndefined()
+  expect(breakRange({ ...part, programDateTime: 9_960 }, { commercial })).toBeDefined()
   for (const programDateTime of [null, NaN, 3_000, 8_000, 21_999, 22_000, 32_000]) {
-    expect(breakSegment({ ...part, programDateTime }, { commercial })).toBe(false)
+    expect(breakRange({ ...part, programDateTime }, { commercial })).toBeUndefined()
   }
 })
 
 it('does not treat an unrelated range, a resumed live segment or an open-ended marker as a commercial', () => {
-  expect(breakSegment({ ...part, title: 'live' }, { commercial })).toBe(false)
-  expect(breakSegment(part, { old: undefined })).toBe(false)
-  expect(breakSegment(part, { other: { ...commercial, class: 'chapter' } })).toBe(false)
-  expect(breakSegment(part, { unbounded: { ...commercial, endDate: null } })).toBe(false)
+  expect(breakRange({ ...part, title: 'live' }, { commercial })).toBeUndefined()
+  expect(breakRange(part, { old: undefined })).toBeUndefined()
+  expect(breakRange(part, { other: { ...commercial, class: 'chapter' } })).toBeUndefined()
+  expect(breakRange(part, { unbounded: { ...commercial, endDate: null } })).toBeUndefined()
 })
 
 it('only recognizes a timed break, including on a fragment without a title', () => {
   const startDate = new Date('2026-01-01T12:00:02Z')
   const ranges = { event: { ...commercial, startDate, endDate: new Date('2026-01-01T12:00:06Z') } }
   const segment = { duration: 2, title: '', programDateTime: startDate.getTime() }
-  expect(breakSegment(segment, ranges)).toBe(true)
-  expect(breakSegment({ ...segment, programDateTime: startDate.getTime() + 2000 }, ranges)).toBe(true)
-  for (const offset of [-2000, 4000, 6000]) expect(breakSegment({ ...segment, programDateTime: startDate.getTime() + offset }, ranges)).toBe(false)
-  expect(breakSegment({ ...segment, title: 'stitched', duration: 0 }, ranges)).toBe(false)
-  expect(breakSegment({ ...segment, title: 'stitched' }, {})).toBe(false)
+  expect(breakRange(segment, ranges)).toBeDefined()
+  expect(breakRange({ ...segment, programDateTime: startDate.getTime() + 2000 }, ranges)).toBeDefined()
+  for (const offset of [-2000, 4000, 6000]) expect(breakRange({ ...segment, programDateTime: startDate.getTime() + offset }, ranges)).toBeUndefined()
+  expect(breakRange({ ...segment, title: 'stitched', duration: 0 }, ranges)).toBeUndefined()
+  expect(breakRange({ ...segment, title: 'stitched' }, {})).toBeUndefined()
 })
 
 it('matches a dated live moment across different sequence numbers without bridging a gap or discontinuity', () => {

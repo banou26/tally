@@ -8,7 +8,7 @@ import { retainedStart, resumeTarget, seekWindow } from '../replay'
 import { programClock } from './program'
 import { bufferLimits, liveHistory, shareBuffer } from './history'
 import { liveRoot } from './twitch'
-import { breakAhead, breakSegment } from './breaks'
+import { breakAhead, breakRange, keepBreakChoice } from './breaks'
 import { bufferCodecs, LiveHls } from './live-hls'
 import { viewerLevels } from './viewer-levels'
 
@@ -180,6 +180,7 @@ export const startHls = (
       const end = hls.liveTarget ?? level.edge - level.targetduration
       return { start, end: Math.min(end, level.edge) }
     }
+    let activeBreak: ReturnType<typeof breakRange>
     const stream: StreamControls = {
       get live() { return hls.latestLevelDetails?.live ?? startedLive },
       // Only a mounted, enabled preview asks for break detection.
@@ -197,7 +198,11 @@ export const startHls = (
           f && position >= f.start && position < f.end &&
           (!buffered || (buffered.sn === f.sn && buffered.cc === f.cc && buffered.level === f.level)))
         if (!current || current.gap) return
-        const kind = breakSegment(current, level.dateRanges) ? 'break' as const :
+        const marked = breakRange(current, level.dateRanges)
+        // A refresh may omit the range before the next commercial is listed.
+        // Remember only its times, and only to preserve an existing decision.
+        if (marked || !keepBreakChoice(stream.breakReport) || video.seeking) activeBreak = marked
+        const kind = marked ? 'break' as const :
           current.title?.trim().toLowerCase() === 'live' ? 'live' as const : 'unknown' as const
         // Some streams first publish a clock partway through a broadcast. The playing
         // fragment is enough to date this moment without changing the party timeline.
@@ -205,7 +210,7 @@ export const startHls = (
         const stamp = current.programDateTime
         const time = stamp != null && Number.isFinite(stamp) && offset >= 0 && offset < current.duration
           ? stamp / 1000 + offset : undefined
-        const upcoming = kind === 'live' && breakAhead(position, level.fragments, level.dateRanges)
+        const upcoming = kind === 'live' && breakAhead(position, level.fragments, level.dateRanges, activeBreak)
         return { kind, segment: current.cc + '/' + current.sn, time, upcoming }
       },
       window: () => {

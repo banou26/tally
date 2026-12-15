@@ -19,12 +19,12 @@ const advanced = async (page: Page) => {
 type Scenario = {
   start?: number, end?: number, skew?: number, failure?: number, missingClock?: boolean, anotherBreak?: boolean,
   rejectFirst?: boolean, pending?: boolean, windowSegments?: 13 | 15, lateClock?: boolean,
-  omitMarker?: number[], liveParts?: number[], resumePrimary?: Promise<void>,
+  omitMarker?: number[], liveParts?: number[], resumePrimary?: Promise<void>, shiftLiveTarget?: boolean,
 }
 
 const play = async (page: Page, {
   start = 0, end = 26, skew = 0, failure, missingClock, anotherBreak, rejectFirst, pending, windowSegments, lateClock,
-  omitMarker, liveParts, resumePrimary,
+  omitMarker, liveParts, resumePrimary, shiftLiveTarget,
 }: Scenario = {}) => {
   await serve(page)
   await page.route(/\/assets\/platform-[\w-]+\.js$/, r => r.fulfill({
@@ -86,7 +86,11 @@ const play = async (page: Page, {
       const marker = commercial && !omitMarker?.includes(first) ? '#EXT-X-DATERANGE:ID="message",CLASS="twitch-stitched-ad",START-DATE="' +
         at(start) + '",DURATION=' + (end - start) + '\n' : ''
       const clock = other && missingClock ? '' : '#EXT-X-PROGRAM-DATE-TIME:' + at(first * 2 + (other ? skew : 0)) + '\n'
-      const top = windowSegments ? header!.replace('TARGETDURATION:2', 'TARGETDURATION:6') : header!
+      let top = windowSegments ? header!.replace('TARGETDURATION:2', 'TARGETDURATION:6') : header!
+      if (shiftLiveTarget) {
+        const holdBack = !other && first > 0 ? 6 : 13
+        top += '#EXT-X-SERVER-CONTROL:HOLD-BACK=' + holdBack + '\n'
+      }
       const body = top.replace('SEQUENCE:0', 'SEQUENCE:' + sequence) + (lateClock && !first ? '' : marker + clock) +
         parts.slice(first, first + size).map((segment, i) => {
           const time = (i + first) * 2
@@ -208,6 +212,7 @@ test('a delayed preview is ready before the break but swaps picture and audio on
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'handoff').audio)).toBeGreaterThan(0)
   const marks = await page.evaluate(() => ({ ...Reflect.get(window, 'handoff'), request: Reflect.get(window, 'previewRequestTime') }))
   console.log('Break starts at 14s', marks)
+  expect(marks.request).toBeGreaterThanOrEqual(11.49)
   expect(marks.request).toBeLessThan(13)
   expect(marks.warm).toBeGreaterThan(marks.request)
   expect(marks.warm).toBeLessThan(14)
@@ -419,6 +424,63 @@ test('one live fragment across multiple playlist reloads cannot displace a worki
   await expect.poll(() => position(page), { timeout: 9500 }).toBeGreaterThan(15)
   expect(await reads(page)).toEqual(['twitchdev'])
   expect(await first!.evaluate(v => v.isConnected && v.getAttribute('data-size') === 'large')).toBe(true)
+})
+
+test('short runs of live labels and missing markers keep the same preview and sound', async ({ page }) => {
+  await play(page, { end: 24, liveParts: [12, 14, 18, 20], omitMarker: [1, 2, 4, 5] })
+  await expect(picture(page)).toBeVisible()
+  const preview = await picture(page).elementHandle()
+  await page.getByLabel('Volume', { exact: true }).fill('0.45')
+  await expect.poll(() => position(page), { timeout: 16500 }).toBeGreaterThan(22.5)
+  expect(await reads(page)).toEqual(['twitchdev'])
+  expect(await preview!.evaluate(node => node.isConnected && node.getAttribute('data-size') === 'large')).toBe(true)
+  const [primary, live] = await sample(page)
+  expect(primary!.muted).toBe(true)
+  expect(live!.muted).toBe(false)
+  expect(live!.volume).toBeCloseTo(0.45, 4)
+  await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 7500 })
+  expect(await reads(page)).toHaveLength(1)
+  await expect(main(page)).toHaveJSProperty('muted', false)
+})
+
+test('a manual swap survives three live labels when another marked segment is already queued', async ({ page }) => {
+  await play(page, { end: 24, liveParts: [12, 14, 16] })
+  await expect(picture(page)).toBeVisible()
+  const preview = await picture(page).elementHandle()
+  await button(page, 'Swap pictures').click()
+  await expect.poll(() => position(page), { timeout: 12000 }).toBeGreaterThan(19)
+  expect(await reads(page)).toHaveLength(1)
+  expect(await preview!.evaluate(node => node.isConnected && node.getAttribute('data-size') === 'small')).toBe(true)
+  await expect(main(page)).toHaveJSProperty('muted', false)
+  await expect(page.locator('.break-preview')).toHaveJSProperty('muted', true)
+})
+
+test('a failed live picture stays on the primary through another spot in the same break', async ({ page }) => {
+  await play(page, { end: 24, liveParts: [12, 14], omitMarker: [1, 2] })
+  await expect(picture(page)).toBeVisible()
+  await picture(page).evaluate(video => video.dispatchEvent(new Event('error')))
+  await expect(status(page)).toHaveAttribute('data-break-state', 'original_fallback')
+  await expect.poll(() => position(page), { timeout: 10500 }).toBeGreaterThan(17)
+  expect(await reads(page)).toHaveLength(1)
+  await expect(page.locator('.break-preview')).toHaveCount(0)
+  await expect(main(page)).toHaveJSProperty('muted', false)
+})
+
+test('a moving live target keeps an aligned preview but an intentional rewind releases it', async ({ page }) => {
+  await play(page, { windowSegments: 13, end: 30, shiftLiveTarget: true })
+  await expect(picture(page)).toBeVisible()
+  const preview = await picture(page).elementHandle()
+  const delay = () => page.getByLabel('Playback position').evaluate((bar: HTMLInputElement) =>
+    Number(bar.max) - document.querySelector<HTMLVideoElement>('.main-video')!.currentTime)
+  await expect.poll(delay, { intervals: [80], timeout: 8500 }).toBeGreaterThan(6)
+  await expect.poll(delay, { intervals: [100] }).toBeLessThan(5.5)
+  expect(await preview!.evaluate(node => node.isConnected && node.getAttribute('data-size') === 'large')).toBe(true)
+  expect(await reads(page)).toHaveLength(1)
+  await page.locator('.player').hover({ position: { x: 10, y: 8 } })
+  await button(page, 'Rewind up to 10 seconds').click()
+  await expect(page.locator('.break-preview')).toHaveCount(0, { timeout: 1500 })
+  await expect(main(page)).toHaveJSProperty('muted', false)
+  expect(await reads(page)).toHaveLength(1)
 })
 
 test('one live segment cannot retry a refused preview but a later break can', async ({ page }) => {

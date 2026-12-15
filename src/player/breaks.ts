@@ -1,30 +1,33 @@
 import type { DateRange, Fragment } from 'hls.js'
 
 type Marker = Pick<DateRange, 'class' | 'startDate' | 'endDate' | 'plannedDuration'>
+type BreakRange = { start: number, end: number }
 type Segment = Pick<Fragment, 'programDateTime' | 'duration' | 'title'>
 
 /** A rolling playlist can contain completed and future breaks at once. Match the actual playing fragment. */
-export const breakSegment = (segment: Segment, ranges: Record<string, Marker | undefined>) => {
+export const breakRange = (segment: Segment, ranges: Record<string, Marker | undefined>, previous?: BreakRange) => {
   const time = segment.programDateTime
   if (time == null || !Number.isFinite(time) || !Number.isFinite(segment.duration) ||
-    segment.duration <= 0 || segment.title?.trim().toLowerCase() === 'live') return false
+    segment.duration <= 0 || segment.title?.trim().toLowerCase() === 'live') return
   // Compare the midpoint to allow small rounding differences between the programme and break clocks.
   const middle = time + segment.duration * 500
-  return Object.values(ranges).some(range => {
-    if (range?.class !== 'twitch-stitched-ad') return false
+  if (previous && middle >= previous.start && middle < previous.end) return previous
+  for (const range of Object.values(ranges)) {
+    if (range?.class !== 'twitch-stitched-ad') continue
     const start = range.startDate.getTime()
     const end = range.endDate?.getTime() ?? start + (range.plannedDuration ?? 0) * 1000
-    return middle >= start && middle < end
-  })
+    if (Number.isFinite(end) && middle >= start && middle < end) return { start, end }
+  }
 }
 
-/** A date range alone cannot start a decoder. Require a matching imminent media fragment. */
+/** A playing preview can bridge short live runs. New lookups still require an imminent marked fragment. */
 export const breakAhead = (position: number, fragments: readonly (Segment & Pick<Fragment, 'start' | 'gap'>)[],
-  ranges: Record<string, Marker | undefined>) => {
+  ranges: Record<string, Marker | undefined>, active?: BreakRange) => {
+  const horizon = active ? 5 : 2.5
   for (const part of fragments) {
     if (!part || part.start <= position) continue
-    if (part.gap || part.start - position > 2.5) return false
-    if (breakSegment(part, ranges)) return true
+    if (part.gap || part.start - position > horizon) return false
+    if (breakRange(part, ranges, active)) return true
   }
   return false
 }
@@ -36,6 +39,10 @@ export type BreakReport = {
   audio?: boolean
   reason?: string
 }
+
+/** A decision that reached the screen stays put through short gaps, including a fallback after a switch. */
+export const keepBreakChoice = (report?: BreakReport) => report?.state === 'alternate_playing' ||
+  (report?.state === 'original_fallback' && report.switchMs != null)
 
 type Rendition = { width: number, height: number, frameRate?: number, bitrate: number, audioCodec?: string, videoCodec?: string }
 const family = (codec: string) => codec.trim().split('.')[0]?.toLowerCase()

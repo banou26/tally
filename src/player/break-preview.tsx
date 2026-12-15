@@ -4,7 +4,7 @@ import { ArrowRightLeft } from 'lucide-preact'
 import type { StreamControls } from './engine'
 import type { Source } from './source'
 import type { PlayerAudio } from './audio'
-import type { BreakReport } from './breaks'
+import { keepBreakChoice, type BreakReport } from './breaks'
 import { MediaError } from './request'
 
 export type VideoGestures = Pick<VideoHTMLAttributes<HTMLVideoElement>, 'onClick' | 'onPointerDown' | 'onDblClick'>
@@ -100,21 +100,28 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
     const refresh = () => {
       const now = stream.broadcast
       const starting = !main.played.length && now?.kind === 'break'
-      const settled = !main.seeking && main.readyState >= (stream.breakReport?.state === 'alternate_playing' ? 3 : 2)
+      const presenting = stream.breakReport?.state === 'alternate_playing'
+      const settled = !main.seeking && main.readyState >= (presenting ? 3 : 2)
+      const continuing = now?.upcoming && keepBreakChoice(stream.breakReport)
       // Multiple playlist updates can describe one playing fragment. Require two
       // successive live fragments before restoring the main video or allowing a retry.
-      const live = settled && now?.kind === 'live' ? now.segment : undefined
+      const live = settled && !continuing && now?.kind === 'live' ? now.segment : undefined
       const recovered = live != null && liveSegment != null && live !== liveSegment
       liveSegment = live
       // The last programme fragments before a break must not rearm a refused early lookup.
-      if (recovered && !warming) refused.current = false
+      if (recovered && !warming && refused.current) {
+        refused.current = false
+        reset()
+      }
       if (settled && !now?.upcoming) warming = false
       const edge = stream.window()?.end
-      // A viewer who has rewound, selected another audio track or turned on captions keeps the primary.
+      // A playlist update can move the live target without a seek. Once aligned,
+      // the two broadcast clocks determine whether the preview can keep playing.
       if (!stream.live || main.paused || main.ended || !visible(main) || refused.current ||
-        (!starting && edge != null && edge - main.currentTime > 6) ||
+        ((!presenting || main.seeking) && !starting && edge != null && edge - main.currentTime > 6) ||
         Array.from(main.textTracks).some(t => t.mode === 'showing') ||
         stream.settings?.().some(t => t.label === 'Audio track')) return finish()
+      if (continuing && settled) return cancelConfirmation()
       if ((starting || settled) && edge != null &&
         (now?.kind === 'break' || (now?.upcoming && entered.current == null))) {
         cancelConfirmation()
