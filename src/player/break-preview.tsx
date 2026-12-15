@@ -21,13 +21,40 @@ type Props = {
 const visible = (main: HTMLVideoElement) =>
   !document.hidden || (!!document.pictureInPictureElement && main.parentElement?.contains(document.pictureInPictureElement))
 
-// A browser can replace the video in an existing PiP window without a second user gesture.
-// Never open a window automatically, or take it from an unrelated player.
-const movePicture = (from: HTMLVideoElement, to: HTMLVideoElement, refused?: () => void) => {
-  if (document.pictureInPictureElement === from && to.isConnected) {
-    void to.requestPictureInPicture().catch(() => {
-      if (document.pictureInPictureElement === from && to.isConnected) refused?.()
-    })
+// A browser-initiated PiP request can finish after the large picture has changed.
+// Only redirect the inset's own open window. Never open or reclaim a closed one.
+const followPicture = (inset: HTMLVideoElement, large: HTMLVideoElement, refused: () => void) => {
+  let disposed = false
+  let moving = false
+  let timer: number | undefined
+  const needsMove = () => !disposed && document.pictureInPictureElement === inset && large.isConnected
+  const move = async (retry: boolean) => {
+    if (moving || !needsMove()) return
+    moving = true
+    try {
+      await large.requestPictureInPicture()
+    } catch (error) {
+      if (!(error instanceof DOMException) || !['AbortError', 'InvalidStateError'].includes(error.name)) retry = false
+    }
+    moving = false
+    if (!needsMove()) return
+    if (!retry) return refused()
+    timer = window.setTimeout(() => {
+      timer = undefined
+      void move(false)
+    }, 100)
+  }
+  const sync = () => {
+    if (timer == null && needsMove()) void move(true)
+  }
+  inset.addEventListener('enterpictureinpicture', sync)
+  inset.addEventListener('timeupdate', sync)
+  sync()
+  return () => {
+    disposed = true
+    clearTimeout(timer)
+    inset.removeEventListener('enterpictureinpicture', sync)
+    inset.removeEventListener('timeupdate', sync)
   }
 }
 
@@ -172,7 +199,7 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
     return () => {
       clearTimeout(timer)
       verify.current = undefined
-      movePicture(video, main)
+      if (document.pictureInPictureElement === video && main.isConnected) void main.requestPictureInPicture().catch(() => {})
       stop.abort()
       video.pause()
       video.removeAttribute('src')
@@ -190,11 +217,12 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
   useLayoutEffect(() => {
     const video = element.current
     if (!active || !ready || !video) return
-    if (!large) return movePicture(video, main, () => setLarge(true))
-    movePicture(main, video, () => setLarge(false))
+    if (!large) return followPicture(video, main, () => setLarge(true))
+    const stopFollowing = followPicture(main, video, () => setLarge(false))
     onPicture(video)
     const restore = sound ? audio.transfer(main, video) : undefined
     return () => {
+      stopFollowing()
       restore?.()
       onPicture(undefined)
     }

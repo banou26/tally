@@ -226,6 +226,63 @@ test('a rolling break preserves the full player quality and live timeline throug
 const pipButton = (page: Page) => page.getByRole('button', { name: 'Picture in picture', exact: true })
 const floating = (page: Page) => page.evaluate(() => document.pictureInPictureElement?.className ?? '')
 
+test('a browser PiP request that lands on the ad after handoff follows the live picture', async ({ page }) => {
+  await openBreak(page, pod(0, 24))
+  await expect(companion(page)).toHaveAttribute('data-size', 'large')
+  // Browser controls can choose the first video even though it is now the inset.
+  await main(page).evaluate(async (video: HTMLVideoElement) => { await video.requestPictureInPicture() })
+  await expect.poll(() => floating(page), { timeout: 1600 }).toBe('break-preview')
+  await expect(companion(page)).toHaveAttribute('data-size', 'large')
+  await page.evaluate(() => document.exitPictureInPicture())
+  await expect.poll(() => floating(page)).toBe('')
+  await main(page).evaluate(v => v.dispatchEvent(new Event('timeupdate')))
+  expect(await floating(page)).toBe('')
+  expect((await requests(page)).preview).toEqual(['twitchdev'])
+})
+
+test('a late PiP arrival respects a manual choice of the other picture', async ({ page }) => {
+  await openBreak(page, pod(0, 24))
+  await swaps(page).click()
+  await expect(companion(page)).toHaveAttribute('data-size', 'small')
+  await companion(page).evaluate(async (video: HTMLVideoElement) => { await video.requestPictureInPicture() })
+  await expect.poll(() => floating(page), { timeout: 1600 }).toBe('main-video')
+  await expect(companion(page)).toHaveAttribute('data-size', 'small')
+  await page.evaluate(() => document.exitPictureInPicture())
+})
+
+test('the next playback update repairs a missed PiP entry without a second preview', async ({ page }) => {
+  await openBreak(page, pod(0, 24))
+  await expect(companion(page)).toHaveAttribute('data-size', 'large')
+  await main(page).evaluate(async (video: HTMLVideoElement) => {
+    video.addEventListener('enterpictureinpicture', event => event.stopImmediatePropagation(), { capture: true, once: true })
+    await video.requestPictureInPicture()
+    video.dispatchEvent(new Event('timeupdate'))
+  })
+  await expect.poll(() => floating(page), { timeout: 1500 }).toBe('break-preview')
+  expect((await requests(page)).preview).toEqual(['twitchdev'])
+  await page.evaluate(() => document.exitPictureInPicture())
+})
+
+test('an interrupted transfer retries once while the same PiP window is still open', async ({ page }) => {
+  await openBreak(page, pod(20, 4))
+  await pipButton(page).click()
+  await expect.poll(() => floating(page)).toBe('main-video')
+  await page.evaluate(() => {
+    const native = HTMLVideoElement.prototype.requestPictureInPicture
+    HTMLVideoElement.prototype.requestPictureInPicture = function () {
+      const n = 1 + (Reflect.get(window, 'switchAttempts') ?? 0)
+      Reflect.set(window, 'switchAttempts', n)
+      if (n === 1) return Promise.reject(new DOMException('Transition in progress', 'AbortError'))
+      return native.call(this)
+    }
+    document.querySelector('video')!.currentTime = 20.1
+  })
+  await expect.poll(() => floating(page), { timeout: 2500 }).toBe('break-preview')
+  await expect(companion(page)).toHaveAttribute('data-size', 'large')
+  expect(await page.evaluate(() => Reflect.get(window, 'switchAttempts'))).toBe(2)
+  await page.evaluate(() => document.exitPictureInPicture())
+})
+
 test('native picture-in-picture follows a live break in a background tab and returns to the primary video', async ({ page }) => {
   await openBreak(page, pod(20, 4))
   const video = main(page)
