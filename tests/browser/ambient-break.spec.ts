@@ -72,7 +72,8 @@ test('the glow and bars share one sampler and follow the larger break picture th
   await expect(swap).toBeVisible()
   await page.locator('.main-video').evaluate((v: HTMLVideoElement) => { v.playbackRate = 0.4 })
   await button(page, 'Player settings').click()
-  expect(await callbacks(page)).toEqual([])
+  // Picture startup can still have its one-shot verification queued when playback starts.
+  await expect.poll(() => callbacks(page)).toEqual([])
   await page.getByLabel('Ambient mode', { exact: true }).check()
   await page.keyboard.press('Escape')
   await expect(page.locator('.ambient-bars canvas[data-lit]')).toHaveCount(1)
