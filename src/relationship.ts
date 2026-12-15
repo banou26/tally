@@ -206,6 +206,9 @@ const selectNotifications = async (frame: Frame, selector: string, action: 'noti
   return action
 }
 
+const unfollowConfirmation = '[role="alertdialog"] button[data-a-target="modal-unfollow-button"], ' +
+  '[role="dialog"] button:is([data-a-target="unfollow-confirmation-button"], [data-test-selector="unfollow-confirmation-button"])'
+
 const setFollowing = async (frame: Frame, path: string, root: string, desired: boolean, signal: AbortSignal) => {
   const reason = desired ? 'Follow this channel' : 'Unfollow this channel'
   await authorise(frame, 'interaction', reason, signal)
@@ -213,19 +216,18 @@ const setFollowing = async (frame: Frame, path: string, root: string, desired: b
   const current = await relation(frame, root)
   if (current === desired) return
   if (current == null) throw Error('Follow status unknown.')
+  // Twitch mounts the confirmation outside the channel card. Never accept an existing prompt.
+  if (!desired && await frame.locator(unfollowConfirmation).count()) throw Error('Unexpected confirmation.')
   const control = root + ' button[data-a-target="' + (desired ? 'follow' : 'unfollow') + '-button"]:not(:disabled)'
   signal.throwIfAborted()
-  await frame.locator(control).first().click({ reason, timeout: 2500 })
+  await frame.locator(control).click({ reason, timeout: 2500 })
   let confirmed = false
   const changed = await waitFor(signal, 18, async () => {
     if (await relation(frame, root) === desired) return true
-    if (!desired && !confirmed) {
-      const submit = '[role="dialog"] button:is([data-a-target="unfollow-confirmation-button"], [data-test-selector="unfollow-confirmation-button"])'
-      if (await visible(frame, submit) && await frame.locator(root).count() === 1) {
-        await checkPage(frame, path, signal)
-        confirmed = true
-        await frame.locator(submit).first().click({ reason, timeout: 2200 })
-      }
+    if (!desired && !confirmed && await visible(frame, unfollowConfirmation) && await frame.locator(root).count() === 1) {
+      await checkPage(frame, path, signal)
+      confirmed = true
+      await frame.locator(unfollowConfirmation).click({ reason, timeout: 2200 })
     }
   })
   if (changed) {

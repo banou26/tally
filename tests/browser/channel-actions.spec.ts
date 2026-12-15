@@ -184,15 +184,30 @@ test('a mismatched viewer card cannot change the current follow', async ({ page 
   await expect(button(page, 'Follow')).toBeEnabled()
 })
 
-test('a second explicit confirmation on the source is handled once and never clicks another channel', async ({ page }) => {
-  await page.addInitScript(() => Reflect.set(window, 'accountOptions', { confirmUnfollow: true }))
-  await open(page, 'lake', { river: 'always', lake: 'personalized' })
-  await button(page, 'Unfollow').click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Unfollow', exact: true }).click()
-  await expect(button(page, 'Follow')).toBeEnabled()
-  expect(await log(page)).toEqual(['unfollow lake'])
-  expect(await page.evaluate(() => Reflect.get(window, 'fixtureFollows'))).toEqual({ river: 'always' })
-})
+for (const confirmUnfollow of [true, 'legacy']) {
+  test('unfollow confirms once on the ' + (confirmUnfollow === true ? 'current alert dialog' : 'legacy dialog'), async ({ page }) => {
+    await page.addInitScript(value => Reflect.set(window, 'accountOptions', { confirmUnfollow: value }), confirmUnfollow)
+    const video = await open(page, 'lake', { river: 'always', lake: 'personalized' })
+    await button(page, 'Unfollow').click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Unfollow', exact: true }).click()
+    await expect(button(page, 'Follow')).toBeEnabled()
+    expect(await log(page)).toEqual(['unfollow lake'])
+    expect(await page.evaluate(() => Reflect.get(window, 'fixtureFollows'))).toEqual({ river: 'always' })
+    expect(await video.evaluate(node => node.isConnected && !(node as HTMLVideoElement).paused)).toBe(true)
+  })
+}
+
+for (const confirmUnfollow of ['duplicate', 'existing']) {
+  test('unfollow rejects ' + confirmUnfollow + ' confirmations', async ({ page }) => {
+    await page.addInitScript(value => Reflect.set(window, 'accountOptions', { confirmUnfollow: value }), confirmUnfollow)
+    await open(page)
+    await button(page, 'Unfollow').click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Unfollow', exact: true }).click()
+    await expect(page.getByText('Change not confirmed.')).toBeVisible({ timeout: 9000 })
+    expect(await log(page)).toEqual([])
+    await expect(button(page, 'Unfollow')).toBeEnabled()
+  })
+}
 
 test('a stopped interaction never appears successful, and repeat presses do not repeat an outstanding click', async ({ page }) => {
   await page.addInitScript(() => Reflect.set(window, 'accountOptions', { ignoreChange: true }))

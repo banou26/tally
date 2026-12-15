@@ -87,12 +87,26 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
         }, 300)
       }
       const toggle = button(container.firstChild, { 'data-a-target': verb + '-button' }, verb, () => {
+        if (options.confirmUnfollow === 'existing') return
         if (!followed || !options.confirmUnfollow) return change()
+        const legacy = options.confirmUnfollow === 'legacy'
         const dialog = doc.createElement('div')
-        dialog.setAttribute('role', 'dialog')
-        container.append(dialog)
-        button(dialog, { 'data-a-target': 'unfollow-confirmation-button' }, 'Unfollow', change)
+        dialog.setAttribute('role', legacy ? 'dialog' : 'alertdialog')
+        doc.body.append(dialog)
+        button(dialog, {}, 'No, cancel', () => dialog.remove())
+        const target = legacy ? 'unfollow-confirmation-button' : 'modal-unfollow-button'
+        const confirm = button(dialog, { 'data-a-target': target }, legacy ? 'Unfollow' : 'Yes, unfollow', () => {
+          dialog.remove()
+          change()
+        })
+        if (options.confirmUnfollow === 'duplicate') confirm.after(confirm.cloneNode(true))
       })
+      if (followed && options.confirmUnfollow === 'existing') {
+        const dialog = doc.createElement('div')
+        dialog.setAttribute('role', 'alertdialog')
+        doc.body.append(dialog)
+        button(dialog, { 'data-a-target': 'modal-unfollow-button' }, 'Yes, unfollow', () => record('unfollow other'))
+      }
       if (options.ambiguous) toggle.after(toggle.cloneNode(true))
     }
     render(!!options.hydrating)

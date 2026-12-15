@@ -56,7 +56,13 @@ const locator = (scope, selector) => {
     textContent: async () => matches()[n].textContent,
     locator: child => locator(() => matches()[n], child),
   })
-  return { nth, first: () => nth(0), count: async () => matches().length }
+  return {
+    nth, first: () => nth(0), count: async () => matches().length,
+    click: async options => {
+      if (matches().length !== 1) throw Error('Expected a single control')
+      return nth(0).click(options)
+    },
+  }
 }
 
 const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
