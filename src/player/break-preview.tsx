@@ -82,10 +82,12 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
     const watch = new AbortController()
     let liveSegment: string | undefined
     let confirming: number | undefined
+    let waitingForPlayback = false
     let warming = false
     const cancelConfirmation = () => {
       clearTimeout(confirming)
       confirming = undefined
+      waitingForPlayback = false
     }
     const finish = (restored = false) => {
       cancelConfirmation()
@@ -131,11 +133,13 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
         if (settled) setStage('idle')
         return
       }
-      // A missing range, frozen frame or brief seek is inconclusive. Keep the same decoder
-      // and the viewer's choice, but never extend the deadline on repeated misses.
+      // A moving live fragment ends the stall. Give its successor the normal
+      // confirmation window once. Repeated updates on the same fragment cannot extend it.
+      if (waitingForPlayback && live) cancelConfirmation()
       const state = stream.breakReport?.state
-      if (state !== 'alternate_playing' && state !== 'ad_detected') return
-      confirming ??= window.setTimeout(() => {
+      if (confirming != null || (state !== 'alternate_playing' && state !== 'ad_detected')) return
+      waitingForPlayback = !main.seeking && main.readyState < 3
+      confirming = window.setTimeout(() => {
         if (refused.current) return
         refused.current = true
         report({ ...stream.breakReport, state: 'original_fallback', reason: 'Could not confirm live playback' })

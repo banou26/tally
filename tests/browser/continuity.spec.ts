@@ -366,12 +366,13 @@ const stalledReturn = async (page: Page) => {
 
 test('a stalled last break frame never takes the floating window from a moving live preview', async ({ page }) => {
   const { pip, resume } = await stalledReturn(page)
-  // Hold longer than the 1.25s clock drift limit while only the preview advances.
-  await page.waitForTimeout(1650)
+  // Playback resumes before the 4s stall deadline, but the next two-second
+  // segment cannot confirm the live return until after that deadline.
+  await page.waitForTimeout(2300)
   const [original, live] = await sample(page)
   expect(original!.ready).toBeLessThan(3)
   expect(live).toMatchObject({ paused: false, muted: false })
-  expect(live!.time).toBeGreaterThan(original!.time + 1.25)
+  expect(live!.time).toBeGreaterThan(original!.time + 2)
   if (pip) expect(await picture(page).evaluate(v => v === document.pictureInPictureElement)).toBe(true)
   resume()
   await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 5500 })
