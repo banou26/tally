@@ -115,8 +115,18 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
   const [hint, setHint] = useState<{ login: string, y: number }>()
   const mode = current ? 'watch' : 'browse'
   const expanded = override[mode] ?? (current ? !connected && width >= 1340 : width >= 1061)
+  const alignHint = () => setHint(old => {
+    const rail = bar.current
+    if (!old || !rail) return
+    const focus = rail.querySelector('.rail-row[aria-describedby]:focus-visible')
+    if (!focus) return
+    const bounds = rail.getBoundingClientRect()
+    const row = focus.getBoundingClientRect()
+    const y = row.top + row.height / 2
+    if (y >= bounds.top && y <= bounds.bottom) return y === old.y ? old : { ...old, y }
+  })
   useEffect(() => {
-    const resize = () => { setWidth(window.innerWidth); setHint(undefined) }
+    const resize = () => { setWidth(window.innerWidth); alignHint() }
     window.addEventListener('resize', resize)
     return () => window.removeEventListener('resize', resize)
   }, [])
@@ -206,15 +216,7 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
     </section>
   const title = connected ? 'For You' : live.length ? 'Live Channels' : 'Channel shortcuts'
   return <nav ref={bar} class="channel-rail" aria-label="Channels" data-collapsed={!expanded || undefined}
-    data-connected={connected || undefined} onScroll={event => {
-      if (!hint) return
-      const focus = event.currentTarget.querySelector('.rail-row[aria-describedby]:focus-visible')
-      if (!focus) return setHint(undefined)
-      const bounds = event.currentTarget.getBoundingClientRect()
-      const row = focus.getBoundingClientRect()
-      const y = row.top + row.height / 2
-      setHint(y < bounds.top || y > bounds.bottom ? undefined : { ...hint, y })
-    }}
+    data-connected={connected || undefined} onScroll={alignHint}
     onKeyDown={event => {
       if (!connected || event.defaultPrevented || event.ctrlKey || event.shiftKey || event.metaKey || event.altKey) return
       if (!(event.target instanceof HTMLAnchorElement) || !event.target.classList.contains('rail-row')) return

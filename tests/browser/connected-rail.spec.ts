@@ -197,10 +197,23 @@ test('keyboard focus keeps its channel hint while the compact rail scrolls', asy
   await expect(last).toBeInViewport({ ratio: 1 })
   await expect.poll(() => rail.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
-  await expect(rail.getByRole('tooltip')).toContainText('Lake7', { timeout: 1000 })
+  const hint = rail.getByRole('tooltip')
+  await expect(hint).toContainText('Lake7', { timeout: 1000 })
+  // A resize can arrive after the last arrow key, when no further focus event will fire.
+  const resize = async (height: number) => {
+    await page.setViewportSize({ width: 1160, height })
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  }
+  await resize(460)
+  await expect(last).toBeFocused()
+  await expect(hint).toContainText('Lake7', { timeout: 1000 })
   await page.keyboard.press('ArrowUp')
   await expect(rows.nth(11)).toBeFocused()
-  await expect(rail.getByRole('tooltip')).toContainText('Lake6')
+  await expect(hint).toContainText('Lake6')
+  await page.keyboard.press('Escape')
+  await expect(hint).toHaveCount(0)
+  await resize(480)
+  await expect(hint).toHaveCount(0)
   expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['paint'])
 })
 
