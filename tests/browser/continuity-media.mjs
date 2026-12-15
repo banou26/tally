@@ -4,6 +4,11 @@ import client from './twitch-frames.mjs'
 
 const media = async (address, init) => {
   const url = new URL(address)
+  if (window.previewDelay && url.hostname === 'gql.twitch.tv' &&
+    JSON.parse(init.body).variables.playerType === 'picture-by-picture') {
+    window.previewRequestTime = document.querySelector('.main-video').currentTime
+    await new Promise(resolve => setTimeout(resolve, window.previewDelay))
+  }
   if (window.clockChoices && url.hostname === 'usher.ttvnw.net') {
     const master = await (await client.fetch(address, init)).text()
     const audio = [

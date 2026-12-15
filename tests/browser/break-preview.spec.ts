@@ -96,10 +96,10 @@ test('a smaller rendition works on its own, and hiding the tab releases only the
   expect((await requests(page)).watch).toEqual(['twitchdev'])
 })
 
-test('a future marker does not start a preview until the first matching segment plays', async ({ page }) => {
-  await openBreak(page, pod(20, 4))
+test('a distant break does not fetch a preview and a seek into the break still opens it', async ({ page }) => {
+  await openBreak(page, pod(22, 2))
   expect((await requests(page)).preview).toEqual([])
-  await main(page).evaluate((v: HTMLVideoElement) => { v.currentTime = 20.25 })
+  await main(page).evaluate((v: HTMLVideoElement) => { v.currentTime = 22.25 })
   await expect(swaps(page)).toBeVisible()
   await main(page).evaluate((v: HTMLVideoElement) => { v.pause() })
   await expect(companion(page)).toHaveCount(0)

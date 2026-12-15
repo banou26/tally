@@ -1,8 +1,21 @@
 import { expect, it } from 'vite-plus/test'
-import { breakSegment, compatibleCodecs, pictureLevels, pictureOffset, picturePosition } from '../../../src/player/breaks'
+import { breakAhead, breakSegment, compatibleCodecs, pictureLevels, pictureOffset, picturePosition } from '../../../src/player/breaks'
 
 const commercial = { class: 'twitch-stitched-ad', startDate: new Date(10_000), endDate: new Date(22_000), plannedDuration: null }
 const part = { programDateTime: 12_000, duration: 2, title: 'commercial' }
+
+it('prepares only a matching imminent break and never looks across a gap', () => {
+  const next = { ...part, start: 12 }
+  expect(breakAhead(9.5, [next], { commercial })).toBe(true)
+  expect(breakAhead(9.49, [next], { commercial })).toBe(false)
+  expect(breakAhead(12, [next], { commercial })).toBe(false)
+  expect(breakAhead(10, [], { commercial })).toBe(false)
+  expect(breakAhead(10, [next], {})).toBe(false)
+  expect(breakAhead(10, [{ ...next, start: 11, gap: true }, next], { commercial })).toBe(false)
+  for (const invalid of [{ title: 'live' }, { gap: true }, { programDateTime: null }, { programDateTime: 30_000 }]) {
+    expect(breakAhead(10, [{ ...next, ...invalid }], { commercial })).toBe(false)
+  }
+})
 
 it('limits the break to a playing segment within a dated, finite Twitch commercial', () => {
   expect(breakSegment(part, { commercial })).toBe(true)

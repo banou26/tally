@@ -35,7 +35,10 @@ const movePicture = (from: HTMLVideoElement, to: HTMLVideoElement, refused?: () 
 export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve, gestures }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
   const refused = useRef(false)
-  const [active, setActive] = useState(false)
+  const entered = useRef<number | undefined>(undefined)
+  const verify = useRef<(() => void) | undefined>(undefined)
+  const [stage, setStage] = useState<'idle' | 'preparing' | 'break'>('idle')
+  const active = stage !== 'idle'
   const [ready, setReady] = useState(false)
   const [large, setLarge] = useState(true)
   const [sound, setSound] = useState(false)
@@ -52,16 +55,18 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
     const watch = new AbortController()
     let liveSegment: string | undefined
     let confirming: number | undefined
+    let warming = false
     const cancelConfirmation = () => {
       clearTimeout(confirming)
       confirming = undefined
     }
     const finish = (restored = false) => {
       cancelConfirmation()
+      entered.current = undefined
       const last = stream.breakReport
       if (restored && last?.state === 'alternate_playing') report({ ...last, state: 'original_restored' })
       else if (last?.state === 'alternate_playing' || last?.state === 'ad_detected') reset()
-      setActive(false)
+      setStage('idle')
     }
     const refresh = () => {
       const now = stream.broadcast
@@ -72,18 +77,32 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       const live = settled && now?.kind === 'live' ? now.segment : undefined
       const recovered = live != null && liveSegment != null && live !== liveSegment
       liveSegment = live
-      if (recovered) refused.current = false
+      // The last programme fragments before a break must not rearm a refused early lookup.
+      if (recovered && !warming) refused.current = false
+      if (settled && !now?.upcoming) warming = false
       const edge = stream.window()?.end
       // A viewer who has rewound, selected another audio track or turned on captions keeps the primary.
       if (!stream.live || main.paused || main.ended || !visible(main) || refused.current ||
         (!starting && edge != null && edge - main.currentTime > 6) ||
         Array.from(main.textTracks).some(t => t.mode === 'showing') ||
         stream.settings?.().some(t => t.label === 'Audio track')) return finish()
-      if (recovered) return finish(true)
-      if ((starting || settled) && edge != null && now?.kind === 'break') {
+      if ((starting || settled) && edge != null &&
+        (now?.kind === 'break' || (now?.upcoming && entered.current == null))) {
         cancelConfirmation()
         if (stream.pictureRetryAt && Date.now() < stream.pictureRetryAt) return
-        return setActive(true)
+        warming = now.kind !== 'break'
+        setStage(warming ? 'preparing' : 'break')
+        if (!warming && entered.current == null) {
+          entered.current = performance.now()
+          report({ state: 'ad_detected' })
+          verify.current?.()
+        }
+        return
+      }
+      if (recovered) return finish(true)
+      if (entered.current == null) {
+        if (settled) setStage('idle')
+        return
       }
       // A missing range or a brief seek is inconclusive. Keep the same decoder
       // and the viewer's choice, but never extend the deadline on repeated misses.
@@ -97,7 +116,7 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       }, 4000)
     }
     const unsubscribe = stream.onChange?.(refresh)
-    for (const name of ['play', 'playing', 'pause', 'ended', 'seeking', 'seeked']) {
+    for (const name of ['play', 'playing', 'pause', 'ended', 'seeking', 'seeked', 'timeupdate']) {
       main.addEventListener(name, refresh, { signal: watch.signal })
     }
     // Chromium briefly has no PiP owner between leave and enter. Let the switch
@@ -122,8 +141,6 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
     if (!active || !video) return
     const stop = new AbortController()
     const { signal } = stop
-    const start = performance.now()
-    report({ state: 'ad_detected' })
     const fail = (reason: string, error?: unknown) => {
       if (signal.aborted || refused.current) return
       refused.current = true
@@ -132,26 +149,29 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
         reason = 'Rate limited'
       }
       report({ ...stream.breakReport, state: 'original_fallback', reason })
-      setActive(false)
+      setStage('idle')
     }
     // A slow lookup never holds up the already playing broadcast.
     let timer = window.setTimeout(() => fail('Lookup timed out'), main.buffered.length ? 1500 : 1000)
     const show = (hasAudio: boolean, offset: number) => {
-      if (signal.aborted || refused.current || main.paused || !visible(main)) return
+      const start = entered.current
+      if (start == null || signal.aborted || refused.current || main.paused || !visible(main)) return false
       clearTimeout(timer)
       report({ state: 'alternate_playing', audio: hasAudio, offset, switchMs: Math.round(performance.now() - start) })
       setSound(hasAudio)
       setReady(true)
+      return true
     }
     void Promise.all([resolve(signal), import('./picture-hls'), import('../platform')])
       .then(([source, { startPreview }, { default: client }]) => {
         if (signal.aborted || refused.current) return
         clearTimeout(timer)
         timer = window.setTimeout(() => fail('Picture timed out'), 5000)
-        startPreview(video, source, client.fetch, signal, { main, stream, channel, show, fail })
+        verify.current = startPreview(video, source, client.fetch, signal, { main, stream, channel, show, fail }) || undefined
       }).catch(error => fail('Picture unavailable', error))
     return () => {
       clearTimeout(timer)
+      verify.current = undefined
       movePicture(video, main)
       stop.abort()
       video.pause()
@@ -162,6 +182,10 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       setLarge(true)
     }
   }, [active, resolve, stream, main, channel])
+
+  useLayoutEffect(() => {
+    if (stage === 'break' && !ready) return audio.hold(main)
+  }, [stage, ready, audio, main])
 
   useLayoutEffect(() => {
     const video = element.current

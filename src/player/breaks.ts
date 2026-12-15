@@ -18,6 +18,17 @@ export const breakSegment = (segment: Segment, ranges: Record<string, Marker | u
   })
 }
 
+/** A date range alone cannot start a decoder. Require a matching imminent media fragment. */
+export const breakAhead = (position: number, fragments: readonly (Segment & Pick<Fragment, 'start' | 'gap'>)[],
+  ranges: Record<string, Marker | undefined>) => {
+  for (const part of fragments) {
+    if (!part || part.start <= position) continue
+    if (part.gap || part.start - position > 2.5) return false
+    if (breakSegment(part, ranges)) return true
+  }
+  return false
+}
+
 export type BreakReport = {
   state: 'ad_detected' | 'alternate_playing' | 'original_fallback' | 'original_restored'
   switchMs?: number

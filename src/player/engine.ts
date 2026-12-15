@@ -30,7 +30,7 @@ export type StreamMetrics = {
 export type StreamControls = {
   readonly live: boolean
   /** The fragment under the playhead, independent of how often its playlist refreshes. */
-  readonly broadcast?: { kind: 'live' | 'break' | 'unknown', segment: string, time?: number }
+  readonly broadcast?: { kind: 'live' | 'break' | 'unknown', segment: string, time?: number, upcoming?: boolean }
   breakReport?: BreakReport
   pictureRetryAt?: number
   program?: ProgramClock

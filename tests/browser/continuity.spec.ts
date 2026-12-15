@@ -172,6 +172,99 @@ const tone = (locator: ReturnType<typeof main>) => locator.evaluate(async (video
   }
 }, undefined, { timeout: 2800 })
 
+test('a delayed preview is ready before the break but swaps picture and audio only at its boundary', async ({ page }) => {
+  await page.addInitScript(() => {
+    Reflect.set(window, 'previewDelay', 900)
+    const marks = { warm: 0, picture: 0, audio: 0, earlyMute: false, reused: false }
+    Reflect.set(window, 'handoff', marks)
+    let warmed: HTMLVideoElement | undefined
+    document.addEventListener('playing', event => {
+      const el = event.target
+      if (!(el instanceof HTMLVideoElement) || !el.matches('.break-preview')) return
+      const main = document.querySelector<HTMLVideoElement>('.main-video')!
+      if (el.muted && !el.dataset.size && !main.muted) {
+        marks.warm ||= main.currentTime
+        warmed = el
+      }
+    }, true)
+    document.addEventListener('volumechange', () => {
+      const main = document.querySelector<HTMLVideoElement>('.main-video')
+      const preview = document.querySelector<HTMLVideoElement>('.break-preview')
+      if (!main || !preview) return
+      if (main.currentTime < 13.98 && main.muted) marks.earlyMute = true
+      if (main.muted && !preview.muted) marks.audio ||= main.currentTime
+    }, true)
+    new MutationObserver(() => {
+      const preview = document.querySelector<HTMLVideoElement>('.break-preview[data-size="large"]')
+      if (!preview || marks.picture) return
+      marks.picture = document.querySelector<HTMLVideoElement>('.main-video')!.currentTime
+      marks.reused = preview === warmed
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-size'] })
+  })
+  await play(page, { start: 14, end: 22 })
+  await page.getByLabel('Volume', { exact: true }).fill('0.6')
+  await expect(picture(page)).toBeVisible({ timeout: 7500 })
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'handoff').audio)).toBeGreaterThan(0)
+  const marks = await page.evaluate(() => ({ ...Reflect.get(window, 'handoff'), request: Reflect.get(window, 'previewRequestTime') }))
+  console.log('Break starts at 14s', marks)
+  expect(marks.request).toBeLessThan(13)
+  expect(marks.warm).toBeGreaterThan(marks.request)
+  expect(marks.warm).toBeLessThan(14)
+  expect(marks.earlyMute).toBe(false)
+  expect(marks.reused).toBe(true)
+  for (const at of [marks.picture, marks.audio]) {
+    expect(at).toBeGreaterThanOrEqual(13.98)
+    expect(at).toBeLessThan(14.4)
+  }
+  expect(await reads(page)).toEqual(['twitchdev'])
+})
+
+test('pausing before an announced break cancels its pending preview without touching audio', async ({ page }) => {
+  await play(page, { start: 14, pending: true })
+  await expect.poll(() => reads(page), { intervals: [100] }).toHaveLength(1)
+  expect(await position(page)).toBeLessThan(14)
+  const before = (await sample(page))[0]!.muted
+  await main(page).evaluate(v => (v as HTMLVideoElement).pause())
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'previewCancelled'))).toBe(true)
+  await expect(page.locator('.break-preview')).toHaveCount(0)
+  await expect(main(page)).toHaveJSProperty('muted', before)
+  await expect(status(page)).toHaveCount(0)
+})
+
+test('a refused early lookup stays refused as the break starts', async ({ page }) => {
+  await play(page, { start: 14, failure: 403 })
+  await expect(status(page)).toHaveAttribute('data-break-state', 'original_fallback')
+  expect(await position(page)).toBeLessThan(14)
+  await expect.poll(() => position(page), { timeout: 7500 }).toBeGreaterThan(16)
+  await expect(page.locator('.break-preview')).toHaveCount(0)
+  expect(await reads(page)).toEqual(['twitchdev'])
+  await expect(main(page)).toHaveJSProperty('paused', false)
+})
+
+test('a cold break holds sound only while loading and hands the chosen volume to the live picture', async ({ page }) => {
+  await page.addInitScript(() => Reflect.set(window, 'previewDelay', 800))
+  await play(page)
+  await expect(status(page)).toHaveAttribute('data-break-state', 'ad_detected')
+  await page.getByLabel('Volume', { exact: true }).fill('0.53')
+  await expect(main(page)).toHaveJSProperty('muted', true, { timeout: 300 })
+  await expect(button(page, 'Mute')).toBeVisible()
+  await expect(picture(page)).toBeVisible()
+  const [primary, preview] = await sample(page)
+  expect(primary!.muted).toBe(true)
+  expect(preview!.muted).toBe(false)
+  expect(preview!.volume).toBeCloseTo(0.53, 4)
+})
+
+test('a timed-out cold preview restores sound without saving an automatic mute', async ({ page }) => {
+  await play(page, { pending: true })
+  await page.getByLabel('Volume', { exact: true }).fill('0.62')
+  await expect(main(page)).toHaveJSProperty('muted', true, { timeout: 350 })
+  await expect(status(page)).toHaveAttribute('data-break-state', 'original_fallback', { timeout: 2600 })
+  await expect(main(page)).toHaveJSProperty('muted', false)
+  expect((await sample(page))[0]!.volume).toBeCloseTo(0.62, 4)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tally.prefs') || '{}').muted)).not.toBe(true)
+})
+
 test('a moving mid-roll plays the blue 880 Hz programme and returns to the red 440 Hz source', async ({ page }) => {
   await play(page, { start: 14, end: 20 })
   const original = await main(page).elementHandle()

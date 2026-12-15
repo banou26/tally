@@ -12,7 +12,7 @@ type Preview = {
   main: HTMLVideoElement
   stream: StreamControls
   channel: string
-  show: (audio: boolean, difference: number) => void
+  show: (audio: boolean, difference: number) => boolean
   fail: (reason: string, error?: unknown) => void
 }
 
@@ -129,13 +129,19 @@ export const startPreview = (
       return
     }
     if (Math.abs(difference) > (presented ? 1.25 : 0.65)) return fail('Clock drift')
-    if (firstTime == null) { firstTime = video.currentTime; return }
+    if (firstTime == null) {
+      firstTime = video.currentTime
+      // A late announcement may leave no preparation time. Recheck on the next
+      // decoded frame instead of waiting for the next coarse timeupdate.
+      const frame = video.requestVideoFrameCallback?.(verify)
+      if (frame != null) signal.addEventListener('abort', () => video.cancelVideoFrameCallback(frame), { once: true })
+      return
+    }
     if (presented || video.currentTime <= firstTime || video.getVideoPlaybackQuality().totalVideoFrames < 2) return
     // The decoder can reset mute as its tracks initialize. Keep the picture silent
     // until the sound handoff, including when the stream has video only.
     video.muted = true
-    presented = true
-    show(!!audioCodec, difference)
+    presented = show(!!audioCodec, difference)
   }
   const rate = () => { video.playbackRate = main.playbackRate }
   main.addEventListener('ratechange', rate, { signal })
@@ -171,4 +177,5 @@ export const startPreview = (
   }, { signal, once: true })
   hls.attachMedia(video)
   hls.loadSource(source.url)
+  return verify
 }

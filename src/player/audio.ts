@@ -9,8 +9,31 @@ export const playerAudio = (initial?: Partial<AudioPreference>, onChange?: (stat
   let audible = typeof saved === 'number' && Number.isFinite(saved) && saved > 0 ? Math.min(1, Math.round(saved * 100) / 100) : (volume || 1)
   let muted = volume === 0 ? true : !!initial?.muted
   let alternate: { main: HTMLVideoElement, picture: HTMLVideoElement } | undefined
-  const output = (video: HTMLVideoElement) => alternate?.main === video ? alternate.picture : video
+  let held: HTMLVideoElement | undefined
+  const target = (video: HTMLVideoElement) => alternate?.main === video ? alternate.picture : video
+  const output = (video: HTMLVideoElement) => held === video ? { volume: video.volume, muted } : target(video)
   const notify = () => onChange?.({ volume, audible, muted })
+  // Leave autoplay policy alone. Once playing, silence only the first moments
+  // of a confirmed break while its live picture loads. Never persist this mute.
+  const hold = (main: HTMLVideoElement) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const quiet = () => {
+      if (main.paused || main.muted || alternate || held) return
+      held = main
+      main.muted = true
+      timer = setTimeout(release, 1500)
+    }
+    const release = () => {
+      clearTimeout(timer)
+      main.removeEventListener('playing', quiet)
+      if (held !== main) return
+      held = undefined
+      main.muted = muted
+    }
+    if (main.played.length) quiet()
+    else main.addEventListener('playing', quiet, { once: true })
+    return release
+  }
   // Only one picture owns the sound. Use the element's actual mute (including autoplay policy),
   // but keep the viewer's persistent volume and mute choices independent of a handoff.
   const transfer = (main: HTMLVideoElement, picture: HTMLVideoElement) => {
@@ -36,35 +59,37 @@ export const playerAudio = (initial?: Partial<AudioPreference>, onChange?: (stat
   }
   const apply = (video: HTMLVideoElement) => {
     video.volume = volume
-    video.muted = muted
+    video.muted = held === video || muted
+    if (held === video) video.dispatchEvent(new Event('volumechange'))
   }
   const sync = (next: AudioPreference, video?: HTMLVideoElement) => {
     volume = Math.max(0, Math.min(1, Math.round(next.volume * 100) / 100))
     audible = next.audible > 0 ? Math.min(1, Math.round(next.audible * 100) / 100) : (volume || 1)
     muted = volume === 0 ? true : next.muted
-    if (video) apply(output(video))
+    if (video) apply(target(video))
   }
   const set = (video: HTMLVideoElement, value: number) => {
     volume = Math.max(0, Math.min(1, Math.round(value * 100) / 100))
     if (volume) audible = volume
     muted = volume === 0
-    apply(output(video))
+    apply(target(video))
     notify()
   }
   const toggle = (video: HTMLVideoElement) => {
-    video = output(video)
-    if (!video.volume) return set(video, audible)
-    muted = !video.muted
-    video.muted = muted
+    const out = output(video)
+    if (!out.volume) return set(video, audible)
+    muted = !out.muted
+    if (held === video) video.dispatchEvent(new Event('volumechange'))
+    else target(video).muted = muted
     notify()
   }
   // Match the visible slider. Down from silence stays silent. Up starts at five percent.
   const step = (video: HTMLVideoElement, direction: number) => {
-    video = output(video)
-    if (video.muted && direction < 0) return
-    set(video, (video.muted ? 0 : video.volume) + direction * 0.05)
+    const out = output(video)
+    if (out.muted && direction < 0) return
+    set(video, (out.muted ? 0 : out.volume) + direction * 0.05)
   }
-  return { apply, sync, set, toggle, step, transfer, output }
+  return { apply, sync, set, toggle, step, transfer, hold, output }
 }
 
 export type PlayerAudio = ReturnType<typeof playerAudio>
