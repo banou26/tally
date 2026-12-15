@@ -18,12 +18,12 @@ const advanced = async (page: Page) => {
 
 type Scenario = {
   start?: number, end?: number, skew?: number, failure?: number, missingClock?: boolean, anotherBreak?: boolean,
-  rejectFirst?: boolean, pending?: boolean, longWindow?: boolean, lateClock?: boolean,
+  rejectFirst?: boolean, pending?: boolean, windowSegments?: 13 | 15, lateClock?: boolean,
   omitMarker?: number[], liveParts?: number[],
 }
 
 const play = async (page: Page, {
-  start = 0, end = 26, skew = 0, failure, missingClock, anotherBreak, rejectFirst, pending, longWindow, lateClock,
+  start = 0, end = 26, skew = 0, failure, missingClock, anotherBreak, rejectFirst, pending, windowSegments, lateClock,
   omitMarker, liveParts,
 }: Scenario = {}) => {
   await serve(page)
@@ -78,14 +78,14 @@ const play = async (page: Page, {
     const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 12) + s * 1000).toISOString()
     await page.route('**/fixture/clock/' + which + '.m3u8*', route => {
       origin ||= Date.now()
-      const size = longWindow ? 15 : 8
+      const size = windowSegments ?? 8
       const first = Math.min(16 - size, Math.floor((Date.now() - origin) / 2000))
       const sequence = first + (other ? 700 : 100)
       const commercial = !other || anotherBreak || (rejectFirst && route.request().url().endsWith('?medium'))
       const marker = commercial && !omitMarker?.includes(first) ? '#EXT-X-DATERANGE:ID="message",CLASS="twitch-stitched-ad",START-DATE="' +
         at(start) + '",DURATION=' + (end - start) + '\n' : ''
       const clock = other && missingClock ? '' : '#EXT-X-PROGRAM-DATE-TIME:' + at(first * 2 + (other ? skew : 0)) + '\n'
-      const top = longWindow ? header!.replace('TARGETDURATION:2', 'TARGETDURATION:6') : header!
+      const top = windowSegments ? header!.replace('TARGETDURATION:2', 'TARGETDURATION:6') : header!
       const body = top.replace('SEQUENCE:0', 'SEQUENCE:' + sequence) + (lateClock && !first ? '' : marker + clock) +
         parts.slice(first, first + size).map((segment, i) => {
           const time = (i + first) * 2
@@ -429,13 +429,31 @@ test('a second permitted low variant can recover when the first carries another 
 })
 
 test('a 30 second preview refreshes at the actual two second cadence before the first buffer expires', async ({ page }) => {
-  await play(page, { longWindow: true, end: 32, skew: -1.1 })
+  await play(page, { windowSegments: 15, end: 32, skew: -1.1 })
   await expect(picture(page)).toBeVisible()
   const updates = () => page.evaluate(() => (Reflect.get(window, 'clockReads') as string[][])
     .filter(r => r[2]?.startsWith('/preview/')).length)
   await expect.poll(updates, { timeout: 4200 }).toBeGreaterThan(1)
   await expect(picture(page)).toBeVisible()
   expect(await updates()).toBeLessThanOrEqual(3)
+})
+
+test('the second preview refresh keeps a short aligned buffer playing through the break', async ({ page }) => {
+  // A 26s window has room for three reloads. Alignment leaves only 2.8s of preview video.
+  await play(page, { windowSegments: 13, end: 32, skew: -3.2 })
+  await expect(picture(page)).toBeVisible()
+  const live = await picture(page).elementHandle()
+  const start = await live!.evaluate(v => {
+    v.addEventListener('waiting', () => Reflect.set(window, 'previewStarved', true))
+    return (v as HTMLVideoElement).currentTime
+  })
+  await main(page).evaluate(v => { (v as HTMLVideoElement).playbackRate = 1.05 })
+  await expect.poll(() => live!.evaluate(v => (v as HTMLVideoElement).playbackRate)).toBeCloseTo(1.05, 4)
+  await expect.poll(() => position(page), { timeout: 9500 }).toBeGreaterThan(26)
+  await expect(status(page)).toHaveAttribute('data-break-state', 'alternate_playing', { timeout: 1000 })
+  expect(await live!.evaluate(v => (v as HTMLVideoElement).currentTime)).toBeGreaterThan(start + 5)
+  expect(await page.evaluate(() => Reflect.has(window, 'previewStarved'))).toBe(false)
+  expect(await reads(page)).toEqual(['twitchdev'])
 })
 
 test('a slow lookup times out without stopping the primary or reusing another player’s result', async ({ page, context }) => {

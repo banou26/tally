@@ -29,6 +29,9 @@ const primeWindow = (hls: LiveHls, signal: AbortSignal) => {
       if (interval + 600 >= details.requestScheduled - performance.now()) return
       const timer = window.setTimeout(() => {
         if (!signal.aborted && hls.loadLevel === level && hls.latestLevelDetails === details) {
+          // hls.js carries this deadline into the next playlist. Leaving it at 6s
+          // after a 2s refresh would skip the 4s refresh and drain a short buffer.
+          details.requestScheduled = performance.now()
           hls.trigger(Hls.Events.LEVEL_LOADING, request)
         }
       }, interval)
