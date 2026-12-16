@@ -27,9 +27,11 @@ const fixture = () => {
   })
   const write = vi.fn<(input: unknown) => Promise<unknown>>()
   const permissions = { viewer, granted: always }
-  const change = async (_: string, operation: string, variables: unknown, valid: (user: ChatViewer) => boolean) => {
+  const change = async (_: string, operation: string, variables: unknown, valid: (user: ChatViewer) => boolean,
+    afterGrant?: () => Promise<void>) => {
     expect(parse(operation).definitions).toHaveLength(1)
     permissions.granted()
+    await afterGrant?.()
     if (!valid(permissions.viewer)) throw Error('Canceled')
     return write(variables)
   }
@@ -105,6 +107,17 @@ test('changed terms or availability require a new review even when the viewer ca
     settings.customRewards[0] = { ...custom, ...change }
     await expect(redeemReward(account, viewer, items[1]!, 'Morning', always)).rejects.toThrow()
   }
+  expect(write).not.toHaveBeenCalled()
+})
+
+test('a grant that arrives after the price changes cannot spend the old or the new amount', async () => {
+  const { account, settings, permissions, write } = fixture()
+  const { items } = await readRewards(account, viewer)
+  permissions.granted = () => {
+    settings.customRewards[0]!.cost = 120
+    return true
+  }
+  await expect(redeemReward(account, viewer, items[1]!, 'Hello', always)).rejects.toThrow('Reward changed')
   expect(write).not.toHaveBeenCalled()
 })
 

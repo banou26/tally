@@ -118,7 +118,7 @@ export const chatError = (error: unknown, fallback = 'Chat unavailable. Try agai
 
 /** Recheck both identities after permissions, then make exactly one request for a still-current action. */
 export const chatAccount = (run: AccountRequests, login: string, current: () => ChatViewer | undefined,
-  roleChanged?: (viewer: ChatViewer) => void) => ({
+  roomChanged?: (viewer: ChatViewer) => void) => ({
   channelLogin: login,
   load: () => run((frame, signal) => readChat(frame, signal, login)),
   query: <T>(query: string, variables: Record<string, unknown>) => run(async (frame, signal) => {
@@ -142,7 +142,8 @@ export const chatAccount = (run: AccountRequests, login: string, current: () => 
         if (afterGrant) await afterGrant()
         signal.throwIfAborted()
         if (current()?.id !== expected.id || current()?.channelID !== expected.channelID) throw new ChatError('Chat account changed.')
-        if (viewer.mod !== expected.mod || viewer.vip !== expected.vip) roleChanged?.(viewer)
+        if (viewer.mod !== expected.mod || viewer.vip !== expected.vip || viewer.warning?.id !== expected.warning?.id ||
+          JSON.stringify(viewer.rules) !== JSON.stringify(expected.rules)) roomChanged?.(viewer)
         if (document.hidden || !valid(viewer)) throw new ChatError('Action canceled.')
         dispatched = true
         return accountRequest<T>(frame, signal, mutation, variables, true)

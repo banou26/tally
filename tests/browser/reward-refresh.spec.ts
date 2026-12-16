@@ -14,7 +14,7 @@ const room = async (page: Page, restrictions: string[] = []) => {
           self: { communityPoints: { balance: 4100 } },
           communityPointsSettings: { isEnabled: true, customRewards: [], automaticRewards: [
             { ...price, id: 'gift', type: 'CHOSEN_SUB_EMOTE_UNLOCK' },
-            { ...price, id: 'highlight', type: 'SEND_HIGHLIGHTED_MESSAGE' },
+            { ...price, id: 'highlight', type: 'SEND_HIGHLIGHTED_MESSAGE', cost: Reflect.get(window, 'offerCost') ?? price.cost },
           ], emoteVariants: [{ isUnlockable: true, emote: snow }] },
         } },
       }
@@ -137,3 +137,31 @@ test('a partial room check keeps the reward message and points local', async ({ 
   await close()
   await expect(draft).toHaveValue('Keep my draft')
 })
+
+for (const change of ['price', 'rules', 'warning']) {
+  test('changes to the ' + change + ' during permission cancel a reward without losing the chat draft', async ({ page }) => {
+    const { draft, panel, close } = await room(page)
+    await button(page, 'Channel Points balance').click()
+    await panel.getByRole('button', { name: /Highlight my message/ }).click()
+    await panel.getByRole('textbox', { name: 'Message' }).fill('Thank you')
+    await page.evaluate(() => Reflect.set(window, 'holdChatWrite', true))
+    await button(page, 'Send for 500 points').click()
+    await expect.poll(() => page.evaluate(() => Reflect.has(window, 'finishGrant'))).toBe(true)
+    await page.evaluate(change => {
+      const room = Reflect.get(window, 'accountOptions').chat
+      if (change === 'price') Reflect.set(window, 'offerCost', 550)
+      if (change === 'rules') room.rules = ['No requests']
+      if (change === 'warning') room.warning = true
+      Reflect.get(window, 'finishGrant')()
+    }, change)
+    const status = change === 'price' ? 'Reward changed.' : change === 'rules' ? 'No requests' : 'Moderator warning'
+    await expect(panel).toContainText(status)
+    await close()
+    if (change !== 'price') {
+      await button(page, 'Chat rules').click()
+      await expect(page.getByRole('dialog', { name: 'Chat rules' })).toContainText(status)
+    }
+    expect(await writes(page)).toEqual([])
+    await expect(draft).toHaveValue('Keep my draft')
+  })
+}
