@@ -43,9 +43,12 @@ const open = async (page, path) => {
   // The real shell and its worker load the private build from a browser-only .test origin.
   await files(page, 'https://tally.test', process.env.TALLY_TEST_PACKAGE ?? 'dist')
   await page.goto('https://fkn.app/app/https:tally.test', options)
-  await page.getByText(/tally\.test wants to connect to \d+ sites/).waitFor()
-  await page.getByRole('button', { name: 'Allow all', exact: true }).click()
   const app = page.frameLocator('iframe[src*=".sdbx.app"]').first()
+  const prompt = page.getByText(/tally\.test wants to connect to \d+ sites/)
+  // Some shell versions start the test tenant immediately, others offer the declared sites first.
+  await expect.poll(async () => await prompt.isVisible() || await app.locator('header').isVisible(),
+    { timeout: 20_000 }).toBe(true)
+  if (await prompt.isVisible()) await page.getByRole('button', { name: 'Allow all', exact: true }).click()
   await expect(app.locator('header')).toHaveCSS('display', 'grid', { timeout: 20_000 })
   await expect(app.locator('header')).toHaveCSS('color', 'rgb(239, 239, 241)')
   if (!path.includes('/')) return app
@@ -365,6 +368,8 @@ const check = async (page, path) => {
     const before = await measure()
     const field = chat.getByLabel('Chat draft')
     await field.fill('Keep this local draft')
+    // FKN's temporary permission notice covers the bottom corner of a newly opened app.
+    if (mode === '--fkn') await expect(page.locator('[data-fkn-automatic-permission]')).toBeHidden({ timeout: 15_000 })
     await chat.getByRole('button', { name: 'Chat settings' }).click()
     await chat.getByRole('button', { name: 'Chat rules', exact: true }).click()
     const dialog = chat.getByRole('dialog', { name: 'Chat rules' })

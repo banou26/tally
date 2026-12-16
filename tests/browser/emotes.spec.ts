@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { serve } from './fixture'
 
-const enter = async (page: Page, community = true) => {
+const enter = async (page: Page, community = true, signed = true) => {
   await serve(page, 'dist')
   await page.addInitScript(() => Reflect.set(window, 'fixtureReturning', true))
   if (community) await page.route('https://api.betterttv.net/3/cached/emotes/global', route => route.fulfill({
@@ -18,8 +18,8 @@ const enter = async (page: Page, community = true) => {
     })
   })
   await page.goto('/#/live/twitchdev')
-  await page.getByText('Sign in to chat', { exact: true }).click()
-  const input = page.getByLabel('Message', { exact: true })
+  if (signed) await page.getByText('Sign in to chat', { exact: true }).click()
+  const input = page.getByLabel(signed ? 'Message' : 'Chat draft', { exact: true })
   await expect(input).toBeVisible()
   return { input, push: (line: string) => push(line) }
 }
@@ -54,8 +54,8 @@ test('Tab considers emotes before names, reverses, cancels and lets focus leave'
   await expect(input).not.toBeFocused()
 })
 
-test('a native Twitch span appears in the picker without community providers and leaves when removed', async ({ page }) => {
-  const { input, push } = await enter(page, false)
+test('a native Twitch span appears in the guest picker and leaves when removed', async ({ page }) => {
+  const { input, push } = await enter(page, false, false)
   push('@id=one;display-name=Sky;emotes=25:2-6 :sky!s@s PRIVMSG #twitchdev :🎨 Kappa')
   await expect(page.getByRole('log').getByAltText('Kappa')).toHaveAttribute('src', /emoticons\/v2\/25\//)
   const choose = page.getByRole('button', { name: 'Choose emote' })
@@ -70,4 +70,23 @@ test('a native Twitch span appears in the picker without community providers and
   push('@target-msg-id=one :tmi.twitch.tv CLEARMSG #twitchdev :Kappa')
   await expect(page.getByRole('log')).toContainText('Removed')
   await expect(choose).toHaveCount(0)
+})
+
+test('removing a signed-in chat row drops its emote but keeps account emotes in the picker', async ({ page }) => {
+  const { input, push } = await enter(page, false)
+  await expect(page.getByTitle('Bits balance')).toBeVisible()
+  push('@id=one;display-name=Sky;emotes=654:2-9 :sky!s@s PRIVMSG #twitchdev :🎨 RoomWave')
+  await expect(page.getByRole('log').getByAltText('RoomWave')).toBeVisible()
+  const choose = page.getByRole('button', { name: 'Choose emote' })
+  await choose.click()
+  const picker = page.getByRole('group', { name: 'Emotes', exact: true })
+  await expect(picker.getByRole('button', { name: 'Kappa', exact: true })).toBeVisible()
+  await picker.getByRole('button', { name: 'RoomWave', exact: true }).click()
+  await expect(input).toHaveValue('RoomWave ')
+  push('@target-msg-id=one :tmi.twitch.tv CLEARMSG #twitchdev :RoomWave')
+  await expect(page.getByRole('log')).toContainText('Removed')
+  await choose.click()
+  await expect(picker.getByRole('button', { name: 'RoomWave', exact: true })).toHaveCount(0)
+  await picker.getByRole('button', { name: 'Kappa', exact: true }).click()
+  await expect(input).toHaveValue('RoomWave Kappa ')
 })
