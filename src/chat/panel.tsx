@@ -22,6 +22,7 @@ import { People } from './people'
 import { ModeratorTools } from './moderation'
 import { Identity } from './identity'
 import { Rewards } from './rewards'
+import { useFreeBonuses } from './points'
 import { Cheer, DeleteMessage, Help, PublicRules, Rules } from './controls'
 import { joinChat, type ChatModes } from './irc'
 import { prependHistory, updateRows, type Moderation } from './history'
@@ -43,6 +44,7 @@ type Options = {
   badges?: ChatBadges
   avatar?: string
   snapshot?: ChatSnapshot
+  liveVideo?: HTMLVideoElement
   saveChat: SaveChat
   buyBits?: () => void
 }
@@ -169,7 +171,7 @@ const ChatPanel = ({ panel, dismiss, children }: { panel: Panel, dismiss: () => 
 }
 
 /** A single, native chat surface remains mounted through account, transport and room failures. */
-export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avatar, snapshot, saveChat, buyBits }: Options) => {
+export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avatar, snapshot, saveChat, buyBits, liveVideo }: Options) => {
   const [panel, setPanel] = useState<Panel>()
   const feed = useRef<HTMLDivElement>(null)
   const feedSize = useRef({ width: 0, height: 0 })
@@ -221,6 +223,9 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
     setModActivity(true)
   }, [account, self?.id, eligible, prefs.autoModView])
   const onPoints = useCallback((points: number) => update({ points }), [update])
+  const canClaim = self?.points != null && room === self.channelID
+  const watching = canClaim && !panel && status === 'joined'
+  const bonus = useFreeBonuses(account, self, watching ? liveVideo : undefined, onPoints)
   const openSelection = (selection: ChatSelection, trigger: HTMLElement) => {
     setFailure('')
     setPanel({ ...selection, trigger })
@@ -457,7 +462,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
             accept={() => { setAccepted(rulesKey(self)); dismiss() }}
             acknowledged={() => { update({ warning: undefined }); if (!self.rules.length) dismiss() }} />}
           {panel.kind === 'identity' && <Identity account={account} viewer={self} login={login} onColor={color => update({ color })} />}
-          {panel.kind === 'rewards' && !showRules && <Rewards account={account} viewer={self} onBalance={onPoints} />}
+          {panel.kind === 'rewards' && !showRules && <Rewards account={account} viewer={self} guard={bonus.guard} onBalance={onPoints} />}
           {panel.kind === 'cheer' && !showRules && <Cheer account={account} viewer={self} login={login}
             buy={buyBits && (() => { dismiss(); buyBits() })} sent={bits => { update({ bits }); dismiss() }} />}
           {deletion && <DeleteMessage account={account} viewer={self} row={deletion}
@@ -518,6 +523,11 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
           <ChatSize prefs={prefs} change={change} />
           {(eligible || prefs.autoModView) && <label class="toggle"><input type="checkbox" checked={prefs.autoModView}
             onChange={event => change({ ...prefs, autoModView: event.currentTarget.checked })} />Start in Mod View where I moderate</label>}
+          {canClaim && (liveVideo || bonus.enabled || bonus.stopped) && <label class="toggle"
+            onClickCapture={event => { if (!event.isTrusted) event.preventDefault() }}>
+            <input type="checkbox" checked={bonus.enabled} onClick={event => {
+              if (event.isTrusted) bonus.toggle(event.currentTarget.checked)
+            }} />Auto-claim free bonuses in this room</label>}
           {settingsGroups.map(group => <div key={group.heading}>
             <h3 class="chat-group">{group.heading}</h3>
             {group.items.map(([key, label]) =>
@@ -609,6 +619,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
           </button>}
         </div>
         {notice && <p role="status">{notice}</p>}
+        {bonus.stopped && <p role="status">Auto-claim stopped. Check your points.</p>}
         {status !== 'joined' && <p role="status">{status === 'unavailable' ? <>
           Guest chat unavailable. <button onClick={() => setAttempt(n => n + 1)}>Retry chat</button>
         </> : 'Connecting…'}</p>}

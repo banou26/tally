@@ -46,7 +46,7 @@ const Privacy = () => <main class="privacy">
   <p>This browser remembers whether to check Twitch when you open Tally. Log Out clears that choice and your lists across Tally tabs. After a sign-in with the extension, it also logs you out of Twitch in this browser. After a sign-in without it, it removes Twitch’s cookies from FKN, which signs other fkn.app apps out of Twitch too. That does not tell Twitch and leaves twitch.tv in your browser as it was.</p>
   <p>My clips reads titles, thumbnails and clip links from your Creator Dashboard. Choosing a download uses Twitch’s own control for the selected format. Download links stay in the dashboard.</p>
   <p>Tally requests public playback data, live playlists and video segments through FKN. With your permission, Tally also requests live playback options from your signed-in Twitch page on channels you subscribe to. Twitch serves the stream from hosts under ttvnw.net. Playback links stay out of the address bar and room messages.</p>
-  <p>Chat reads public messages over a guest connection. With your permission, Tally uses your Twitch session in the account directory for earlier messages, chat identity, emotes, room permissions, balances and rewards. Twitch receives the messages, actions, votes, predictions and redemptions you confirm. Chat history, drafts and muted names stay in this tab until you leave the room.</p>
+  <p>Chat reads public messages over a guest connection. With your permission, Tally uses your Twitch session in the account directory for earlier messages, chat identity, emotes, room permissions, balances and rewards. Twitch receives the messages, actions, votes, predictions and redemptions you confirm. If you turn on automatic bonuses, Tally checks for and claims free Channel Points bonuses while you watch this room. Chat history, drafts, muted names and the automatic bonus choice stay in this tab until you leave the room.</p>
   <p>When you open Tally inside magni.fkn.app, choosing Share 8 seconds sends a short audio clip from the current player to Magni for one song search. Tally does not save the clip.</p>
   <p>Watch Together shares the leader’s Twitch link, position, speed and pause state with the room through FKN. Live streams use broadcast timestamps when available. Entered media links and their timing stay private. Social shares a link only when you choose to share. Anyone with a room invite can join.</p>
   <a href="#/">Back to Tally</a>
@@ -312,6 +312,7 @@ const App = () => {
     return () => window.removeEventListener('keydown', key)
   }, [!!selected, compact])
   const streamChat = channel && <Chat key={channel} login={channel} session={session} signIn={chatSignIn}
+    liveVideo={live && showChat && !compact && !stories && !purchase && !leaving ? playerVideo : undefined}
     avatar={directory.avatar} snapshot={actions.chatData} saveChat={actions.saveChat}
     buyBits={session ? () => openPurchase({ kind: 'bits' }) : undefined}
     badges={current?.badges} hide={chatOnly ? undefined : () => updateShowChat(false)} prefs={prefs} change={updateChat} />

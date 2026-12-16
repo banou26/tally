@@ -1,0 +1,37 @@
+import { expect, type Page } from '@playwright/test'
+import { serve } from './fixture'
+
+/** Select a single button by its full accessible name. */
+export const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+
+/** Observe only simulated mutations. Read requests use the same fixture. */
+export const writes = (page: Page) => page.evaluate(() => Reflect.get(window, 'chatOperations')
+  .filter((item: { write: boolean }) => item.write))
+
+/** Open a signed-in fictional room with a local IRC feed and two visible chatters. */
+export const open = async (page: Page, options: { mod?: boolean, cheer?: boolean, slow?: number } = {}) => {
+  await serve(page, 'dist')
+  await page.addInitScript(options => {
+    Object.assign(window, {
+      fixtureReturning: true, fixtureFollows: { lake: 'off' }, channelPage: true, accountOptions: { chat: options },
+    })
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => Reflect.set(window, 'copied', text) } })
+  }, options)
+  let push: (line: string) => void
+  await page.routeWebSocket(/irc-ws\.chat\.twitch\.tv/, socket => {
+    push = line => socket.send(line + '\r\n')
+    socket.onMessage(command => {
+      if (String(command).startsWith('NICK')) push(':tmi.twitch.tv 001 guest :ready')
+      if (String(command).startsWith('JOIN')) push('@room-id=1;slow=' + (options.slow ?? 0) + ' :tmi.twitch.tv ROOMSTATE #lake')
+    })
+  })
+  await page.goto('/#/live/lake')
+  await button(page, 'Sign in to chat').click()
+  await expect(page.getByTitle('Bits balance')).toBeVisible()
+  const log = page.getByRole('log')
+  const draft = page.getByLabel('Message', { exact: true })
+  push!('@id=abc;user-id=11;display-name=River;emotes=25:0-4 :river!r PRIVMSG #lake :Kappa ||secret||')
+  push!('@id=mine;user-id=42;display-name=Viewer :viewer!v PRIVMSG #lake :My message')
+  await expect(log.locator('.chat-text')).toHaveCount(2)
+  return { draft, log, push: (line: string) => push(line) }
+}

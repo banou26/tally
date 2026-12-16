@@ -1,6 +1,7 @@
 import { Coins, Gift, RefreshCw } from 'lucide-preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ChatError, chatError, type ChatAccount, type ChatViewer } from './account'
+import { collectBonus, points, validId, type BonusGuard } from './points'
 import { restriction } from './submit'
 import './rewards.css'
 
@@ -25,9 +26,6 @@ const rewardsQuery = `query TallyRewards($channelID: ID!) {
       }
     }
   }
-}`
-const claim = `mutation TallyClaimBonus($input: ClaimCommunityPointsInput!) {
-  claimCommunityPoints(input: $input) { claim { id pointsEarnedTotal } currentPoints error { code } }
 }`
 const redeem = `mutation TallyRedeemReward($input: RedeemCommunityPointsCustomRewardInput!) {
   redeemCommunityPointsCustomReward(input: $input) { error { code } }
@@ -62,8 +60,7 @@ type Reward = {
 }
 type List = { balance: number, name: string, items: Reward[] }
 type Result = { error: { code: string } | null }
-const validId = (id?: string): id is string => typeof id === 'string' && /^[\w-]{1,128}$/.test(id)
-const points = (n?: number | null): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
+const freeBonus = (id: string): Reward => ({ kind: 'claim', id, title: 'Claim bonus', cost: 0, input: false })
 const images = /^https:\/\/static-cdn\.jtvnw\.net\/custom-reward-images\/(?:[\w-]+\/){0,3}[\w-]+\.(?:png|gif|webp)$/
 const offers: Record<string, [Reward['kind'], string]> = {
   SEND_HIGHLIGHTED_MESSAGE: ['highlight', 'Highlight my message'],
@@ -106,7 +103,7 @@ export const readRewards = async (account: ChatAccount, viewer: ChatViewer): Pro
   }
   const items: Reward[] = []
   const bonus = wallet.availableClaim?.id
-  if (validId(bonus)) items.push({ kind: 'claim', id: bonus, title: 'Claim bonus', cost: 0, input: false })
+  if (validId(bonus)) items.push(freeBonus(bonus))
   const sub = !!user.self?.subscriptionBenefit?.id
   for (const item of settings.customRewards) {
     if (item?.pricingType !== 'POINTS' || item.isEnabled !== true || !validId(item.id) || !points(item.cost) || !item.cost ||
@@ -140,7 +137,7 @@ const validText = (text: string) => !!text.trim() && !/\p{Cc}/u.test(text) && [.
 
 /** Recheck the confirmed terms, then ask the account to validate the panel again after permission. Never retry. */
 export const redeemReward = async (
-  account: ChatAccount, viewer: ChatViewer, selected: Reward, text: string, current: () => boolean, choice?: Choice,
+  account: ChatAccount, viewer: ChatViewer, selected: Reward, text: string, current: () => boolean, choice?: Choice, guard?: BonusGuard,
 ): Promise<number | undefined> => {
   const valid = (user: ChatViewer) => current() && user.id === viewer.id && user.channelID === viewer.channelID &&
     (!selected.input || (!denied(user, selected) && JSON.stringify(viewer.rules) === JSON.stringify(user.rules)))
@@ -159,14 +156,7 @@ export const redeemReward = async (
     if (result?.error) throw new ChatError('Reward unavailable.')
     if (result?.error !== null) throw new ChatError('Could not confirm. Check your balance.')
   }
-  if (item.kind === 'claim') {
-    const { claimCommunityPoints: result } = await account.change<{
-      claimCommunityPoints: Result & { currentPoints: number, claim: { id: string } }
-    }>('Claim your Channel Points bonus', claim, { input: { channelID, claimID: item.id } }, valid)
-    check(result)
-    if (result.claim?.id !== item.id || !points(result.currentPoints)) throw new ChatError('Bonus unconfirmed. Check your balance.')
-    return result.currentPoints
-  }
+  if (item.kind === 'claim') return collectBonus(account, viewer, item.id, current, guard)
   const input = { channelID, cost: item.cost, transactionID: crypto.randomUUID().replaceAll('-', '') }
   if (item.kind !== 'custom') {
     const action = {
@@ -197,8 +187,8 @@ export const redeemReward = async (
 }
 
 /** A channel-scoped review screen. Selecting a reward or typing in it never submits an action. */
-export const Rewards = ({ account, viewer, onBalance }: {
-  account: ChatAccount, viewer: ChatViewer, onBalance: (points: number) => void,
+export const Rewards = ({ account, viewer, onBalance, guard }: {
+  account: ChatAccount, viewer: ChatViewer, onBalance: (points: number) => void, guard: BonusGuard,
 }) => {
   const [list, setList] = useState<List>()
   const [selected, setSelected] = useState<Reward>()
@@ -233,12 +223,12 @@ export const Rewards = ({ account, viewer, onBalance }: {
         const valid = () => current() && !!detail.current?.isConnected &&
           (!item.input || detail.current.querySelector('input')?.value === draft) &&
           (!item.choices || detail.current.querySelector('[aria-pressed=true]')?.getAttribute('data-emote') === choice?.id)
-        const balance = await redeemReward(account, viewer, item, draft.trim(), valid, choice)
+        const balance = await redeemReward(account, viewer, item, draft.trim(), valid, choice, guard)
         if (!current()) return
         success = item.kind === 'claim' ? 'Bonus claimed.' : item.kind === 'highlight' ? 'Message highlighted.' : 'Reward redeemed.'
         if (balance !== undefined) {
           setList({ ...list, balance, items: list.items.filter(entry => entry !== item || item.kind !== 'claim') })
-          onBalance(balance)
+          if (item.kind !== 'claim') onBalance(balance)
           return
         }
       }

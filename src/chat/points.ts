@@ -1,0 +1,144 @@
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { ChatError, type ChatAccount, type ChatViewer } from './account'
+
+const claim = `mutation TallyClaimBonus($input: ClaimCommunityPointsInput!) {
+  claimCommunityPoints(input: $input) { claim { id pointsEarnedTotal } currentPoints error { code } }
+}`
+const bonusQuery = `query TallyBonus($channelID: ID!) {
+  currentUser { id }
+  user(id: $channelID) {
+    id channel { id self { communityPoints { availableClaim { id } } } communityPointsSettings { isEnabled } }
+  }
+}`
+
+type Data = {
+  user?: {
+    id: string
+    channel?: {
+      id: string
+      self?: { communityPoints?: { availableClaim?: { id: string } | null } }
+      communityPointsSettings?: { isEnabled: boolean }
+    }
+  }
+}
+
+/** Accept only a single opaque Twitch reward, claim or emote ID. */
+export const validId = (id?: string): id is string => typeof id === 'string' && /^[\w-]{1,128}$/.test(id)
+
+/** Both balances and prices can be zero. */
+export const points = (n?: number | null): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
+
+/** One room shares this record across the rewards panel and the optional bonus watcher. */
+export type BonusGuard = {
+  attempts: { ids: Set<string>, pending: boolean }
+  confirmed: (points: number) => void
+  stop: () => void
+}
+
+const availableBonus = async (account: ChatAccount, viewer: ChatViewer) => {
+  const { channelID } = viewer
+  const { user, currentUser } = await account.query<Data>(bonusQuery, { channelID })
+  const channel = user?.channel
+  const wallet = channel?.self?.communityPoints
+  if (currentUser?.id !== viewer.id || user?.id !== channelID || channel?.id !== channelID ||
+    channel.communityPointsSettings?.isEnabled !== true || !wallet || !Object.hasOwn(wallet, 'availableClaim')) throw Error()
+  const id = wallet.availableClaim?.id
+  if (wallet.availableClaim && !validId(id)) throw Error()
+  return id
+}
+
+/** Reserve only at dispatch. A manual claim can still be awaiting a response
+ * after the panel closes and automatic checks resume. */
+export const collectBonus = async (account: ChatAccount, viewer: ChatViewer, id: string, current: () => boolean, guard?: BonusGuard) => {
+  const { channelID } = viewer
+  const attempts = guard?.attempts
+  let sent = false
+  try {
+    const { claimCommunityPoints: result } = await account.change<{
+      claimCommunityPoints: { error: { code: string } | null, currentPoints: number, claim: { id: string } }
+    }>('Claim your Channel Points bonus', claim, { input: { channelID, claimID: id } }, fresh => {
+      if (!current() || fresh.id !== viewer.id || fresh.channelID !== channelID || attempts?.pending || attempts?.ids.has(id)) return false
+      if (attempts) {
+        attempts.ids.add(id)
+        attempts.pending = true
+      }
+      sent = true
+      return true
+    }, async () => {
+      if (!current() || await availableBonus(account, viewer) !== id) throw new ChatError('Bonus unavailable.')
+    })
+    if (result?.error) throw new ChatError('Reward unavailable.')
+    if (result?.error !== null || result.claim?.id !== id || !points(result.currentPoints)) {
+      throw new ChatError('Bonus unconfirmed. Check your balance.')
+    }
+    guard?.confirmed(result.currentPoints)
+    return result.currentPoints
+  } catch (error) {
+    if (sent) guard?.stop()
+    throw error
+  } finally {
+    if (attempts && sent) attempts.pending = false
+  }
+}
+
+/** Watch only free offers. Consent and attempted IDs belong to this account and room in this tab. */
+export const useFreeBonuses = (account: ChatAccount | undefined, viewer: ChatViewer | undefined,
+  video: HTMLVideoElement | undefined, onBalance: (balance: number) => void) => {
+  const attempts = useMemo(() => ({ ids: new Set<string>(), pending: false }), [account, viewer?.id, viewer?.channelID])
+  const active = useRef<typeof attempts | undefined>(undefined)
+  const [choice, setChoice] = useState<{ owner: typeof attempts, stopped: boolean }>()
+  const enabled = choice?.owner === attempts && !choice.stopped
+  const guard = useMemo(() => ({
+    attempts,
+    confirmed: (balance: number) => { if (active.current === attempts) onBalance(balance) },
+    stop: () => setChoice(latest => latest && latest === choice && !latest.stopped ? { ...latest, stopped: true } : latest),
+  }), [attempts, choice, onBalance])
+  useLayoutEffect(() => {
+    active.current = attempts
+    setChoice(undefined)
+    return () => { active.current = undefined }
+  }, [attempts])
+  useLayoutEffect(() => {
+    if (!enabled || !account || !viewer || !video) return
+    const stop = new AbortController()
+    const { signal } = stop
+    let timer: number | undefined
+    let busy = false
+    let revision = 0
+    const watching = () => !signal.aborted && !document.hidden && video.isConnected &&
+      !video.paused && !video.ended && !video.seeking && video.readyState >= 3
+    const check = async () => {
+      if (!watching()) {
+        revision++
+        clearTimeout(timer)
+        timer = undefined
+        return
+      }
+      if (busy || timer != null) return
+      busy = true
+      const ticket = revision
+      const current = () => ticket === revision && watching()
+      try {
+        const id = await availableBonus(account, viewer)
+        if (id && current() && !attempts.pending && !attempts.ids.has(id)) {
+          await collectBonus(account, viewer, id, current, guard)
+        }
+      } catch {
+        if (current()) return guard.stop()
+      } finally {
+        busy = false
+      }
+      if (watching()) timer = window.setTimeout(() => { timer = undefined; void check() }, 30_000)
+    }
+    document.addEventListener('visibilitychange', check, { signal })
+    for (const event of ['playing', 'waiting', 'pause', 'ended', 'emptied', 'seeking', 'seeked']) {
+      video.addEventListener(event, check, { signal })
+    }
+    void check()
+    return () => { stop.abort(); clearTimeout(timer) }
+  }, [account, viewer?.id, viewer?.channelID, video, enabled, guard, attempts])
+  return {
+    guard, enabled, stopped: choice?.owner === attempts && choice.stopped,
+    toggle: (on: boolean) => setChoice(on ? { owner: attempts, stopped: false } : undefined),
+  }
+}

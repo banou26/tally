@@ -126,7 +126,7 @@ export const chatAccount = (run: AccountRequests, login: string, current: () => 
     return data
   }),
   change: async <T>(reason: string, mutation: string, variables: Record<string, unknown>,
-    valid: (viewer: ChatViewer) => boolean = () => true) => {
+    valid: (viewer: ChatViewer) => boolean = () => true, afterGrant?: () => Promise<void>) => {
     const expected = current()
     if (!expected) throw new ChatError('Chat account unavailable.')
     let dispatched = false
@@ -135,8 +135,10 @@ export const chatAccount = (run: AccountRequests, login: string, current: () => 
         await grant(frame, signal, 'interaction', reason)
         const check = await accountRequest<ViewerData>(frame, signal, `query TallyChatCheck($login: String!) { ${viewerFields} }`, { login })
         const viewer = chatViewer(check, login)
-        if (!viewer || viewer.id !== expected.id || viewer.channelID !== expected.channelID ||
-          current()?.id !== expected.id || current()?.channelID !== expected.channelID) throw new ChatError('Chat account changed.')
+        if (!viewer || viewer.id !== expected.id || viewer.channelID !== expected.channelID) throw new ChatError('Chat account changed.')
+        if (afterGrant) await afterGrant()
+        signal.throwIfAborted()
+        if (current()?.id !== expected.id || current()?.channelID !== expected.channelID) throw new ChatError('Chat account changed.')
         if (viewer.mod !== expected.mod || viewer.vip !== expected.vip) roleChanged?.(viewer)
         if (document.hidden || !valid(viewer)) throw new ChatError('Action canceled.')
         dispatched = true

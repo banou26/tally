@@ -1,5 +1,6 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { serve } from './fixture'
+import { button, open, writes } from './chat-fixture'
 
 test('joining and using chat never visits a Twitch chat page, including in the background', async ({ page }) => {
   await serve(page)
@@ -25,36 +26,6 @@ test('joining and using chat never visits a Twitch chat page, including in the b
   await expect(chat.getByRole('button', { name: 'Open chat editor' })).toHaveCount(0)
   expect(await visits()).toEqual([])
 })
-
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
-const writes = (page: Page) => page.evaluate(() => Reflect.get(window, 'chatOperations')
-  .filter((item: { write: boolean }) => item.write))
-const open = async (page: Page, options: { mod?: boolean, cheer?: boolean, slow?: number } = {}) => {
-  await serve(page, 'dist')
-  await page.addInitScript(options => {
-    Object.assign(window, {
-      fixtureReturning: true, fixtureFollows: { lake: 'off' }, channelPage: true, accountOptions: { chat: options },
-    })
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => Reflect.set(window, 'copied', text) } })
-  }, options)
-  let push: (line: string) => void
-  await page.routeWebSocket(/irc-ws\.chat\.twitch\.tv/, socket => {
-    push = line => socket.send(line + '\r\n')
-    socket.onMessage(command => {
-      if (String(command).startsWith('NICK')) push(':tmi.twitch.tv 001 guest :ready')
-      if (String(command).startsWith('JOIN')) push('@room-id=1;slow=' + (options.slow ?? 0) + ' :tmi.twitch.tv ROOMSTATE #lake')
-    })
-  })
-  await page.goto('/#/live/lake')
-  await button(page, 'Sign in to chat').click()
-  await expect(page.getByTitle('Bits balance')).toBeVisible()
-  const log = page.getByRole('log')
-  const draft = page.getByLabel('Message', { exact: true })
-  push!('@id=abc;user-id=11;display-name=River;emotes=25:0-4 :river!r PRIVMSG #lake :Kappa ||secret||')
-  push!('@id=mine;user-id=42;display-name=Viewer :viewer!v PRIVMSG #lake :My message')
-  await expect(log.locator('.chat-text')).toHaveCount(2)
-  return { draft, log, push: (line: string) => push(line) }
-}
 
 test('a reply targets the visible message ID, never the quoted text, and can be canceled', async ({ page }) => {
   const { log, draft, push } = await open(page)
@@ -477,31 +448,6 @@ test('cheering requires reviewing a separate message and amount', async ({ page 
   expect(await writes(page)).toMatchObject([{ name: 'TallyCheer', variables: {
     input: { content: 'Cheer600 Well done', bits: 600, targetID: '1', shouldCheerAnyway: false },
   } }])
-})
-
-test('bonus claims refresh the authoritative balance inside the Channel Points panel', async ({ page }) => {
-  await open(page)
-  await page.evaluate(() => {
-    let claimed = false
-    Reflect.get(window, 'accountOptions').chat.handle = (name: string) => {
-      if (name === 'TallyClaimBonus') {
-        claimed = true
-        return { claimCommunityPoints: { claim: { id: 'bonus', pointsEarnedTotal: 50 }, currentPoints: 4150, error: null } }
-      }
-      if (name === 'TallyRewards') return {
-        currentUser: { id: '42' }, user: { id: '1', channel: { id: '1',
-          self: { communityPoints: { balance: claimed ? 4150 : 4100, availableClaim: claimed ? null : { id: 'bonus' } } },
-          communityPointsSettings: { isEnabled: true, name: 'Pebbles', customRewards: [], automaticRewards: [] },
-        } },
-      }
-    }
-  })
-  await button(page, 'Channel Points balance').click()
-  await page.getByRole('button', { name: /Claim bonus/ }).click()
-  expect(await writes(page)).toEqual([])
-  await button(page, 'Confirm claim').click()
-  await expect(page.getByRole('dialog', { name: 'Channel Points' })).toContainText('4150 Pebbles')
-  expect(await writes(page)).toMatchObject([{ name: 'TallyClaimBonus', variables: { input: { channelID: '1', claimID: 'bonus' } } }])
 })
 
 test.describe('touch actions', () => {
