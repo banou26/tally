@@ -69,7 +69,7 @@ export const startPreview = (
   let videoCodec: string | undefined
   let aligned = false
   let presented = false
-  let soundStarted: number | undefined
+  let soundStarted: { at: number, offset: number } | undefined
   let delayLimit = 0
   let waitingForMain = false
   let expected = -1
@@ -115,6 +115,13 @@ export const startPreview = (
   const rate = () => {
     video.playbackRate = delayLimit && main.playbackRate === 1 ? liveCatchUpRate : main.playbackRate
   }
+  const firstSound = () => {
+    if (video.muted || !video.volume) return
+    video.removeEventListener('volumechange', firstSound)
+    const level = hls.latestLevelDetails
+    const offset = level && pictureOffset(broadcastTime(), video.currentTime, level.fragments)
+    if (offset != null) soundStarted = { at: performance.now(), offset }
+  }
   const verify = () => {
     if (signal.aborted || video.paused || video.seeking || video.readyState < 2 || !video.videoWidth) return
     if (main.paused || !main.played.length) return
@@ -144,11 +151,12 @@ export const startPreview = (
     }
     // Starting a cold audio device can hold the preview clock for nearly two seconds.
     // Seeking restarts that device. Allow one measured delay and close it gradually.
-    if (soundStarted != null && difference < -1.25) {
-      const age = (performance.now() - soundStarted) / 1000
+    if (soundStarted && difference < -1.25) {
+      const { at, offset } = soundStarted
       soundStarted = undefined
+      const age = (performance.now() - at) / 1000
       if (!waitingForMain && !video.muted && video.volume > 0 && stream.broadcast?.kind === 'break' &&
-        bufferedSoundDelay(age, -difference, video.currentTime, picturePosition(time, level.fragments), video.buffered)) {
+        bufferedSoundDelay(age, -difference, video.currentTime, picturePosition(time, level.fragments), video.buffered, offset)) {
         delayLimit = Math.min(2.5, -difference + 0.2)
         rate()
       }
@@ -178,7 +186,8 @@ export const startPreview = (
     // until the sound handoff, including when the stream has video only.
     video.muted = true
     presented = show(!!audioCodec, difference)
-    if (presented && audioCodec) soundStarted = performance.now()
+    // Muted autoplay can start the picture long before the viewer enables sound.
+    if (presented && audioCodec) video.addEventListener('volumechange', firstSound, { signal })
   }
   main.addEventListener('ratechange', rate, { signal })
   hls.on(Hls.Events.FRAG_CHANGED, (_, { frag }) => {

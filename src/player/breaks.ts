@@ -83,9 +83,12 @@ export const picturePosition = (time: number | undefined,
 
 /** Accept only a short startup delay that actually elapsed and fits a single continuous, already buffered range. */
 export const bufferedSoundDelay = (
-  age: number, delay: number, at: number, target: number | undefined, ranges: TimeRanges,
+  age: number, delay: number, at: number, target: number | undefined, ranges: TimeRanges, initialOffset = 0,
 ) => {
-  if (delay <= 1.25 || delay > 2.5 || age > 3 || delay > age + 0.2 ||
+  // An already aligned picture can start slightly behind (a negative offset).
+  const addedDelay = delay + initialOffset
+  if (delay <= 1.25 || delay > 2.5 || age > 3 || addedDelay > age + 0.2 ||
+    !Number.isFinite(initialOffset) || Math.abs(initialOffset) > 1.25 ||
     target == null || Math.abs(target - at - delay) > 0.1) return false
   for (let i = 0; i < ranges.length; i++) {
     if (ranges.start(i) <= at && target < ranges.end(i)) return true
