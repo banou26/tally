@@ -9,7 +9,7 @@ export const writes = (page: Page) => page.evaluate(() => Reflect.get(window, 'c
   .filter((item: { write: boolean }) => item.write))
 
 /** Open a signed-in fictional room with a local IRC feed and two visible chatters. */
-export const open = async (page: Page, options: { mod?: boolean, cheer?: boolean, slow?: number } = {}) => {
+export const open = async (page: Page, options: { mod?: boolean, cheer?: boolean, slow?: number, restrictions?: string[] } = {}) => {
   await serve(page, 'dist')
   await page.addInitScript(options => {
     Object.assign(window, {

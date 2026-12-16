@@ -51,7 +51,7 @@ const EmotePicker = ({ emotes, select, close, loading }: {
 }
 
 type Options = {
-  emotes: EmoteMap, rows: Row[], onSearch: (query: string) => void,
+  emotes: EmoteMap, emoteRevision: number, rows: Row[], onSearch: (query: string) => void,
   signIn?: ButtonHTMLAttributes<HTMLButtonElement>, ready: boolean, tools: ComponentChildren,
   insert: Ref<(text: string) => void>, avatar?: string, modesId?: string,
   account?: ChatAccount, viewer?: ChatViewer, ensure: (refresh?: boolean) => Promise<ChatViewer>,
@@ -63,7 +63,7 @@ type Options = {
 export const rulesKey = (viewer: ChatViewer) => JSON.stringify([viewer.id, viewer.channelID, viewer.rules])
 
 /** A failed or superseded submission leaves the current draft in this composer. */
-export const Composer = ({ emotes, rows, open, onSearch, signIn, ready, tools, insert, avatar, modesId,
+export const Composer = ({ emotes, emoteRevision, rows, open, onSearch, signIn, ready, tools, insert, avatar, modesId,
   account, viewer, ensure, accepted, reply, replying, cancelReply, slow }: Options) => {
   const [draft, setDraft] = useState('')
   const [choosing, setChoosing] = useState(false)
@@ -108,7 +108,6 @@ export const Composer = ({ emotes, rows, open, onSearch, signIn, ready, tools, i
     history.current = []
     browsing.current = undefined
     setLastSent(0)
-    setOwn(undefined)
     if (signIn) {
       edit('')
       setChoosing(false)
@@ -117,8 +116,8 @@ export const Composer = ({ emotes, rows, open, onSearch, signIn, ready, tools, i
     return () => { revision.current++ }
   }, [account])
 
-  useLayoutEffect(() => setOwn(undefined), [viewer?.id])
-  useEffect(() => {
+  useLayoutEffect(() => setOwn(undefined), [account, viewer?.id, viewer?.channelID, emoteRevision])
+  useLayoutEffect(() => {
     if (!choosing || !account || !viewer || own) return
     const controller = new AbortController()
     setLoading(true)
@@ -131,7 +130,7 @@ export const Composer = ({ emotes, rows, open, onSearch, signIn, ready, tools, i
       controller.abort()
       setLoading(false)
     }
-  }, [choosing, account, viewer?.id])
+  }, [choosing, account, viewer?.id, viewer?.channelID, emoteRevision, own])
 
   useLayoutEffect(() => {
     if (replying) input.current?.focus({ preventScroll: true })

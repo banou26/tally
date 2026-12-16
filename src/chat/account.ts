@@ -51,7 +51,7 @@ type ViewerData = {
 /** Session-scoped data only. IRC's room ID, when available, must match before using it. */
 export type ChatViewer = {
   id: string, login: string, displayName: string, color: string, channelID: string
-  mod: boolean, vip: boolean, restrictions: string[], rules: string[]
+  mod: boolean, vip: boolean, restrictions?: string[], rules: string[]
   warning?: { id: string, text: string }
   timeout?: number
   bits?: number, points?: number, minimumCheer?: number
@@ -71,6 +71,7 @@ export const chatViewer = ({ currentUser: viewer, user }: ViewerData, login: str
   const rules = user.chatSettings.rules
   if (rules !== null && (!Array.isArray(rules) || rules.some(rule => typeof rule !== 'string'))) return
   const self = user.self
+  const reasons = self?.chatRestrictedReasons
   const strike = self?.chatModeratorStrikeStatus
   const warning = strike?.warningDetails
   const until = Date.parse(strike?.timeoutDetails?.expiresAt ?? '')
@@ -80,7 +81,8 @@ export const chatViewer = ({ currentUser: viewer, user }: ViewerData, login: str
     displayName: typeof viewer.displayName === 'string' && viewer.displayName || viewer.login,
     color: /^#[0-9a-f]{6}$/i.test(viewer.chatColor ?? '') ? viewer.chatColor! : '',
     mod: self?.isModerator === true || user.id === viewer.id, vip: self?.isVIP === true,
-    rules: rules?.filter(Boolean) ?? [], restrictions: Array.isArray(self?.chatRestrictedReasons) ? self.chatRestrictedReasons : [],
+    rules: rules?.filter(Boolean) ?? [],
+    restrictions: Array.isArray(reasons) && reasons.every(code => typeof code === 'string' && code) ? reasons : undefined,
     warning: warning?.id ? { id: warning.id, text: [warning.reason, ...warning.chatRulesCited ?? []].filter(Boolean).join(' · ') } : undefined,
     timeout: Number.isFinite(until) ? until : undefined,
     bits: count(viewer.bitsBalance),

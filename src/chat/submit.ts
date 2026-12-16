@@ -26,6 +26,7 @@ export const refusal = (code: string) => Object.hasOwn(refusals, code) ? refusal
 export const restriction = (viewer: ChatViewer) => {
   if (viewer.warning) return refusals.USER_WARNED
   if (viewer.timeout && viewer.timeout > Date.now()) return refusals.USER_TIMED_OUT
+  if (!viewer.restrictions) return 'Check chat restrictions and try again.'
   if (viewer.restrictions.length) return refusal(viewer.restrictions[0]!)
 }
 

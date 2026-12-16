@@ -170,14 +170,61 @@ test('an available emote must be chosen explicitly and remain unlockable after r
 })
 
 test('a one-message reward is only offered in subscriber mode and respects all other restrictions', async () => {
-  const { account, write, settings, data } = fixture()
+  const { account, write, settings, data, permissions } = fixture()
   settings.automaticRewards[0]!.type = 'SINGLE_MESSAGE_BYPASS_SUB_MODE'
   expect((await readRewards(account, viewer)).items).toHaveLength(2)
   Object.assign(data.user, { chatSettings: { isSubscribersOnlyModeEnabled: true } })
   const selected = (await readRewards(account, viewer)).items[2]!
-  await expect(redeemReward(account, { ...viewer, restrictions: ['USER_TIMED_OUT'] }, selected, 'Hello', always)).rejects.toThrow()
+  permissions.viewer = { ...viewer, restrictions: ['SUBS_ONLY', 'USER_TIMED_OUT'] }
+  await expect(redeemReward(account, viewer, selected, 'Hello', always)).rejects.toThrow('timed out')
   expect(write).not.toHaveBeenCalled()
+  permissions.viewer = { ...viewer, restrictions: ['SUBS_ONLY'] }
   write.mockResolvedValue({ sendChatMessageThroughSubscriberMode: { balance: 150, error: null } })
   expect(await redeemReward(account, viewer, selected, 'Hello', always)).toBe(150)
   expect(write).toHaveBeenCalledExactlyOnceWith({ input: expect.objectContaining({ message: 'Hello', channelID: '2', cost: 50 }) })
+})
+
+test('a lifted restriction allows a deliberate reward message even when the original chat snapshot is stale', async () => {
+  const { account, write } = fixture()
+  const cached = { ...viewer, restrictions: ['FOLLOWERS_ONLY'] }
+  const { items } = await readRewards(account, cached)
+  write.mockResolvedValueOnce({ sendHighlightedChatMessage: { error: null, balance: 150 } })
+  expect(await redeemReward(account, cached, items[2]!, 'Hello', always)).toBe(150)
+  expect(write).toHaveBeenCalledExactlyOnceWith({ input: expect.objectContaining({ message: 'Hello', cost: 50 }) })
+})
+
+test('new restrictions, warnings, rules and changed identities still stop reward messages after permission', async () => {
+  const { account, write, permissions } = fixture()
+  const { items } = await readRewards(account, viewer)
+  for (const patch of [
+    { restrictions: ['FOLLOWERS_ONLY'] }, { warning: { id: '1', text: 'Review' } },
+    { timeout: Date.now() + 60_000 }, { rules: ['New rules'] }, { id: 'other' }, { channelID: 'other' },
+  ]) {
+    permissions.viewer = { ...viewer, ...patch }
+    await expect(redeemReward(account, viewer, items[1]!, 'Morning', always)).rejects.toThrow()
+  }
+  expect(write).not.toHaveBeenCalled()
+})
+
+test.each([
+  ['CHOSEN_SUB_EMOTE_UNLOCK', 'unlockChosenSubscriberEmote'],
+  ['CHOSEN_MODIFIED_SUB_EMOTE_UNLOCK', 'unlockChosenModifiedSubscriberEmote'],
+  ['RANDOM_SUB_EMOTE_UNLOCK', 'unlockRandomSubscriberEmote'],
+])('only confirmed %s redemptions invalidate the emote picker', async (kind, operation) => {
+  const { account, write, settings } = fixture()
+  settings.automaticRewards[0]!.type = kind
+  const variant = { isUnlockable: true, emote: { id: '27', token: 'Smile' },
+    modifications: [{ emote: { id: '28', token: 'SmileFlip' } }] }
+  Object.assign(settings, { emoteVariants: [variant] })
+  const reward = (await readRewards(account, viewer)).items[2]!
+  const onEmotesChanged = vi.fn()
+  const confirm = () => redeemReward(account, viewer, reward, '', always, reward.choices?.[0], { onEmotesChanged })
+  write.mockResolvedValueOnce({ [operation]: { balance: 0, error: { code: 'DENIED' } } })
+  await expect(confirm()).rejects.toThrow()
+  write.mockResolvedValueOnce({ [operation]: { error: null } })
+  await expect(confirm()).rejects.toThrow()
+  expect(onEmotesChanged).not.toHaveBeenCalled()
+  write.mockResolvedValueOnce({ [operation]: { balance: 0, error: null } })
+  expect(await confirm()).toBe(0)
+  expect(onEmotesChanged).toHaveBeenCalledTimes(1)
 })

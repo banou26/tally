@@ -211,6 +211,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const modesId = useId()
   const mode = modeLabel(modes)
   const [emotes, setEmotes] = useState<EmoteMap>(new Map())
+  const [emoteRevision, setEmoteRevision] = useState(0)
   const auth = prefs.anonymous ? undefined : session
   const { account, viewer: self, recent: earlier, ensure, update } = useChatAccount(auth, login, room, snapshot, saveChat)
   const eligible = self?.mod && room === self.channelID
@@ -450,7 +451,8 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
             accept={() => { setAccepted(rulesKey(self)); dismiss() }}
             acknowledged={() => { update({ warning: undefined }); if (!self.rules.length) dismiss() }} />}
           {panel.kind === 'identity' && <Identity account={account} viewer={self} login={login} onColor={color => update({ color })} />}
-          {panel.kind === 'rewards' && !showRules && <Rewards account={account} viewer={self} guard={bonus.guard} onBalance={onPoints} />}
+          {panel.kind === 'rewards' && !showRules && <Rewards account={account} viewer={self} guard={bonus.guard} onBalance={onPoints}
+            onEmotesChanged={() => setEmoteRevision(n => n + 1)} />}
           {panel.kind === 'cheer' && !showRules && <Cheer account={account} viewer={self} login={login}
             buy={buyBits && (() => { dismiss(); buyBits() })} sent={bits => { update({ bits }); dismiss() }} />}
           {deletion && <DeleteMessage account={account} viewer={self} row={deletion}
@@ -609,7 +611,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
           <Info size={20} aria-hidden="true" /><span id={modesId}>{mode}</span>
         </div>}
         {prefs.anonymous ? <div class="chat-actions"><p class="guest"><LockKeyhole size={15} />Anonymous chat</p>{tools}</div>
-          : <Composer emotes={emotes} rows={visible} insert={insert} avatar={auth ? avatar : undefined}
+          : <Composer emotes={emotes} emoteRevision={emoteRevision} rows={visible} insert={insert} avatar={auth ? avatar : undefined}
             modesId={mode ? modesId : undefined} ready={status === 'joined' || status === 'unavailable'}
             onSearch={query => {
               setThreadId(undefined)

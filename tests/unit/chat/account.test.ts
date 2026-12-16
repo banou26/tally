@@ -74,6 +74,15 @@ test('the directory uses a read-only document for history, then a distinct, fres
   }))
 })
 
+test('a partial account check cannot authorize a chat send', async () => {
+  const { account, client } = setup()
+  for (const self of [{}, { chatRestrictedReasons: null }, { chatRestrictedReasons: 'NONE' }, { chatRestrictedReasons: [null] }]) {
+    client.query.mockResolvedValueOnce({ data: { ...data, user: { ...data.user, self } } })
+    await expect(sendMessage(account, viewer, 'Hold this draft', undefined, () => true)).rejects.toThrow('Check chat restrictions')
+  }
+  expect(client.mutate).not.toHaveBeenCalled()
+})
+
 test('the directory rejects other destinations, signed-out sessions and mixed operations', async () => {
   const { client, frame, url, page } = setup()
   const read = () => accountRequest(frame, signal, query, variables)

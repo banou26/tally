@@ -131,20 +131,19 @@ export const readRewards = async (account: ChatAccount, viewer: ChatViewer): Pro
 }
 
 const denied = (viewer: ChatViewer, item: Reward) => restriction(item.kind === 'subMessage'
-  ? { ...viewer, restrictions: viewer.restrictions.filter(reason => reason !== 'SUBS_ONLY') } : viewer)
+  ? { ...viewer, restrictions: viewer.restrictions?.filter(reason => reason !== 'SUBS_ONLY') } : viewer)
 
 const validText = (text: string) => !!text.trim() && !/\p{Cc}/u.test(text) && [...text].length <= 500
 
 /** Recheck the confirmed terms, then ask the account to validate the panel again after permission. Never retry. */
 export const redeemReward = async (
-  account: ChatAccount, viewer: ChatViewer, selected: Reward, text: string, current: () => boolean, choice?: Choice, guard?: BonusGuard,
+  account: ChatAccount, viewer: ChatViewer, selected: Reward, text: string, current: () => boolean, choice?: Choice,
+  effects?: { guard?: BonusGuard, onEmotesChanged?: () => void },
 ): Promise<number | undefined> => {
-  const valid = (user: ChatViewer) => current() && user.id === viewer.id && user.channelID === viewer.channelID &&
-    (!selected.input || (!denied(user, selected) && JSON.stringify(viewer.rules) === JSON.stringify(user.rules)))
-  if (!valid(viewer) || (selected.input ? !validText(text) : !!text)) throw new ChatError('Reward unavailable.')
+  if (!current() || (selected.input ? !validText(text) : !!text)) throw new ChatError('Reward unavailable.')
   const { balance, items } = await readRewards(account, viewer)
   const item = items.find(entry => entry.id === selected.id && entry.kind === selected.kind)
-  if (!valid(viewer) || !item || item.kind === 'unsupported' || reason(item, balance) || item.title !== selected.title ||
+  if (!current() || !item || item.kind === 'unsupported' || reason(item, balance) || item.title !== selected.title ||
     item.cost !== selected.cost || item.prompt !== selected.prompt || item.input !== selected.input) {
     throw new ChatError('Reward changed. Check the list again.')
   }
@@ -152,11 +151,21 @@ export const redeemReward = async (
     throw new ChatError('Emote unavailable.')
   }
   const { channelID } = viewer
+  // Only the account check after permission knows whether a chat restriction still applies.
+  const valid = (fresh: ChatViewer) => {
+    if (!current() || fresh.id !== viewer.id || fresh.channelID !== channelID) return false
+    if (selected.input) {
+      if (JSON.stringify(fresh.rules) !== JSON.stringify(viewer.rules)) throw new ChatError('Chat rules changed. Review them again.')
+      const refusal = denied(fresh, selected)
+      if (refusal) throw new ChatError(refusal)
+    }
+    return true
+  }
   const check = (result: Result) => {
     if (result?.error) throw new ChatError('Reward unavailable.')
     if (result?.error !== null) throw new ChatError('Could not confirm. Check your balance.')
   }
-  if (item.kind === 'claim') return collectBonus(account, viewer, item.id, current, guard)
+  if (item.kind === 'claim') return collectBonus(account, viewer, item.id, current, effects?.guard)
   const input = { channelID, cost: item.cost, transactionID: crypto.randomUUID().replaceAll('-', '') }
   if (item.kind !== 'custom') {
     const action = {
@@ -176,6 +185,7 @@ export const redeemReward = async (
     const result = response[field]!
     check(result)
     if (!points(result.balance)) throw new ChatError('Reward unconfirmed. Check your balance.')
+    if (item.kind === 'unlock' || item.kind === 'modify' || item.kind === 'random') effects?.onEmotesChanged?.()
     return result.balance
   }
   const { redeemCommunityPointsCustomReward: result } = await account.change<{
@@ -187,8 +197,8 @@ export const redeemReward = async (
 }
 
 /** A channel-scoped review screen. Selecting a reward or typing in it never submits an action. */
-export const Rewards = ({ account, viewer, onBalance, guard }: {
-  account: ChatAccount, viewer: ChatViewer, onBalance: (points: number) => void, guard: BonusGuard,
+export const Rewards = ({ account, viewer, onBalance, guard, onEmotesChanged }: {
+  account: ChatAccount, viewer: ChatViewer, onBalance: (points: number) => void, guard: BonusGuard, onEmotesChanged: () => void,
 }) => {
   const [list, setList] = useState<List>()
   const [selected, setSelected] = useState<Reward>()
@@ -223,7 +233,7 @@ export const Rewards = ({ account, viewer, onBalance, guard }: {
         const valid = () => current() && !!detail.current?.isConnected &&
           (!item.input || detail.current.querySelector('input')?.value === draft) &&
           (!item.choices || detail.current.querySelector('[aria-pressed=true]')?.getAttribute('data-emote') === choice?.id)
-        const balance = await redeemReward(account, viewer, item, draft.trim(), valid, choice, guard)
+        const balance = await redeemReward(account, viewer, item, draft.trim(), valid, choice, { guard, onEmotesChanged })
         if (!current()) return
         success = item.kind === 'claim' ? 'Bonus claimed.' : item.kind === 'highlight' ? 'Message highlighted.' : 'Reward redeemed.'
         if (balance !== undefined) {
@@ -295,7 +305,7 @@ export const Rewards = ({ account, viewer, onBalance, guard }: {
     </div> : list && <div class="rewards-list">
       {!list.items.length && <p>No rewards available.</p>}
       {list.items.map(item => {
-        const blocked = reason(item, list.balance) || (item.input && denied(viewer, item))
+        const blocked = reason(item, list.balance)
         return <button type="button" data-reward={item.id} key={item.kind + item.id} disabled={busy || !!blocked} onClick={() => {
           setStatus('')
           setSelected(item)
