@@ -79,13 +79,18 @@ const play = async (page: Page, {
     const bytes = readFileSync(media + which + '.mp4')
     const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 12) + s * 1000).toISOString()
     await page.route('**/fixture/clock/' + which + '.m3u8*', async route => {
-      if (!other && origin && resumePrimary) {
+      const primaryRefresh = !other && origin !== 0
+      if (primaryRefresh && resumePrimary) {
         if (++primaryUpdates === 1) await resumePrimary
         else if (nextLive) await nextLive
       }
       origin ||= Date.now()
+      let first = Math.min(16 - size, Math.floor((Date.now() - origin) / 2000))
       // Publish just the first returning fragment, then let the test release its successor.
-      const first = !other && nextLive && primaryUpdates === 1 ? 1 : Math.min(16 - size, Math.floor((Date.now() - origin) / 2000))
+      if (!other && nextLive && primaryUpdates === 1) first = 1
+      // A six-second reload can arrive at 5999 ms. Shift the target with all
+      // three new segments, or the jump never crosses the six-second boundary.
+      if (primaryRefresh && shiftLiveTarget) first = 16 - size
       const sequence = first + (other ? 700 : 100)
       const commercial = !other || anotherBreak || (rejectFirst && route.request().url().endsWith('?medium'))
       const marker = commercial && !omitMarker?.includes(first) ? '#EXT-X-DATERANGE:ID="message",CLASS="twitch-stitched-ad",START-DATE="' +
