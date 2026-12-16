@@ -31,6 +31,8 @@ export type ChatMessage = {
   badges?: ChatBadge[]
   sentAt?: number
   replyTo?: string
+  replyRoot?: string
+  replyUserId?: string
   action?: boolean
   bits?: number
   shared?: boolean
@@ -185,10 +187,15 @@ const chatMessage = (id: string, login: string, text: string, tags: Tags): ChatM
   const action = text.startsWith('\x01ACTION ') && text.endsWith('\x01')
   const messageText = action ? text.slice(8, -1) : text
   const bits = parseCount(tags.bits)
+  const replyTo = /^[\w-]{1,128}$/.test(tags['reply-parent-msg-id'] ?? '') ? tags['reply-parent-msg-id'] : undefined
+  const root = tags['reply-thread-parent-msg-id']
+  const user = tags['reply-parent-user-id']
   return {
     ...baseMessage(id, login, tags['display-name'] || login, messageText, tags),
     first: tags['first-msg'] === '1',
-    replyTo: /^[\w-]{1,128}$/.test(tags['reply-parent-msg-id'] ?? '') ? tags['reply-parent-msg-id'] : undefined,
+    replyTo,
+    ...(replyTo && root && /^[\w-]{1,128}$/.test(root) && { replyRoot: root }),
+    ...(replyTo && user && /^[1-9]\d{0,19}$/.test(user) && { replyUserId: user }),
     ...(action ? { action: true } : {}),
     ...(bits ? { bits } : {}),
   }

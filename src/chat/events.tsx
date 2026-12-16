@@ -1,10 +1,10 @@
-import { ChartNoAxesColumn, ChevronDown, Pin, Trophy } from 'lucide-preact'
+import { ChartNoAxesColumn, ChevronDown, Pin, Radio, Trophy } from 'lucide-preact'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { compactCount, publicQuery } from '../catalog'
 import { chatError, ChatError, type ChatAccount, type ChatViewer } from './account'
 import { useConfirmation } from './controls'
 import { previewText } from './filters'
-import { prependHistory, type Moderation, type Row } from './history'
+import { prependHistory, withOrigin, type Moderation, type Row } from './history'
 import { classify, type Preferences } from './preferences'
 import { twitchHistory } from './recent'
 import './events.css'
@@ -20,7 +20,7 @@ const roomQuery = `query TallyRoomEvents($login: String!) {
       id
       pinnedChatMessages(first: 1, messageType: MOD) {
         edges { node { id type startsAt endsAt pinnedMessage {
-          id deletedAt sentAt content { text } sender { id login displayName } senderBadges { setID version }
+          id deletedAt sentAt sourceChannel { id } content { text } sender { id login displayName } senderBadges { setID version }
         } } }
       }
       activePredictionEvents { ${predictionFields} }
@@ -127,7 +127,7 @@ export const roomEvents = ({ user }: Data, login: string, now: number): Room | u
   const pin = channel.pinnedChatMessages?.edges?.[0]?.node
   if (pin?.type === 'MOD' && id(pin.id) && Date.parse(pin.startsAt) <= now && pin.pinnedMessage?.deletedAt === null) {
     const ends = pin.endsAt === null ? Infinity : Date.parse(pin.endsAt)
-    const [row] = twitchHistory([pin.pinnedMessage])
+    const [row] = twitchHistory([pin.pinnedMessage], channel.id)
     if (row && ends > now) return { id: user.id, poll, prediction, pin: { id: pin.id, row, ends } }
   }
   return { id: user.id, poll, prediction }
@@ -137,7 +137,8 @@ export const roomEvents = ({ user }: Data, login: string, now: number): Room | u
 export const visiblePin = (pin: Row, { rows, moderation, prefs }: Pick<Options, 'rows' | 'moderation' | 'prefs'>) => {
   const live = rows.find(item => item.id === pin.id)
   if (live?.removed || moderation.some(event => event.type === 'delete' && event.id === pin.id)) return
-  const row = live && !live.earlier ? live : prependHistory([], [live ?? pin], moderation)[0]
+  const message = live ? withOrigin(live, pin) : pin
+  const row = live && !live.earlier ? message : prependHistory([], [message], moderation)[0]
   if (!row || row.removed || row.login !== pin.login || classify(row, prefs) === 'hidden') return
   return row
 }
@@ -253,6 +254,7 @@ const Pinned = ({ row, id, account, done }: { row: Row, id: string, account?: Ch
     <button type="button" class="room-summary" aria-label="Pinned message" aria-describedby={label}
       aria-expanded={open} onClick={() => setOpen(!open)}>
       <Pin size={15} aria-hidden="true" />
+      {row.shared && <Radio size={14} role="img" aria-label="Shared chat" />}
       <span id={label}><bdi>{row.displayName}</bdi>: <bdi>{previewText(row.text)}</bdi></span>
       <ChevronDown size={15} aria-hidden="true" />
     </button>
@@ -405,7 +407,7 @@ export const RoomEvents = (props: Options) => {
   const signed = !prefs.anonymous && viewer && viewer.channelID === room?.id ? viewer : undefined
   return <div class="room-events" ref={root}>
     {pin && room.pin && <Pinned key={room.pin.id} row={pin} id={room.pin.id}
-      account={signed?.mod ? account : undefined}
+      account={signed?.mod && !pin.shared ? account : undefined}
       done={() => setRoom(old => old?.pin?.id === room.pin?.id ? { ...old!, pin: undefined } : old)} />}
     {[room?.poll, room?.prediction].map(event => event && (!event.closes || event.closes > now) &&
       <EventCard key={event.key + ':' + signed?.id} event={event} now={now} login={login}

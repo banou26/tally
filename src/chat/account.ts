@@ -96,7 +96,7 @@ export const readChat = async (frame: Frame, signal: AbortSignal, login: string)
   const data = await accountRequest<ViewerData>(frame, signal, snapshot, { login })
   const viewer = chatViewer(data, login)
   if (!viewer) throw Error('Chat unavailable.')
-  return { login, viewer, recent: twitchHistory(data.user?.channel?.recentChatMessages) }
+  return { login, viewer, recent: twitchHistory(data.user?.channel?.recentChatMessages, viewer.channelID) }
 }
 
 /** Expected refusals stay in Tally. An uncertain write is never retried. */

@@ -3,7 +3,7 @@ import type { Frame } from '@fkn/lib'
 import { accountPath, accountRequest, accountRequests } from '../../../src/account-requests'
 import type { Session } from '../../../src/auth'
 import { chatAccount, chatViewer, readChat } from '../../../src/chat/account'
-import { sendMessage } from '../../../src/chat/submit'
+import { canDelete, sendMessage } from '../../../src/chat/submit'
 
 const data = {
   currentUser: { id: '42', login: 'me', bitsBalance: 0 },
@@ -49,6 +49,16 @@ test('the viewer and balances must belong to the requested channel and authentic
   expect(chatViewer({ ...data, user: { ...data.user, chatSettings: {} } }, 'lake')).toBeUndefined()
   expect(chatViewer({ ...data, user: { ...data.user, channel: { id: '2' } } }, 'lake')).toBeUndefined()
   expect(chatViewer({ ...data, currentUser: { ...data.currentUser, bitsBalance: -1 } }, 'lake')?.bits).toBeUndefined()
+})
+
+test('the account history query requests the source room and bars deletion of shared messages', async () => {
+  const { frame, client } = setup()
+  const sample = { id: 'a', sender: { id: viewer.id, login: viewer.login }, content: { text: 'Hi' } }
+  const recentChatMessages = [{ ...sample, sourceChannel: { id: '2' } }, { ...sample, id: 'b', sourceChannel: { id: '1' } }]
+  client.query.mockResolvedValueOnce({ data: { ...data, user: { ...data.user, channel: { ...data.user.channel, recentChatMessages } } } })
+  const { recent } = await readChat(frame, signal, 'lake')
+  expect(JSON.stringify(client.query.mock.calls[0]![0].query)).toContain('"sourceChannel"')
+  expect(recent.map(row => canDelete(viewer, row))).toEqual([false, true])
 })
 
 test('the directory uses a read-only document for history, then a distinct, freshly authorized write', async () => {

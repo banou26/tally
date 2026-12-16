@@ -31,7 +31,7 @@ import { loadEmotes } from './emotes'
 import { isGroupedContinuation, matchesSearch, threadMessages, toggleUserInList } from './filters'
 import { classify, isBlocked, isTracked } from './preferences'
 import { ChatSize, Message, messageActionsKeyDown, RecentChatters, ViewerCard, type ChatBadges } from './messages'
-import { ActivityFeed, addActivity, type ActivityItem } from './activity'
+import { ActivityFeed, addActivity, reconcileActivity, type ActivityItem } from './activity'
 import './chat.css'
 
 type Options = {
@@ -181,6 +181,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const autoScroll = follow && !(prefs.pauseHover && hovering)
   const [readMarkId, setReadMarkId] = useState<string>()
   const [activity, setActivity] = useState<ActivityItem[]>([])
+  const sharedHistory = useRef(new Set<string>())
   const [watchActivity, setWatchActivity] = useState(false)
   const [modActivity, setModActivity] = useState(true)
   const [viewChoice, setViewChoice] = useState<boolean>()
@@ -280,6 +281,9 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
       if (controller.signal.aborted) return
       const allowed = messages.filter(row => !isBlocked(row, latest.current))
       const changes = moderation.current.slice()
+      const shared = allowed.filter(row => row.shared)
+      sharedHistory.current = new Set(shared.map(row => row.id))
+      if (shared.length) setActivity(old => reconcileActivity(old, shared))
       setRows(old => prependHistory(old, allowed, changes))
     }
     insertEarlier(earlier ?? [])
@@ -288,7 +292,9 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   }, [auth, login, earlier, prefs.guestHistory])
   useEffect(() => {
     setNotice('')
-    const chat = joinChat(login, event => {
+    const chat = joinChat(login, incoming => {
+      const event = incoming.type === 'message' && sharedHistory.current.has(incoming.message.id)
+        ? { ...incoming, message: { ...incoming.message, shared: true } } : incoming
       if (event.type === 'status') {
         if (event.status !== 'joined') setModes({})
         return setStatus(event.status)
@@ -308,6 +314,8 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
       if (event.type !== 'message' || event.message.bits || event.message.notice || event.message.reward) {
         const time = Date.now()
         setActivity(old => addActivity(old, event, time))
+      } else if (event.message.shared) {
+        setActivity(old => reconcileActivity(old, [event.message]))
       }
       setRows(old => updateRows(old, event, current.restore))
     })
@@ -558,8 +566,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
         </div>}
         <RoomEvents account={account} viewer={self} login={login} prefs={prefs} rows={rows}
           moderation={moderation.current} muted={muted} onPoints={onPoints} />
-        {showActivity && <ActivityFeed items={muted.length ? activity.filter(item =>
-          !('message' in item) || !muted.includes(item.message.login)) : activity} prefs={prefs} />}
+        {showActivity && <ActivityFeed items={activity} prefs={prefs} muted={muted} />}
         {searchOpen && <div class="chat-search">
           <input ref={searchInput} type="search" aria-label="Search messages" placeholder="Search messages or from:user"
             value={searchQuery} onInput={event => setSearchQuery(event.currentTarget.value)}

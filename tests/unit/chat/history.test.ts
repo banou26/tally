@@ -44,3 +44,29 @@ test('a known live deletion leaves previous messages by the same author in place
   expect(changed[1]).toMatchObject({ removed: true, text: '' })
   expect(prependHistory([], messages, [{ type: 'clear' }])).toEqual([])
 })
+
+test('either arrival order preserves shared origin and exactly one live message with its IRC details', () => {
+  for (const viaHistory of [true, false]) {
+    const earlier = { ...row('a'), text: 'Earlier', ...(viaHistory && { shared: true }) }
+    const live = { ...row('a'), text: 'Live', bits: 5, ...(!viaHistory && { shared: true }) }
+    const expected = [{ ...live, shared: true }]
+    const historical = prependHistory([], [earlier], [])
+    const merged = updateRows(historical, { type: 'message', message: live }, false)
+    expect(merged).toEqual(expected)
+    expect(prependHistory([live], [earlier], [])).toEqual(expected)
+    expect(prependHistory(merged, [], [])).toEqual(expected)
+    expect(historical[0]?.text).toBe('Earlier')
+  }
+})
+
+test('a deleted history row cannot be restored by its live copy or a later snapshot', () => {
+  const earlier = prependHistory([], [row('a')], [])
+  for (const change of [{ type: 'delete', id: 'a' }, { type: 'clear', userId: 'a' }, { type: 'clear' }] as const) {
+    for (const restore of [false, true]) {
+      const removed = updateRows(earlier, change, restore)
+      const rows = updateRows(removed, { type: 'message', message: { ...row('a'), text: 'Stale' } }, restore)
+      expect(rows).toEqual(removed)
+      expect(prependHistory(rows, [row('a')], [change]).some(item => !item.removed)).toBe(false)
+    }
+  }
+})

@@ -7,10 +7,12 @@ export const recentFields = `
     id
     recentChatMessages {
       id sentAt deletedAt
+      sourceChannel { id }
       sender { id login displayName }
       senderChatColor
       senderBadges { setID version title imageURL(size: DOUBLE) }
-      parentMessage { id deletedAt }
+      parentMessage { id deletedAt sender { id } }
+      threadParentMessage { id deletedAt }
       content {
         text
         fragments {
@@ -28,6 +30,7 @@ export const recentFields = `
 const fields = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' ? value as Record<string, unknown> : {}
 const validId = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,128}$/.test(value)
+const accountId = (value: unknown): value is string => typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value)
 const badgePart = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,80}$/.test(value)
 const badgeImage = /^https:\/\/static-cdn\.jtvnw\.net\/badges\/v1\/[\w-]{1,80}\/[124]$/
 
@@ -78,28 +81,37 @@ const message = (id: string, row: Record<string, unknown>): ChatMessage | undefi
   const badges = senderBadges(row.senderBadges)
   const sentAt = typeof row.sentAt === 'string' ? Date.parse(row.sentAt) : NaN
   const parent = fields(row.parentMessage)
+  const root = fields(row.threadParentMessage)
+  const recipient = fields(parent.sender).id
+  const replyTo = validId(parent.id) && parent.deletedAt === null ? parent.id : undefined
   return {
     id, login, userId, displayName: displayName || login, text, color, first: false, ...tokens(text, fragments),
     ...(badges.length ? { badges } : {}),
     ...(Number.isFinite(sentAt) ? { sentAt } : {}),
-    ...(validId(parent.id) && parent.deletedAt == null ? { replyTo: parent.id } : {}),
+    ...(replyTo && { replyTo }),
+    ...(replyTo && root.deletedAt === null && validId(root.id) && { replyRoot: root.id }),
+    ...(replyTo && accountId(recipient) && { replyUserId: recipient }),
   }
 }
 
-/** Keep the latest 25 recentChatMessages in reading order with their original IRC IDs for moderation. */
-export const twitchHistory = (input: unknown): ChatMessage[] => {
+/** Match the source to the verified room. A missing or null source is local. */
+export const twitchHistory = (input: unknown, channelID: string): ChatMessage[] => {
   if (!Array.isArray(input) || input.length > 300) return []
   const rows = new Map<string, ChatMessage | null>()
   for (const item of input) {
     const row = fields(item)
-    const { id } = row
+    const { id, sourceChannel } = row
     if (!validId(id)) continue
-    // A deletion wins even if a stale copy follows it in the same snapshot.
-    if (row.deletedAt != null) rows.set(id, null)
-    else if (!rows.has(id)) {
-      const result = message(id, row)
-      if (result) rows.set(id, result)
+    const source = fields(sourceChannel).id
+    // A stale copy cannot restore a deletion or make an ambiguous origin eligible for moderation.
+    if (row.deletedAt != null || (sourceChannel != null && !accountId(source))) {
+      rows.set(id, null)
+      continue
     }
+    const result = rows.has(id) ? rows.get(id) : message(id, row)
+    if (!result) continue
+    if (source && source !== channelID) result.shared = true
+    rows.set(id, result)
   }
   return [...rows.values()].filter(row => row !== null)
     .sort((a, b) => (a.sentAt ?? 0) - (b.sentAt ?? 0)).slice(-25)

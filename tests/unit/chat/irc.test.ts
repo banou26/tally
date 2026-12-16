@@ -363,6 +363,19 @@ it('reads historical PRIVMSG bits and USERNOTICE lines via earlierMessage', () =
   expect(earlierMessage('@id=h3;rm-deleted=1;msg-id=sub;system-msg=Deleted :tmi.twitch.tv USERNOTICE #studio', 'studio')).toBeUndefined()
 })
 
+it('keeps only valid reply identifiers, never the parent text or display name', () => {
+  const reply = earlierMessage('@id=post;reply-parent-msg-id=b;reply-parent-user-id=42;reply-thread-parent-msg-id=a;' +
+    'reply-parent-msg-body=concealed;reply-parent-display-name=Former :river!r PRIVMSG #studio :Good news', 'studio')
+  expect(reply).toMatchObject({ id: 'post', replyTo: 'b', replyRoot: 'a', replyUserId: '42' })
+  expect(JSON.stringify(reply)).not.toMatch(/concealed|Former/)
+  for (const tags of ['reply-parent-msg-id=a/b;reply-parent-user-id=42;reply-thread-parent-msg-id=a',
+    'reply-parent-msg-id=a;reply-parent-user-id=abc;reply-thread-parent-msg-id=b/c']) {
+    const row = earlierMessage('@id=test;' + tags + ' :river!r PRIVMSG #studio :Hi', 'studio')
+    expect(row?.replyRoot).toBeUndefined()
+    expect(row?.replyUserId).toBeUndefined()
+  }
+})
+
 it('identifies highlighted messages and shared room notices without conflating the home channel', () => {
   const { client, events, receive, join } = setup()
   join()

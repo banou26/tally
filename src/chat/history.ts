@@ -5,15 +5,22 @@ export type Row = ChatMessage & { removed?: boolean, earlier?: boolean }
 
 export type Moderation = Extract<ChatEvent, { type: 'delete' | 'clear' }>
 
+/** Either copy of a message can identify another room. Keep that fact even when the other has richer content. */
+export const withOrigin = (row: Row, other?: Row): Row => other?.shared && !row.shared ? { ...row, shared: true } : row
+
 /** Put the earlier snapshot before live traffic without reviving messages removed during the read. */
 export const prependHistory = (rows: Row[], earlier: ChatMessage[], changes: Moderation[]) => {
-  const live = rows.filter(row => !row.earlier)
-  let history: Row[] = []
+  const existing = new Map(rows.map(row => [row.id, row]))
+  const snapshot = new Map<string, Row>()
   for (const row of earlier) {
-    if (!live.some(next => row.id === next.id) && !history.some(item => item.id === row.id)) {
-      history.push({ ...row, earlier: true })
-    }
+    const prior = existing.get(row.id)
+    if (prior?.removed) continue
+    const duplicate = snapshot.get(row.id)
+    snapshot.set(row.id, duplicate ? withOrigin(duplicate, row) : withOrigin(row, prior))
   }
+  const live = rows.filter(row => !row.earlier).map(row => withOrigin(row, snapshot.get(row.id)))
+  for (const row of live) snapshot.delete(row.id)
+  let history: Row[] = [...snapshot.values()].map(row => ({ ...row, earlier: true }))
   for (const change of changes) history = updateRows(history, change, false)
   return history.filter(row => !row.removed).concat(live).slice(-300)
 }
@@ -24,8 +31,13 @@ const remove = (row: Row, restore: boolean): Row => restore ? { ...row, removed:
 /** Keep one bounded room in memory. Clear events apply either to one account or to everybody. */
 export const updateRows = (rows: Row[], event: ChatEvent, restore: boolean) => {
   if (event.type === 'message') {
-    if (rows.some(row => row.id === event.message.id)) return rows
-    return [...rows.slice(-299), event.message]
+    const { message } = event
+    const index = rows.findIndex(row => row.id === message.id)
+    const previous = rows[index]
+    if (!previous) return [...rows.slice(-299), message]
+    if (previous.removed) return rows
+    const next = previous.earlier ? withOrigin(message, previous) : withOrigin(previous, message)
+    return next === previous ? rows : rows.with(index, next)
   }
   if (event.type === 'delete') return rows.map(row => row.id === event.id ? remove(row, restore) : row)
   if (event.type === 'clear') return rows.map(row => {
