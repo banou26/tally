@@ -1,8 +1,26 @@
 import { expect, it } from 'vite-plus/test'
-import { breakAhead, breakRange, bufferedSoundDelay, compatibleCodecs, hasStreamAudio, pendingLiveEdge, pictureLevels, pictureOffset, picturePosition } from '../../../src/player/breaks'
+import {
+  breakAhead, breakRange, bufferedSoundDelay, compatibleCodecs, hasStreamAudio,
+  pendingLiveEdge, pictureLevels, pictureOffset, picturePosition, refillingAtEdge,
+} from '../../../src/player/breaks'
 
 const commercial = { class: 'twitch-stitched-ad', startDate: new Date(10_000), endDate: new Date(22_000), plannedDuration: null }
 const part = { programDateTime: 12_000, duration: 2, title: 'commercial' }
+
+it('only a running preview can wait up to half a second past the last dated fragment', () => {
+  const active = { state: 'alternate_playing' } as const
+  const last = { end: 16, programDateTime: 14_000 }
+  for (const position of [16, 16.166, 16.5]) expect(refillingAtEdge(position, last, false, active)).toBe(true)
+  for (const position of [15.99, 16.501, NaN, Infinity]) expect(refillingAtEdge(position, last, false, active)).toBe(false)
+  expect(refillingAtEdge(16, last, true, active)).toBe(false)
+  expect(refillingAtEdge(16, last, false)).toBe(false)
+  for (const state of ['ad_detected', 'original_fallback', 'original_restored'] as const) {
+    expect(refillingAtEdge(16, last, false, { state, switchMs: 100 })).toBe(false)
+  }
+  for (const change of [{ gap: true }, { programDateTime: null }, { programDateTime: NaN }]) {
+    expect(refillingAtEdge(16, { ...last, ...change }, false, active)).toBe(false)
+  }
+})
 
 it('prepares only a matching imminent break and never looks across a gap', () => {
   const next = { ...part, start: 12 }

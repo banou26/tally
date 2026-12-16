@@ -68,6 +68,13 @@ export type BreakReport = {
 export const keepBreakChoice = (report?: BreakReport) => report?.state === 'alternate_playing' ||
   (report?.state === 'original_fallback' && report.switchMs != null)
 
+/** A decoder can advance past a dated playlist before it signals waiting. Only hold a playing
+ * preview at that edge, without extrapolating a timestamp or starting a new lookup. */
+export const refillingAtEdge = (position: number, last: Pick<Fragment, 'end' | 'gap' | 'programDateTime'>,
+  seeking: boolean, report?: BreakReport) =>
+  !seeking && report?.state === 'alternate_playing' && !last.gap && Number.isFinite(last.programDateTime) &&
+  position >= last.end && position - last.end <= 0.5
+
 type Rendition = { width: number, height: number, frameRate?: number, bitrate: number, audioCodec?: string, videoCodec?: string }
 const family = (codec: string) => codec.trim().split('.')[0]?.toLowerCase()
 
