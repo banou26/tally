@@ -14,7 +14,8 @@ import { channelHref, chatHref } from '../routes'
 import { compactCount } from '../catalog'
 import { chatError, type ChatSnapshot, type SaveChat } from './account'
 import { useChatAccount } from './use-account'
-import { Composer, rulesKey, type Shortcut } from './composer'
+import { Composer, rulesKey } from './composer'
+import type { ChatSelection } from './commands'
 import { canDelete } from './submit'
 import { RoomEvents } from './events'
 import { People } from './people'
@@ -116,14 +117,12 @@ const chime = (context: AudioContext) => {
   note.stop(context.currentTime + 0.2)
 }
 
-type Panel = { trigger: HTMLElement } & (
-  { kind: 'settings' | Shortcut, id?: string } | { kind: 'viewer', login: string, id?: string, listing?: boolean } | { kind: 'delete', id: string }
-)
+type Panel = { trigger: HTMLElement } & (ChatSelection | { kind: 'settings', id?: never })
 
 const titles: Record<Panel['kind'], string> = {
   settings: 'Chat settings', people: 'People in chat', chatters: 'Recent chatters', viewer: 'Viewer card', identity: 'Chat identity',
   rules: 'Chat rules', delete: 'Delete message', help: 'Chat commands', rewards: 'Channel Points',
-  moderation: 'Moderation', cheer: 'Cheer',
+  moderation: 'Moderation', cheer: 'Cheer', moderators: 'Moderators', vips: 'VIPs',
 }
 
 const ChatPanel = ({ panel, dismiss, children }: { panel: Panel, dismiss: () => void, children: ComponentChildren }) => {
@@ -136,7 +135,10 @@ const ChatPanel = ({ panel, dismiss, children }: { panel: Panel, dismiss: () => 
   useLayoutEffect(() => {
     const root = box.current!
     const outside = (event: Event) => {
-      if (!root.contains(event.target as Node) && !panel.trigger.contains(event.target as Node)) dismiss()
+      const target = event.target as Node
+      // A toolbar button toggles its panel. Returning to the draft abandons an open command review.
+      if (root.contains(target) || (panel.trigger instanceof HTMLButtonElement && panel.trigger.contains(target))) return
+      dismiss()
     }
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
@@ -155,7 +157,7 @@ const ChatPanel = ({ panel, dismiss, children }: { panel: Panel, dismiss: () => 
       root.removeEventListener('keydown', escape)
     }
   }, [panel])
-  const atTop = panel.kind === 'chatters' || panel.kind === 'people' || panel.kind === 'viewer'
+  const atTop = ['chatters', 'people', 'viewer', 'moderators', 'vips'].includes(panel.kind)
   return <div class="chat-panel" data-edge={atTop ? 'top' : 'bottom'} ref={box} role="dialog" tabIndex={-1} aria-label={title}>
     <div class="chat-panel-head">
       <strong>{title}</strong>
@@ -210,10 +212,12 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const auth = prefs.anonymous ? undefined : session
   const { account, viewer: self, recent: earlier, ensure, update } = useChatAccount(auth, login, room, snapshot, saveChat)
   const onPoints = useCallback((points: number) => update({ points }), [update])
-  const showPanel = (kind: Shortcut, trigger: HTMLElement) => {
+  const openSelection = (selection: ChatSelection, trigger: HTMLElement) => {
     setFailure('')
-    setPanel({ kind, trigger })
+    setPanel({ ...selection, trigger })
   }
+  const showPanel = (kind: Exclude<ChatSelection['kind'], 'delete' | 'viewer'>, trigger: HTMLElement) =>
+    openSelection({ kind }, trigger)
   const dismiss = () => {
     setPanel(undefined)
     panel?.trigger.focus({ preventScroll: true })
@@ -444,12 +448,20 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
           {deletion && <DeleteMessage account={account} viewer={self} row={deletion}
             remove={() => applied({ type: 'delete', id: deletion.id })} />}
           {panel.kind === 'moderation' && (self.mod && (!panel.id || participant)
-            ? <ModeratorTools account={account} viewer={self} row={participant} login={login} modes={modes} done={applied} />
+            ? <ModeratorTools account={account} viewer={self} row={participant} login={login} modes={modes}
+              initial={panel.initial} done={applied} />
             : <p class="chat-control">Moderation unavailable.</p>)}
         </>}
-        {panel.kind === 'chatters' && account && <button class="chat-people" onClick={() => showPanel('people', panel.trigger)}>People in chat</button>}
-        {panel.kind === 'people' && account && self && <People account={account} viewer={self} login={login} muted={muted}
-          recent={() => showPanel('chatters', panel.trigger)} select={name => setPanel({ kind: 'viewer', login: name, trigger: panel.trigger, listing: true })} />}
+        {panel.kind === 'chatters' && <div class="chat-control-buttons chat-people">
+          {account && <button onClick={() => showPanel('people', panel.trigger)}>People in chat</button>}
+          <button onClick={() => showPanel('moderators', panel.trigger)}>Moderators</button>
+          <button onClick={() => showPanel('vips', panel.trigger)}>VIPs</button>
+        </div>}
+        {(panel.kind === 'moderators' || panel.kind === 'vips' || (panel.kind === 'people' && self)) &&
+          <People account={account} viewer={self} login={login} muted={muted} rows={visible}
+            role={panel.kind === 'people' ? undefined : panel.kind}
+            recent={() => showPanel('chatters', panel.trigger)}
+            select={name => setPanel({ kind: 'viewer', login: name, trigger: panel.trigger, listing: true })} />}
         {panel.kind === 'chatters' && <RecentChatters rows={visible} readable={prefs.readable} badges={badges}
           inspect={login => setPanel({ kind: 'viewer', login, trigger: panel.trigger })} />}
         {viewer && <ViewerCard row={viewer} readable={prefs.readable} badges={badges}
@@ -586,7 +598,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
               setSearchOpen(true)
               setSearchQuery(query)
             }}
-            signIn={auth ? undefined : signIn} tools={tools} open={showPanel}
+            signIn={auth ? undefined : signIn} tools={tools} open={openSelection}
             slow={modes.slow} account={account} viewer={self} accepted={accepted} ensure={ensure}
             reply={reply} replying={!!replyId} cancelReply={() => setReplyId(undefined)} />}
       </div>

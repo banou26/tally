@@ -1,6 +1,6 @@
 import type { ButtonHTMLAttributes, ComponentChildren, Ref } from 'preact'
 import { Clock3, Smile, UserRoundPen, X } from 'lucide-preact'
-import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { Avatar } from '../ui'
 import type { Row } from './history'
 import { complete, draftEmotes, type EmoteMap } from './emotes'
@@ -8,14 +8,7 @@ import { ownEmotes } from './own-emotes'
 import { parseSearchCommand, previewText } from './filters'
 import { chatError, ChatError, type ChatAccount, type ChatViewer } from './account'
 import { sendMessage } from './submit'
-
-/** Panel commands stay local. Only /me is a public action. */
-export type Shortcut = 'identity' | 'rules' | 'chatters' | 'people' | 'help' | 'rewards' | 'cheer' | 'moderation'
-
-const shortcuts: Record<string, Shortcut> = {
-  '/help': 'help', '/chatters': 'chatters', '/mods': 'people', '/vips': 'people', '/rules': 'rules',
-  '/color': 'identity', '/identity': 'identity', '/points': 'rewards', '/cheer': 'cheer', '/mod': 'moderation',
-}
+import { chatCommands, selectChatCommand, type ChatSelection } from './commands'
 
 const EmotePicker = ({ emotes, select, close, loading }: {
   emotes: EmoteMap, select: (code: string) => void, close: () => void, loading: boolean,
@@ -63,7 +56,7 @@ type Options = {
   insert: Ref<(text: string) => void>, avatar?: string, modesId?: string,
   account?: ChatAccount, viewer?: ChatViewer, ensure: (refresh?: boolean) => Promise<ChatViewer>,
   accepted?: string, slow?: number, reply?: Row, replying: boolean, cancelReply: () => void,
-  open: (kind: Shortcut, trigger: HTMLElement) => void,
+  open: (selection: ChatSelection, trigger: HTMLElement) => void,
 }
 
 /** Agree again when a channel's rules or the signed-in viewer change. */
@@ -74,6 +67,15 @@ export const Composer = ({ emotes, rows, open, onSearch, signIn, ready, tools, i
   account, viewer, ensure, accepted, reply, replying, cancelReply, slow }: Options) => {
   const [draft, setDraft] = useState('')
   const [choosing, setChoosing] = useState(false)
+  const listId = useId()
+  const [active, setActive] = useState<number>()
+  const commands = useMemo(() => chatCommands(!!account, viewer?.mod), [!!account, viewer?.mod])
+  const suggestions = active == null || choosing ? [] : commands.filter(([name]) => name.startsWith(draft.toLowerCase()))
+  const expanded = suggestions.length > 0
+  const selected = active != null ? suggestions[active]?.[0] : undefined
+  useLayoutEffect(() => {
+    if (selected) document.getElementById(listId + active)?.scrollIntoView({ block: 'nearest' })
+  }, [listId, active, selected])
   const input = useRef<HTMLInputElement>(null)
   const box = useRef<HTMLDivElement>(null)
   const cycle = useRef<{ start: number, end: number, prefix: string, matches: string[], index: number } | undefined>(undefined)
@@ -96,6 +98,7 @@ export const Composer = ({ emotes, rows, open, onSearch, signIn, ready, tools, i
   const hasEmotes = account || emotes.size > 0 || rows.some(row => !row.removed && row.emotes.length)
   const edit = (text: string) => {
     revision.current++
+    setActive(undefined)
     setDraft(text)
     setFeedback('')
     setLocked(false)
@@ -181,6 +184,11 @@ export const Composer = ({ emotes, rows, open, onSearch, signIn, ready, tools, i
   useImperativeHandle(insert, () => select, [draft])
 
   const reset = () => { cycle.current = undefined; browsing.current = undefined }
+  const insertCommand = (name: string) => {
+    reset()
+    edit(name + ' ')
+    input.current?.focus({ preventScroll: true })
+  }
   const tab = (field: HTMLInputElement, reverse: boolean) => {
     const caret = field.selectionStart
     if (caret === null || caret !== field.selectionEnd) return
@@ -191,7 +199,9 @@ export const Composer = ({ emotes, rows, open, onSearch, signIn, ready, tools, i
       if (!prefix) return
       const names = rows.filter(row => !row.removed).map(row => row.displayName)
       // Freeze the order for this word while new messages and provider results arrive.
-      const matches = complete(prefix, draftEmotes(picker, rows), names)
+      const matches = caret === prefix.length && prefix.startsWith('/')
+        ? commands.map(([name]) => name).filter(name => name.startsWith(prefix.toLowerCase()))
+        : complete(prefix, draftEmotes(picker, rows), names)
       state = { start: caret - prefix.length, end: caret, prefix, matches, index: -1 }
     }
     state.index += reverse ? -1 : 1
@@ -217,16 +227,15 @@ export const Composer = ({ emotes, rows, open, onSearch, signIn, ready, tools, i
       onSearch(search.query)
       return
     }
-    const name = message.split(/\s/, 1)[0]!.toLowerCase()
-    if (Object.hasOwn(shortcuts, name)) {
-      const panel = shortcuts[name]!
-      if (!signIn || ['help', 'chatters', 'rules'].includes(panel)) {
-        edit('')
-        open(panel, field)
-      }
-      return
+    if (/^[/.]/.test(message) && !/^\/me\s+\S/i.test(message)) {
+      setActive(undefined)
+      const selection = selectChatCommand(message, rows, !!account, viewer)
+      if (typeof selection === 'string') return setFeedback(selection)
+      edit('')
+      reset()
+      setChoosing(false)
+      return open(selection, field)
     }
-    if (/^[/.]/.test(message) && !/^\/me\s+\S/i.test(message)) return setFeedback('Unknown command. Try /help.')
     if (!account || !ready || cooldown || (replying && !reply)) return
     const token = ++revision.current
     const unchanged = () => field.isConnected && field.value === draft && token === revision.current
@@ -239,7 +248,7 @@ export const Composer = ({ emotes, rows, open, onSearch, signIn, ready, tools, i
     try {
       const active = await ensure()
       if (!current()) return
-      if (active.warning || (active.rules.length && accepted !== rulesKey(active))) return open('rules', field)
+      if (active.warning || (active.rules.length && accepted !== rulesKey(active))) return open({ kind: 'rules' }, field)
       sending = true
       await sendMessage(account, active, message, reply?.id, current)
       if (!field.isConnected) return
@@ -256,7 +265,7 @@ export const Composer = ({ emotes, rows, open, onSearch, signIn, ready, tools, i
       setFeedback(chatError(error, sending ? 'Send unconfirmed. Check chat.' : 'Chat unavailable. Try again.'))
       setLocked(error instanceof ChatError ? error.state === 'locked' : sending)
       if (error instanceof ChatError && error.state === 'review') {
-        await ensure(true).then(() => { if (current()) open('rules', field) }, () => {})
+        await ensure(true).then(() => { if (current()) open({ kind: 'rules' }, field) }, () => {})
       }
     } finally {
       busy.current = false
@@ -277,23 +286,52 @@ export const Composer = ({ emotes, rows, open, onSearch, signIn, ready, tools, i
     </div>}
     {feedback && <div class="compose-feedback" role="status">{feedback}</div>}
     {choosing && <EmotePicker loading={loading} emotes={draftEmotes(picker, rows)} select={select} close={close} />}
+    {expanded && <div class="chat-commands" id={listId} role="listbox" aria-label="Chat commands">
+      {suggestions.map(([name, description], i) => <button key={name} id={listId + i} role="option"
+        type="button" tabIndex={-1} aria-selected={active === i}
+        onMouseDown={event => event.preventDefault()} onClick={() => insertCommand(name)}>
+        <strong>{name}</strong><span>{description}</span>
+      </button>)}
+    </div>}
     <form class="compose" onSubmit={event => {
       event.preventDefault()
       void submit()
     }}>
       <div class="draft">
         {!signIn && <button type="button" class="chat-icon" aria-label="Chat identity"
-          title="Chat identity" aria-haspopup="dialog" disabled={pending} onClick={event => open('identity', event.currentTarget)}>
+          title="Chat identity" aria-haspopup="dialog" disabled={pending} onClick={event => open({ kind: 'identity' }, event.currentTarget)}>
           {avatar ? <Avatar name="Twitch" src={avatar} size={20} /> : <UserRoundPen size={18} />}
         </button>}
         <input ref={input} aria-label={signIn ? 'Chat draft' : 'Message'} placeholder="Send a message" autoComplete="off" value={draft}
-          aria-describedby={modesId}
-          onInput={event => { reset(); edit(event.currentTarget.value) }}
-          onBlur={reset} onPointerDown={reset}
+          aria-describedby={modesId} role={expanded ? 'combobox' : undefined}
+          aria-autocomplete={expanded ? 'list' : undefined} aria-expanded={expanded || undefined}
+          aria-controls={expanded ? listId : undefined} aria-activedescendant={selected ? listId + active : undefined}
+          onInput={event => {
+            const value = event.currentTarget.value
+            reset()
+            edit(value)
+            if (/^\/[a-z]*$/i.test(value)) setActive(-1)
+          }}
+          onBlur={() => { reset(); setActive(undefined) }} onPointerDown={reset}
           onKeyDown={event => {
             if (event.key === 'Enter' && (event.isComposing || event.repeat)) { event.preventDefault(); return }
             if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return
             const field = event.currentTarget
+            if (expanded && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+              event.preventDefault()
+              const count = suggestions.length
+              setActive(event.key === 'ArrowDown' ? ((active ?? -1) + 1) % count : active! <= 0 ? count - 1 : active! - 1)
+              return
+            }
+            if (selected && (event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey))) {
+              event.preventDefault()
+              return insertCommand(selected)
+            }
+            if (expanded && event.key === 'Escape') {
+              event.preventDefault()
+              event.stopPropagation()
+              return setActive(undefined)
+            }
             if (event.key === 'Enter') {
               event.preventDefault()
               void submit()
@@ -317,6 +355,7 @@ export const Composer = ({ emotes, rows, open, onSearch, signIn, ready, tools, i
             }
             if (event.key === 'Escape' && cycle.current) {
               event.preventDefault()
+              event.stopPropagation()
               const { start, end, prefix } = cycle.current
               field.setRangeText(prefix, start, end, 'end')
               edit(field.value)

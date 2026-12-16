@@ -3,6 +3,7 @@ import { publicQuery } from '../catalog'
 import { chatError, type ChatAccount, type ChatViewer } from './account'
 import { acknowledgeWarning, cheer, deleteMessage } from './submit'
 import { previewText } from './filters'
+import { chatCommands } from './commands'
 import type { Row } from './history'
 import './controls.css'
 
@@ -133,18 +134,8 @@ export const Cheer = ({ account, viewer, login, sent, buy }: Connected & { login
 /** Session-specific capabilities that don't belong in the main toolbar. */
 export const Help = ({ signed, mod }: { signed: boolean, mod?: boolean }) =>
   <dl class="chat-control chat-help">
-    <dt>/search word</dt><dd>Find messages</dd>
-    <dt>/search from:name</dt><dd>Filter by chatter</dd>
-    <dt>/rules</dt><dd>Channel rules</dd>
-    <dt>/chatters</dt><dd>People in chat</dd>
-    {signed && <>
-      <dt>/me action</dt><dd>Send an action</dd>
-      <dt>/color</dt><dd>Chat identity</dd>
-      <dt>/mods, /vips</dt><dd>People by role</dd>
-      <dt>/points</dt><dd>Channel rewards</dd>
-      <dt>/cheer</dt><dd>Cheer with Bits</dd>
-      {mod && <><dt>/mod</dt><dd>Moderation</dd></>}
-    </>}
+    {chatCommands(signed, mod).map(([name, description]) =>
+      <><dt>{name}</dt><dd>{description}</dd></>)}
     <dt>Tab / Shift+Tab</dt><dd>Complete word</dd>
     <dt>Up / Down</dt><dd>Sent messages</dd>
   </dl>

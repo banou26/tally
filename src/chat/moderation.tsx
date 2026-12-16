@@ -3,6 +3,7 @@ import { ChatError, type ChatAccount, type ChatViewer } from './account'
 import { useConfirmation } from './controls'
 import type { Row, Moderation } from './history'
 import type { ChatModes } from './irc'
+import type { ModerationDraft } from './commands'
 import { previewText } from './filters'
 
 const labels = {
@@ -96,15 +97,15 @@ export const moderate = async (account: ChatAccount, viewer: ChatViewer, action:
 }
 
 /** A name, duration and reason remain editable until review. Enter never submits a moderation action. */
-export const ModeratorTools = ({ account, viewer, login, row, done, modes }: {
-  account: ChatAccount, viewer: ChatViewer, login: string, row?: Row, modes: ChatModes,
+export const ModeratorTools = ({ account, viewer, login, row, done, modes, initial }: {
+  account: ChatAccount, viewer: ChatViewer, login: string, row?: Row, modes: ChatModes, initial?: ModerationDraft,
   done: (event?: Moderation) => void,
 }) => {
   const { pending, error, confirm, reset } = useConfirmation()
-  const [kind, setKind] = useState<Kind>(row ? 'timeout' : 'slow')
-  const [target, setTarget] = useState(row?.login ?? '')
-  const [text, setText] = useState('')
-  const [duration, setDuration] = useState(row ? '600' : modes.slow ? '0' : '10')
+  const [kind, setKind] = useState<Kind>(initial?.kind ?? (row ? 'timeout' : 'slow'))
+  const [target, setTarget] = useState(initial?.target ?? row?.login ?? '')
+  const [text, setText] = useState(initial?.text ?? '')
+  const [duration, setDuration] = useState(String(initial?.duration ?? (row ? 600 : modes.slow ? 0 : 10)))
   const [review, setReview] = useState<Action>()
   const who = target.trim().replace(/^@/, '').toLowerCase()
   const personal = ['ban', 'unban', 'timeout', 'warn'].includes(kind)
@@ -152,7 +153,7 @@ export const ModeratorTools = ({ account, viewer, login, row, done, modes }: {
         onInput={event => setDuration(event.currentTarget.value)} /></label>}
       {(kind === 'slow' || kind === 'followers' || kind === 'emotes') && <label>Setting<select value={duration}
         onChange={event => setDuration(event.currentTarget.value)}>
-        {(kind === 'slow' ? [0, 3, 5, 10, 30, 60, 120, 300, 600] : kind === 'followers' ? [-1, 0, 10, 30, 60, 1440, 10080] : [0, 1])
+        {modeChoices(kind, initial)
           .map(n => <option value={String(n)} key={n}>{modeText(kind, n)}</option>)}
       </select></label>}
       {input && <label>{kind === 'announce' ? 'Announcement' : 'Reason'}<input maxLength={500} value={text}
@@ -162,7 +163,19 @@ export const ModeratorTools = ({ account, viewer, login, row, done, modes }: {
   </div>
 }
 
-const modeText = (mode: 'slow' | 'followers' | 'emotes', n: number) => {
+const choices = {
+  slow: [0, 3, 5, 10, 30, 60, 120, 300, 600],
+  followers: [-1, 0, 10, 30, 60, 1440, 10080],
+  emotes: [0, 1],
+}
+
+const modeChoices = (mode: keyof typeof choices, initial?: ModerationDraft) => {
+  const standard = choices[mode]
+  const value = initial?.kind === mode ? initial.duration : undefined
+  return value == null || standard.includes(value) ? standard : [...standard, value].sort((a, b) => a - b)
+}
+
+const modeText = (mode: keyof typeof choices, n: number) => {
   if (mode === 'followers') return n === -1 ? 'Off' : n === 0 ? 'All followers' : n + ' minutes'
   return !n ? 'Off' : mode === 'slow' ? n + ' seconds' : 'On'
 }

@@ -99,10 +99,10 @@
 .chat-options input:checked { color: var(--accent) }
 .chat-options input:checked::after { margin-inline-start: auto }
 .chat-done { margin: 0 12px 12px; flex: none }
-.chatters input { width: 100%; margin-bottom: 8px }
-.chatters ul { margin: 0; padding: 0; list-style: none }
-.chatters li { padding: 5px 0; overflow-wrap: anywhere }
-.chatters p { color: var(--muted) }
+.chatters-list input { width: 100%; margin-bottom: 8px }
+.chatters-list ul { margin: 0; padding: 0; list-style: none }
+.chatters-list li { padding: 5px 0; overflow-wrap: anywhere }
+.chatters-list p { color: var(--muted) }
 .chat-body > p {
   max-height: 23%;
   overflow: auto;
@@ -373,7 +373,7 @@ button.reply-preview:hover { color: var(--text); text-decoration: underline }
   box-shadow: none;
 }
 .chat .compose button.primary { padding: 6px 12px; font-size: 13px; border-radius: 18px }
-.emote-picker {
+.emote-picker, .chat-commands {
   position: absolute;
   z-index: 2;
   bottom: 100%;
@@ -383,6 +383,33 @@ button.reply-preview:hover { color: var(--text); text-decoration: underline }
   border: 1px solid var(--line);
   border-radius: 7px;
   padding: 10px;
+}
+.chat-commands { max-height: min(30dvh, 230px); overflow-y: auto; overscroll-behavior: contain; padding: 4px }
+.chat-commands button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 36px;
+  gap: 12px;
+  padding: 6px 8px;
+  text-align: start;
+  background: transparent;
+}
+.chat-commands button[aria-selected=true] { background: var(--hover) }
+.chat-commands span { font-weight: 400; color: var(--muted); overflow-wrap: anywhere }
+/* Focusing a draft can scroll the chat under the sticky video on short screens. */
+@media (max-width: 820px) {
+  .watch:not(.theater) :is(.chat-panel, .chat-commands, .emote-picker) { z-index: 5 }
+}
+@media (max-width: 820px) and (max-height: 720px) {
+  .watch:not(.theater) .chat-panel {
+    position: fixed;
+    top: auto;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    max-width: 420px;
+    margin-inline: auto;
+    max-height: min(100dvh - var(--top) - 16px, max(240px, 55dvh));
+  }
 }
 .emote-picker input { flex: 1; min-width: 0; font-size: 13px }
 .emote-grid {
