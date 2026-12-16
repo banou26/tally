@@ -1,5 +1,6 @@
 import type { ChatViewer } from './account'
 import type { Row } from './history'
+import { announcementColors, type ChatNoticeColor } from './irc'
 import { canDelete } from './submit'
 
 /** The role is from a fixed command, never the text of a search. */
@@ -7,9 +8,10 @@ export type RoleList = 'moderators' | 'vips'
 
 /** Only the editable fields of an existing moderator tool. A shortcut cannot authorize a change. */
 export type ModerationDraft = {
-  kind: 'warn' | 'timeout' | 'ban' | 'unban' | 'slow' | 'followers' | 'emotes' | 'announce' | 'pin'
+  kind: 'warn' | 'timeout' | 'ban' | 'unban' | 'slow' | 'followers' | 'emotes' | 'announce' | 'pin' | 'shoutout'
   target?: string
   text?: string
+  color?: ChatNoticeColor
   duration?: number
 }
 
@@ -29,10 +31,13 @@ const signed = {
   '/me': 'Send an action', '/color': 'Chat color', '/identity': 'Chat identity', '/points': 'Channel rewards',
   '/cheer': 'Cheer with Bits', '/delete': 'Review a message ID',
 }
+const announcements = new Map(announcementColors.map(color =>
+  [color === 'primary' ? '/announce' : '/announce' + color, color]))
 const moderation = {
   '/mod': 'Moderation', '/warn': 'Name and reason', '/timeout': 'Name, duration and reason',
   '/untimeout': 'End a timeout', '/ban': 'Name and optional reason', '/unban': 'Lift a ban',
-  '/pin': 'Review a message ID', '/announce': 'Announcement text',
+  '/pin': 'Review a message ID', '/shoutout': 'Channel to recommend',
+  ...Object.fromEntries([...announcements.keys()].map(name => [name, 'Announcement text'])),
   '/slow': 'Seconds between messages', '/slowoff': 'Turn off slow mode',
   '/followers': 'Minutes following', '/followersoff': 'End followers only',
   '/emoteonly': 'Emotes only', '/emoteonlyoff': 'End emotes only',
@@ -54,8 +59,9 @@ const seconds = (value: string) => {
 }
 
 const preset = (name: string, args: string): ModerationDraft | undefined => {
+  const color = announcements.get(name)
+  if (color) return args ? { kind: 'announce', text: args, color } : undefined
   switch (name) {
-    case '/announce': return args ? { kind: 'announce', text: args } : undefined
     case '/slow': {
       const n = seconds(args || '30')
       if (n >= 3 && n <= 120) return { kind: 'slow', duration: n }
@@ -75,6 +81,7 @@ const preset = (name: string, args: string): ModerationDraft | undefined => {
   if (!match) return
   const target = match[1]!.toLowerCase()
   const text = match[2] ?? ''
+  if (name === '/shoutout' && !text) return { kind: 'shoutout', target }
   if (name === '/warn' && text) return { kind: 'warn', target, text }
   if (name === '/ban') return { kind: 'ban', target, text }
   if ((name === '/unban' || name === '/untimeout') && !text) return { kind: 'unban', target }
@@ -108,6 +115,7 @@ export const selectChatCommand = (message: string, rows: Row[], connected: boole
   if (Object.hasOwn(moderation, name)) {
     const initial = preset(name, args)
     if (!initial) return 'Check the command. Try /help.'
+    if (initial.kind === 'shoutout') return { kind: 'moderation', initial }
     const row = initial.target && rows.findLast(row => row.login === initial.target && !row.shared && !row.notice && !row.removed)
     return { kind: 'moderation', initial, id: row ? row.id : undefined }
   }

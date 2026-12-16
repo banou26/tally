@@ -59,6 +59,21 @@ test('room mode presets use seconds for slow mode and minutes for followers', ()
   ] as const) expect(select(command)).toMatchObject({ kind: 'moderation', initial: { kind, duration } })
 })
 
+test('only moderators can prepare a shoutout or a colored announcement', () => {
+  const commands = Object.fromEntries(chatCommands(true, true))
+  expect(select('/SHOUTOUT @Other_12')).toMatchObject({ kind: 'moderation', initial: { kind: 'shoutout', target: 'other_12' } })
+  expect(select('/shoutout river')).not.toHaveProperty('id')
+  expect(commands).toHaveProperty('/shoutout')
+  for (const color of ['primary', 'blue', 'green', 'orange', 'purple']) {
+    const command = color === 'primary' ? '/announce' : '/announce' + color
+    expect(commands).toHaveProperty(command)
+    expect(select(command + ' Ask  us!')).toMatchObject({ initial: { kind: 'announce', color, text: 'Ask  us!' } })
+    expect(typeof selectChatCommand(command + ' Ask', rows, true, viewer)).toBe('string')
+  }
+  for (const command of ['/shoutout', '/shoutout @@other', '/shoutout two names', '/shoutout /bad',
+    '/announcegreen', '/announcered text', '/announceblueish text']) expect(typeof select(command)).toBe('string')
+})
+
 test('incomplete commands and invalid durations cannot become a different operation', () => {
   for (const command of ['/mod name', '/timeout', '/timeout @name 0 reason', '/timeout name 15d', '/timeout name -30',
     '/timeout name 1.5h', '/timeout name abc', '/unban name extra', '/ban @@name', '/warn name', '/announce',

@@ -119,6 +119,7 @@ export const chatError = (error: unknown, fallback = 'Chat unavailable. Try agai
 /** Recheck both identities after permissions, then make exactly one request for a still-current action. */
 export const chatAccount = (run: AccountRequests, login: string, current: () => ChatViewer | undefined,
   roleChanged?: (viewer: ChatViewer) => void) => ({
+  channelLogin: login,
   load: () => run((frame, signal) => readChat(frame, signal, login)),
   query: <T>(query: string, variables: Record<string, unknown>) => run(async (frame, signal) => {
     const expected = current()

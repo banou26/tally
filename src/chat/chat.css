@@ -181,12 +181,12 @@
 }
 .messages .notice-sub, .messages .notice-resub, .messages .notice-subgift, .messages .notice-submysterygift { --notice-hue: #9147ff }
 .messages .notice-raid { --notice-hue: #0ea5e9 }
-.messages .chat-notice[data-announcement="blue"] { --notice-hue: #3b82f6 }
-.messages .chat-notice[data-announcement="green"] { --notice-hue: #22c55e }
-.messages .chat-notice[data-announcement="orange"] { --notice-hue: #f97316 }
-.messages .chat-notice[data-announcement="purple"] { --notice-hue: #a855f7 }
+.chat [data-announcement="blue"] { --notice-hue: #3b82f6 }
+.chat [data-announcement="green"] { --notice-hue: #22c55e }
+.chat [data-announcement="orange"] { --notice-hue: #f97316 }
+.chat [data-announcement="purple"] { --notice-hue: #a855f7 }
 .notice-head { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12.5px }
-.notice-head svg { flex: none; color: var(--notice-hue) }
+.notice-head svg { flex: none; color: var(--notice-hue, var(--accent)) }
 .notice-body { margin-top: 4px }
 .chat-bits {
   display: inline-flex;

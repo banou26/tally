@@ -3,6 +3,7 @@ import type { Frame } from '@fkn/lib'
 import { accountPath, accountRequest, accountRequests } from '../../../src/account-requests'
 import type { Session } from '../../../src/auth'
 import { chatAccount, chatViewer, readChat } from '../../../src/chat/account'
+import { moderate } from '../../../src/chat/moderation'
 import { canDelete, sendMessage } from '../../../src/chat/submit'
 
 const data = {
@@ -81,6 +82,30 @@ test('a partial account check cannot authorize a chat send', async () => {
     await expect(sendMessage(account, viewer, 'Hold this draft', undefined, () => true)).rejects.toThrow('Check chat restrictions')
   }
   expect(client.mutate).not.toHaveBeenCalled()
+})
+
+test('announcements and shoutouts recheck the caller and require explicit success', async () => {
+  const { client, frame } = setup()
+  const mod = { ...viewer, mod: true }
+  const room = { ...data.user, self: { ...data.user.self, isModerator: true } }
+  const account = chatAccount(run => run(frame, signal), room.login, () => mod)
+  const ask = () => moderate(account, mod, { kind: 'shoutout', target: { login: 'river' } }, () => true)
+  for (const login of ['me', 'lake', 'a/b', '']) {
+    await expect(moderate(account, mod, { kind: 'shoutout', target: { login } }, () => true)).rejects.toThrow()
+  }
+  expect(client.query).not.toHaveBeenCalled()
+  client.query.mockResolvedValueOnce({ data: { currentUser: { ...data.currentUser, login: 'changed' }, user: room } })
+  await expect(ask()).rejects.toThrow('Action canceled.')
+  expect(client.mutate).not.toHaveBeenCalled()
+  client.query.mockResolvedValue({ data: { ...data, user: room } })
+  client.mutate.mockResolvedValue({ data: { createShoutout: {}, sendAnnouncementMessage: {} } })
+  await expect(ask()).rejects.toThrow('Change not confirmed.')
+  const announce = () => moderate(account, mod, { kind: 'announce', text: 'Check this out', color: 'primary' }, () => true)
+  await expect(announce()).rejects.toThrow('Change not confirmed.')
+  expect(client.mutate).toHaveBeenCalledTimes(2)
+  client.mutate.mockResolvedValueOnce({ data: { sendAnnouncementMessage: { error: null } } })
+  await expect(announce()).resolves.toBeUndefined()
+  expect(client.mutate.mock.calls[2]![0].variables.input).toEqual({ channelID: '1', color: 'PRIMARY', message: 'Check this out' })
 })
 
 test('the directory rejects other destinations, signed-out sessions and mixed operations', async () => {

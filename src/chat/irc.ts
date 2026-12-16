@@ -6,7 +6,9 @@ export type ChatBadge = { set: string, version: string, months?: number, url?: s
 
 /** Twitch subscription, gift, raid and announcement metadata carried on USERNOTICE events. */
 export type ChatNoticeKind = 'sub' | 'resub' | 'subgift' | 'submysterygift' | 'raid' | 'announcement' | 'other'
-export type ChatNoticeColor = 'primary' | 'blue' | 'green' | 'orange' | 'purple'
+/** The announcement editor and incoming notices use the same color names. */
+export const announcementColors = ['primary', 'blue', 'green', 'orange', 'purple'] as const
+export type ChatNoticeColor = typeof announcementColors[number]
 export type ChatNotice = {
   kind: ChatNoticeKind
   msgId: string
@@ -124,7 +126,6 @@ const parseBadges = (tags: Tags) => {
   return badges.length ? badges : undefined
 }
 
-const noticeColors = new Set<ChatNoticeColor>(['primary', 'blue', 'green', 'orange', 'purple'])
 const noticeKinds: Record<string, ChatNoticeKind> = {
   sub: 'sub',
   resub: 'resub',
@@ -154,7 +155,7 @@ const parseNotice = (tags: Tags): ChatNotice | undefined => {
   const viewers = parseCount(tags['msg-param-viewerCount'] ?? tags['msg-param-viewer-count'])
   const recipient = (tags['msg-param-recipient-display-name'] || tags['msg-param-recipient-user-name'] || '').trim().slice(0, 64) || undefined
   const rawColor = kind === 'announcement' ? tags['msg-param-color']?.trim().toLowerCase() as ChatNoticeColor | undefined : undefined
-  const color = rawColor && noticeColors.has(rawColor) ? rawColor : undefined
+  const color = rawColor && announcementColors.includes(rawColor) ? rawColor : undefined
   return {
     kind,
     msgId,
