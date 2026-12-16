@@ -47,6 +47,9 @@ export const keepBreakChoice = (report?: BreakReport) => report?.state === 'alte
 type Rendition = { width: number, height: number, frameRate?: number, bitrate: number, audioCodec?: string, videoCodec?: string }
 const family = (codec: string) => codec.trim().split('.')[0]?.toLowerCase()
 
+/** Only a primary rendition with a known audio track needs a matching soundtrack. */
+export const hasStreamAudio = (codecs?: string) => /mp4a|opus|ac-3|ec-3/i.test(codecs ?? '')
+
 /** Two independent decoders may use different levels of the same codec. */
 export const compatibleCodecs = (primary: string | undefined, video?: string, audio?: string) => {
   if (!primary) return true
@@ -76,6 +79,18 @@ export const picturePosition = (time: number | undefined,
     result = fragment.start + offset
   }
   return result
+}
+
+/** Accept only a short startup delay that actually elapsed and fits a single continuous, already buffered range. */
+export const bufferedSoundDelay = (
+  age: number, delay: number, at: number, target: number | undefined, ranges: TimeRanges,
+) => {
+  if (delay <= 1.25 || delay > 2.5 || age > 3 || delay > age + 0.2 ||
+    target == null || Math.abs(target - at - delay) > 0.1) return false
+  for (let i = 0; i < ranges.length; i++) {
+    if (ranges.start(i) <= at && target < ranges.end(i)) return true
+  }
+  return false
 }
 
 /** After alignment, compare the two playing frames. The next target can be just beyond the

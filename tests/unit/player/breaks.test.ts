@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { breakAhead, breakRange, compatibleCodecs, pictureLevels, pictureOffset, picturePosition } from '../../../src/player/breaks'
+import { breakAhead, breakRange, bufferedSoundDelay, compatibleCodecs, hasStreamAudio, pictureLevels, pictureOffset, picturePosition } from '../../../src/player/breaks'
 
 const commercial = { class: 'twitch-stitched-ad', startDate: new Date(10_000), endDate: new Date(22_000), plannedDuration: null }
 const part = { programDateTime: 12_000, duration: 2, title: 'commercial' }
@@ -89,4 +89,26 @@ it('can verify the currently decoded picture at a moving edge without predicting
   expect(pictureOffset(30.03, 29.90, [last])).toBeCloseTo(-0.13)
   expect(pictureOffset(30.03, 30.04, [last])).toBeUndefined()
   expect(pictureOffset(30.03, 29.90, [{ ...last, gap: true }])).toBeUndefined()
+})
+
+it('retains a hidden soundtrack only for a known audio rendition', () => {
+  expect(hasStreamAudio('avc1.4d400a, mp4a.40.2')).toBe(true)
+  expect(hasStreamAudio('vp09, OPUS')).toBe(true)
+  expect(hasStreamAudio('avc1.4d400a')).toBe(false)
+  expect(hasStreamAudio(undefined)).toBe(false)
+})
+
+it('separates a buffered audio startup delay from an unrelated jump or a gap', () => {
+  const ranges = (...spans: [number, number][]): TimeRanges => ({
+    length: spans.length, start: i => spans[i]![0], end: i => spans[i]![1],
+  })
+  const whole = ranges([10, 16])
+  expect(bufferedSoundDelay(1.91, 1.96, 12, 14, whole)).toBe(true)
+  expect(bufferedSoundDelay(0.1, 1.96, 12, 14, whole)).toBe(false)
+  expect(bufferedSoundDelay(3.2, 1.96, 12, 14, whole)).toBe(false)
+  expect(bufferedSoundDelay(2.8, 2.6, 12, 14.6, whole)).toBe(false)
+  expect(bufferedSoundDelay(2, 2, 12, undefined, whole)).toBe(false)
+  expect(bufferedSoundDelay(2, 2, 12, 13.5, whole)).toBe(false)
+  expect(bufferedSoundDelay(2, 2, 12, 14, ranges([10, 13], [13.2, 16]))).toBe(false)
+  expect(bufferedSoundDelay(2, 2, 12, 14, ranges([10, 14]))).toBe(false)
 })

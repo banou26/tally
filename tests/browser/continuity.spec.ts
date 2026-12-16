@@ -177,6 +177,93 @@ const tone = (locator: ReturnType<typeof main>) => locator.evaluate(async (video
   }
 }, undefined, { timeout: 2800 })
 
+const background = (page: Page, hidden: boolean) => page.evaluate(hidden => {
+  // Playwright forces its Firefox documents active even when a second tab is in front.
+  if (hidden) Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+  else Reflect.deleteProperty(document, 'hidden')
+  document.dispatchEvent(new Event('visibilitychange'))
+}, hidden)
+
+test('an audible break starting in the background hands sound to live and restores the primary while hidden', async ({ page }) => {
+  await play(page, { start: 16, end: 20 })
+  const original = await main(page).elementHandle()
+  await page.getByLabel('Volume', { exact: true }).fill('0.55')
+  await background(page, true)
+  expect(await reads(page)).toEqual([])
+  await expect.poll(() => position(page), { timeout: 8400 }).toBeGreaterThan(16.5)
+  await expect(picture(page)).toHaveJSProperty('muted', false, { timeout: 1800 })
+  await expect(main(page)).toHaveJSProperty('muted', true)
+  expect((await sample(page))[1]!.volume).toBeCloseTo(0.55, 3)
+  await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 8500 })
+  await expect(main(page)).toHaveJSProperty('muted', false)
+  await expect(page.locator('.break-preview')).toHaveCount(0)
+  expect(await original!.evaluate(node => node.isConnected && !(node as HTMLVideoElement).paused)).toBe(true)
+  await background(page, false)
+  expect(await reads(page)).toEqual(['twitchdev'])
+})
+
+test('changing visibility keeps the same audible preview and one request until pause', async ({ page }) => {
+  await play(page)
+  await page.getByLabel('Volume', { exact: true }).fill('0.45')
+  await expect(picture(page)).toHaveJSProperty('muted', false)
+  const first = await picture(page).elementHandle()
+  for (const hidden of [true, false, true]) {
+    const at = await position(page)
+    await background(page, hidden)
+    await expect.poll(() => position(page)).toBeGreaterThan(at + 0.35)
+    expect(await first!.evaluate((v: HTMLVideoElement) => v.isConnected && !v.muted && !v.paused)).toBe(true)
+    await expect(main(page)).toHaveJSProperty('muted', true)
+  }
+  expect(await reads(page)).toEqual(['twitchdev'])
+  await main(page).evaluate((v: HTMLVideoElement) => v.pause())
+  await expect(page.locator('.break-preview')).toHaveCount(0)
+  expect(await first!.evaluate((v: HTMLVideoElement) => v.paused && !v.getAttribute('src'))).toBe(true)
+  await expect(main(page)).toHaveJSProperty('muted', false)
+  expect((await sample(page))[0]!.volume).toBeCloseTo(0.45, 3)
+})
+
+test('a brief audio startup delay can catch up once in the buffered live picture', async ({ page }) => {
+  await play(page, { end: 30 })
+  await page.getByLabel('Volume', { exact: true }).fill('0.6')
+  await expect(picture(page)).toHaveJSProperty('muted', false)
+  const preview = await picture(page).elementHandle()
+  await background(page, true)
+  const lag = () => preview!.evaluate(async (v: HTMLVideoElement) => {
+    // Model a slow output device warming up without pausing the media or removing its buffer.
+    v.playbackRate = 0.25
+    await new Promise(resolve => setTimeout(resolve, 1900))
+    if (v.playbackRate === 0.25) v.playbackRate = document.querySelector<HTMLVideoElement>('.main-video')!.playbackRate
+  })
+  await lag()
+  await expect.poll(() => preview!.evaluate((v: HTMLVideoElement) => v.playbackRate)).toBeCloseTo(1.05, 4)
+  const [primary, live] = await clocks(page)
+  expect(primary! - live!).toBeGreaterThan(0.8)
+  expect(primary! - live!).toBeLessThan(2.5)
+  expect(await preview!.evaluate((node: HTMLVideoElement) => node.isConnected && !node.muted && !node.paused)).toBe(true)
+  await expect(main(page)).toHaveJSProperty('muted', true)
+  await lag()
+  await expect(status(page)).toHaveAttribute('data-break-state', 'original_fallback', { timeout: 2000 })
+  await expect(page.locator('.break-preview')).toHaveCount(0)
+  await expect(main(page)).toHaveJSProperty('muted', false)
+  expect(await reads(page)).toEqual(['twitchdev'])
+})
+
+test('a hidden muted tab waits for audible playback before requesting the live feed', async ({ page }) => {
+  await play(page, { start: 14 })
+  await page.getByLabel('Volume', { exact: true }).fill('0')
+  await background(page, true)
+  await expect.poll(() => position(page), { timeout: 6400 }).toBeGreaterThan(14.3)
+  expect(await reads(page)).toEqual([])
+  await page.getByLabel('Volume', { exact: true }).fill('0.65')
+  await expect(picture(page)).toHaveJSProperty('muted', false, { timeout: 3500 })
+  await expect(main(page)).toHaveJSProperty('muted', true)
+  await page.getByLabel('Volume', { exact: true }).fill('0')
+  await expect(page.locator('.break-preview')).toHaveCount(0)
+  await expect(main(page)).toHaveJSProperty('muted', true)
+  await expect(main(page)).toHaveJSProperty('volume', 0)
+  expect(await reads(page)).toEqual(['twitchdev'])
+})
+
 test('a delayed preview is ready before the break but swaps picture and audio only at its boundary', async ({ page }) => {
   await page.addInitScript(() => {
     Reflect.set(window, 'previewDelay', 900)

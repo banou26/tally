@@ -4,7 +4,7 @@ import { ArrowRightLeft } from 'lucide-preact'
 import type { StreamControls } from './engine'
 import type { Source } from './source'
 import type { PlayerAudio } from './audio'
-import { keepBreakChoice, type BreakReport } from './breaks'
+import { hasStreamAudio, keepBreakChoice, type BreakReport } from './breaks'
 import { MediaError } from './request'
 
 export type VideoGestures = Pick<VideoHTMLAttributes<HTMLVideoElement>, 'onClick' | 'onPointerDown' | 'onDblClick'>
@@ -18,8 +18,13 @@ type Props = {
   gestures: VideoGestures
 }
 
-const visible = (main: HTMLVideoElement) =>
-  !document.hidden || (!!document.pictureInPictureElement && main.parentElement?.contains(document.pictureInPictureElement))
+const needsPreview = (main: HTMLVideoElement, stream: StreamControls, audio: PlayerAudio) => {
+  if (!document.hidden || (document.pictureInPictureElement && main.parentElement?.contains(document.pictureInPictureElement))) return true
+  // The primary element is temporarily muted during preparation and while the live feed owns the sound.
+  const output = audio.output(main)
+  if (output.muted || !output.volume) return false
+  return stream.breakReport?.state === 'alternate_playing' ? !!stream.breakReport.audio : hasStreamAudio(stream.metrics?.().codecs)
+}
 
 // A browser-initiated PiP request can finish after the large picture has changed.
 // Only redirect the inset's own open window. Never open or reclaim a closed one.
@@ -117,7 +122,7 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       const edge = stream.window()?.end
       // A playlist update can move the live target without a seek. Once aligned,
       // the two broadcast clocks determine whether the preview can keep playing.
-      if (!stream.live || main.paused || main.ended || !visible(main) || refused.current ||
+      if (!stream.live || main.paused || main.ended || !needsPreview(main, stream, audio) || refused.current ||
         ((!presenting || main.seeking) && !starting && edge != null && edge - main.currentTime > 6) ||
         Array.from(main.textTracks).some(t => t.mode === 'showing') ||
         stream.settings?.().some(t => t.label === 'Audio track')) return finish()
@@ -164,6 +169,7 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       main.parentElement?.addEventListener(name, afterSwitch, { capture: true, signal: watch.signal })
     }
     main.textTracks.addEventListener('change', refresh, { signal: watch.signal })
+    main.addEventListener('volumechange', () => { if (document.hidden) refresh() }, { signal: watch.signal })
     document.addEventListener('visibilitychange', refresh, { signal: watch.signal })
     refresh()
     return () => {
@@ -172,7 +178,7 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       unsubscribe?.()
       reset()
     }
-  }, [main, stream])
+  }, [main, stream, audio])
 
   useLayoutEffect(() => {
     const video = element.current
@@ -193,7 +199,7 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
     let timer = window.setTimeout(() => fail('Lookup timed out'), main.buffered.length ? 1500 : 1000)
     const show = (hasAudio: boolean, offset: number) => {
       const start = entered.current
-      if (start == null || signal.aborted || refused.current || main.paused || !visible(main)) return false
+      if (start == null || signal.aborted || refused.current || main.paused || !needsPreview(main, stream, audio)) return false
       clearTimeout(timer)
       report({ state: 'alternate_playing', audio: hasAudio, offset, switchMs: Math.round(performance.now() - start) })
       setSound(hasAudio)
@@ -219,7 +225,7 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       setSound(false)
       setLarge(true)
     }
-  }, [active, resolve, stream, main, channel])
+  }, [active, resolve, stream, main, channel, audio])
 
   useLayoutEffect(() => {
     if (stage === 'break' && !ready) return audio.hold(main)

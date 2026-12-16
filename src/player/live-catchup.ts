@@ -2,7 +2,8 @@ import type { Party } from '@banou/watch-together'
 import type { StreamControls } from './engine'
 import { LIVE_EDGE_MARGIN_SEC } from './speed-boost'
 
-const rate = 1.05
+/** Temporary speed for a short delay in either live feed. Never save it as the viewer's choice. */
+export const liveCatchUpRate = 1.05
 
 /** Keep the selected latency and a continuous buffer. Avoid toggling speed on small timing fluctuations. */
 export const shouldCatchUp = (delay: number, ahead: number, active: boolean) =>
@@ -13,7 +14,7 @@ export const attachLiveCatchUp = (video: HTMLVideoElement, stream: StreamControl
   const stop = new AbortController()
   let active = false
   // Some engines round the rate to a single-precision float.
-  const ours = () => active && Math.abs(video.playbackRate - rate) < 0.00001
+  const ours = () => active && Math.abs(video.playbackRate - liveCatchUpRate) < 0.00001
   const reset = () => {
     if (ours()) video.playbackRate = 1
     active = false
@@ -35,7 +36,7 @@ export const attachLiveCatchUp = (video: HTMLVideoElement, stream: StreamControl
     }
     if (!shouldCatchUp(latency - targetLatency, ahead, active)) return reset()
     if (!active) {
-      video.playbackRate = rate
+      video.playbackRate = liveCatchUpRate
       active = true
     }
   }

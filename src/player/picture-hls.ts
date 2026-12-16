@@ -4,7 +4,8 @@ import { streamLoader } from './loader'
 import { sourceRequest, type Source } from './source'
 import { liveRoot } from './twitch'
 import { bufferCodecs, LiveHls } from './live-hls'
-import { compatibleCodecs, pictureLevels, pictureOffset, picturePosition } from './breaks'
+import { liveCatchUpRate } from './live-catchup'
+import { bufferedSoundDelay, compatibleCodecs, hasStreamAudio, pictureLevels, pictureOffset, picturePosition } from './breaks'
 import type { StreamControls } from './engine'
 import type { MediaFetch } from './request'
 
@@ -68,6 +69,8 @@ export const startPreview = (
   let videoCodec: string | undefined
   let aligned = false
   let presented = false
+  let soundStarted: number | undefined
+  let delayLimit = 0
   let waitingForMain = false
   let expected = -1
   let spare = -1
@@ -109,6 +112,9 @@ export const startPreview = (
     spare = -1
     hls.currentLevel = expected
   })
+  const rate = () => {
+    video.playbackRate = delayLimit && main.playbackRate === 1 ? liveCatchUpRate : main.playbackRate
+  }
   const verify = () => {
     if (signal.aborted || video.paused || video.seeking || video.readyState < 2 || !video.videoWidth) return
     if (main.paused || !main.played.length) return
@@ -128,7 +134,7 @@ export const startPreview = (
     if (video.videoHeight > 360 || video.videoWidth > 640 || !compatibleCodecs(codecs, videoCodec, audioCodec)) {
       return fail('Incompatible format')
     }
-    if (codecs?.match(/mp4a|opus|ac-3|ec-3/i) && !audioCodec) return fail('Missing sound')
+    if (hasStreamAudio(codecs) && !audioCodec) return fail('Missing sound')
     if (Math.abs(difference) > 6) return fail('Clock mismatch')
     if (!aligned && !presented && target != null && Math.abs(difference) > 0.3) {
       aligned = true
@@ -136,7 +142,23 @@ export const startPreview = (
       video.currentTime = target
       return
     }
-    if (Math.abs(difference) > (presented ? 1.25 : 0.65)) {
+    // Starting a cold audio device can hold the preview clock for nearly two seconds.
+    // Seeking restarts that device. Allow one measured delay and close it gradually.
+    if (soundStarted != null && difference < -1.25) {
+      const age = (performance.now() - soundStarted) / 1000
+      soundStarted = undefined
+      if (!waitingForMain && !video.muted && video.volume > 0 && stream.broadcast?.kind === 'break' &&
+        bufferedSoundDelay(age, -difference, video.currentTime, picturePosition(time, level.fragments), video.buffered)) {
+        delayLimit = Math.min(2.5, -difference + 0.2)
+        rate()
+      }
+    }
+    if (delayLimit) {
+      delayLimit = difference < -0.15 ? Math.min(delayLimit, -difference + 0.2) : 0
+      if (!delayLimit) rate()
+    }
+    const tolerance = presented ? 1.25 : 0.65
+    if (difference > tolerance || difference < -Math.max(tolerance, delayLimit)) {
       // After a stall at the boundary, let the second live fragment confirm the
       // return. The four-second deadline still applies if the feed stays unclear.
       if (waitingForMain && stream.broadcast?.kind === 'live') return
@@ -156,8 +178,8 @@ export const startPreview = (
     // until the sound handoff, including when the stream has video only.
     video.muted = true
     presented = show(!!audioCodec, difference)
+    if (presented && audioCodec) soundStarted = performance.now()
   }
-  const rate = () => { video.playbackRate = main.playbackRate }
   main.addEventListener('ratechange', rate, { signal })
   hls.on(Hls.Events.FRAG_CHANGED, (_, { frag }) => {
     if (signal.aborted || frag.level !== expected) return
