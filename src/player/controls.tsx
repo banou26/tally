@@ -242,7 +242,7 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
     }
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
-        (e.target as Element).closest?.('button,input,select,textarea,a,[contenteditable=true],[role=log],dialog') ||
+        (e.target as Element).closest?.('button,input,select,textarea,a,[contenteditable=true],[role=log],dialog,.chat') ||
         document.querySelector('dialog[open], .player-settings, .chat-panel, .emote-picker, .flyout')) return
       const lower = e.key.toLowerCase()
       if (e.repeat && ['k', ' ', 'f', 'i', 'm', 'c'].includes(lower)) return

@@ -14,6 +14,7 @@ import { channelHref, chatHref } from '../routes'
 import { compactCount } from '../catalog'
 import { chatError, type ChatSnapshot, type SaveChat } from './account'
 import { useChatAccount } from './use-account'
+import { useChatScroll } from './scroll'
 import { Composer, rulesKey } from './composer'
 import type { ChatSelection } from './commands'
 import { canDelete } from './submit'
@@ -173,12 +174,8 @@ const ChatPanel = ({ panel, dismiss, children }: { panel: Panel, dismiss: () => 
 /** A single, native chat surface remains mounted through account, transport and room failures. */
 export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avatar, snapshot, saveChat, buyBits, liveVideo }: Options) => {
   const [panel, setPanel] = useState<Panel>()
-  const feed = useRef<HTMLDivElement>(null)
-  const feedSize = useRef({ width: 0, height: 0 })
+  const { feed, follow, jump, setHovering, onScroll } = useChatScroll(prefs.reverse, prefs.pauseHover)
   const insert = useRef<((text: string) => void) | null>(null)
-  const [follow, setFollow] = useState(true)
-  const [hovering, setHovering] = useState(false)
-  const autoScroll = follow && !(prefs.pauseHover && hovering)
   const [readMarkId, setReadMarkId] = useState<string>()
   const [activity, setActivity] = useState<ActivityItem[]>([])
   const sharedHistory = useRef(new Set<string>())
@@ -266,7 +263,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
     setRows([])
     setActivity([])
     setWatchActivity(false)
-    setFollow(true)
+    jump()
     setReadMarkId(undefined)
     setSearchOpen(false)
     setSearchQuery('')
@@ -333,23 +330,6 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
     void loadEmotes(room, controller.signal, setEmotes).catch(() => {})
     return () => controller.abort()
   }, [room])
-
-  useLayoutEffect(() => setFollow(true), [prefs.reverse])
-  useLayoutEffect(() => {
-    if (feed.current && autoScroll) feed.current.scrollTop = prefs.reverse ? 0 : feed.current.scrollHeight
-  }, [rows, prefs, emotes, autoScroll, status, notice, searchQuery, threadId])
-  useLayoutEffect(() => {
-    const list = feed.current
-    if (!list || !autoScroll) return
-    const sync = () => {
-      feedSize.current = { width: list.clientWidth, height: list.clientHeight }
-      if (list.clientHeight) list.scrollTop = prefs.reverse ? 0 : list.scrollHeight
-    }
-    sync()
-    const resize = new ResizeObserver(sync)
-    resize.observe(list)
-    return () => resize.disconnect()
-  }, [autoScroll, prefs.reverse])
 
   const visible = rows.filter(row => !muted.includes(row.login) && classify(row, prefs) !== 'hidden')
   const viewer = panel?.kind === 'viewer' ? visible.findLast(row => !row.removed && row.login === panel.login) ??
@@ -592,16 +572,11 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
         {pinned && <div class="pin"><Pin size={16} aria-label="Pinned" /><Message key={pinned.id} row={pinned} viewer={self?.login} prefs={prefs} emotes={emotes} badges={badges}
           inspect={inspect} parent={pinned.replyTo ? parents?.get(pinned.replyTo) : undefined} /></div>}
         <div class="chat-feed">
-          <div class={'messages' + (prefs.stripes ? ' stripes' : '')} ref={feed} role="log" tabIndex={0} style={{ fontSize: prefs.fontSize }}
+          <div class={'messages live-log' + (prefs.stripes ? ' stripes' : '')} ref={feed} role="log" tabIndex={0} style={{ fontSize: prefs.fontSize }}
             onPointerEnter={event => { if (event.pointerType === 'mouse') setHovering(true) }}
             onPointerLeave={() => setHovering(false)}
             aria-label="Messages" aria-keyshortcuts="Enter" onKeyDown={event => messageActionsKeyDown(event, prefs.reverse)}
-            onScroll={event => {
-              const el = event.currentTarget
-              // Layout can generate a scroll event before ResizeObserver reports the new chat size.
-              if (follow && (el.clientWidth !== feedSize.current.width || el.clientHeight !== feedSize.current.height)) return
-              setFollow(prefs.reverse ? el.scrollTop < 30 : el.scrollHeight - el.scrollTop - el.clientHeight < 30)
-            }}>
+            onScroll={onScroll}>
             {ordered.flatMap((row, index) => {
               const grouped = !prefs.reverse && prefs.groupConsecutive && isGroupedContinuation(ordered[index - 1], row)
               const marked = row.id === readMarkId
@@ -621,7 +596,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
               return prefs.reverse ? [divider, node] : [node, divider]
             })}
           </div>
-          {!follow && <button class={'jump-chat' + (prefs.reverse ? ' top' : '')} onClick={() => setFollow(true)}>
+          {!follow && <button class={'jump-chat' + (prefs.reverse ? ' top' : '')} onClick={jump}>
             {prefs.reverse ? <ArrowUp size={16} /> : <ArrowDown size={16} />} Jump to latest
           </button>}
         </div>

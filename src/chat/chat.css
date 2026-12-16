@@ -158,6 +158,7 @@
   scrollbar-width: thin;
   scrollbar-color: #ffffff40 transparent;
 }
+.messages.live-log { overflow-anchor: none }
 .messages:focus-visible { outline-offset: -2px }
 .messages > div, .pin > div { padding: 4px 16px; white-space: pre-wrap; overflow-wrap: anywhere }
 .messages > div.grouped { padding-top: 1px }
