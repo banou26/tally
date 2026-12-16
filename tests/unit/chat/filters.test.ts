@@ -61,6 +61,37 @@ it('matches search queries by text, author, from:login, and notice text', () => 
   expect(matchesSearch(notice, 'from:alice')).toBe(false)
 })
 
+it('finds mentions and direct replies without matching private, hidden or partial names', () => {
+  const viewer = { login: 'lake', id: '8' }
+  const post = row({ id: 'post', login: 'river', text: 'Hi (@Lake)!' })
+  expect(matchesSearch(post, 'from:river to:me hi', viewer)).toBe(true)
+  expect(matchesSearch(post, 'to:me')).toBe(false)
+  expect(matchesSearch(post, 'from:somebody to:me', viewer)).toBe(false)
+  for (const text of ['person@lake.net', '||@lake||', 'https://example.org/@lake', '@Lake2', '@lake_view']) {
+    expect(matchesSearch({ ...post, text }, 'to:me', viewer)).toBe(false)
+  }
+  expect(matchesSearch({ ...post, userId: '8' }, 'to:me', viewer)).toBe(false)
+  expect(matchesSearch({ ...post, removed: true }, 'to:me', viewer)).toBe(false)
+  const reply = { ...post, text: 'Thanks', replyTo: 'outside' }
+  expect(matchesSearch({ ...reply, replyUserId: '8' }, 'TO:ME thanks', viewer)).toBe(true)
+  const parent = row({ id: 'outside', userId: '8', text: 'Good luck!' })
+  expect(matchesSearch(reply, 'to:me', viewer, parent)).toBe(true)
+  expect(matchesSearch(reply, 'to:me', viewer, { ...parent, removed: true })).toBe(false)
+})
+
+it('keeps replies in the same thread when the first posts leave the message window', () => {
+  const rows = [
+    row({ id: 'child', text: 'Yes', replyTo: 'old' }),
+    row({ id: 'sibling', text: 'No', replyTo: 'old' }),
+    row({ id: 'nested', text: 'Maybe', replyTo: 'gone', replyRoot: 'old' }),
+    row({ id: 'followup', text: 'Okay', replyTo: 'nested' }),
+    row({ id: 'unrelated', text: 'Other', replyTo: 'another' }),
+  ]
+  for (const anchor of ['child', 'nested', 'old']) {
+    expect(threadMessages(rows, anchor).map(r => r.id)).toEqual(['child', 'sibling', 'nested', 'followup'])
+  }
+})
+
 it('extracts conversation threads chronologically and guards against cycles and removals', () => {
   const rows: Row[] = [
     row({ id: 'a', text: 'Root topic' }),

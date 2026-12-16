@@ -196,7 +196,8 @@ export const Composer = ({ emotes, emoteRevision, rows, open, onSearch, signIn, 
       if (reverse || /^\S/.test(draft.slice(caret))) return
       const prefix = /\S+$/.exec(draft.slice(0, caret))?.[0]
       if (!prefix) return
-      const names = rows.filter(row => !row.removed).map(row => row.displayName)
+      const names = rows.filter(row => !row.removed && row.login).flatMap(row =>
+        row.displayName.toLowerCase() === row.login ? [row.displayName] : [row.displayName, row.login])
       // Freeze the order for this word while new messages and provider results arrive.
       const matches = caret === prefix.length && prefix.startsWith('/')
         ? commands.map(([name]) => name).filter(name => name.startsWith(prefix.toLowerCase()))
@@ -218,7 +219,7 @@ export const Composer = ({ emotes, emoteRevision, rows, open, onSearch, signIn, 
     const field = input.current
     if (!field || busy.current || !valid || locked || field.value !== draft) return
     const message = draft.trim()
-    const search = parseSearchCommand(message)
+    const search = parseSearchCommand(message, !!account)
     if (search.matched) {
       edit('')
       reset()

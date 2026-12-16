@@ -1,5 +1,17 @@
 import { expect, test } from 'vitest'
-import { chatHref, chatRoute, fromRoute, route, targetOf, twitchLink } from '../../src/routes'
+import { chatHref, chatRoute, fromRoute, route, targetOf, chatDestination, twitchLink } from '../../src/routes'
+
+test('Twitch chat links open Tally chat without inheriting embedding or tracking options', () => {
+  for (const link of ['https://www.twitch.tv/popout/Rain/chat?popout=', 'https://twitch.tv/embed/rain/chat?parent=other',
+    'https://m.twitch.tv/rain/chat/#x', 'https://www.twitch.tv/chat/embed?channel=Rain']) {
+    expect(chatDestination(new URL(link))).toBe(chatHref('rain'))
+  }
+  for (const link of ['https://twitch.tv.example.org/embed/rain/chat', 'https://twitch.tv/popout/a/b/chat',
+    'https://www.twitch.tv:8443/rain/chat', 'https://name@twitch.tv/rain/chat', 'https://twitch.tv/rain',
+    'https://twitch.tv/popout/rain/viewercard/rain', 'https://twitch.tv/embed/login/chat']) {
+    expect(chatDestination(new URL(link))).toBeUndefined()
+  }
+})
 
 test.each([
   ['https://tally.fkn.app/Drunge_?from=room', '#/live/drunge_'],

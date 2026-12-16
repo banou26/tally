@@ -12,10 +12,10 @@ import { memo } from 'preact/compat'
 import { useEffect, useState } from 'preact/hooks'
 
 import { tokenize } from './emotes'
-import { previewText, primaryRole, splitSpoilers } from './filters'
+import { linkOrMention, previewText, primaryRole, splitSpoilers } from './filters'
 import { classify, nameColor } from './preferences'
 import { clock as vodClock } from '../replay'
-import { channelHref, shareLink, targetOf } from '../routes'
+import { channelHref, shareLink, targetOf, chatDestination } from '../routes'
 import { Avatar } from '../ui'
 import './message-actions.css'
 
@@ -81,7 +81,7 @@ const Spoiler = ({ children }: { children: ComponentChildren }) => {
 // Keep text and spoilers intact. Only explicit web addresses become links, and none trigger a preview request.
 const linkText = (text: string, viewer?: string) => {
   if (!text.includes('://') && !text.includes('@')) return text
-  return text.split(/((?:https?:\/\/[^\s<>"']+)|(?:@[a-z0-9_]{1,25}\b))/gi).map((part, index) => {
+  return text.split(linkOrMention).map((part, index) => {
     if (index % 2 === 0) return part
     if (part.startsWith('@')) {
       return viewer && part.slice(1).toLowerCase() === viewer ? <mark class="mention">{part}</mark> : part
@@ -90,7 +90,7 @@ const linkText = (text: string, viewer?: string) => {
     const url = URL.parse(address)
     if (!url || url.username || url.password || !['https:', 'http:'].includes(url.protocol)) return part
     const target = targetOf(address)
-    return <><a href={target ? shareLink(target) : url.href} target="_blank" rel="noopener noreferrer nofollow ugc"
+    return <><a href={target ? shareLink(target) : chatDestination(url) ?? url.href} target="_blank" rel="noopener noreferrer nofollow ugc"
       dir="ltr">{address}</a>{part.slice(address.length)}</>
   })
 }
@@ -268,13 +268,14 @@ export const Message = memo(({
     onMark(row.id)
   } : undefined
 
-  const replyPreview = parent && !parent.removed && !row.removed && (onThread ?
+  const quote = parent && !parent.removed && <>Replying to @<bdi>{parent.displayName}</bdi>: {previewText(parent.text)}</>
+  const replyPreview = !row.removed && row.replyTo && (onThread ?
     <button type="button" class="reply-preview" title="View conversation thread"
-      onClick={event => { event.stopPropagation(); onThread(row.id) }}>
-      <MessageSquareReply size={15} aria-hidden="true" />Replying to @<bdi>{parent.displayName}</bdi>: {previewText(parent.text)}
+      onClick={event => { event.stopPropagation(); onThread(row.replyRoot ?? row.replyTo!) }}>
+      <MessageSquareReply size={15} aria-hidden="true" />{quote || 'View thread'}
     </button> :
-    <div class="reply-preview">
-      <MessageSquareReply size={15} aria-hidden="true" />Replying to @<bdi>{parent.displayName}</bdi>: {previewText(parent.text)}
+    quote && <div class="reply-preview">
+      <MessageSquareReply size={15} aria-hidden="true" />{quote}
     </div>)
 
   const shared = row.shared && !row.removed && <span class="message-origin" title="Shared chat" role="img" aria-label="Shared chat">

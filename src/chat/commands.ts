@@ -25,6 +25,7 @@ const local = {
   '/rules': 'Channel rules', '/chatters': 'Recent chatters', '/mods': 'Moderators', '/vips': 'VIPs',
 }
 const signed = {
+  '/mentions': 'Find mentions and replies to you',
   '/me': 'Send an action', '/color': 'Chat color', '/identity': 'Chat identity', '/points': 'Channel rewards',
   '/cheer': 'Cheer with Bits', '/delete': 'Review a message ID',
 }

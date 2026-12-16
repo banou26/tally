@@ -100,15 +100,30 @@ export const splitSpoilers = (text: string, native: readonly TwitchEmote[]): Tex
 /** Secondary views have no reveal control. Never quote the concealed portion there. */
 export const previewText = (text: string) => text.replace(/\|\|[^\r\n]+?\|\|/g, '[spoiler]')
 
-/** Match an in-chat `/search` command before sending anything to Twitch. */
-export const parseSearchCommand = (draft: string): { matched: true, query: string } | { matched: false } => {
+/** Web links are a single token, so an address in one can never mention a viewer. */
+export const linkOrMention = /(https?:\/\/[^\s<>"']+|(?<![\p{L}\p{N}_@])@[a-z0-9_]{1,25}(?![\p{L}\p{N}_]))/giu
+
+/** Resolve local searches before sending anything to Twitch. */
+export const parseSearchCommand = (draft: string, connected = false): { matched: true, query: string } | { matched: false } => {
+  if (connected && /^\/mentions$/i.test(draft.trim())) return { matched: true, query: 'to:me' }
   const match = /^\/search(?:\s+(.*))?$/i.exec(draft.trim())
   if (!match) return { matched: false }
   return { matched: true, query: (match[1] ?? '').trim() }
 }
 
-/** Filter session chat rows by substrings and `from:user` terms (logical AND across tokens). */
-export const matchesSearch = (row: Row, query: string): boolean => {
+type Recipient = { id: string, login: string }
+
+const addressedTo = (row: Row, viewer?: Recipient, parent?: Row) => {
+  if (!viewer || row.removed || row.userId === viewer.id || row.login === viewer.login) return false
+  if (row.replyTo && (row.replyUserId ?? (!parent?.removed && parent?.userId)) === viewer.id) return true
+  if (!row.text.includes('@')) return false
+  const handle = '@' + viewer.login
+  for (const [word] of previewText(row.text).matchAll(linkOrMention)) if (word.toLowerCase() === handle) return true
+  return false
+}
+
+/** Match all terms against one visible row. A direct reply can outlive its parent in a busy room. */
+export const matchesSearch = (row: Row, query: string, viewer?: Recipient, parent?: Row): boolean => {
   const trimmed = query.trim()
   if (!trimmed) return true
   const login = row.login.toLowerCase()
@@ -116,6 +131,10 @@ export const matchesSearch = (row: Row, query: string): boolean => {
   const body = row.text.toLowerCase()
   const notice = (row.notice?.systemMessage ?? '').toLowerCase()
   for (const token of trimmed.split(/\s+/)) {
+    if (token.toLowerCase() === 'to:me') {
+      if (!addressedTo(row, viewer, parent)) return false
+      continue
+    }
     const from = /^from:@?([a-z0-9_]+)$/i.exec(token)
     if (from) {
       if (login !== from[1]!.toLowerCase()) return false
@@ -132,13 +151,14 @@ export const matchesSearch = (row: Row, query: string): boolean => {
 /** Return all non-removed messages sharing the root reply chain of anchorId in chronological order. */
 export const threadMessages = (rows: readonly Row[], anchorId: string): Row[] => {
   const byId = new Map(rows.map(row => [row.id, row]))
-  if (!byId.has(anchorId)) return []
   const rootOf = (id: string): string => {
     let current = id
     const seen = new Set<string>([current])
     while (true) {
-      const parentId = byId.get(current)?.replyTo
-      if (!parentId || seen.has(parentId) || !byId.has(parentId)) return current
+      const row = byId.get(current)
+      if (row?.replyRoot) return row.replyRoot
+      const parentId = row?.replyTo
+      if (!parentId || seen.has(parentId)) return current
       seen.add(parentId)
       current = parentId
     }

@@ -31,7 +31,12 @@ export const checkChat = async page => {
   page.on('console', event => { if (event.text() === 'Tally chat fixture received text') accepted++ })
   await context.routeWebSocket(/.*/, ws => ws.onMessage(data => {
     if (String(data).startsWith('NICK')) ws.send(':tmi.twitch.tv 001 guest :ready\r\n')
-    if (String(data).startsWith('JOIN ')) ws.send('@room-id=1 :tmi.twitch.tv ROOMSTATE #fixturechat\r\n')
+    if (String(data).startsWith('JOIN ')) ws.send([
+      '@room-id=1 :tmi.twitch.tv ROOMSTATE #fixturechat',
+      '@id=first;user-id=42;display-name=Viewer :viewer!v PRIVMSG #fixturechat :Question',
+      '@id=next;reply-parent-msg-id=first;reply-parent-user-id=42 :lake!l PRIVMSG #fixturechat :First answer',
+      '@id=last;user-id=16 :sky!s PRIVMSG #fixturechat :A different conversation',
+    ].join('\r\n') + '\r\n')
   }))
   await context.route('**/*', async route => {
     const url = new URL(route.request().url())
@@ -69,6 +74,18 @@ export const checkChat = async page => {
   expect(accepted).toBe(0)
   const draft = page.getByLabel('Message', { exact: true })
   await draft.fill('Keep this draft')
+  const button = name => page.getByRole('button', { name, exact: true })
+  const log = page.getByRole('log', { name: 'Messages' })
+  await button('Search messages').click()
+  await button('Mentions and replies').click()
+  await expect(log.locator('.chat-text')).toHaveText(['First answer'])
+  await log.getByRole('button', { name: /Replying to @Viewer/ }).click()
+  await expect(log.locator('.chat-text')).toHaveText(['Question', 'First answer'])
+  await button('Back to search').click()
+  await expect(page.getByRole('searchbox', { name: 'Search messages' })).toHaveValue('to:me')
+  await button('Close search').click()
+  await expect(draft).toHaveValue('Keep this draft')
+  expect(accepted).toBe(0)
   await page.getByRole('button', { name: 'Chat identity', exact: true }).click()
   const panel = page.getByRole('dialog', { name: 'Chat identity' })
   const red = panel.getByRole('button', { name: 'Red', exact: true })
@@ -88,5 +105,5 @@ export const checkChat = async page => {
   expect(accepted).toBe(2)
   expect(accountPages.filter(path => /\/chat(\/|$)/.test(path))).toEqual([])
   await expect(page.getByRole('complementary', { name: 'Stream chat' }).locator('iframe')).toHaveCount(0)
-  console.log('Two synthetic messages, a native identity picker, and no Twitch chat page')
+  console.log('Mentions, reply search, two synthetic messages, a native identity picker and no Twitch chat page')
 }

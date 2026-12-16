@@ -66,6 +66,24 @@ export const chatRoute = (hash: string) => {
 /** The package runs in a tenant. Its new tab opens the standalone Tally website. */
 export const chatHref = (login: string) => (standalone ? '' : site) + '/#/chat/' + login
 
+/** Normalize chat links without treating them as watch targets or importing embedding options. */
+export const chatDestination = (input: string | URL) => {
+  const url = typeof input === 'string' ? URL.parse(input.includes('://') ? input : 'https://' + input) : input
+  if (!url || !['https:', 'http:'].includes(url.protocol) || url.port || url.username || url.password) return
+  if (url.origin === site && url.pathname === '/') {
+    const channel = chatRoute(url.hash)
+    return channel && chatHref(channel)
+  }
+  if (!['www.twitch.tv', 'twitch.tv', 'm.twitch.tv'].includes(url.hostname)) return
+  const name = /^\/chat\/embed\/?$/i.test(url.pathname) ? url.searchParams.get('channel')
+    : /^\/(?:(?:embed|popout)\/)?([a-z0-9_]{1,25})\/chat\/?$/i.exec(url.pathname)?.[1]
+  const channel = name && chatRoute('#/chat/' + name.toLowerCase())
+  if (channel) return chatHref(channel)
+}
+
+/** Open a Tally chat destination from a user gesture without disturbing the current player. */
+export const openChatWindow = (href: string) => window.open(href, '_blank', 'noopener,noreferrer,popup,width=410,height=750')
+
 /** The FKN shell owns its pathname. Watch Together uses canonical fragments in both builds. */
 export const channelHref = (id: string) => standalone && channelPath('/' + id) ? '/' + id : route({ kind: 'live', id })
 export const shareLink = (target: Target) => site + (target.kind === 'live' && channelPath('/' + target.id)

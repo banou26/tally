@@ -5,12 +5,12 @@ import type { Row } from './history'
 import type { Preferences } from './preferences'
 
 import {
-  ArrowDown, ArrowDownUp, ArrowLeftFromLine, ArrowRightFromLine, ArrowUp, LockKeyhole, BookOpen, Pin,
+  ArrowDown, ArrowDownUp, ArrowLeftFromLine, ArrowRightFromLine, ArrowUp, AtSign, LockKeyhole, BookOpen, Pin,
   Activity, Coins, Diamond, Info, Search, Settings, Shield, UsersRound, X,
 } from 'lucide-preact'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
-import { channelHref, chatHref } from '../routes'
+import { channelHref, chatHref, openChatWindow } from '../routes'
 import { compactCount } from '../catalog'
 import { chatError, type ChatSnapshot, type SaveChat } from './account'
 import { useChatAccount } from './use-account'
@@ -110,6 +110,8 @@ const modeLabel = ({ followers, slow, subscribers, emotes, unique }: ChatModes) 
   return labels.join(' · ')
 }
 
+const withoutMentions = (query: string) => query.split(/\s+/).filter(token => token.toLowerCase() !== 'to:me').join(' ').trim()
+
 const chime = (context: AudioContext) => {
   const note = context.createOscillator()
   const gain = context.createGain()
@@ -184,7 +186,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const [viewChoice, setViewChoice] = useState<boolean>()
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
-  const [threadId, setThreadId] = useState<string>()
+  const [thread, setThread] = useState<{ id: string, search?: string }>()
   const searchInput = useRef<HTMLInputElement>(null)
   const searchButton = useRef<HTMLButtonElement>(null)
   const audio = useRef<AudioContext | undefined>(undefined)
@@ -239,6 +241,8 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
     setReplyId(undefined)
     setAccepted(undefined)
     setPanel(old => old?.kind === 'settings' ? old : undefined)
+    setSearchQuery(withoutMentions)
+    setThread(old => old?.search ? { ...old, search: withoutMentions(old.search) } : old)
   }, [account])
   const requiresAccount = panel && ['identity', 'rewards', 'moderation', 'cheer', 'rules', 'people'].includes(panel.kind)
   useEffect(() => {
@@ -268,7 +272,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
     setReadMarkId(undefined)
     setSearchOpen(false)
     setSearchQuery('')
-    setThreadId(undefined)
+    setThread(undefined)
   }, [login])
   useLayoutEffect(() => {
     if (searchOpen) searchInput.current?.focus({ preventScroll: true })
@@ -340,10 +344,15 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   useLayoutEffect(() => {
     if (panel?.kind === 'viewer' && !viewer) setPanel(undefined)
   }, [panel, viewer])
-  const threadRows = threadId ? threadMessages(visible, threadId) : undefined
+  const threadRows = thread ? threadMessages(visible, thread.id) : undefined
+  const backToChat = () => {
+    setSearchQuery(thread?.search ?? '')
+    setSearchOpen(!!thread?.search)
+    setThread(undefined)
+  }
   useLayoutEffect(() => {
-    if (threadId && !threadRows?.length) setThreadId(undefined)
-  }, [threadId, threadRows?.length])
+    if (thread && !threadRows?.length) backToChat()
+  }, [thread, threadRows?.length])
   const inspect = useCallback((login: string, trigger: HTMLButtonElement, id?: string) => {
     setPanel({ kind: 'viewer', login, id, trigger })
   }, [])
@@ -351,12 +360,16 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
     setReadMarkId(old => old === id ? undefined : id)
   }, [])
   const openThread = useCallback((id: string) => {
-    setThreadId(id)
-  }, [])
+    setThread({ id, search: searchQuery || undefined })
+    setSearchOpen(false)
+    setSearchQuery('')
+  }, [searchQuery])
   const pinned = prefs.pinned && visible.findLast(row => !row.earlier && !row.removed && classify(row, prefs) === 'highlight')
   const parents = visible.some(row => row.replyTo) ? new Map(visible.map(row => [row.id, row])) : undefined
-  const filtered = threadRows?.length ? threadRows
-    : searchQuery.trim() ? visible.filter(row => matchesSearch(row, searchQuery)) : visible
+  const scope = threadRows?.length ? threadRows : visible
+  const filtered = searchQuery.trim()
+    ? scope.filter(row => matchesSearch(row, searchQuery, self, row.replyTo ? parents?.get(row.replyTo) : undefined)) : scope
+  const mentions = /(?:^|\s)to:me(?:$|\s)/i.test(searchQuery)
   const ordered = prefs.reverse ? filtered.toReversed() : filtered
   const order = prefs.reverse ? 'Show newest at bottom' : 'Show newest at top'
   const toggle = (kind: 'settings' | 'chatters', trigger: HTMLButtonElement) => setPanel(panel?.kind === kind ? undefined : { kind, trigger })
@@ -484,7 +497,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
           onToggleTrack={() => change({ ...prefs, trackedUsers: toggleUserInList(prefs.trackedUsers, viewer.login) })}
           onFilter={() => {
             setPanel(undefined)
-            setThreadId(undefined)
+            setThread(undefined)
             setSearchOpen(true)
             setSearchQuery('from:' + viewer.login)
           }}
@@ -498,7 +511,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
               onClick={event => {
                 if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
                 event.preventDefault()
-                window.open(event.currentTarget.href, '_blank', 'noopener,noreferrer,popup,width=410,height=750')
+                openChatWindow(event.currentTarget.href)
                 dismiss()
               }}>Popout chat</a>}
             <button onClick={() => showPanel('rules', panel.trigger)}>Chat rules</button>
@@ -550,7 +563,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
           moderation={moderation.current} muted={muted} onPoints={onPoints} />
         {showActivity && <ActivityFeed items={activity} prefs={prefs} muted={muted} />}
         {searchOpen && <div class="chat-search">
-          <input ref={searchInput} type="search" aria-label="Search messages" placeholder="Search messages or from:user"
+          <input ref={searchInput} type="search" aria-label="Search messages" placeholder={threadRows?.length ? 'Search this thread' : 'Search messages or from:user'}
             value={searchQuery} onInput={event => setSearchQuery(event.currentTarget.value)}
             onKeyDown={event => {
               if (event.key !== 'Escape') return
@@ -561,6 +574,11 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
               searchButton.current?.focus({ preventScroll: true })
             }} />
           {searchQuery.trim() && <small aria-live="polite">{filtered.length}</small>}
+          {self && <button type="button" class="chat-icon" aria-label="Mentions and replies" title="Mentions and replies"
+            aria-pressed={mentions} onClick={() => {
+              setSearchQuery(mentions ? withoutMentions(searchQuery) : ('to:me ' + searchQuery).trim())
+              searchInput.current?.focus({ preventScroll: true })
+            }}><AtSign size={16} /></button>}
           <button type="button" class="chat-icon" aria-label="Close search" title="Close search" onClick={() => {
             setSearchOpen(false)
             setSearchQuery('')
@@ -569,7 +587,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
         </div>}
         {threadRows && threadRows.length > 0 && <div class="chat-thread-bar">
           <span>Thread ({threadRows.length})</span>
-          <button type="button" onClick={() => setThreadId(undefined)}>Back to all chat</button>
+          <button type="button" onClick={backToChat}>{thread?.search ? 'Back to search' : 'Back to all chat'}</button>
         </div>}
         {pinned && <div class="pin"><Pin size={16} aria-label="Pinned" /><Message key={pinned.id} row={pinned} viewer={self?.login} prefs={prefs} emotes={emotes} badges={badges}
           inspect={inspect} parent={pinned.replyTo ? parents?.get(pinned.replyTo) : undefined} /></div>}
@@ -588,7 +606,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
                 onReply={auth ? replyTo : undefined} onDelete={self && canDelete(self, row) ? remove : undefined}
                 onModerate={modView && !row.shared && row.userId && row.userId !== self.id &&
                   row.userId !== self.channelID ? moderate : undefined}
-                onMark={toggleMark} onThread={row.replyTo && parents?.has(row.replyTo) ? openThread : undefined} />
+                onMark={toggleMark} onThread={!thread && row.replyTo ? openThread : undefined} />
               if (!marked) return [node]
               const divider = <div key={'mark:' + row.id} class="read-mark" role="separator" aria-label="Read up to here">
                 <span>Read up to here</span>
@@ -614,7 +632,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
           : <Composer emotes={emotes} emoteRevision={emoteRevision} rows={visible} insert={insert} avatar={auth ? avatar : undefined}
             modesId={mode ? modesId : undefined} ready={status === 'joined' || status === 'unavailable'}
             onSearch={query => {
-              setThreadId(undefined)
+              setThread(undefined)
               setSearchOpen(true)
               setSearchQuery(query)
             }}
