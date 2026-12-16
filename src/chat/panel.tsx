@@ -29,7 +29,7 @@ import { joinChat, type ChatModes } from './irc'
 import { prependHistory, updateRows, type Moderation } from './history'
 import { guestHistory } from './recent'
 import { loadEmotes } from './emotes'
-import { isGroupedContinuation, matchesSearch, threadMessages, toggleUserInList } from './filters'
+import { isGroupedContinuation, matchesSearch, searchesMentions, threadMessages, toggleUserInList } from './filters'
 import { classify, isBlocked, isTracked } from './preferences'
 import { ChatSize, Message, messageActionsKeyDown, RecentChatters, ViewerCard, type ChatBadges } from './messages'
 import { ActivityFeed, addActivity, reconcileActivity, type ActivityItem } from './activity'
@@ -369,7 +369,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const scope = threadRows?.length ? threadRows : visible
   const filtered = searchQuery.trim()
     ? scope.filter(row => matchesSearch(row, searchQuery, self, row.replyTo ? parents?.get(row.replyTo) : undefined)) : scope
-  const mentions = /(?:^|\s)to:me(?:$|\s)/i.test(searchQuery)
+  const mentions = searchesMentions(searchQuery)
   const ordered = prefs.reverse ? filtered.toReversed() : filtered
   const order = prefs.reverse ? 'Show newest at bottom' : 'Show newest at top'
   const toggle = (kind: 'settings' | 'chatters', trigger: HTMLButtonElement) => setPanel(panel?.kind === kind ? undefined : { kind, trigger })

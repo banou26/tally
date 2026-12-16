@@ -41,7 +41,7 @@ test('Twitch chat links use the Tally popout and never visit the linked chat pag
   const chats = log.getByRole('link', { name: /^https:\/\/www\.twitch\.tv/ })
   await expect(chats).toHaveCount(2)
   for (const link of await chats.all()) {
-    await expect(link).toHaveAttribute('href', 'https://tally.fkn.app/#/chat/lake')
+    await expect(link).toHaveJSProperty('href', 'https://tally.fkn.app/#/chat/lake')
     await expect(link).toHaveAttribute('rel', /noopener noreferrer/)
   }
   await expect(log.getByRole('link', { name: /example\.org/ })).toHaveAttribute('href', 'https://twitch.tv.example.org/lake/chat')
@@ -132,5 +132,36 @@ test('Tab completes a localized chatter by login without sending a message', asy
   await draft.fill('Welcome @bro')
   await draft.press('Tab')
   await expect(draft).toHaveValue('Welcome @brook ')
+  expect(await writes(page)).toEqual([])
+})
+
+test('/mentions retries a missing identity only on request and never clears the draft on refusal', async ({ page }) => {
+  await serve(page, 'dist')
+  await page.addInitScript(() => Object.assign(window, {
+    fixtureReturning: true, channelPage: true, fixtureFollows: { lake: 'off' },
+    accountOptions: { chat: { handle: (name: string) => name === 'TallyChat' ? {} : undefined } },
+  }))
+  await page.routeWebSocket(/irc-ws\.chat\.twitch\.tv/, socket => socket.onMessage(line => {
+    if (String(line).startsWith('NICK')) socket.send(':tmi.twitch.tv 001 guest :ready\r\n')
+    if (String(line).startsWith('JOIN')) socket.send('@room-id=1 :tmi.twitch.tv ROOMSTATE #lake\r\n' +
+      '@id=a;user-id=11 :river!r PRIVMSG #lake :Hey @viewer\r\n@id=b;user-id=12 :sky!s PRIVMSG #lake :Hello\r\n')
+  }))
+  await page.goto('/#/live/lake')
+  await button(page, 'Sign in to chat').click()
+  const countReads = () => page.evaluate(() => (Reflect.get(window, 'chatOperations') ?? [])
+    .filter((item: { name: string }) => item.name === 'TallyChat').length)
+  await expect.poll(countReads).toBe(1)
+  const draft = page.getByLabel('Message', { exact: true })
+  await draft.fill('/mentions')
+  await draft.press('Enter')
+  await expect(page.locator('.compose-feedback')).toContainText('Try again.')
+  await expect(draft).toHaveValue('/mentions')
+  await expect(page.getByRole('log').locator('.chat-text')).toHaveCount(2)
+  expect(await countReads()).toBe(2)
+  await page.evaluate(() => { delete Reflect.get(window, 'accountOptions').chat.handle })
+  await draft.press('Enter')
+  await expect(page.getByRole('searchbox', { name: 'Search messages' })).toHaveValue('to:me')
+  await expect(page.getByRole('log').locator('.chat-text')).toHaveText(['Hey @viewer'])
+  expect(await countReads()).toBe(3)
   expect(await writes(page)).toEqual([])
 })

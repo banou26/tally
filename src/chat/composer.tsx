@@ -5,7 +5,7 @@ import { Avatar } from '../ui'
 import type { Row } from './history'
 import { complete, draftEmotes, type EmoteMap } from './emotes'
 import { ownEmotes } from './own-emotes'
-import { parseSearchCommand, previewText } from './filters'
+import { parseSearchCommand, previewText, searchesMentions } from './filters'
 import { chatError, ChatError, type ChatAccount, type ChatViewer } from './account'
 import { sendMessage } from './submit'
 import { chatCommands, selectChatCommand, type ChatSelection } from './commands'
@@ -84,7 +84,7 @@ export const Composer = ({ emotes, emoteRevision, rows, open, onSearch, signIn, 
   const valid = !!draft.trim() && remaining >= 0
   const [own, setOwn] = useState<EmoteMap>()
   const [loading, setLoading] = useState(false)
-  const [pending, setPending] = useState(false)
+  const [pending, setPending] = useState<'Sending…' | 'Checking…'>()
   const [feedback, setFeedback] = useState('')
   const [locked, setLocked] = useState(false)
   const [lastSent, setLastSent] = useState(0)
@@ -221,6 +221,23 @@ export const Composer = ({ emotes, emoteRevision, rows, open, onSearch, signIn, 
     const message = draft.trim()
     const search = parseSearchCommand(message, !!account)
     if (search.matched) {
+      if (!viewer && searchesMentions(search.query)) {
+        if (!account) return setFeedback('Sign in to chat.')
+        const token = ++revision.current
+        busy.current = true
+        setPending('Checking…')
+        setFeedback('')
+        try {
+          await ensure()
+        } catch (error) {
+          if (revision.current === token) setFeedback(chatError(error, 'Chat identity unavailable. Try again.'))
+          return
+        } finally {
+          busy.current = false
+          if (field.isConnected) setPending(undefined)
+        }
+        if (!field.isConnected || revision.current !== token || field.value !== draft) return
+      }
       edit('')
       reset()
       setChoosing(false)
@@ -241,7 +258,7 @@ export const Composer = ({ emotes, emoteRevision, rows, open, onSearch, signIn, 
     const unchanged = () => field.isConnected && field.value === draft && token === revision.current
     const current = () => unchanged() && target.current?.id === reply?.id
     busy.current = true
-    setPending(true)
+    setPending('Sending…')
     setFeedback('')
     setChoosing(false)
     let sending = false
@@ -269,7 +286,7 @@ export const Composer = ({ emotes, emoteRevision, rows, open, onSearch, signIn, 
       }
     } finally {
       busy.current = false
-      if (field.isConnected) setPending(false)
+      if (field.isConnected) setPending(undefined)
     }
   }
 
@@ -299,7 +316,7 @@ export const Composer = ({ emotes, emoteRevision, rows, open, onSearch, signIn, 
     }}>
       <div class="draft">
         {!signIn && <button type="button" class="chat-icon" aria-label="Chat identity"
-          title="Chat identity" aria-haspopup="dialog" disabled={pending} onClick={event => open({ kind: 'identity' }, event.currentTarget)}>
+          title="Chat identity" aria-haspopup="dialog" disabled={!!pending} onClick={event => open({ kind: 'identity' }, event.currentTarget)}>
           {avatar ? <Avatar name="Twitch" src={avatar} size={20} /> : <UserRoundPen size={18} />}
         </button>}
         <input ref={input} aria-label={signIn ? 'Chat draft' : 'Message'} placeholder="Send a message" autoComplete="off" value={draft}
@@ -369,8 +386,8 @@ export const Composer = ({ emotes, emoteRevision, rows, open, onSearch, signIn, 
         {tools}
         {remaining < 50 && <small aria-live="polite">{remaining}</small>}
         {signIn ? ready && <button class="primary" {...signIn}>Sign in to chat</button>
-          : <button type="submit" class="primary" disabled={!valid || pending || locked || !ready || !!cooldown || (replying && !reply)}
-            aria-busy={pending}>{cooldown ? <><Clock3 size={13} /> {cooldown}s</> : pending ? 'Sending…' : 'Chat'}</button>}
+          : <button type="submit" class="primary" disabled={!valid || !!pending || locked || !ready || !!cooldown || (replying && !reply)}
+            aria-busy={!!pending}>{cooldown ? <><Clock3 size={13} /> {cooldown}s</> : pending ?? 'Chat'}</button>}
       </div>
     </form>
   </div>
