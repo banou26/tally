@@ -18,13 +18,13 @@ const advanced = async (page: Page) => {
 
 type Scenario = {
   start?: number, end?: number, breakTail?: 'queued' | 'later', skew?: number, failure?: number, missingClock?: boolean, anotherBreak?: boolean,
-  rejectFirst?: boolean, pending?: boolean, windowSegments?: 13 | 15, lateClock?: boolean, lateRefresh?: boolean,
+  rejectFirst?: boolean, pending?: boolean, windowSegments?: 13 | 15, lateClock?: boolean, refresh?: 'normal' | 'late',
   omitMarker?: number[], liveParts?: number[], resumePrimary?: Promise<void>, nextLive?: Promise<void>, shiftLiveTarget?: boolean,
 }
 
 const play = async (page: Page, {
   start = 0, end = 26, skew = 0, failure, missingClock, anotherBreak, rejectFirst, pending, windowSegments, lateClock,
-  omitMarker, liveParts, resumePrimary, nextLive, shiftLiveTarget, breakTail, lateRefresh,
+  omitMarker, liveParts, resumePrimary, nextLive, shiftLiveTarget, breakTail, refresh,
 }: Scenario = {}) => {
   await serve(page)
   await page.route(/\/assets\/platform-[\w-]+\.js$/, r => r.fulfill({
@@ -72,6 +72,7 @@ const play = async (page: Page, {
   }, { failure, pending })
   let origin = 0
   let primaryUpdates = 0
+  const size = windowSegments ?? 8
   for (const which of ['primary', 'live']) {
     const other = which === 'live'
     const [header, ...parts] = readFileSync(media + which + '.m3u8', 'utf8').replace('#EXT-X-ENDLIST', '').split(/(?=#EXTINF:)/)
@@ -83,7 +84,6 @@ const play = async (page: Page, {
         else if (nextLive) await nextLive
       }
       origin ||= Date.now()
-      const size = windowSegments ?? 8
       // Publish just the first returning fragment, then let the test release its successor.
       const first = !other && nextLive && primaryUpdates === 1 ? 1 : Math.min(16 - size, Math.floor((Date.now() - origin) / 2000))
       const sequence = first + (other ? 700 : 100)
@@ -98,7 +98,7 @@ const play = async (page: Page, {
         await page.waitForFunction(() => (document.querySelector<HTMLVideoElement>('.main-video')?.currentTime ?? 0) > 14.4,
           undefined, { timeout: 3500 })
       }
-      if (lateRefresh && other && first === 2) {
+      if (refresh === 'late' && other && first === 2) {
         // At 24.8s the corresponding preview timestamp is 28s, the end of
         // its first update. Time this response from observed playback.
         await page.waitForFunction(() => (document.querySelector<HTMLVideoElement>('.main-video')?.currentTime ?? 0) > 24.8,
@@ -116,7 +116,17 @@ const play = async (page: Page, {
         }).join('')
       return route.fulfill({ body: other ? body.replaceAll('live.mp4', 'live.mp4?fixture=1') : body })
     })
-    await page.route('**/fixture/clock/' + which + '.mp4', route => {
+    let primed = false
+    await page.route('**/fixture/clock/' + which + '.mp4', async route => {
+      // The refresh cases start with 2.8s of preview media after alignment. If the
+      // final two seconds are still loading, catch-up is correctly held from the outset.
+      if (refresh && !other && !primed) {
+        await page.waitForFunction(end => {
+          const buffered = document.querySelector<HTMLVideoElement>('video.break-preview')?.buffered
+          return buffered?.length && buffered.end(buffered.length - 1) >= end - 0.1
+        }, size * 2, { timeout: 3200 })
+        primed = true
+      }
       const match = /^bytes=(\d+)-(\d+)$/.exec(route.request().headers().range ?? '')
       if (!match) return route.abort()
       const from = Number(match[1])
@@ -715,8 +725,8 @@ test('a 30 second preview refreshes at the actual two second cadence before the 
   expect(await updates()).toBeLessThanOrEqual(3)
 })
 
-for (const lateRefresh of [false, true]) {
-  test('the second preview refresh keeps a short aligned buffer playing through the break' + (lateRefresh ? ' when late' : ''),
+for (const refresh of ['normal', 'late'] as const) {
+  test('the second preview refresh keeps a short aligned buffer playing through the break' + (refresh === 'late' ? ' when late' : ''),
     async ({ page }) => {
       // Ask for catch-up at the handoff. By the time the test driver sees
       // the picture there may already be too little buffered video to accelerate.
@@ -734,7 +744,7 @@ for (const lateRefresh of [false, true]) {
         })
         observer.observe(document, { subtree: true, attributes: true, attributeFilter: ['data-size'] })
       })
-      await play(page, { windowSegments: 13, end: 32, skew: -3.2, lateRefresh })
+      await play(page, { windowSegments: 13, end: 32, skew: -3.2, refresh })
       await expect(picture(page)).toBeVisible()
       const live = await picture(page).elementHandle()
       await expect.poll(() => position(page), { timeout: 9500 }).toBeGreaterThan(26)
