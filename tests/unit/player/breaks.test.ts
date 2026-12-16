@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { breakAhead, breakRange, bufferedSoundDelay, compatibleCodecs, hasStreamAudio, pictureLevels, pictureOffset, picturePosition } from '../../../src/player/breaks'
+import { breakAhead, breakRange, bufferedSoundDelay, compatibleCodecs, hasStreamAudio, pendingLiveEdge, pictureLevels, pictureOffset, picturePosition } from '../../../src/player/breaks'
 
 const commercial = { class: 'twitch-stitched-ad', startDate: new Date(10_000), endDate: new Date(22_000), plannedDuration: null }
 const part = { programDateTime: 12_000, duration: 2, title: 'commercial' }
@@ -115,4 +115,22 @@ it('separates a buffered audio startup delay from an unrelated jump or a gap', (
   expect(bufferedSoundDelay(2, 2, 12, 13.5, whole)).toBe(false)
   expect(bufferedSoundDelay(2, 2, 12, 14, ranges([10, 13], [13.2, 16]))).toBe(false)
   expect(bufferedSoundDelay(2, 2, 12, 14, ranges([10, 14]))).toBe(false)
+})
+
+it('waits for a short live edge only inside a known range with a continuous clock', () => {
+  const active = { start: 0, end: 24_000 }
+  const rows = [14, 16].map(start => ({ start, programDateTime: start * 1000, duration: 2, title: 'live' }))
+  expect(pendingLiveEdge(14, 14, rows, active)).toBe(16_000)
+  expect(pendingLiveEdge(14, 14, rows)).toBeUndefined()
+  expect(pendingLiveEdge(14, 14, rows, { ...active, end: 18_000 })).toBeUndefined()
+  expect(pendingLiveEdge(14, 14, rows, { ...active, start: 15_000 })).toBeUndefined()
+  for (const time of [undefined, NaN, Infinity]) expect(pendingLiveEdge(14, time, rows, active)).toBeUndefined()
+  expect(pendingLiveEdge(14, 14, rows.slice(1), active)).toBeUndefined()
+  expect(pendingLiveEdge(14, 14, [{ ...rows[0]!, duration: 1 }, rows[1]!], active)).toBeUndefined()
+  expect(pendingLiveEdge(14, 14, [...rows, { ...rows[0]!, start: 18, programDateTime: 18_000 }], active)).toBeUndefined()
+  for (const change of [{ gap: true }, { title: '' }, { duration: NaN }, { programDateTime: null },
+    { programDateTime: NaN }, { programDateTime: 12_000 }]) {
+    expect(pendingLiveEdge(14, 14, [{ ...rows[0]!, ...change }, rows[1]!], active)).toBeUndefined()
+  }
+  expect(pendingLiveEdge(14, 14, [rows[0]!, { ...rows[1]!, duration: 0 }], active)).toBeUndefined()
 })

@@ -86,6 +86,7 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
   useLayoutEffect(() => {
     const watch = new AbortController()
     let liveSegment: string | undefined
+    let waitingOnEdge: number | undefined
     let confirming: number | undefined
     let waitingForPlayback = false
     let warming = false
@@ -107,12 +108,22 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       const starting = !main.played.length && now?.kind === 'break'
       const presenting = stream.breakReport?.state === 'alternate_playing'
       const settled = !main.seeking && main.readyState >= (presenting ? 3 : 2)
-      const continuing = now?.upcoming && keepBreakChoice(stream.breakReport)
+      const chosen = keepBreakChoice(stream.breakReport)
+      const continuing = now?.upcoming && chosen
       // Multiple playlist updates can describe one playing fragment. Require two
       // successive live fragments before restoring the main video or allowing a retry.
       const live = settled && !continuing && now?.kind === 'live' ? now.segment : undefined
-      const recovered = live != null && liveSegment != null && live !== liveSegment
-      liveSegment = live
+      const successor = live != null && liveSegment != null && live !== liveSegment
+      // The next playlist can land just after the second live label. A repeated or
+      // older playlist cannot confirm the return or extend the four-second deadline.
+      const pending = successor && chosen ? now?.pendingEdge : undefined
+      waitingOnEdge ??= pending
+      const waiting = pending != null && waitingOnEdge != null && pending <= waitingOnEdge
+      if (!waiting) {
+        liveSegment = live
+        waitingOnEdge = undefined
+      }
+      const recovered = successor && !waiting
       // The last programme fragments before a break must not rearm a refused early lookup.
       if (recovered && !warming && refused.current) {
         refused.current = false

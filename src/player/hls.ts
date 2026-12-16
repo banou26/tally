@@ -8,7 +8,7 @@ import { retainedStart, resumeTarget, seekWindow } from '../replay'
 import { programClock } from './program'
 import { bufferLimits, liveHistory, shareBuffer } from './history'
 import { liveRoot } from './twitch'
-import { breakAhead, breakRange, keepBreakChoice } from './breaks'
+import { breakAhead, breakRange, keepBreakChoice, pendingLiveEdge } from './breaks'
 import { bufferCodecs, LiveHls } from './live-hls'
 import { viewerLevels } from './viewer-levels'
 
@@ -211,7 +211,8 @@ export const startHls = (
         const time = stamp != null && Number.isFinite(stamp) && offset >= 0 && offset < current.duration
           ? stamp / 1000 + offset : undefined
         const upcoming = kind === 'live' && breakAhead(position, level.fragments, level.dateRanges, activeBreak)
-        return { kind, segment: current.cc + '/' + current.sn, time, upcoming }
+        const pendingEdge = kind === 'live' && !upcoming ? pendingLiveEdge(position, time, level.fragments, activeBreak) : undefined
+        return { kind, segment: current.cc + '/' + current.sn, time, upcoming, pendingEdge }
       },
       window: () => {
         const range = playlist()

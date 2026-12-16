@@ -17,14 +17,14 @@ const advanced = async (page: Page) => {
 }
 
 type Scenario = {
-  start?: number, end?: number, skew?: number, failure?: number, missingClock?: boolean, anotherBreak?: boolean,
+  start?: number, end?: number, breakTail?: 'queued' | 'later', skew?: number, failure?: number, missingClock?: boolean, anotherBreak?: boolean,
   rejectFirst?: boolean, pending?: boolean, windowSegments?: 13 | 15, lateClock?: boolean,
   omitMarker?: number[], liveParts?: number[], resumePrimary?: Promise<void>, shiftLiveTarget?: boolean,
 }
 
 const play = async (page: Page, {
   start = 0, end = 26, skew = 0, failure, missingClock, anotherBreak, rejectFirst, pending, windowSegments, lateClock,
-  omitMarker, liveParts, resumePrimary, shiftLiveTarget,
+  omitMarker, liveParts, resumePrimary, shiftLiveTarget, breakTail,
 }: Scenario = {}) => {
   await serve(page)
   await page.route(/\/assets\/platform-[\w-]+\.js$/, r => r.fulfill({
@@ -87,6 +87,12 @@ const play = async (page: Page, {
         at(start) + '",DURATION=' + (end - start) + '\n' : ''
       const clock = other && missingClock ? '' : '#EXT-X-PROGRAM-DATE-TIME:' + at(first * 2 + (other ? skew : 0)) + '\n'
       let top = windowSegments ? header!.replace('TARGETDURATION:2', 'TARGETDURATION:6') : header!
+      // With the normal six-second lead, the fragment at 18s is published just as playback reaches 14s.
+      if (breakTail === 'queued') top += '#EXT-X-SERVER-CONTROL:HOLD-BACK=8\n'
+      if (breakTail === 'later' && !other && first === 2) {
+        await page.waitForFunction(() => (document.querySelector<HTMLVideoElement>('.main-video')?.currentTime ?? 0) > 14.4,
+          undefined, { timeout: 3500 })
+      }
       if (shiftLiveTarget) {
         const holdBack = !other && first > 0 ? 6 : 13
         top += '#EXT-X-SERVER-CONTROL:HOLD-BACK=' + holdBack + '\n'
@@ -534,16 +540,30 @@ test('short runs of live labels and missing markers keep the same preview and so
   await expect(main(page)).toHaveJSProperty('muted', false)
 })
 
-test('a manual swap survives three live labels when another marked segment is already queued', async ({ page }) => {
-  await play(page, { end: 24, liveParts: [12, 14, 16] })
+for (const timing of ['queued', 'later'] as const) {
+  test('a manual swap survives three live labels with the next break segment ' + timing, async ({ page }) => {
+    await play(page, { end: 24, liveParts: [12, 14, 16], breakTail: timing })
+    await expect(picture(page)).toBeVisible()
+    const preview = await picture(page).elementHandle()
+    await button(page, 'Swap pictures').click()
+    await expect.poll(() => position(page), { timeout: 15_000 }).toBeGreaterThan(19)
+    expect(await reads(page)).toHaveLength(1)
+    expect(await preview!.evaluate(node => node.isConnected && node.getAttribute('data-size') === 'small')).toBe(true)
+    await expect(main(page)).toHaveJSProperty('muted', false)
+    await expect(page.locator('.break-preview')).toHaveJSProperty('muted', true)
+  })
+}
+
+test('the next all-live playlist releases the preview even before the advertised break end', async ({ page }) => {
+  await play(page, { end: 24, liveParts: [12, 14, 16, 18, 20, 22], breakTail: 'later' })
   await expect(picture(page)).toBeVisible()
-  const preview = await picture(page).elementHandle()
-  await button(page, 'Swap pictures').click()
-  await expect.poll(() => position(page), { timeout: 12000 }).toBeGreaterThan(19)
-  expect(await reads(page)).toHaveLength(1)
-  expect(await preview!.evaluate(node => node.isConnected && node.getAttribute('data-size') === 'small')).toBe(true)
-  await expect(main(page)).toHaveJSProperty('muted', false)
-  await expect(page.locator('.break-preview')).toHaveJSProperty('muted', true)
+  await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 9500 })
+  const returned = await position(page)
+  expect(returned).toBeGreaterThanOrEqual(14)
+  expect(returned).toBeLessThan(18)
+  await expect(page.locator('.break-preview')).toHaveCount(0)
+  await expect(main(page)).toHaveJSProperty('paused', false)
+  expect(await reads(page)).toEqual(['twitchdev'])
 })
 
 test('a failed live picture stays on the primary through another spot in the same break', async ({ page }) => {

@@ -3,6 +3,8 @@ import type { DateRange, Fragment } from 'hls.js'
 type Marker = Pick<DateRange, 'class' | 'startDate' | 'endDate' | 'plannedDuration'>
 type BreakRange = { start: number, end: number }
 type Segment = Pick<Fragment, 'programDateTime' | 'duration' | 'title'>
+type PlaylistSegment = Segment & Pick<Fragment, 'start' | 'gap'>
+const decisionWindow = 5
 
 /** A rolling playlist can contain completed and future breaks at once. Match the actual playing fragment. */
 export const breakRange = (segment: Segment, ranges: Record<string, Marker | undefined>, previous?: BreakRange) => {
@@ -21,15 +23,37 @@ export const breakRange = (segment: Segment, ranges: Record<string, Marker | und
 }
 
 /** A playing preview can bridge short live runs. New lookups still require an imminent marked fragment. */
-export const breakAhead = (position: number, fragments: readonly (Segment & Pick<Fragment, 'start' | 'gap'>)[],
+export const breakAhead = (position: number, fragments: readonly PlaylistSegment[],
   ranges: Record<string, Marker | undefined>, active?: BreakRange) => {
-  const horizon = active ? 5 : 2.5
+  const horizon = active ? decisionWindow : 2.5
   for (const part of fragments) {
     if (!part || part.start <= position) continue
     if (part.gap || part.start - position > horizon) return false
     if (breakRange(part, ranges, active)) return true
   }
   return false
+}
+
+/** Return the last fragment's broadcast timestamp in ms only when a continuous run of live
+ * fragments ends inside the known break before the five-second lookahead is complete. */
+export const pendingLiveEdge = (position: number, time: number | undefined, fragments: readonly PlaylistSegment[],
+  active?: BreakRange) => {
+  if (!active || time == null || !Number.isFinite(time) || time * 1000 < active.start) return
+  const last = fragments.at(-1)
+  if (!last || last.programDateTime == null) return
+  const ahead = last.start + last.duration - position
+  if (!(ahead > 0 && ahead <= decisionWindow) || last.programDateTime + last.duration * 1000 >= active.end) return
+  let covered = position
+  for (const part of fragments) {
+    if (!part) return
+    if (part.start + part.duration <= position) continue
+    if (part.gap || part.title?.trim().toLowerCase() !== 'live' || part.programDateTime == null ||
+      !Number.isFinite(part.programDateTime) || !Number.isFinite(part.start) || part.start > covered + 0.1 ||
+      !Number.isFinite(part.duration) || part.duration <= 0 ||
+      Math.abs(part.programDateTime / 1000 - time - (part.start - position)) > 0.1) return
+    covered = part.start + part.duration
+  }
+  return last.programDateTime
 }
 
 export type BreakReport = {
