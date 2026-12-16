@@ -71,7 +71,7 @@ export const startPreview = (
   let presented = false
   let soundStarted: { at: number, offset: number } | undefined
   let delayLimit = 0
-  let waitingForMain = false
+  let lastMainWait: number | undefined
   let expected = -1
   let spare = -1
   let firstTime: number | undefined
@@ -126,13 +126,17 @@ export const startPreview = (
     if (signal.aborted || video.paused || video.seeking || video.readyState < 2 || !video.videoWidth) return
     if (main.paused || !main.played.length) return
     if (main.seeking || main.readyState < (presented ? 3 : 2)) {
-      waitingForMain = presented && !main.seeking
+      lastMainWait = presented && !main.seeking ? performance.now() : undefined
       return
     }
     if (hls.currentLevel !== expected) return
     const level = hls.latestLevelDetails
     if (!level?.live) return
     const time = broadcastTime()
+    if (presented && time == null && stream.broadcast?.kind === 'edge') {
+      lastMainWait = performance.now()
+      return
+    }
     const target = presented ? undefined : picturePosition(time, level.fragments)
     const difference = presented ? pictureOffset(time, video.currentTime, level.fragments)
       : target == null ? undefined : video.currentTime - target
@@ -155,7 +159,7 @@ export const startPreview = (
       const { at, offset } = soundStarted
       soundStarted = undefined
       const age = (performance.now() - at) / 1000
-      if (!waitingForMain && !video.muted && video.volume > 0 && stream.broadcast?.kind === 'break' &&
+      if (lastMainWait == null && !video.muted && video.volume > 0 && stream.broadcast?.kind === 'break' &&
         bufferedSoundDelay(age, -difference, video.currentTime, picturePosition(time, level.fragments), video.buffered, offset)) {
         delayLimit = Math.min(2.5, -difference + 0.2)
         rate()
@@ -167,12 +171,13 @@ export const startPreview = (
     }
     const tolerance = presented ? 1.25 : 0.65
     if (difference > tolerance || difference < -Math.max(tolerance, delayLimit)) {
-      // After a stall at the boundary, let the second live fragment confirm the
-      // return. The four-second deadline still applies if the feed stays unclear.
-      if (waitingForMain && stream.broadcast?.kind === 'live') return
+      // The first playing event can still show the last stalled frame. Allow a short
+      // lead while it advances, then only the live confirmation window can hold it.
+      if (lastMainWait != null && (stream.broadcast?.kind === 'live' ||
+        (difference > 0 && performance.now() - lastMainWait < 500))) return
       return fail('Clock drift')
     }
-    waitingForMain = false
+    lastMainWait = undefined
     if (firstTime == null) {
       firstTime = video.currentTime
       // A late announcement may leave no preparation time. Recheck on the next

@@ -197,7 +197,17 @@ export const startHls = (
         const current = buffered?.programDateTime != null ? buffered : level.fragments.find(f =>
           f && position >= f.start && position < f.end &&
           (!buffered || (buffered.sn === f.sn && buffered.cc === f.cc && buffered.level === f.level)))
-        if (!current || current.gap) return
+        if (!current) {
+          // The media clock can pass the last fragment before waiting fires. Never
+          // invent a timestamp, extrapolate across a gap or use this to start a preview.
+          const last = level.fragments.at(-1)
+          if (!video.seeking && stream.breakReport?.state === 'alternate_playing' && last && !last.gap &&
+            Number.isFinite(last.programDateTime) && position >= last.end && position - last.end <= 0.5) {
+            return { kind: 'edge' as const, segment: last.cc + '/' + last.sn }
+          }
+          return
+        }
+        if (current.gap) return
         const marked = breakRange(current, level.dateRanges)
         // A refresh may omit the range before the next commercial is listed.
         // Remember only its times, and only to preserve an existing decision.

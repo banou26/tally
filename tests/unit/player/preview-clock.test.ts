@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
+import type { StreamControls } from '../../../src/player/engine'
 import { startPreview } from '../../../src/player/picture-hls'
 import { liveRoot } from '../../../src/player/twitch'
 
@@ -41,15 +42,15 @@ const setup = (initialDelay = 0) => {
   main.currentTime += initialDelay
   const show = vi.fn(() => true)
   const fail = vi.fn()
-  const stream = {
+  const stream: StreamControls = {
     live: true, window: () => ({ start: 0, end: 60 }),
     get broadcast() { return { kind: 'break' as const, time: main.currentTime, segment: '1' } },
   }
   startPreview(preview, { type: 'hls', url: liveRoot + 'lake.m3u8' }, vi.fn(), stop.signal,
     { channel: 'lake', main, stream, show, fail })
-  const advance = (ms: number, pictureMs = ms) => {
+  const advance = (ms: number, pictureMs = ms, primaryMs = ms) => {
     now += ms
-    main.currentTime += ms / 1000
+    main.currentTime += primaryMs / 1000
     preview.currentTime += pictureMs / 1000
     preview.dispatchEvent(new Event('timeupdate'))
   }
@@ -60,8 +61,38 @@ const setup = (initialDelay = 0) => {
   advance(100)
   advance(100)
   expect(show).toHaveBeenCalledExactlyOnceWith(true, expect.closeTo(-initialDelay))
-  return { main, preview, advance, unmute, show, fail, stop }
+  return { main, preview, advance, unmute, show, fail, stop, stream }
 }
+
+it('waits for an exhausted primary playlist without bridging an unknown broadcast clock', () => {
+  const { advance, stream, fail, stop } = setup()
+  const broadcast = vi.spyOn(stream, 'broadcast', 'get')
+  broadcast.mockReturnValue({ kind: 'edge', segment: '1' })
+  advance(170)
+  expect(fail).not.toHaveBeenCalled()
+  broadcast.mockReturnValue({ kind: 'unknown', segment: '1' })
+  advance(100)
+  expect(fail).toHaveBeenCalledExactlyOnceWith('Clock mismatch')
+  stop.abort()
+})
+
+it('allows the last stalled frame to advance on resume but still rejects ongoing drift', () => {
+  for (const returns of [true, false]) {
+    const { main, advance, stream, fail, stop } = setup()
+    Object.assign(main, { readyState: 2 })
+    advance(1700, 1700, 0)
+    Object.assign(main, { readyState: 3 })
+    // The first playing event can precede the playhead crossing into the new fragment.
+    advance(0)
+    expect(fail).not.toHaveBeenCalled()
+    if (returns) vi.spyOn(stream, 'broadcast', 'get').mockImplementation(() =>
+      ({ kind: 'live', time: main.currentTime, segment: '2' }))
+    advance(600)
+    if (returns) expect(fail).not.toHaveBeenCalled()
+    else expect(fail).toHaveBeenCalledExactlyOnceWith('Clock drift')
+    stop.abort()
+  }
+})
 
 for (const [wait, initialDelay] of [[0, 0.27], [4250, 0], [4250, 0.27]] as const) {
   it('measures the first audio delay after ' + wait + ' ms muted and ' + initialDelay + ' s behind without seeking', () => {

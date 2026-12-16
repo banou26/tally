@@ -119,7 +119,11 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       const pending = successor && chosen ? now?.pendingEdge : undefined
       waitingOnEdge ??= pending
       const waiting = pending != null && waitingOnEdge != null && pending <= waitingOnEdge
-      if (!waiting) {
+      // A brief refill between live fragments suspends confirmation. It cannot
+      // erase the first moving fragment or count a paused frame as the next one.
+      const refilling = presenting && !main.seeking && !continuing &&
+        (now?.kind === 'edge' || (!settled && now?.kind === 'live'))
+      if (!waiting && !refilling) {
         liveSegment = live
         waitingOnEdge = undefined
       }
@@ -161,7 +165,7 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       if (waitingForPlayback && live) cancelConfirmation()
       const state = stream.breakReport?.state
       if (confirming != null || (state !== 'alternate_playing' && state !== 'ad_detected')) return
-      waitingForPlayback = !main.seeking && main.readyState < 3
+      waitingForPlayback = !main.seeking && (main.readyState < 3 || now?.kind === 'edge')
       confirming = window.setTimeout(() => {
         if (refused.current) return
         refused.current = true

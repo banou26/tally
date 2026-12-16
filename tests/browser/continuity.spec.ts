@@ -19,12 +19,12 @@ const advanced = async (page: Page) => {
 type Scenario = {
   start?: number, end?: number, breakTail?: 'queued' | 'later', skew?: number, failure?: number, missingClock?: boolean, anotherBreak?: boolean,
   rejectFirst?: boolean, pending?: boolean, windowSegments?: 13 | 15, lateClock?: boolean,
-  omitMarker?: number[], liveParts?: number[], resumePrimary?: Promise<void>, shiftLiveTarget?: boolean,
+  omitMarker?: number[], liveParts?: number[], resumePrimary?: Promise<void>, nextLive?: Promise<void>, shiftLiveTarget?: boolean,
 }
 
 const play = async (page: Page, {
   start = 0, end = 26, skew = 0, failure, missingClock, anotherBreak, rejectFirst, pending, windowSegments, lateClock,
-  omitMarker, liveParts, resumePrimary, shiftLiveTarget, breakTail,
+  omitMarker, liveParts, resumePrimary, nextLive, shiftLiveTarget, breakTail,
 }: Scenario = {}) => {
   await serve(page)
   await page.route(/\/assets\/platform-[\w-]+\.js$/, r => r.fulfill({
@@ -71,16 +71,21 @@ const play = async (page: Page, {
     }, true)
   }, { failure, pending })
   let origin = 0
+  let primaryUpdates = 0
   for (const which of ['primary', 'live']) {
     const other = which === 'live'
     const [header, ...parts] = readFileSync(media + which + '.m3u8', 'utf8').replace('#EXT-X-ENDLIST', '').split(/(?=#EXTINF:)/)
     const bytes = readFileSync(media + which + '.mp4')
     const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 12) + s * 1000).toISOString()
     await page.route('**/fixture/clock/' + which + '.m3u8*', async route => {
-      if (!other && origin && resumePrimary) await resumePrimary
+      if (!other && origin && resumePrimary) {
+        if (++primaryUpdates === 1) await resumePrimary
+        else if (nextLive) await nextLive
+      }
       origin ||= Date.now()
       const size = windowSegments ?? 8
-      const first = Math.min(16 - size, Math.floor((Date.now() - origin) / 2000))
+      // Publish just the first returning fragment, then let the test release its successor.
+      const first = !other && nextLive && primaryUpdates === 1 ? 1 : Math.min(16 - size, Math.floor((Date.now() - origin) / 2000))
       const sequence = first + (other ? 700 : 100)
       const commercial = !other || anotherBreak || (rejectFirst && route.request().url().endsWith('?medium'))
       const marker = commercial && !omitMarker?.includes(first) ? '#EXT-X-DATERANGE:ID="message",CLASS="twitch-stitched-ad",START-DATE="' +
@@ -453,14 +458,30 @@ test('a moving break keeps one preview and its audio across missing markers unti
   await expect(main(page)).toHaveJSProperty('muted', false)
 })
 
-const stalledReturn = async (page: Page) => {
+const stalledReturn = async (page: Page, nextLive?: Promise<void>) => {
   const resume = Promise.withResolvers<void>()
   page.once('close', () => resume.resolve())
-  await play(page, { end: 16, resumePrimary: resume.promise })
+  await play(page, { end: 16, resumePrimary: resume.promise, nextLive })
   await expect(picture(page)).toBeVisible()
   await page.getByLabel('Volume', { exact: true }).fill('0.4')
-  const pip = await page.evaluate(() => document.pictureInPictureEnabled)
-  if (pip) await button(page, 'Picture in picture').click()
+  // Headless runtimes can advertise PiP yet reject even a plain video with NotSupportedError.
+  // Require the real button and a working window in the Chromium gate in all cases.
+  let pip = true
+  if (test.info().project.use.browserName === 'chromium') {
+    await button(page, 'Picture in picture').click()
+    await expect.poll(() => picture(page).evaluate(v => v === document.pictureInPictureElement)).toBe(true)
+  } else {
+    pip = await picture(page).evaluate(async (video: HTMLVideoElement) => {
+      if (!document.pictureInPictureEnabled) return false
+      try {
+        await video.requestPictureInPicture()
+        return true
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'NotSupportedError') return false
+        throw error
+      }
+    })
+  }
   await expect.poll(() => main(page).evaluate((v: HTMLVideoElement) => v.currentTime > 15.8 && v.readyState < 3),
     { timeout: 8500, intervals: [100] }).toBe(true)
   return { pip, resume: resume.resolve }
@@ -480,6 +501,38 @@ test('a stalled last break frame never takes the floating window from a moving l
   await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 5500 })
   await expect(main(page)).toHaveJSProperty('muted', false)
   await expect(page.locator('.break-preview')).toHaveCount(0)
+  if (pip) {
+    await expect.poll(() => main(page).evaluate(v => v === document.pictureInPictureElement)).toBe(true)
+    await page.evaluate(() => document.exitPictureInPicture())
+  }
+  expect(await reads(page)).toEqual(['twitchdev'])
+})
+
+test('a refill between two live fragments preserves the first confirmation and restores PiP on the second', async ({ page }) => {
+  const next = Promise.withResolvers<void>()
+  page.once('close', () => next.resolve())
+  const { pip, resume } = await stalledReturn(page, next.promise)
+  const original = await main(page).elementHandle()
+  await expect.poll(async () => {
+    const [original, preview] = await sample(page)
+    return preview!.time - original!.time
+  }, { timeout: 2900, intervals: [100] }).toBeGreaterThan(1.5)
+  await main(page).evaluate(node => node.addEventListener('playing', () => {
+    document.querySelector('video.break-preview')?.dispatchEvent(new Event('timeupdate'))
+  }, { once: true }))
+  resume()
+  await expect.poll(() => main(page).evaluate((v: HTMLVideoElement) => v.currentTime > 17.8 && v.readyState < 3),
+    { timeout: 6000, intervals: [80] }).toBe(true)
+  await expect(picture(page)).toHaveJSProperty('muted', false)
+  if (pip) expect(await picture(page).evaluate(v => v === document.pictureInPictureElement)).toBe(true)
+  // Keep the first live fragment exhausted through a preview clock update.
+  const before = (await sample(page))[1]!.time
+  await expect.poll(async () => (await sample(page))[1]?.time, { timeout: 1200, intervals: [80] }).toBeGreaterThan(before + 0.28)
+  next.resolve()
+  await expect.poll(() => position(page), { timeout: 3500, intervals: [80] }).toBeGreaterThan(18.35)
+  await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 1000 })
+  await expect(main(page)).toHaveJSProperty('muted', false)
+  expect(await original!.evaluate(node => node.isConnected)).toBe(true)
   if (pip) {
     await expect.poll(() => main(page).evaluate(v => v === document.pictureInPictureElement)).toBe(true)
     await page.evaluate(() => document.exitPictureInPicture())
