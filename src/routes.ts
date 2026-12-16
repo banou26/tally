@@ -57,6 +57,15 @@ export const fromRoute = (value: string): Target | undefined => {
   if (target && route(target) === value) return target
 }
 
+/** The detached chat is a Tally view, never a player target or a Watch Together destination. */
+export const chatRoute = (hash: string) => {
+  const name = /^#\/chat\/([a-z0-9_]{1,25})$/.exec(hash)?.[1]
+  return name && !reserved.has(name) ? name : undefined
+}
+
+/** The package runs in a tenant. Its new tab opens the standalone Tally website. */
+export const chatHref = (login: string) => (standalone ? '' : site) + '/#/chat/' + login
+
 /** The FKN shell owns its pathname. Watch Together uses canonical fragments in both builds. */
 export const channelHref = (id: string) => standalone && channelPath('/' + id) ? '/' + id : route({ kind: 'live', id })
 export const shareLink = (target: Target) => site + (target.kind === 'live' && channelPath('/' + target.id)

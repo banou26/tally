@@ -113,8 +113,8 @@ test('Bits balance, chat balance and User menu Get Bits open Twitch /bits and re
   await dialog.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(dialog).toHaveCount(0)
   await expect.poll(async () => {
-    const visits = await page.evaluate(() => (Reflect.get(window, 'accountVisits') as string[]) ?? [])
-    return visits.filter(path => path === '/popout/studio/chat').length
+    const calls = await page.evaluate(() => (Reflect.get(window, 'chatOperations') as { name: string }[]) ?? [])
+    return calls.filter(call => call.name === 'TallyChat').length
   }).toBeGreaterThanOrEqual(2)
 
   await page.getByTitle('Bits balance').click()

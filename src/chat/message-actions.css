@@ -1,0 +1,39 @@
+.message-actions {
+  float: inline-end;
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 20px;
+  margin-inline: 4px -12px;
+  user-select: none;
+}
+.message-actions button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 4px;
+  color: var(--muted);
+  background: transparent;
+}
+.message-actions button:is(:hover, :focus-visible) { color: var(--text); background: var(--hover) }
+.message-actions button:focus-visible { outline-offset: -2px }
+.message-actions .message-more { display: none }
+.message-buttons { display: flex; opacity: 0; pointer-events: none }
+.message-buttons:focus-within { opacity: 1; pointer-events: auto }
+@media (hover: hover) {
+  .messages > div:hover .message-buttons { opacity: 1; pointer-events: auto }
+}
+@media (hover: none), (any-pointer: coarse) {
+  .message-actions .message-more { display: grid }
+  .message-actions button { width: 30px; height: 26px }
+  .message-buttons {
+    position: absolute;
+    inset-inline-end: 0;
+    width: max-content;
+    background: var(--rail);
+    border-radius: 5px;
+    box-shadow: 0 0 0 1px var(--line);
+  }
+}

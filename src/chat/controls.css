@@ -1,0 +1,34 @@
+.chat-control {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 12px;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.chat-control :is(p, blockquote, ul) { margin: 0 }
+.chat-control ul { padding-inline-start: 18px }
+.chat-control li + li { margin-top: 4px }
+.chat-control label { display: grid; gap: 4px; min-width: 0 }
+.chat-control :is(input, select) { width: 100%; min-width: 0; padding: 6px; color: inherit; background: var(--well) }
+.chat-control blockquote { padding: 6px; border-radius: 4px; background: var(--subtle) }
+.chat-control-buttons { display: flex; flex-wrap: wrap; gap: 6px }
+.chat-control-buttons button { flex: auto }
+.chat-help { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 10px }
+.chat-help dt { font-weight: 600 }
+.chat-help dd { margin: 0; color: var(--muted) }
+.reply-to { display: flex; align-items: center; gap: 4px; padding: 0 4px 5px }
+.reply-to > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.reply-to small { display: block; text-overflow: ellipsis; overflow: hidden; color: var(--muted); font-size: 12px }
+.compose-feedback { padding: 0 4px 5px; font-size: 13px; overflow-wrap: anywhere }
+.emote-providers { display: flex; flex-wrap: wrap; gap: 2px; padding: 5px 0 }
+.emote-providers button { padding: 3px 4px; font-size: 12px; background: none; color: var(--muted) }
+.emote-providers button[aria-pressed=true] { color: var(--text); background: var(--hover) }
+
+.chat-people { margin: 8px 12px 2px }
+.chat-muted { display: flex; gap: 4px; flex-wrap: wrap }
+.chat-muted .chat-group { flex-basis: 100% }
+.chat-muted button { font-size: 12px; padding: 4px 6px }

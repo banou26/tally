@@ -1,0 +1,38 @@
+import { useCallback, useLayoutEffect, useMemo, useRef } from 'preact/hooks'
+import { accountRequests } from '../account-requests'
+import type { Session } from '../auth'
+import { chatAccount, ChatError, type ChatSnapshot, type ChatViewer, type SaveChat } from './account'
+
+/** Bind all reads and writes to one channel, account and anonymous-mode choice. */
+export const useChatAccount = (session: Session | undefined, login: string, room: string, snapshot: ChatSnapshot | undefined, save: SaveChat) => {
+  const current = useRef<ChatViewer | undefined>(undefined)
+  const data = session && snapshot?.login === login ? snapshot : undefined
+  const mismatch = !!(data && room && data.viewer.channelID !== room)
+  const viewer = current.current = mismatch ? undefined : data?.viewer
+  const connection = useMemo(() => {
+    if (!session) return
+    const cancel = new AbortController()
+    const account = chatAccount(accountRequests(session, cancel.signal), login, () => current.current)
+    return { account, cancel }
+  }, [session, login])
+  useLayoutEffect(() => {
+    return () => connection?.cancel.abort()
+  }, [connection])
+  const ensure = useCallback(async (reload = false) => {
+    if (!connection || mismatch) throw new ChatError('Chat account unavailable.')
+    if (current.current && !reload) return current.current
+    const next = await connection.account.load()
+    connection.cancel.signal.throwIfAborted()
+    if ((room && room !== next.viewer.channelID) || (current.current && current.current.id !== next.viewer.id)) {
+      throw new ChatError('Chat account changed.')
+    }
+    current.current = next.viewer
+    save(next)
+    return next.viewer
+  }, [connection, mismatch, save, room])
+  const update = useCallback((patch: Partial<Pick<ChatViewer, 'bits' | 'points' | 'color' | 'warning'>>) => {
+    if (connection?.cancel.signal.aborted) return
+    save(old => ({ ...old, viewer: { ...old.viewer, ...patch } }))
+  }, [save, connection])
+  return { account: connection?.account, viewer, recent: viewer && data?.recent, ensure, update }
+}

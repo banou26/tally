@@ -1,0 +1,126 @@
+import { expect, test } from '@playwright/test'
+import { serve } from './fixture'
+
+test('a free vote and prediction require separate viewer choices, and removing a pin retires the text', async ({ page }) => {
+  await serve(page)
+  const startedAt = new Date().toISOString()
+  const poll = {
+    id: 'poll', title: 'Play?', startedAt, status: 'ACTIVE', durationSeconds: 90,
+    choices: [{ id: 'p', title: 'Puzzle', votes: { total: 1 } }, { id: 'q', title: 'Quiz', votes: { total: 2 } }],
+  }
+  const prediction = {
+    id: 'predict', title: 'First try?', createdAt: startedAt, status: 'ACTIVE', predictionWindowSeconds: 90,
+    outcomes: [{ id: 'a', title: 'Yes', totalPoints: 100 }, { id: 'b', title: 'No', totalPoints: 50 }],
+  }
+  await page.addInitScript(({ poll, prediction }) => {
+    let predicted = false
+    Object.assign(window, {
+      channelPage: true, catalogPage: true, fixtureReturning: true,
+      accountOptions: { chat: { handle: (name: string) => {
+        const currentUser = { id: '42', predictionsSettings: { hasAcceptedTOS: true } }
+        const user = { id: '1', login: 'lake' }
+        if (name === 'TallyPollCheck') return { currentUser, user: { ...user, viewablePoll: { ...poll, self: { voter: null } } } }
+        if (name === 'TallyVoteInPoll') return { voteInPoll: { voter: { id: 'voted' }, error: null } }
+        if (name === 'TallyPredictionCheck') return {
+          currentUser, predictionEvent: { id: 'predict', self: { restriction: null } },
+          user: { ...user, channel: {
+            id: '1', predictionSettings: { isEligibleForPredictions: true }, activePredictionEvents: [prediction],
+            self: { communityPoints: { balance: predicted ? 3500 : 4100 }, recentPredictions: predicted ? [
+              { id: 'bet', points: 600, outcome: { id: 'a' }, event: { id: 'predict' } },
+            ] : [] },
+          } },
+        }
+        if (name === 'TallyMakePrediction') {
+          predicted = true
+          return { makePrediction: { error: null } }
+        }
+      } } },
+    })
+  }, { poll, prediction })
+  await page.route('https://gql.twitch.tv/gql', route => {
+    const request = route.request().postData() ?? ''
+    return route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, json: request.includes('query TallyRoomEvents') ? {
+      data: { user: { id: '1', login: 'lake', viewablePoll: poll, channel: {
+        id: '1', activePredictionEvents: [prediction], pinnedChatMessages: { edges: [{ node: {
+          id: 'pin', type: 'MOD', startsAt: startedAt, endsAt: null, pinnedMessage: {
+            id: 'message', sentAt: startedAt, deletedAt: null, sender: { id: '2', login: 'owl' }, content: { text: 'No ||spoilers||' },
+          },
+        } }] },
+      } } },
+    } : {} })
+  })
+  let remove!: () => void
+  await page.routeWebSocket(/irc-ws\.chat\.twitch\.tv/, socket => {
+    remove = () => socket.send('@target-msg-id=message :tmi.twitch.tv CLEARMSG #lake :Deleted\r\n')
+    socket.onMessage(command => {
+      if (String(command).startsWith('NICK')) socket.send(':tmi.twitch.tv 001 guest :ready\r\n')
+      if (String(command).startsWith('JOIN')) socket.send('@room-id=1 :tmi.twitch.tv ROOMSTATE #lake\r\n')
+    })
+  })
+  await page.goto('/lake')
+  const chat = page.getByRole('complementary', { name: 'Stream chat' })
+  const button = (name: string) => chat.getByRole('button', { name, exact: true })
+  const writes = () => page.evaluate(() => Reflect.get(window, 'chatOperations').filter((op: { write: boolean }) => op.write))
+  await expect(button('Pinned message')).toContainText('No [spoiler]')
+  await button('Poll').click()
+  await expect(chat.getByRole('radio')).toHaveCount(0)
+  await button('Sign in to chat').click()
+  await expect(button('Channel Points balance')).toBeVisible()
+  await button('Poll').click()
+  await chat.getByRole('radio', { name: 'Puzzle' }).check()
+  expect(await writes()).toEqual([])
+  await button('Free vote').click()
+  await expect(chat.getByRole('status').filter({ hasText: 'Voted' })).toBeVisible()
+  await button('Poll').click()
+  await button('Prediction').click()
+  await chat.getByRole('radio', { name: 'Yes' }).check()
+  await chat.getByRole('spinbutton', { name: 'Channel Points' }).fill('600')
+  expect(await writes()).toHaveLength(1)
+  await button('Predict with 600 points').click()
+  await expect(button('Channel Points balance')).toHaveText('3.5K')
+  expect(await writes()).toMatchObject([
+    { name: 'TallyVoteInPoll', variables: { input: { pollID: 'poll', choiceID: 'p' } } },
+    { name: 'TallyMakePrediction', variables: { input: { eventID: 'predict', outcomeID: 'a', points: 600 } } },
+  ])
+  remove()
+  await expect(button('Pinned message')).toHaveCount(0)
+  await expect(chat.locator('iframe')).toHaveCount(0)
+})
+
+test('the moderator removes the exact pin after confirmation, keeping the original row in chat', async ({ page }) => {
+  await serve(page)
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      channelPage: true, catalogPage: true, fixtureReturning: true,
+      accountOptions: { chat: { mod: true, handle: (name: string) => {
+        if (name === 'TallyUnpin') return { unpinChatMessage: { unpinnedChatMessage: { id: 'pin-1' }, error: null } }
+      } } },
+    })
+  })
+  await page.route('https://gql.twitch.tv/gql', route => {
+    const startsAt = new Date().toISOString()
+    const data = { user: { id: '1', login: 'lake', channel: { id: '1', pinnedChatMessages: {
+      edges: [{ node: { id: 'pin-1', type: 'MOD', startsAt, endsAt: null,
+        pinnedMessage: { id: 'abc', deletedAt: null, sender: { id: '11', login: 'owl' }, content: { text: 'Hello' } } } }],
+    } } } }
+    return route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' },
+      json: route.request().postData()?.includes('TallyRoomEvents') ? { data } : {} })
+  })
+  await page.routeWebSocket(/irc-ws\.chat\.twitch\.tv/, socket => socket.onMessage(command => {
+    if (String(command).startsWith('NICK')) socket.send(':tmi.twitch.tv 001 guest :ready\r\n')
+    if (String(command).startsWith('JOIN')) socket.send(
+      '@room-id=1 :tmi.twitch.tv ROOMSTATE #lake\r\n@id=abc;user-id=11 :owl!o PRIVMSG #lake :Hello\r\n')
+  }))
+  await page.goto('/lake')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('Sign in to chat').click()
+  await expect(page.getByTitle('Bits balance')).toBeVisible()
+  await button('Pinned message').click()
+  await button('Unpin').click()
+  const writes = () => page.evaluate(() => Reflect.get(window, 'chatOperations').filter((op: { write: boolean }) => op.write))
+  expect(await writes()).toEqual([])
+  await button('Confirm unpin').click()
+  await expect(button('Pinned message')).toHaveCount(0)
+  await expect(page.getByRole('log')).toContainText('Hello')
+  expect(await writes()).toMatchObject([{ name: 'TallyUnpin', variables: { input: { id: 'pin-1', reason: 'UNPIN' } } }])
+})

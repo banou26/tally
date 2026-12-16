@@ -7,11 +7,11 @@ import { checkParty } from './party.mjs'
 const targets = process.argv.slice(2)
 const mode = targets[0]?.startsWith('--') ? targets.shift() : '--local'
 if (!['--local', '--site', '--fkn'].includes(mode)) throw Error('Choose --local, --site or --fkn')
-const liveTarget = path => /^(?:live|click|history|phone|picture|ambient)\/[a-z0-9_]{1,25}$/.test(path)
+const liveTarget = path => /^(?:live|room|click|history|phone|picture|ambient)\/[a-z0-9_]{1,25}$/.test(path)
 const accountFixtures = ['following', 'recheck', 'second-tab', 'chat', 'actions', 'stories', 'creator-clips']
 if (!targets.length || targets.some(path => !['sign-in', 'direct', ...accountFixtures].includes(path) && !liveTarget(path)
   && !/^(?:clip\/[\w-]+|(?:video|party)\/\d{1,24})$/.test(path))) {
-  throw Error('Pass sign-in, following, recheck, second-tab, chat, actions, stories, creator-clips, direct, click/turtlesandchill, history/channel, phone/channel, picture/channel, ambient/channel, live/channel, video/123, party/123 or clip/slug')
+  throw Error('Pass sign-in, following, recheck, second-tab, chat, actions, stories, creator-clips, direct, click/turtlesandchill, history/channel, phone/channel, picture/channel, ambient/channel, room/channel, live/channel, video/123, party/123 or clip/slug')
 }
 
 const media = process.env.TALLY_TEST_MEDIA
@@ -300,7 +300,7 @@ const check = async (page, path) => {
       (request.resourceType() === 'document' && /(^|\.)twitch\.tv$/.test(hostname))) embedRequests++
   })
   const fromSidebar = kind === 'click' || kind === 'history'
-  const app = await open(page, fromSidebar || kind === 'phone' ? '' : ['picture', 'ambient'].includes(kind) ? 'live/' + id : path)
+  const app = await open(page, fromSidebar || kind === 'phone' ? '' : ['picture', 'ambient', 'room'].includes(kind) ? 'live/' + id : path)
   if (kind === 'sign-in') return checkLogin(app)
   if (fromSidebar) {
     const href = mode === '--fkn' ? '#/live/' + id : '/' + id
@@ -356,7 +356,28 @@ const check = async (page, path) => {
     expect(embedRequests).toBe(0)
   }
   console.log(kind, media ? 'explicit media' : 'resolved source', await measure())
-  if (kind === 'ambient') {
+  if (kind === 'room') {
+    const chat = app.getByRole('complementary', { name: 'Stream chat' })
+    const feed = chat.getByRole('log', { name: 'Messages' })
+    const rows = feed.locator('.chat-text')
+    await expect.poll(() => rows.count(), { timeout: 30_000 }).toBeGreaterThan(1)
+    const playing = await video.elementHandle()
+    const before = await measure()
+    const field = chat.getByLabel('Chat draft')
+    await field.fill('Keep this local draft')
+    await chat.getByRole('button', { name: 'Chat settings' }).click()
+    await chat.getByRole('button', { name: 'Chat rules', exact: true }).click()
+    const dialog = chat.getByRole('dialog', { name: 'Chat rules' })
+    await expect(dialog.locator('li, p:not([role=status])').first()).toBeVisible({ timeout: 15_000 })
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(field).toHaveValue('Keep this local draft')
+    await expect(feed).toBeVisible()
+    await expect(chat.locator('iframe')).toHaveCount(0)
+    await expect.poll(async () => (await measure()).frames, { timeout: 12_000 }).toBeGreaterThan(before.frames + 15)
+    expect(await playing.evaluate(v => v.isConnected && !v.paused)).toBe(true)
+    expect(embedRequests).toBe(0)
+    console.log('Native chat remained visible through the rules check, with', await rows.count(), 'rows and no Twitch embed')
+  } else if (kind === 'ambient') {
     await (await import('./ambient.mjs')).checkAmbient(app, player, video, measure)
     expect(embedRequests).toBe(0)
   } else if (kind === 'picture') {

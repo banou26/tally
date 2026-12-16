@@ -1,190 +1,207 @@
-import { expect, test } from '@playwright/test'
-import type { Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { serve } from './fixture'
 
-const connect = async (page: Page, mode = 'plain') => {
+const original = 'A field of sunflowers 🌻'
+const post = (page: Page) => page.getByRole('button', { name: 'Chat', exact: true })
+const chat = (page: Page) => page.getByRole('complementary', { name: 'Stream chat' })
+const writes = (page: Page) => page.evaluate(() => (Reflect.get(window, 'chatOperations') ?? [])
+  .filter((op: { write: boolean }) => op.write))
+
+const connect = async (page: Page, options: Record<string, unknown> = {}, backend = 'native') => {
   await serve(page)
-  await page.route(/\/assets\/platform-[\w-]+\.js$/, route => route.fulfill({
-    path: 'tests/browser/chat-editor.mjs', contentType: 'text/javascript',
-  }))
-  await page.route('https://tally.test/assets/twitch-frames.mjs', route => route.fulfill({
-    path: 'tests/browser/twitch-frames.mjs', contentType: 'text/javascript',
-  }))
-  await page.addInitScript(editor => {
-    Reflect.set(window, 'fixtureReturning', true)
-    Reflect.set(window, 'channelPage', true)
-    Reflect.set(window, 'editorMode', editor)
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => {
-      Reflect.set(window, 'wroteClipboard', true)
-    } } })
-  }, mode)
+  await page.addInitScript(({ options, backend }) => {
+    Object.assign(window, { fixtureReturning: true, channelPage: true, accountOptions: { chat: options } })
+    if (backend === 'cloud') Reflect.set(window, 'extensionMissing', true)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => Reflect.set(window, 'wroteClipboard', true) } })
+  }, { options, backend })
   await page.goto('/#/live/twitchdev')
   await page.getByText('Sign in to chat', { exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Chat identity' })).toBeVisible()
-  const field = page.getByLabel('Message', { exact: true })
-  await field.fill('A field of sunflowers 🌻')
-  return field
+  if (backend === 'cloud') await page.frameLocator('iframe[title="Twitch sign-in"]').getByText('Continue').click()
+  await expect(chat(page).getByTitle('Bits balance')).toBeVisible()
+  const input = chat(page).getByLabel('Message', { exact: true })
+  await input.fill(original)
+  return input
 }
-const post = (page: Page) => page.getByRole('button', { name: 'Chat', exact: true })
-const chat = (page: Page) => page.frameLocator('iframe[title="Twitch chat"]')
-const back = (page: Page) => page.getByRole('button', { name: 'Back to chat', exact: true }).click()
-const sends = (page: Page) => page.evaluate(() => Reflect.get(window, 'testSends') ?? 0)
 
-test('the channel badge carousel opens identity without sending the current draft', async ({ page }) => {
-  const field = await connect(page, 'rich')
-  await page.getByRole('button', { name: 'Chat identity' }).click()
-  await expect(chat(page).getByText('Global badge')).toBeVisible({ timeout: 1700 })
-  await back(page)
-  await expect(field).toHaveValue('A field of sunflowers 🌻')
-  expect(await sends(page)).toBe(0)
-})
+const nativeOnly = async (page: Page) => {
+  await expect(chat(page).getByRole('log')).toBeVisible()
+  await expect(chat(page).locator('iframe')).toHaveCount(0)
+  expect(await page.evaluate(() => (Reflect.get(window, 'framePaths') as string[]).filter(path => /\/chat(\/|$)/.test(path)))).toEqual([])
+  expect(await page.evaluate(() => Reflect.has(window, 'wroteClipboard'))).toBe(false)
+}
 
-for (const mode of ['plain', 'rich', 'placeholder']) {
-  test('Chat uses the visible ' + mode + ' editor once, then returns to the same player and feed', async ({ page }) => {
-    const draft = await connect(page, mode)
-    const player = await page.locator('.player video').elementHandle()
-    const log = await page.getByRole('log').elementHandle()
-    await expect(page.getByText('Stream Chat', { exact: true })).toBeVisible()
-    await expect(page.getByText(/Copy & open|Open chat/)).toHaveCount(0)
-    await expect(page.getByTitle('Twitch chat')).toHaveCount(0)
-    if (mode === 'rich') await draft.press('Enter')
-    else await post(page).click({ timeout: 1500 })
-    await expect.poll(() => sends(page), { timeout: 3500 }).toBe(1)
-    await expect(draft).toHaveValue('')
-    await expect(draft).toBeFocused()
-    await expect(page.getByTitle('Twitch chat')).toHaveCount(0)
-    expect(await page.evaluate(() => Reflect.get(window, 'testDraft'))).toBe('A field of sunflowers 🌻')
-    expect(await page.evaluate(() => Reflect.get(window, 'wroteClipboard'))).toBeUndefined()
-    expect(await player?.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
+for (const backend of ['native', 'cloud']) {
+  test(backend + ' sends once and keeps the player, feed and composer mounted', async ({ page }) => {
+    const input = await connect(page, {}, backend)
+    const video = await page.locator('.player video').elementHandle()
+    const log = await chat(page).getByRole('log').elementHandle()
+    if (backend === 'native') await input.press('Enter')
+    else await post(page).click()
+    await expect(input).toHaveValue('')
+    await expect(input).toBeFocused()
+    expect(await writes(page)).toEqual([{
+      name: 'TallySendMessage', write: true, cookies: backend === 'native' ? 'native' : 'persistent',
+      variables: { input: { message: original, channelID: '1', nonce: expect.stringMatching(/^[a-f0-9]{32}$/), replyParentMessageID: null } },
+    }])
+    await input.press('ArrowUp')
+    await expect(input).toHaveValue(original)
+    await input.press('ArrowDown')
+    await expect(input).toHaveValue('')
+    expect(await video?.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
     expect(await log?.evaluate(node => node.isConnected)).toBe(true)
+    await nativeOnly(page)
   })
 }
 
-test('waits for the editor before acting and preserves the draft on rejection', async ({ page }) => {
-  await page.addInitScript(() => Reflect.set(window, 'holdAccount', true))
-  const draft = await connect(page, 'rejected')
-  await expect.poll(() => page.evaluate(() => Reflect.has(window, 'resumeAccount'))).toBe(true)
-  await page.evaluate(() => Reflect.set(window, 'delayChat', true))
-  await post(page).click()
-  await expect.poll(() => page.evaluate(() => Reflect.has(window, 'mountChat'))).toBe(true)
-  await expect(page.getByText('Opening chat…')).toBeVisible({ timeout: 1200 })
-  // Resolve the unrelated, read-only balance lookup while the real editor is still loading.
-  await page.evaluate(() => {
-    Reflect.set(window, 'holdAccount', false)
-    Reflect.get(window, 'resumeAccount')()
-  })
-  await expect(page.getByTitle('Bits balance')).toHaveCount(1)
-  expect(await sends(page)).toBe(0)
-  await page.evaluate(() => Reflect.get(window, 'mountChat')())
-  await expect(chat(page).getByText('Message rejected')).toBeVisible()
-  await expect(page.getByText('Check your message', { exact: true })).toBeVisible()
-  expect(await sends(page)).toBe(1)
-  await back(page)
-  await expect(draft).toHaveValue('A field of sunflowers 🌻')
-})
-
-for (const mode of ['reused-alert', 'late-rejection']) {
-  test('preserves a cleared message when an empty alert fills in place (' + mode + ')', async ({ page }) => {
-    const field = await connect(page, mode)
+for (const [dropReason, message] of [
+  ['AUTOMOD_HELD', 'Held for moderator review.'], ['USER_BANNED', 'You can’t chat in this channel.'],
+  ['SUBS_ONLY', 'Only subscribers can chat.'], ['MSG_DUPLICATE', 'That message was already sent.'],
+  ['UNEXPECTED', 'Message declined.'],
+] as const) {
+  test('preserves a draft and explains ' + dropReason + ' inside Tally', async ({ page }) => {
+    const input = await connect(page, { dropReason })
     await post(page).click()
-    await expect(page.getByText('Check your message', { exact: true })).toBeVisible({ timeout: 3000 })
-    await expect(chat(page).getByRole('alert')).toHaveText('Message rejected')
-    await expect(chat(page).getByLabel('Chat on Twitch')).toHaveText('')
-    expect(await page.evaluate(() => Reflect.has(window, 'readAlert'))).toBe(false)
-    await back(page)
-    await expect(field).toHaveValue('A field of sunflowers 🌻')
-    expect(await sends(page)).toBe(1)
+    await expect(chat(page).getByText(message, { exact: true })).toBeVisible()
+    await expect(input).toHaveValue(original)
+    expect(await writes(page)).toHaveLength(1)
+    if (dropReason === 'AUTOMOD_HELD') await expect(post(page)).toBeDisabled()
+    await nativeOnly(page)
   })
 }
 
-for (const mode of ['denied', 'existing', 'changed', 'ambiguous', 'locked', 'hidden', 'redirect', 'signed-out', 'logout', 'identity-changed']) {
-  test('no automatic submission when the chat state is ' + mode, async ({ page }) => {
-    const input = await connect(page, mode)
+for (const mode of ['permission', 'account', 'channel', 'storage', 'restriction', 'hidden', 'redirect']) {
+  test('never sends on a failed check for ' + mode, async ({ page }) => {
+    const input = await connect(page)
+    await page.evaluate(mode => {
+      const opts = Reflect.get(window, 'accountOptions').chat
+      if (mode === 'permission') Reflect.set(window, 'denyChatWrite', true)
+      if (mode === 'storage') Reflect.set(window, 'denyAccountRead', true)
+      if (mode === 'account') opts.viewerID = '91'
+      if (mode === 'channel') opts.channelID = '2'
+      if (mode === 'restriction') opts.restrictions = ['FOLLOWERS_ONLY']
+      if (mode === 'hidden') Object.defineProperty(document, 'hidden', { value: true })
+      if (mode === 'redirect') Reflect.set(window, 'failChatRead', true)
+    }, mode)
     await post(page).click()
-    await expect(page.getByText('Draft saved', { exact: true })).toBeVisible()
-    const frame = chat(page)
-    await expect(frame.getByLabel('Chat on Twitch')).toBeVisible()
-    if (mode === 'existing') {
-      await expect(frame.getByLabel('Chat on Twitch')).toHaveText('Another draft')
-      expect(await page.evaluate(() => Reflect.has(window, 'readExistingDraft'))).toBe(false)
-    }
-    if (['denied', 'signed-out', 'identity-changed', 'existing'].includes(mode)) {
-      expect(await page.evaluate(() => Reflect.get(window, 'testFills') ?? 0)).toBe(0)
-    }
-    expect(await sends(page)).toBe(0)
-    expect(await page.evaluate(() => Reflect.get(window, 'wroteClipboard'))).toBeUndefined()
-    await back(page)
-    await expect(input).toHaveValue('A field of sunflowers 🌻')
+    await expect(chat(page).locator('.compose-feedback')).toBeVisible()
+    await expect(input).toHaveValue(original)
+    expect(await writes(page)).toEqual([])
+    await nativeOnly(page)
   })
 }
 
-for (const mode of ['uncertain', 'lost']) {
-  test((mode === 'uncertain' ? 'an ' : 'a ') + mode + ' response never triggers a second click', async ({ page }) => {
-    const field = await connect(page, mode)
+for (const outcome of ['uncertain', 'lost']) {
+  test((outcome === 'uncertain' ? 'an ' : 'a ') + outcome + ' result never sends again on Enter or retry', async ({ page }) => {
+    const input = await connect(page)
+    await page.evaluate(outcome => {
+      Reflect.get(window, 'accountOptions').chat.handle = (name: string) => {
+        if (name !== 'TallySendMessage') return
+        if (outcome === 'lost') throw Error('Uncertain acknowledgement')
+        return { sendChatMessage: { dropReason: null, message: null } }
+      }
+    }, outcome)
     await post(page).click()
-    await expect(page.getByText('Check your message', { exact: true })).toBeVisible()
-    expect(await sends(page)).toBe(1)
-    await back(page)
-    await expect(field).toHaveValue('A field of sunflowers 🌻')
-    expect(await sends(page)).toBe(1)
-  })
-}
-
-test('no accidental submission on a failed attachment, retry or channel change', async ({ page }) => {
-  const draft = await connect(page)
-  await page.evaluate(() => Reflect.set(window, 'fixtureDenied', true))
-  await post(page).click()
-  const panel = page.getByRole('complementary', { name: 'Stream chat' })
-  await expect(panel.getByText(/Couldn’t open chat/)).toBeVisible()
-  await back(page)
-  await expect(draft).toHaveValue('A field of sunflowers 🌻')
-  await post(page).click()
-  await expect(panel.getByText(/Couldn’t open chat/)).toBeVisible()
-  await page.evaluate(() => Reflect.set(window, 'fixtureDenied', false))
-  await panel.getByText('Retry').click()
-  await expect(chat(page).getByLabel('Chat on Twitch')).toBeVisible()
-  await expect(page.getByText('Draft saved', { exact: true })).toBeVisible()
-  expect(await sends(page)).toBe(0)
-  await back(page)
-  await page.evaluate(() => Reflect.set(window, 'delayChat', true))
-  await post(page).click()
-  await expect.poll(() => page.evaluate(() => Reflect.has(window, 'mountChat'))).toBe(true)
-  const channel = page.getByLabel('Channel or Twitch link')
-  await channel.fill('bobross')
-  await channel.press('Enter')
-  await expect(page.getByTitle('Twitch chat')).toHaveCount(0)
-  await page.evaluate(() => Reflect.get(window, 'mountChat')())
-  await expect(draft).toHaveValue('')
-  expect(await sends(page)).toBe(0)
-})
-
-test('returning to the draft cancels an outstanding permission request for a message', async ({ page }) => {
-  const field = await connect(page, 'pending')
-  await post(page).click()
-  await expect.poll(() => page.evaluate(() => Reflect.has(window, 'finishGrant'))).toBe(true)
-  await back(page)
-  await field.fill('A different draft')
-  await page.evaluate(() => Reflect.get(window, 'finishGrant')())
-  await expect(field).toHaveValue('A different draft')
-  await expect(page.getByTitle('Twitch chat')).toHaveCount(0)
-  expect(await sends(page)).toBe(0)
-})
-
-test('only explicit, nonempty messages up to 500 code points open an editor', async ({ page }) => {
-  const field = await connect(page)
-  for (const text of ['', '   ', '🌻'.repeat(501)]) {
-    await field.fill(text)
+    await expect(chat(page).getByText('Send unconfirmed. Check chat.')).toBeVisible()
     await expect(post(page)).toBeDisabled()
-    await field.press('Enter')
-    await expect(page.getByTitle('Twitch chat')).toHaveCount(0)
+    await input.press('Enter')
+    await expect(input).toHaveValue(original)
+    expect(await writes(page)).toHaveLength(1)
+    await nativeOnly(page)
+  })
+}
+
+for (const mode of ['edit', 'room', 'anonymous', 'sign-out']) {
+  test('an unanswered permission cannot send after ' + mode, async ({ page }) => {
+    const input = await connect(page)
+    await page.evaluate(() => Reflect.set(window, 'holdChatWrite', true))
+    await input.press('Enter')
+    await expect.poll(() => page.evaluate(() => Reflect.has(window, 'finishGrant'))).toBe(true)
+    await input.press('Enter')
+    if (mode === 'edit') await input.fill('A new draft')
+    if (mode === 'room') {
+      const location = page.getByLabel('Channel or Twitch link')
+      await location.fill('bobross')
+      await location.press('Enter')
+      await expect(input).toHaveValue('')
+    }
+    if (mode === 'anonymous') {
+      await page.getByRole('button', { name: 'Chat settings' }).click()
+      await page.getByLabel('Anonymous chat').check()
+      await page.getByRole('button', { name: 'Done' }).click()
+    }
+    if (mode === 'sign-out') {
+      await page.getByRole('button', { name: 'User menu' }).click()
+      await page.getByRole('button', { name: 'Log Out', exact: true }).click()
+      await expect(page.getByText('Sign in to chat', { exact: true })).toBeVisible()
+    }
+    await page.evaluate(() => Reflect.get(window, 'finishGrant')())
+    if (mode === 'edit') {
+      await expect(input).toHaveValue('A new draft')
+      await expect(post(page)).toBeEnabled()
+    } else await expect(page.getByTitle('Twitch account')).toHaveCount(0)
+    await nativeOnly(page)
+    expect(await writes(page)).toHaveLength(0)
+  })
+}
+
+test('new room rules require acknowledgement and a separate send', async ({ page }) => {
+  const input = await connect(page, { rules: ['Be kind.', 'No spoilers.'] })
+  await input.press('Enter')
+  const panel = page.getByRole('dialog', { name: 'Chat rules' })
+  await expect(panel).toContainText('Be kind.')
+  await expect(panel).toContainText('No spoilers.')
+  await panel.getByRole('button', { name: 'I agree' }).click()
+  await expect(input).toHaveValue(original)
+  expect(await writes(page)).toHaveLength(0)
+  await input.press('Enter')
+  await expect(input).toHaveValue('')
+  await input.fill('Not yet')
+  await page.evaluate(() => { Reflect.get(window, 'accountOptions').chat.rules = ['New rule'] })
+  await input.press('Enter')
+  await expect(panel).toContainText('New rule')
+  await expect(input).toHaveValue('Not yet')
+  await nativeOnly(page)
+  expect(await writes(page)).toHaveLength(1)
+})
+
+test('a moderator warning is separate from both agreeing to rules and sending', async ({ page }) => {
+  const input = await connect(page, { warning: true, rules: ['Be kind.'] })
+  await input.press('Enter')
+  const panel = page.getByRole('dialog', { name: 'Chat rules' })
+  await expect(panel).toContainText('No spoilers')
+  expect(await writes(page)).toHaveLength(0)
+  await panel.getByRole('button', { name: 'Acknowledge warning' }).click()
+  await panel.getByRole('button', { name: 'I agree' }).click()
+  await expect(input).toHaveValue(original)
+  expect(await writes(page)).toMatchObject([{ name: 'TallyAcknowledge' }])
+  await nativeOnly(page)
+})
+
+test('only explicit nonempty messages up to 500 code points submit, commands stay local', async ({ page }) => {
+  const input = await connect(page)
+  for (const value of ['', '   ', '🌻'.repeat(501)]) {
+    await input.fill(value)
+    await expect(post(page)).toBeDisabled()
+    await input.press('Enter')
   }
-  await field.fill('🌻'.repeat(500))
+  await input.fill('🌻'.repeat(500))
   await expect(post(page)).toBeEnabled()
-  await field.fill('/help')
-  await post(page).click()
-  await expect(page.getByText('Draft saved', { exact: true })).toBeVisible()
-  expect(await sends(page)).toBe(0)
-  expect(await page.evaluate(() => Reflect.get(window, 'testFills') ?? 0)).toBe(0)
+  await input.fill('/w someone private')
+  await input.press('Enter')
+  await expect(input).toHaveValue('/w someone private')
+  await expect(page.getByText('Unknown command. Try /help.')).toBeVisible()
+  await input.fill('/help')
+  await input.press('Enter')
+  await expect(page.getByRole('dialog', { name: 'Chat commands' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await input.fill('/me waves')
+  await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+  await input.dispatchEvent('keydown', { key: 'Enter', repeat: true })
+  expect(await writes(page)).toEqual([])
+  await input.press('Enter')
+  await expect(input).toHaveValue('')
+  expect(await writes(page)).toMatchObject([{ variables: { input: { message: '/me waves' } } }])
+  await nativeOnly(page)
 })
 
 test('a failed guest connection can be restarted without reloading the player', async ({ page }) => {
@@ -206,4 +223,75 @@ test('a failed guest connection can be restarted without reloading the player', 
   await expect(page.getByRole('log')).toContainText('Connected')
   expect(attempts).toBe(2)
   expect(await player?.evaluate(v => v.isConnected)).toBe(true)
+})
+
+test('a lifted follower restriction permits the next deliberate message without reloading chat', async ({ page }) => {
+  const input = await connect(page, { restrictions: ['FOLLOWERS_ONLY'] })
+  await input.press('Enter')
+  await expect(page.getByText('Only eligible followers can chat.')).toBeVisible()
+  expect(await writes(page)).toHaveLength(0)
+  await page.evaluate(() => { Reflect.get(window, 'accountOptions').chat.restrictions = [] })
+  await input.press('Enter')
+  await expect(input).toHaveValue('', { timeout: 1500 })
+  expect(await writes(page)).toHaveLength(1)
+  await nativeOnly(page)
+})
+
+test('a failed account read leaves the same draft ready for an explicit retry', async ({ page }) => {
+  const input = await connect(page)
+  await page.evaluate(() => Reflect.set(window, 'failChatRead', true))
+  await input.press('Enter')
+  await expect(chat(page).locator('.compose-feedback')).toBeVisible()
+  await expect(post(page)).toBeEnabled({ timeout: 1000 })
+  await expect(input).toHaveValue(original)
+  expect(await writes(page)).toEqual([])
+  await page.evaluate(() => Reflect.set(window, 'failChatRead', false))
+  await input.press('Enter')
+  await expect(input).toHaveValue('')
+  expect(await writes(page)).toHaveLength(1)
+})
+
+test('opening identity cannot lose an acknowledgement for the unchanged draft', async ({ page }) => {
+  const input = await connect(page)
+  await page.evaluate(() => {
+    Reflect.get(window, 'accountOptions').chat.handle = (name: string) => {
+      if (name === 'TallySendMessage') return new Promise(resolve => Reflect.set(window, 'finishSend', () =>
+        resolve({ sendChatMessage: { message: { id: 'accepted' }, dropReason: null } })))
+    }
+  })
+  await input.press('Enter')
+  await expect.poll(() => page.evaluate(() => Reflect.has(window, 'finishSend'))).toBe(true)
+  await expect(chat(page).getByRole('button', { name: 'Chat identity' })).toBeDisabled({ timeout: 1000 })
+  await page.evaluate(() => Reflect.get(window, 'finishSend')())
+  await expect(input).toHaveValue('')
+  await input.press('Enter')
+  expect(await writes(page)).toHaveLength(1)
+})
+
+test('closing the emote picker during pagination leaves the next open able to load the complete list', async ({ page }) => {
+  await connect(page)
+  await page.evaluate(() => {
+    let held = false
+    Reflect.get(window, 'accountOptions').chat.handle = async (name: string, variables: { after: string }) => {
+      if (name !== 'TallyEmotes') return
+      if (variables.after && !held) {
+        held = true
+        await new Promise(resolve => Reflect.set(window, 'finishEmotes', resolve))
+      }
+      return { currentUser: { id: '42' }, channel: { id: '1', self: { availableEmoteSetsPaginated: {
+        edges: [{ cursor: 'next', node: { emotes: [{ id: '1', token: variables.after ? 'Second' : 'First' }] } }],
+        pageInfo: { hasNextPage: !variables.after },
+      } } } }
+    }
+  })
+  const show = chat(page).getByRole('button', { name: 'Choose emote' })
+  await show.click()
+  await expect.poll(() => page.evaluate(() => Reflect.has(window, 'finishEmotes'))).toBe(true)
+  await chat(page).getByRole('button', { name: 'Close emotes' }).click()
+  await expect(chat(page).getByRole('group', { name: 'Emotes' })).toHaveCount(0)
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  await show.click()
+  await page.evaluate(() => Reflect.get(window, 'finishEmotes')())
+  await expect(chat(page).getByRole('button', { name: 'Second', exact: true })).toBeVisible({ timeout: 1600 })
+  expect(await writes(page)).toHaveLength(0)
 })

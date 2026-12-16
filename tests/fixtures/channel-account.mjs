@@ -15,57 +15,6 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
   doc.body.replaceChildren()
   const container = doc.createElement('main')
   doc.body.append(container)
-  if (/^\/popout\/\w+\/chat$/.test(path)) {
-    const control = doc.createElement('button')
-    for (const [type, number] of [['bits', options.bits ?? '2.6K'], ['copo', options.points ?? '4.1K']]) {
-      const count = doc.createElement('span')
-      count.setAttribute('data-test-selector', type + '-balance-string')
-      count.textContent = number
-      if (options.late === type) doc.defaultView.setTimeout(() => control.append(count), 300)
-      else control.append(count)
-    }
-    container.append(control)
-    if (options.recent) {
-      const log = doc.createElement('div')
-      log.setAttribute('role', 'log')
-      for (const [name, displayName, color, text, badges] of [
-        ['river', 'River', 'rgb(255, 69, 0)', 'Before joining', [
-          ['Prime Gaming badge', 'https://static-cdn.jtvnw.net/badges/v1/bbbe0db0-a598-423e-86d0-f9fb98ca1933/1'],
-          ['6-Month Subscriber badge', 'https://static-cdn.jtvnw.net/badges/v1/sub-6-month/1'],
-        ]],
-        ['cloud', 'CloudNine', 'rgb(0, 123, 0)', 'Earlier chatter', [
-          ['Untrusted badge', 'https://evil.example/badges/v1/bad/1'],
-        ]],
-        ['wave', 'Wave', 'rgb(30, 144, 255)', 'Last wave', []],
-      ]) {
-        const row = doc.createElement('div')
-        row.dataset.aTarget = 'chat-line-message'
-        row.dataset.aUser = name
-        for (const [alt, src] of badges) {
-          const badge = doc.createElement('button')
-          badge.dataset.aTarget = 'chat-badge'
-          const img = doc.createElement('img')
-          img.className = 'chat-badge'
-          img.alt = alt
-          img.src = src
-          badge.append(img)
-          row.append(badge)
-        }
-        const author = doc.createElement('span')
-        author.dataset.aTarget = 'chat-message-username'
-        author.style.color = color
-        author.textContent = displayName
-        row.append(author)
-        const body = doc.createElement('span')
-        body.dataset.aTarget = 'chat-line-message-body'
-        body.textContent = text
-        row.append(body)
-        log.append(row)
-      }
-      container.append(log)
-    }
-    return
-  }
   const match = /^\/popout\/(\w+)\/viewercard\/(\w+)$/.exec(path)
   if (match) {
     if (match[1] !== match[2]) throw Error('Mismatched channel')
@@ -116,6 +65,72 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
   if (path !== '/directory/following/channels') throw Error('Unexpected account view')
   container.innerHTML = '<nav><button data-a-target="user-menu-toggle"><img alt="Account" width="30" height="30"></button></nav>' +
     '<h4 data-a-target="following-channels-header">Followed channels</h4>'
+  // A synthetic account client exercises the same document shapes under the real FKN extension.
+  const nav = container.querySelector('nav button')
+  const run = async ({ query, mutation, variables, fetchPolicy }) => {
+    if (fetchPolicy !== 'no-cache') throw Error('Unexpected caching')
+    const operation = (query ?? mutation).definitions[0]
+    const name = operation.name.value
+    const { login, input } = variables
+    const config = options.chat ?? {}
+    const channelID = config.channelID ?? '1'
+    const me = { id: config.viewerID ?? '42', login: 'viewer', displayName: 'Viewer', chatColor: '#008000',
+      bitsBalance: Number(options.bits ?? 2600) }
+    const channel = { id: channelID, self: { communityPoints: { balance: Number(options.points ?? 4100) } },
+      communityPointsSettings: { isEnabled: true } }
+    const self = { isModerator: !!config.mod, isVIP: false, chatRestrictedReasons: config.restrictions ?? [],
+      chatModeratorStrikeStatus: config.warning ? { warningDetails: { id: 'warning1', reason: 'No spoilers' } } : null }
+    const user = { id: channelID, login, self, channel, chatSettings: { rules: config.rules ?? [] } }
+    const result = await config.handle?.(name, variables)
+    if (result !== undefined) return { data: result }
+    switch (name) {
+      case 'TallyChat':
+      case 'TallyChatCheck': {
+        if (options.late) await new Promise(resolve => setTimeout(resolve, 300))
+        if (config.cheer) user.cheer = { settings: { emoteMinimumBits: 1, cheerMinimumBits: 5 } }
+        if (options.recent) channel.recentChatMessages = [
+          { id: 'abc', sender: { id: '11', login: 'river', displayName: 'River' }, senderChatColor: '#ff4500',
+            content: { text: 'Before joining' }, senderBadges: [
+              { setID: 'premium', version: '1', title: 'Prime Gaming', imageURL: 'https://static-cdn.jtvnw.net/badges/v1/bbbe0db0-a598-423e-86d0-f9fb98ca1933/2' },
+              { setID: 'subscriber', version: '6', title: '6-Month Subscriber', imageURL: 'https://static-cdn.jtvnw.net/badges/v1/sub-6-month/2' },
+            ] },
+          { id: 'def', sender: { id: '12', login: 'cloud', displayName: 'CloudNine' }, senderChatColor: '#007b00',
+            content: { text: 'Earlier chatter' }, senderBadges: [
+              { setID: 'bad', version: '1', title: 'Untrusted', imageURL: 'https://evil.example/badges/v1/bad/1' },
+            ] },
+          { id: 'now', sender: { id: '17', login: 'wave', displayName: 'Wave' }, senderChatColor: '#1e90ff', content: { text: 'Last wave' } },
+        ]
+        return { data: { currentUser: me, user } }
+      }
+      case 'TallyChatIdentity': {
+        const badge = { setID: 'premium', version: '1', title: 'Prime Gaming' }
+        const sub = { setID: 'subscriber', version: '6', title: 'Subscriber' }
+        return { data: { currentUser: { ...me, selectedBadge: null, availableBadges: [badge] },
+          user: { ...user, self: { ...self, selectedBadge: null, availableBadges: [sub] } } } }
+      }
+      case 'TallyChatColor':
+        return { data: { updateChatColorV2: { user: { ...me, chatColor: input.color }, error: null } } }
+      case 'TallySelectGlobalBadge':
+        return { data: { selectGlobalBadge: { user: { id: me.id, selectedBadge: { setID: input.badgeSetID, version: input.badgeSetVersion } } } } }
+      case 'TallyEmotes':
+        return { data: { currentUser: me, channel: { id: channelID, self: { availableEmoteSetsPaginated: {
+          edges: [{ node: { id: '2', emotes: [{ id: '25', token: 'Kappa' }] } }], pageInfo: { hasNextPage: false },
+        } } } } }
+      case 'TallySendMessage':
+        if (!mutation || input.channelID !== channelID || !/^[a-f0-9]{32}$/.test(input.nonce) || !input.message) throw Error()
+        if (input.message === 'Hello from fixture') console.log('Tally chat fixture received text')
+        return { data: { sendChatMessage: { dropReason: config.dropReason ?? null, message: { id: 'confirmed' } } } }
+      case 'TallyAcknowledge':
+        config.warning = false
+        return { data: { acknowledgeChatWarning: { error: null } } }
+      case 'TallyDeleteMessage':
+        return { data: { deleteChatMessage: { responseCode: 'SUCCESS', message: { id: input.messageID } } } }
+      case 'TallyCheer':
+        return { data: { sendCheer: { id: input.id, currentUser: { ...me, bitsBalance: me.bitsBalance - input.bits }, validationError: null } } }
+      default: throw Error('Unexpected operation ' + name)
+    }
+  }
+  nav.__reactFiber$fixture = { memoizedProps: { value: { client: { query: run, mutate: run } } } }
   for (const name of Object.keys(account)) {
     if (options.hideFromGrid === name) continue
     const div = doc.createElement('div')

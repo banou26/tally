@@ -1,178 +1,98 @@
-import type { Frame } from '@fkn/lib'
-import { describe, expect, test } from 'vitest'
-import { parseColor, parseDomBadge, twitchHistory } from '../../../src/chat/recent'
+import { expect, test } from 'vitest'
+import { prependHistory, updateRows } from '../../../src/chat/history'
+import { twitchHistory } from '../../../src/chat/recent'
 
-type NodeSpec = {
-  attrs?: Record<string, string>
-  text?: string
-  children?: Record<string, NodeSpec[]>
-  failText?: boolean
-  failAttr?: boolean
-  nextAttr?: Record<string, string>
+const sample = {
+  id: 'line-1', sentAt: '2026-01-02T12:00:00Z', deletedAt: null,
+  sender: { id: '21', login: 'River', displayName: '川' },
+  senderChatColor: '#1E90FF',
+  content: { text: 'Hello world' },
 }
 
-const makeLocator = (list: () => NodeSpec[]): ReturnType<Frame['locator']> => {
-  const nth = (index: number): ReturnType<ReturnType<Frame['locator']>['nth']> => ({
-    locator: (selector: string) => makeLocator(() => list()[index]?.children?.[selector] ?? []),
-    count: async () => list().length,
-    first: () => nth(0),
-    nth: (nested: number) => makeLocator(() => [list()[index]!].filter(Boolean)).nth(nested),
-    textContent: async () => {
-      const node = list()[index]!
-      if (node.failText) throw Error('textContent failed')
-      return node.text ?? ''
-    },
-    getAttribute: async (key: string) => {
-      const node = list()[index]!
-      if (node.failAttr) throw Error('getAttribute failed')
-      const value = node.attrs?.[key] ?? null
-      if (node.nextAttr && key in node.nextAttr) {
-        node.attrs = { ...node.attrs, [key]: node.nextAttr[key]! }
-      }
-      return value
-    },
-  } as unknown as ReturnType<ReturnType<Frame['locator']>['nth']>)
-  return {
-    count: async () => list().length,
-    first: () => nth(0),
-    nth,
-    locator: (selector: string) => makeLocator(() => list().flatMap(node => node.children?.[selector] ?? [])),
-  } as unknown as ReturnType<Frame['locator']>
-}
-
-const makeFrame = (rows: NodeSpec[]): Frame => ({
-  locator: (selector: string) => makeLocator(() =>
-    selector === '[role="log"] [data-a-target="chat-line-message"][data-a-user]' ? rows : [],
-  ),
-} as unknown as Frame)
-
-describe('parseColor', () => {
-  test('normalizes hex and rgb/rgba values and ignores non-color properties', () => {
-    expect(parseColor('color: #A1B2C3;')).toBe('#a1b2c3')
-    expect(parseColor('color: #abc')).toBe('#aabbcc')
-    expect(parseColor('background-color: #111111; color: rgb(255, 69, 0);')).toBe('#ff4500')
-    expect(parseColor('color: rgb(30 144 255 / 80%)')).toBe('#1e90ff')
-    expect(parseColor('color: rgba(0, 123, 0, 0.5)')).toBe('#007b00')
+test('earlier messages preserve real identifiers and match the live room for moderation', () => {
+  const messages = twitchHistory([sample, { ...sample, id: 'line-2' }])
+  expect(messages[0]).toEqual({
+    id: 'line-1', userId: '21', login: 'river', displayName: '川', color: '#1e90ff',
+    text: 'Hello world', first: false, sentAt: Date.parse(sample.sentAt), emotes: [],
   })
-
-  test('rejects transparent, out-of-range, and unrelated declarations', () => {
-    expect(parseColor('background-color: rgb(255, 0, 0);')).toBe('')
-    expect(parseColor('color: rgba(255, 0, 0, 0)')).toBe('')
-    expect(parseColor('color: rgb(256, 0, 0)')).toBe('')
-    expect(parseColor('color: red')).toBe('')
-    expect(parseColor(null)).toBe('')
-  })
+  const [first, second] = messages
+  const merged = prependHistory([second!], messages, [])
+  expect(merged).toEqual([{ ...first, earlier: true }, second])
+  expect(updateRows(merged, { type: 'delete', id: 'line-1', login: 'river' }, false).map(row => row.text))
+    .toEqual(['', 'Hello world'])
+  expect(prependHistory([], messages, [{ type: 'clear', userId: '21' }])).toEqual([])
 })
 
-describe('parseDomBadge', () => {
-  test('accepts Twitch badge CDN URLs, upgrades 1x to 2x, and strips trailing badge label', () => {
-    expect(parseDomBadge(
-      'https://static-cdn.jtvnw.net/badges/v1/bbbe0db0-a598-423e-86d0-f9fb98ca1933/1',
-      'Prime Gaming badge',
-    )).toEqual({
-      set: 'twitch:bbbe0db0-a598-423e-86d0-f9fb98ca1933',
-      version: '2',
-      url: 'https://static-cdn.jtvnw.net/badges/v1/bbbe0db0-a598-423e-86d0-f9fb98ca1933/2',
-      title: 'Prime Gaming',
-    })
-    expect(parseDomBadge('https://static-cdn.jtvnw.net/badges/v1/sub-2/3', '')).toEqual({
-      set: 'twitch:sub-2',
-      version: '3',
-      url: 'https://static-cdn.jtvnw.net/badges/v1/sub-2/3',
-    })
-  })
-
-  test('rejects untrusted hosts, query strings, hashes, and non-badge paths', () => {
-    expect(parseDomBadge('https://evil.example/badges/v1/sub/1', 'Sub badge')).toBeUndefined()
-    expect(parseDomBadge('https://static-cdn.jtvnw.net/badges/v1/sub/1?x=1', 'Sub')).toBeUndefined()
-    expect(parseDomBadge('https://static-cdn.jtvnw.net/badges/v1/sub/1#frag', 'Sub')).toBeUndefined()
-    expect(parseDomBadge('https://static-cdn.jtvnw.net/emoticons/v2/1/1', 'Emote')).toBeUndefined()
-    expect(parseDomBadge('https://static-cdn.jtvnw.net/badges/v1/../etc/1', 'Odd')).toBeUndefined()
-    expect(parseDomBadge(null, 'Missing')).toBeUndefined()
-  })
+test('Twitch badge details keep the expected channel identity and reject untrusted artwork', () => {
+  const badge = { setID: 'subscriber', version: '3', title: ' 3-Month Subscriber ', imageURL: 'https://static-cdn.jtvnw.net/badges/v1/sub-3/2' }
+  const rows = twitchHistory([{ ...sample, senderBadges: [
+    badge, { ...badge, version: '4' }, { setID: 'vip', version: '1' }, null,
+    { ...badge, setID: 'other', imageURL: 'https://example.org/badges/v1/bad/2' },
+    { ...badge, setID: 'fake', imageURL: badge.imageURL + '?tracker' },
+    { ...badge, setID: '../bad' },
+  ] }])
+  expect(rows[0]?.badges).toEqual([
+    { set: 'subscriber', version: '3', title: '3-Month Subscriber', url: badge.imageURL },
+    { set: 'vip', version: '1' },
+  ])
+  const many = Array.from({ length: 8 }, (_, index) => ({ ...badge, setID: 'badge' + index }))
+  expect(twitchHistory([{ ...sample, senderBadges: many }])[0]?.badges).toHaveLength(6)
 })
 
-describe('twitchHistory', () => {
-  test('reads display names, colors, and deduplicated validated badges up to six per row', async () => {
-    const badges: NodeSpec[] = [
-      { attrs: { src: 'https://static-cdn.jtvnw.net/badges/v1/b1/1', alt: 'Prime badge' } },
-      { attrs: { src: 'https://static-cdn.jtvnw.net/badges/v1/b1/2', alt: 'Duplicate Prime badge' } },
-      { attrs: { src: 'https://evil.example/badges/v1/bad/1', alt: 'Evil badge' } },
-      { attrs: { src: 'https://static-cdn.jtvnw.net/badges/v1/b2/1', alt: 'VIP badge' } },
-      { attrs: { src: 'https://static-cdn.jtvnw.net/badges/v1/b3/1', alt: 'B3 badge' } },
-      { attrs: { src: 'https://static-cdn.jtvnw.net/badges/v1/b4/1', alt: 'B4 badge' } },
-      { attrs: { src: 'https://static-cdn.jtvnw.net/badges/v1/b5/1', alt: 'B5 badge' } },
-    ]
-    const frame = makeFrame([
-      {
-        attrs: { 'data-a-user': 'kaname098' },
-        children: {
-          '[data-a-target="chat-line-message-body"]': [{ text: 'hello world' }],
-          '[data-a-target="chat-message-username"]': [{ text: '  がぜーる  ', attrs: { style: 'color: rgb(138, 43, 226);' } }],
-          'img.chat-badge, [data-a-target="chat-badge"] img': badges,
-        },
-      },
-      {
-        attrs: { 'data-a-user': 'plainuser' },
-        children: {
-          '[data-a-target="chat-line-message-body"]': [{ text: 'fallback row' }],
-        },
-      },
-      {
-        attrs: { 'data-a-user': 'changing', },
-        nextAttr: { 'data-a-user': 'shifted' },
-        children: {
-          '[data-a-target="chat-line-message-body"]': [{ text: 'should be skipped' }],
-        },
-      },
-      {
-        attrs: { 'data-a-user': 'partialerr' },
-        children: {
-          '[data-a-target="chat-line-message-body"]': [{ text: 'keeps body' }],
-          '[data-a-target="chat-message-username"]': [{ text: 'Partial', failText: true, failAttr: true }],
-          'img.chat-badge, [data-a-target="chat-badge"] img': [{ failAttr: true }],
-        },
-      },
-    ])
+test('native emotes use UTF-16 offsets and only intact fragments can supply styling or cheers', () => {
+  const content = { text: '🌊 Kappa Cheer5', fragments: [
+    { text: '🌊 ' }, { text: 'Kappa', content: { emoteID: '25' } },
+    { text: ' ' }, { text: 'Cheer5', content: { bitsAmount: 5 } },
+  ] }
+  const [row, mismatch] = twitchHistory([
+    { ...sample, content, parentMessage: { id: 'parent', deletedAt: null } },
+    { ...sample, id: 'line-2', content: { ...content, text: 'different' }, parentMessage: { id: 'parent', deletedAt: sample.sentAt } },
+  ])
+  expect(row).toMatchObject({ text: content.text, emotes: [{ id: '25', start: 3, end: 8 }], bits: 5, replyTo: 'parent' })
+  expect(mismatch).toMatchObject({ text: 'different', emotes: [] })
+  expect(mismatch?.bits).toBeUndefined()
+  expect(mismatch?.replyTo).toBeUndefined()
+})
 
-    const rows = await twitchHistory(frame, new AbortController().signal)
-    expect(rows).toEqual([
-      {
-        id: 'twitch:0',
-        login: 'kaname098',
-        displayName: 'がぜーる',
-        userId: '',
-        text: 'hello world',
-        color: '#8a2be2',
-        emotes: [],
-        badges: [
-          { set: 'twitch:b1', version: '2', url: 'https://static-cdn.jtvnw.net/badges/v1/b1/2', title: 'Prime' },
-          { set: 'twitch:b2', version: '2', url: 'https://static-cdn.jtvnw.net/badges/v1/b2/2', title: 'VIP' },
-          { set: 'twitch:b3', version: '2', url: 'https://static-cdn.jtvnw.net/badges/v1/b3/2', title: 'B3' },
-          { set: 'twitch:b4', version: '2', url: 'https://static-cdn.jtvnw.net/badges/v1/b4/2', title: 'B4' },
-        ],
-        first: false,
-      },
-      {
-        id: 'twitch:1',
-        login: 'plainuser',
-        displayName: 'plainuser',
-        userId: '',
-        text: 'fallback row',
-        color: '',
-        emotes: [],
-        first: false,
-      },
-      {
-        id: 'twitch:3',
-        login: 'partialerr',
-        displayName: 'partialerr',
-        userId: '',
-        text: 'keeps body',
-        color: '',
-        emotes: [],
-        first: false,
-      },
-    ])
-  })
+test('incomplete fragments cannot style a matching prefix and invalid tokens stay plain', () => {
+  const fragments = [{ text: 'Kappa', content: { emoteID: '25' } }, { text: ' Cheer5', content: { bitsAmount: 5 } }]
+  const [partial, invalid] = twitchHistory([
+    { ...sample, content: { text: 'Kappa Cheer5 extra', fragments } },
+    { ...sample, id: 'line-2', content: { text: 'Kappa', fragments: [
+      { text: 'Kappa', content: { emoteID: '../../fake', bitsAmount: -1 } },
+    ] } },
+  ])
+  for (const row of [partial, invalid]) {
+    expect(row?.emotes).toEqual([])
+    expect(row?.bits).toBeUndefined()
+  }
+})
+
+test('a deletion wins over stale duplicates in either order without hiding other messages', () => {
+  const removed = { id: sample.id, deletedAt: sample.sentAt }
+  const kept = { ...sample, id: 'line-2' }
+  expect(twitchHistory([sample, removed, kept])).toEqual(twitchHistory([kept]))
+  expect(twitchHistory([removed, sample, kept])).toEqual(twitchHistory([kept]))
+})
+
+test('malformed or removed rows cannot reappear and incomplete optional fields fall back to plain text', () => {
+  expect(twitchHistory(null)).toEqual([])
+  expect(twitchHistory({})).toEqual([])
+  for (const row of [
+    null, {}, { ...sample, id: '../a' }, { ...sample, deletedAt: sample.sentAt },
+    { ...sample, sender: null }, { ...sample, sender: { login: 'invalid login' } },
+    { ...sample, content: { text: ' '.repeat(10) } }, { ...sample, content: { text: 'x'.repeat(1201) } },
+    { ...sample, content: { text: 'two\nlines' } },
+  ]) expect(twitchHistory([row])).toEqual([])
+  const [plain] = twitchHistory([{ ...sample, sender: { login: 'River' }, senderChatColor: 'red', sentAt: 'bad' }])
+  expect(plain).toMatchObject({ login: 'river', displayName: 'river', userId: '', color: '', text: 'Hello world' })
+  expect(plain?.sentAt).toBeUndefined()
+})
+
+test('keep only the newest 25 distinct messages in chronological order', () => {
+  const rows = Array.from({ length: 32 }, (_, index) => ({
+    ...sample, id: 'm' + index, sentAt: new Date(Date.parse(sample.sentAt) + index * 1000).toISOString(),
+  }))
+  const earlier = twitchHistory([rows[31], ...rows.toReversed()])
+  expect(earlier.map(message => message.id)).toEqual(rows.slice(-25).map(message => message.id))
 })

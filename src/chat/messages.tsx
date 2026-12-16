@@ -5,18 +5,19 @@ import type { ChatBadge, ChatNoticeKind, TwitchEmote } from './irc'
 import type { Preferences } from './preferences'
 
 import {
-  AtSign, Badge, BadgeCheck, Bot, Crown, Diamond, Gem, Gift, Info, Megaphone, MessageSquareReply, Search, Star,
-  Sword, UsersRound, Zap,
+  AtSign, Badge, BadgeCheck, Bot, Check, CircleAlert, Copy, Crown, Diamond, Ellipsis, Gem, Gift, Info, Coins, Radio,
+  Megaphone, MessageSquareReply, Reply, Search, Star, Sword, Trash2, UsersRound, Zap,
 } from 'lucide-preact'
 import { memo } from 'preact/compat'
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 
 import { tokenize } from './emotes'
 import { previewText, primaryRole, splitSpoilers } from './filters'
 import { classify, nameColor } from './preferences'
 import { clock as vodClock } from '../replay'
-import { channelHref, targetOf } from '../routes'
+import { channelHref, shareLink, targetOf } from '../routes'
 import { Avatar } from '../ui'
+import './message-actions.css'
 
 /** Public channel artwork supersedes a global match for the same badge set and version. */
 export type ChatBadges = ReadonlyMap<string, { url: string, title: string }>
@@ -51,7 +52,7 @@ const BadgeIcon = ({ badge, badges }: { badge: ChatBadge, badges?: ChatBadges })
   </span>
 }
 
-type Inspect = (login: string, trigger: HTMLButtonElement) => void
+type Inspect = (login: string, trigger: HTMLButtonElement, messageId?: string) => void
 type AuthorProps = { row: Row, readable: boolean, badges?: ChatBadges, hideBadges?: boolean, inspect?: Inspect, list?: boolean }
 
 const Author = ({ row, readable, badges, hideBadges, inspect, list }: AuthorProps) => {
@@ -60,7 +61,7 @@ const Author = ({ row, readable, badges, hideBadges, inspect, list }: AuthorProp
     {!hideBadges && row.badges?.map(badge => <BadgeIcon key={badge.set} badge={badge} badges={badges} />)}
     {inspect && !row.removed && /^[a-z0-9_]{1,25}$/.test(row.login) ?
       <button type="button" class="chat-name" aria-haspopup="dialog" tabIndex={list ? 0 : -1}
-        onClick={event => inspect(row.login, event.currentTarget)}>{name}</button> : name}
+        onClick={event => inspect(row.login, event.currentTarget, list ? undefined : row.id)}>{name}</button> : name}
   </>
 }
 
@@ -77,13 +78,39 @@ const Spoiler = ({ children }: { children: ComponentChildren }) => {
     }}>{children}</button>
 }
 
-const MessageText = ({ text, native, emotes, hideEmotes }: {
-  text: string, native: readonly TwitchEmote[], emotes: EmoteMap, hideEmotes: boolean,
+// Keep text and spoilers intact. Only explicit web addresses become links, and none trigger a preview request.
+const linkText = (text: string, viewer?: string) => {
+  if (!text.includes('://') && !text.includes('@')) return text
+  return text.split(/((?:https?:\/\/[^\s<>"']+)|(?:@[a-z0-9_]{1,25}\b))/gi).map((part, index) => {
+    if (index % 2 === 0) return part
+    if (part.startsWith('@')) {
+      return viewer && part.slice(1).toLowerCase() === viewer ? <mark class="mention">{part}</mark> : part
+    }
+    const address = part.replace(/[.,!?;:]+$/, '')
+    const url = URL.parse(address)
+    if (!url || url.username || url.password || !['https:', 'http:'].includes(url.protocol)) return part
+    const target = targetOf(address)
+    return <><a href={target ? shareLink(target) : url.href} target="_blank" rel="noopener noreferrer nofollow ugc"
+      dir="ltr">{address}</a>{part.slice(address.length)}</>
+  })
+}
+
+/** Use the same readable text sizes for replay and live chat. */
+export const ChatSize = ({ prefs, change }: { prefs: Preferences, change: (next: Preferences) => void }) =>
+  <label class="chat-size">Chat font size
+    <select value={String(prefs.fontSize)} onChange={event => change({ ...prefs, fontSize: Number(event.currentTarget.value) })}>
+      {[12, 13, 14, 15, 16, 17, 18, 19, 20].map(n => <option key={n} value={String(n)}>{n}px</option>)}
+    </select>
+  </label>
+
+const MessageText = ({ text, native, emotes, hideEmotes, viewer }: {
+  text: string, native: readonly TwitchEmote[], emotes: EmoteMap, hideEmotes: boolean, viewer?: string,
 }) => <>
   {splitSpoilers(text, native).map((segment, index) => {
-    const content = hideEmotes ? segment.text
+    const plain = (value: string) => segment.spoiler ? value : linkText(value, viewer)
+    const content = hideEmotes ? plain(segment.text)
       : tokenize(segment.text, segment.emotes, emotes).map(token =>
-        typeof token === 'string' ? token :
+        typeof token === 'string' ? plain(token) :
           <img class="emote" alt={token.code} title={token.code + ' · ' + token.provider} referrerPolicy="no-referrer" src={token.url} />)
     return segment.spoiler ? <Spoiler key={index}>{content}</Spoiler> : content
   })}
@@ -98,12 +125,14 @@ export const NoticeIcon = ({ kind }: { kind: ChatNoticeKind }) => {
 }
 
 /** Show identity, tracking, session message history and mention tools from loaded chat rows. */
-export const ViewerCard = ({ row, readable, badges, mention, history, tracked, onToggleTrack, onFilter }: AuthorProps & {
+export const ViewerCard = ({ row, readable, badges, mention, history, tracked, onToggleTrack, onFilter, onModerate, onMute }: AuthorProps & {
   mention?: () => void
   history?: Row[]
   tracked?: boolean
   onToggleTrack?: () => void
   onFilter?: () => void
+  onMute?: () => void
+  onModerate?: () => void
 }) => {
   const target = targetOf(row.login)
   const entries = history?.filter(item => !item.removed && (item.text || item.notice?.systemMessage))
@@ -119,6 +148,8 @@ export const ViewerCard = ({ row, readable, badges, mention, history, tracked, o
       {onToggleTrack && <button type="button" class={tracked ? 'primary' : undefined} aria-pressed={tracked}
         onClick={onToggleTrack}><Star size={15} fill={tracked ? 'currentColor' : 'none'} />{tracked ? 'Tracked' : 'Track'}</button>}
       {onFilter && <button type="button" onClick={onFilter}><Search size={15} />Filter chat</button>}
+      {onMute && <button type="button" onClick={onMute}>Mute here</button>}
+      {onModerate && <button type="button" onClick={onModerate}>Moderate</button>}
       {mention && <button type="button" onClick={mention}><AtSign size={15} />Mention</button>}
     </div>
     {entries && entries.length > 0 && <div class="viewer-history">
@@ -131,20 +162,97 @@ export const ViewerCard = ({ row, readable, badges, mention, history, tracked, o
   </div>
 }
 
+/** Enter reaches the newest visible message without adding tab stops for each row. */
+export const messageActionsKeyDown = (event: KeyboardEvent, reverse = false) => {
+  if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+  const log = event.currentTarget as HTMLElement
+  const target = event.target as HTMLElement
+  const group = target.closest<HTMLElement>('.message-buttons')
+  if (event.repeat && event.key === 'Enter' && (target === log || group)) return event.preventDefault()
+  let next: HTMLElement | undefined
+  if (target === log && event.key === 'Enter') {
+    const { top, bottom } = log.getBoundingClientRect()
+    const buttons = Array.from(log.querySelectorAll<HTMLButtonElement>('.message-buttons > button:first-child'))
+    if (!reverse) buttons.reverse()
+    next = buttons.find(button => {
+      const rect = button.getBoundingClientRect()
+      return rect.bottom > top && rect.top < bottom
+    })
+  } else if (!group) return
+  else if (event.key === 'Escape') next = log
+  else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    const buttons = Array.from(group.querySelectorAll('button'))
+    const index = buttons.indexOf(target as HTMLButtonElement)
+    next = buttons[(index + (event.key === 'ArrowLeft' ? -1 : 1) + buttons.length) % buttons.length]
+  } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+    const groups = Array.from(log.querySelectorAll<HTMLElement>('.message-buttons'))
+    const adjacent = groups[groups.indexOf(group) + (event.key === 'ArrowUp' ? -1 : 1)]
+    next = adjacent?.querySelector('button') ?? target
+  } else return
+  event.preventDefault()
+  next?.focus({ preventScroll: next === log })
+}
+
+type MessageActionsProps = { row: Row, onReply?: (row: Row) => void, onDelete?: (row: Row, trigger: HTMLButtonElement) => void }
+
+const MessageActions = ({ row, onReply, onDelete }: MessageActionsProps) => {
+  const [result, setResult] = useState('')
+  useEffect(() => {
+    if (!result) return
+    const timeout = setTimeout(() => setResult(''), 1800)
+    return () => clearTimeout(timeout)
+  }, [result])
+
+  const copy = async (button: HTMLButtonElement) => {
+    const spoilers = button.closest('.message-actions')?.parentElement?.querySelectorAll('.chat-spoiler')
+    let index = 0
+    const text = splitSpoilers(row.text, []).map(part =>
+      part.spoiler && !spoilers?.[index++]?.classList.contains('revealed') ? '[spoiler]' : part.text).join('')
+    try {
+      await navigator.clipboard.writeText(text)
+      setResult('Copied')
+    } catch {
+      setResult('Copy failed')
+    }
+  }
+  const CopyIcon = result === 'Copied' ? Check : result ? CircleAlert : Copy
+  const label = 'Message actions for @' + row.login
+  return <span class="message-actions" onClick={event => event.stopPropagation()}>
+    <button class="message-more" type="button" tabIndex={-1} aria-label={label}
+      onClick={event => event.currentTarget.nextElementSibling?.querySelector('button')?.focus({ preventScroll: true })}>
+      <Ellipsis size={16} aria-hidden="true" />
+    </button>
+    <span class="message-buttons" role="group" aria-label={label}>
+      {onReply && <button type="button" tabIndex={-1} title="Reply" aria-label={'Reply to @' + row.login}
+        onClick={() => onReply(row)}><Reply size={15} aria-hidden="true" /></button>}
+      <button type="button" tabIndex={-1} title={result || 'Copy message'}
+        aria-label={result || 'Copy message from @' + row.login} onClick={event => void copy(event.currentTarget)}>
+        <CopyIcon size={14} aria-hidden="true" />
+      </button>
+      {onDelete && <button type="button" tabIndex={-1} title="Delete message" aria-label={'Delete message from @' + row.login}
+        onClick={event => onDelete(row, event.currentTarget)}><Trash2 size={14} aria-hidden="true" /></button>}
+    </span>
+  </span>
+}
+
 /** A reply preview comes from the visible room history. Removed and filtered messages cannot resurface as quotes. */
-export const Message = memo(({ row, parent, prefs, emotes, badges, inspect, offset, seek, grouped, tracked, marked, onMark, onThread }: {
-  row: Row, parent?: Row, prefs: Preferences, emotes: EmoteMap, badges?: ChatBadges, inspect: Inspect,
+export const Message = memo(({
+  row, parent, prefs, emotes, badges, inspect, offset, seek, grouped, tracked, marked, viewer, onMark, onThread, onReply, onDelete,
+}: MessageActionsProps & {
+  parent?: Row, prefs: Preferences, emotes: EmoteMap, badges?: ChatBadges, inspect: Inspect,
   offset?: number, seek?: (seconds: number) => void,
-  grouped?: boolean, tracked?: boolean, marked?: boolean,
+  grouped?: boolean, tracked?: boolean, marked?: boolean, viewer?: string,
   onMark?: (id: string) => void, onThread?: (id: string) => void,
 }) => {
   const notice = !row.removed ? row.notice : undefined
+  const kind = row.removed ? 'removed' : classify(row, prefs)
   const classes = [
-    row.removed ? 'removed' : classify(row, prefs),
+    kind,
     tracked && !row.removed && 'tracked',
     grouped && !row.removed && !notice && 'grouped',
     row.action && !row.removed && 'chat-action',
     row.bits && !row.removed && 'chat-cheer',
+    row.reward === 'highlight' && !row.removed && 'chat-highlighted',
     notice && 'chat-notice notice-' + notice.kind,
     marked && 'read-marked',
   ].filter(Boolean).join(' ')
@@ -166,10 +274,13 @@ export const Message = memo(({ row, parent, prefs, emotes, badges, inspect, offs
       <MessageSquareReply size={15} aria-hidden="true" />Replying to @<bdi>{parent.displayName}</bdi>: {previewText(parent.text)}
     </div>)
 
+  const shared = row.shared && !row.removed && <span class="message-origin" title="Shared chat" role="img" aria-label="Shared chat">
+    <Radio size={14} aria-hidden="true" />
+  </span>
   if (notice) {
     return <div class={classes} data-announcement={announcement} onClick={handleClick}>
       <div class="notice-head">
-        <NoticeIcon kind={notice.kind} />
+        {shared}<NoticeIcon kind={notice.kind} />
         {!row.text && offset === undefined && prefs.timestamps && row.sentAt &&
           <time dateTime={new Date(row.sentAt).toISOString()}>{clock.format(row.sentAt)}</time>}
         <span>{notice.systemMessage || 'Announcement'}</span>
@@ -178,13 +289,16 @@ export const Message = memo(({ row, parent, prefs, emotes, badges, inspect, offs
         {offset === undefined && prefs.timestamps && row.sentAt &&
           <time dateTime={new Date(row.sentAt).toISOString()}>{clock.format(row.sentAt)}</time>}
         {row.login && <><Author row={row} readable={prefs.readable} badges={badges} hideBadges={prefs.hideBadges} inspect={inspect} />{': '}</>}
-        <span class="chat-text" dir="auto"><MessageText text={row.text} native={row.emotes} emotes={emotes} hideEmotes={prefs.hideEmotes} /></span>
+        <span class="chat-text" dir="auto"><MessageText viewer={viewer} text={row.text} native={row.emotes} emotes={emotes} hideEmotes={prefs.hideEmotes} /></span>
       </div>}
     </div>
   }
 
   return <div class={classes} data-role={role} onClick={handleClick}>
     {replyPreview}
+    {onMark && offset === undefined && kind !== 'removed' && kind !== 'hidden' && row.text &&
+      /^[a-z0-9_]{1,25}$/.test(row.login) && /^[\w-]{1,128}$/.test(row.id) &&
+      <MessageActions row={row} onReply={onReply} onDelete={onDelete} />}
     {offset !== undefined && seek && (
       <button type="button" class="vod-time" title={'Jump to ' + vodClock(offset)} onClick={() => seek(offset)}>
         {vodClock(offset)}
@@ -192,6 +306,9 @@ export const Message = memo(({ row, parent, prefs, emotes, badges, inspect, offs
     )}
     {offset === undefined && prefs.timestamps && row.sentAt &&
       <time dateTime={new Date(row.sentAt).toISOString()}>{clock.format(row.sentAt)}</time>}
+    {shared}
+    {row.reward && !row.removed && <span class="message-origin" title="Channel Points" role="img"
+      aria-label={row.reward === 'highlight' ? 'Highlighted message' : 'Channel Points reward'}><Coins size={14} aria-hidden="true" /></span>}
     {!grouped && <><Author row={row} readable={prefs.readable} badges={badges} hideBadges={prefs.hideBadges} inspect={inspect} />{row.action ? ' ' : ': '}</>}
     {!row.removed && row.bits && <span class="chat-bits" aria-label={row.bits.toLocaleString('en-US') + ' Bits'}>
       <Diamond size={13} aria-hidden="true" />{row.bits.toLocaleString('en-US')}
@@ -199,7 +316,7 @@ export const Message = memo(({ row, parent, prefs, emotes, badges, inspect, offs
     {!row.removed && row.bits && ' '}
     {row.removed && <em>Removed </em>}
     {(!row.removed || prefs.restore) && <span class="chat-text" dir="auto">
-      <MessageText text={row.text} native={row.emotes} emotes={emotes} hideEmotes={prefs.hideEmotes} />
+      <MessageText viewer={viewer} text={row.text} native={row.emotes} emotes={emotes} hideEmotes={prefs.hideEmotes} />
     </span>}
   </div>
 })

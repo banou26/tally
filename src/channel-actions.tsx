@@ -1,9 +1,11 @@
-import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Bell, BellDot, BellOff, BellRing, Check, ChevronDown, Diamond, Gift, Heart, LoaderCircle, Radio, RefreshCw, Star } from 'lucide-preact'
 import type { Session } from './auth'
+import { compactCount } from './catalog'
+import type { ChatSnapshot, SaveChat } from './chat/account'
 import type { AccountRail } from './following'
 import type { PurchaseIntent } from './purchase'
-import { channelAction, levels, subscriptionStatus, type Balances, type ChannelAction, type NotificationLevel, type Relationship } from './relationship'
+import { channelAction, levels, subscriptionStatus, type ChannelAction, type NotificationLevel, type Relationship } from './relationship'
 import { Menu } from './ui'
 
 type Result = {
@@ -12,7 +14,6 @@ type Result = {
   value?: Relationship
   busy: boolean
   message?: string
-  balances?: Balances
   subscribed?: boolean
   subChecked?: boolean
 }
@@ -32,29 +33,39 @@ type Options = {
 /** Keep a single request per selection across theater, fullscreen and toolbar remounts. */
 export const useChannelActions = ({ session, login, known, chat, subscribable, connecting, expire, revoke, record }: Options) => {
   const [result, setResult] = useState<Result>()
+  const [snapshot, setSnapshot] = useState<{ owner: Session, data: ChatSnapshot }>()
   const work = useRef<AbortController | undefined>(undefined)
   const subWork = useRef<AbortController | undefined>(undefined)
-  const readingBalances = useRef(false)
+  const readingExtras = useRef(false)
   const chatAllowed = useRef(chat)
   chatAllowed.current = chat
   const subscribableRef = useRef(!!subscribable)
   subscribableRef.current = !!subscribable
   const current = session && result?.login === login && result?.owner === session ? result : undefined
+  const chatData = chat && snapshot && snapshot.owner === session && snapshot.data.login === login ? snapshot.data : undefined
+  const saveChat = useCallback<SaveChat>(patch => {
+    if (!session || session.signal.aborted || !chatAllowed.current) return
+    setSnapshot(old => {
+      if (typeof patch !== 'function') return patch.login === login ? { owner: session, data: patch } : old
+      if (old?.owner !== session || old.data.login !== login) return old
+      return { owner: session, data: patch(old.data) }
+    })
+  }, [session, login])
   const update = useRef(record)
   update.current = record
   const run = (action: ChannelAction) => {
     if (!session || !login || session.signal.aborted) return
-    if (work.current && !readingBalances.current) return
+    if (work.current && !readingExtras.current) return
     work.current?.abort()
     subWork.current?.abort()
     subWork.current = undefined
-    readingBalances.current = false
+    readingExtras.current = false
     const controller = new AbortController()
     work.current = controller
     const signal = controller.signal
     const active = () => !signal.aborted && !session.signal.aborted && work.current === controller
     let account: AccountRail | undefined
-    let balances = action === 'read' ? undefined : current?.balances
+    if (action === 'read') setSnapshot(undefined)
     let subscribed = current?.subscribed
     let subChecked = action === 'read' ? false : current?.subChecked
     let value = current?.value ?? (known ? { following: true } : undefined)
@@ -62,7 +73,6 @@ export const useChannelActions = ({ session, login, known, chat, subscribable, c
       if (active()) {
         setResult({
           login, owner: session, value, busy, message,
-          balances: chatAllowed.current ? balances : undefined,
           subscribed, subChecked,
         })
       }
@@ -81,14 +91,13 @@ export const useChannelActions = ({ session, login, known, chat, subscribable, c
       allowed: () => chatAllowed.current,
       ready: next => {
         if (!active()) return
-        readingBalances.current = true
+        readingExtras.current = true
         value = next
         show(false)
       },
       show: data => {
         if (!active()) return
-        balances = data
-        show(false)
+        saveChat(data)
       },
       subscribable: () => subscribableRef.current,
       subscribed: flag => {
@@ -103,13 +112,13 @@ export const useChannelActions = ({ session, login, known, chat, subscribable, c
       update.current(next, account)
       show(false)
       work.current = undefined
-      readingBalances.current = false
+      readingExtras.current = false
     }).catch(error => {
       if (!active()) return
       if (error?.status === 401) return expire()
       const refused = error?.status === 403 || error?.name === 'PermissionDeniedError'
       if (refused && (action === 'read' || error.category === 'storage')) {
-        balances = undefined
+        setSnapshot(undefined)
         value = undefined
         subscribed = undefined
         revoke()
@@ -122,6 +131,7 @@ export const useChannelActions = ({ session, login, known, chat, subscribable, c
   }
   useLayoutEffect(() => {
     setResult(undefined)
+    setSnapshot(undefined)
     if (session && login) run('read')
     return () => {
       work.current?.abort()
@@ -135,12 +145,12 @@ export const useChannelActions = ({ session, login, known, chat, subscribable, c
       if (current?.value && !current.busy && !work.current) run('read')
       return
     }
-    if (readingBalances.current) {
+    if (readingExtras.current) {
       work.current?.abort()
       work.current = undefined
-      readingBalances.current = false
+      readingExtras.current = false
     }
-    setResult(old => old?.balances ? { ...old, balances: undefined } : old)
+    setSnapshot(undefined)
   }, [chat])
   useLayoutEffect(() => {
     if (!session || !login || !subscribable || !current?.value || current.busy ||
@@ -162,7 +172,8 @@ export const useChannelActions = ({ session, login, known, chat, subscribable, c
   }, [subscribable, session, login, current?.value, current?.busy, current?.subscribed, current?.subChecked])
   return {
     signed: !!session, value: current?.value, busy: connecting || (current?.busy ?? !!session), message: current?.message,
-    balances: chat ? current?.balances : undefined, subscribed: current?.subscribed, run,
+    chatData, saveChat, subscribed: current?.subscribed, run,
+    bits: chatData?.viewer.bits === undefined ? undefined : compactCount(String(chatData.viewer.bits)),
   }
 }
 
@@ -241,13 +252,13 @@ export const ChannelActions = ({ login, state, signIn, overlay, subscribable, ch
         {!overlay && <span>{subscribed ? 'Subscribed' : 'Subscribe'}</span>}
       </button>
     </>}
-    {state.balances?.bits && !overlay && <button type="button" class="bits-total" title="Get Bits"
-      aria-label={'Get Bits, ' + state.balances.bits + ' Bits'} aria-haspopup="dialog"
+    {state.bits && !overlay && <button type="button" class="bits-total" title="Get Bits"
+      aria-label={'Get Bits, ' + state.bits + ' Bits'} aria-haspopup="dialog"
       onClick={event => {
         event.currentTarget.focus({ preventScroll: true })
         purchase?.({ kind: 'bits' })
       }}>
-      <Diamond size={16} aria-hidden="true" />{state.balances.bits} Bits
+      <Diamond size={16} aria-hidden="true" />{state.bits} Bits
     </button>}
     {message && <small role="status" class="channel-error">{message}</small>}
   </div>

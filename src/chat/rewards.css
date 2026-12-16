@@ -1,0 +1,33 @@
+.chat-rewards {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 8px 12px 12px;
+  overflow-wrap: anywhere;
+}
+.chat-rewards p, .chat-rewards small { color: var(--muted) }
+.chat-rewards p:not(:empty) { padding-block: 4px 8px }
+.chat-rewards small { display: block; margin-top: 3px; font-weight: 500 }
+.rewards-balance, .chat-rewards strong, .reward-detail > div { display: flex; align-items: center; gap: 6px }
+.rewards-balance { justify-content: space-between; min-height: 32px; margin-bottom: 4px }
+.rewards-balance button { margin-inline-start: auto }
+.chat-rewards strong { font-variant-numeric: tabular-nums }
+.chat-rewards svg { flex: none; color: var(--accent) }
+.rewards-list, .reward-detail, .reward-detail label { display: grid; gap: 6px }
+.rewards-list button {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  background: var(--subtle);
+  text-align: start;
+}
+.rewards-list img { width: 28px; height: 28px; object-fit: contain }
+.reward-detail { gap: 10px; outline-offset: -2px }
+.reward-detail > div { justify-content: flex-end; flex-wrap: wrap }
+
+.reward-detail .reward-emotes { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); max-height: 25dvh; overflow-y: auto }
+.reward-emotes button { padding: 4px; background: var(--subtle) }
+.reward-emotes img { display: block; margin: auto; object-fit: contain }
+.reward-emotes [aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--accent) }

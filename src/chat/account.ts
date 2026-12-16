@@ -1,0 +1,152 @@
+import type { Frame } from '@fkn/lib'
+import { accountRequest, grant, type AccountRequests } from '../account-requests'
+import { recentFields, twitchHistory } from './recent'
+import type { ChatMessage } from './irc'
+
+const viewerFields = `
+  currentUser { id login displayName chatColor bitsBalance }
+  user(login: $login) {
+    id login chatSettings { rules }
+    self {
+      isModerator isVIP chatRestrictedReasons
+      chatModeratorStrikeStatus {
+        warningDetails { id reason chatRulesCited }
+        timeoutDetails { expiresAt reason }
+      }
+    }
+  }`
+
+const snapshot = `query TallyChat($login: String!) {
+  ${viewerFields}
+  user(login: $login) {
+    channel { id self { communityPoints { balance } } communityPointsSettings { isEnabled } }
+    cheer { id settings { emoteMinimumBits cheerMinimumBits } }
+    ${recentFields}
+  }
+}`
+
+type ViewerData = {
+  currentUser?: { id?: string, login?: string, displayName?: string, chatColor?: string, bitsBalance?: number }
+  user?: {
+    id?: string
+    login?: string
+    chatSettings?: { rules?: string[] | null }
+    self?: {
+      isModerator?: boolean, isVIP?: boolean, chatRestrictedReasons?: string[]
+      chatModeratorStrikeStatus?: {
+        warningDetails?: { id?: string, reason?: string, chatRulesCited?: string[] }
+        timeoutDetails?: { expiresAt?: string, reason?: string }
+      }
+    }
+    channel?: {
+      id?: string
+      self?: { communityPoints?: { balance?: number } }
+      communityPointsSettings?: { isEnabled?: boolean }
+      recentChatMessages?: unknown
+    }
+    cheer?: { settings?: { cheerMinimumBits?: number, emoteMinimumBits?: number } }
+  }
+}
+
+/** Session-scoped data only. IRC's room ID, when available, must match before using it. */
+export type ChatViewer = {
+  id: string, login: string, displayName: string, color: string, channelID: string
+  mod: boolean, vip: boolean, restrictions: string[], rules: string[]
+  warning?: { id: string, text: string }
+  timeout?: number
+  bits?: number, points?: number, minimumCheer?: number
+}
+
+/** The toolbar and composer use the same viewer and balances. */
+export type ChatSnapshot = { login: string, viewer: ChatViewer, recent: ChatMessage[] }
+export type SaveChat = (data: ChatSnapshot | ((old: ChatSnapshot) => ChatSnapshot)) => void
+
+const id = (value?: string): value is string => typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value)
+const count = (value?: number) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
+
+/** Reject another account, room, missing rules or an unexpected shape before offering a write. */
+export const chatViewer = ({ currentUser: viewer, user }: ViewerData, login: string): ChatViewer | undefined => {
+  if (!id(viewer?.id) || !id(user?.id) || !viewer?.login || !/^[a-z0-9_]{1,25}$/.test(viewer.login)
+    || user?.login !== login || !user.chatSettings || (user.channel && user.channel.id !== user.id)) return
+  const rules = user.chatSettings.rules
+  if (rules !== null && (!Array.isArray(rules) || rules.some(rule => typeof rule !== 'string'))) return
+  const self = user.self
+  const strike = self?.chatModeratorStrikeStatus
+  const warning = strike?.warningDetails
+  const until = Date.parse(strike?.timeoutDetails?.expiresAt ?? '')
+  const settings = user.cheer?.settings
+  return {
+    id: viewer.id, login: viewer.login, channelID: user.id,
+    displayName: typeof viewer.displayName === 'string' && viewer.displayName || viewer.login,
+    color: /^#[0-9a-f]{6}$/i.test(viewer.chatColor ?? '') ? viewer.chatColor! : '',
+    mod: self?.isModerator === true || user.id === viewer.id, vip: self?.isVIP === true,
+    rules: rules?.filter(Boolean) ?? [], restrictions: Array.isArray(self?.chatRestrictedReasons) ? self.chatRestrictedReasons : [],
+    warning: warning?.id ? { id: warning.id, text: [warning.reason, ...warning.chatRulesCited ?? []].filter(Boolean).join(' · ') } : undefined,
+    timeout: Number.isFinite(until) ? until : undefined,
+    bits: count(viewer.bitsBalance),
+    points: user.channel?.communityPointsSettings?.isEnabled ? count(user.channel.self?.communityPoints?.balance) : undefined,
+    minimumCheer: settings && count(settings.cheerMinimumBits) !== undefined && count(settings.emoteMinimumBits) !== undefined
+      ? Math.max(settings.cheerMinimumBits!, settings.emoteMinimumBits!, 1) : undefined,
+  }
+}
+
+/** Query the existing directory. No navigation or chat document is needed. */
+export const readChat = async (frame: Frame, signal: AbortSignal, login: string): Promise<ChatSnapshot> => {
+  await grant(frame, signal, 'evaluation', 'Show your chat identity, room rules, balances and earlier messages')
+  const data = await accountRequest<ViewerData>(frame, signal, snapshot, { login })
+  const viewer = chatViewer(data, login)
+  if (!viewer) throw Error('Chat unavailable.')
+  return { login, viewer, recent: twitchHistory(data.user?.channel?.recentChatMessages) }
+}
+
+/** Expected refusals stay in Tally. An uncertain write is never retried. */
+export class ChatError extends Error {
+  readonly state: 'ready' | 'locked' | 'review'
+  constructor(message: string, state: ChatError['state'] = 'ready') {
+    super(message)
+    this.state = state
+  }
+}
+
+/** Avoid displaying upstream errors, documents, account information or a submitted message. */
+export const chatError = (error: unknown, fallback = 'Chat unavailable. Try again.') =>
+  error instanceof ChatError ? error.message :
+    error instanceof Error && (error.name === 'PermissionDeniedError' || 'status' in error && error.status === 403)
+      ? 'Permission declined.' : fallback
+
+/** Recheck both identities after permissions, then make exactly one request for a still-current action. */
+export const chatAccount = (run: AccountRequests, login: string, current: () => ChatViewer | undefined) => ({
+  load: () => run((frame, signal) => readChat(frame, signal, login)),
+  query: <T>(query: string, variables: Record<string, unknown>) => run(async (frame, signal) => {
+    const expected = current()
+    if (!expected) throw new ChatError('Chat account unavailable.')
+    const data = await accountRequest<T & { currentUser?: { id?: string } }>(frame, signal, query, variables)
+    if (data.currentUser?.id !== expected.id || current()?.id !== expected.id) throw new ChatError('Chat account changed.')
+    return data
+  }),
+  change: async <T>(reason: string, mutation: string, variables: Record<string, unknown>,
+    valid: (viewer: ChatViewer) => boolean = () => true) => {
+    const expected = current()
+    if (!expected) throw new ChatError('Chat account unavailable.')
+    let dispatched = false
+    try {
+      return await run(async (frame, signal) => {
+        await grant(frame, signal, 'interaction', reason)
+        const check = await accountRequest<ViewerData>(frame, signal, `query TallyChatCheck($login: String!) { ${viewerFields} }`, { login })
+        const viewer = chatViewer(check, login)
+        if (!viewer || viewer.id !== expected.id || viewer.channelID !== expected.channelID ||
+          current()?.id !== expected.id || current()?.channelID !== expected.channelID) throw new ChatError('Chat account changed.')
+        if (document.hidden || !valid(viewer)) throw new ChatError('Action canceled.')
+        dispatched = true
+        return accountRequest<T>(frame, signal, mutation, variables, true)
+      })
+    } catch (error) {
+      if (error instanceof ChatError) throw error
+      if (!dispatched || error instanceof Error && error.name === 'PermissionDeniedError') throw new ChatError(chatError(error))
+      throw error
+    }
+  },
+})
+
+/** Account calls scoped to the selected live channel and the active Twitch connection. */
+export type ChatAccount = ReturnType<typeof chatAccount>

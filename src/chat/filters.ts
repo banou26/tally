@@ -149,7 +149,7 @@ export const threadMessages = (rows: readonly Row[], anchorId: string): Row[] =>
 
 /** Group back-to-back plain messages from the same author within two minutes. */
 export const isGroupedContinuation = (prev: Row | undefined, row: Row): boolean => {
-  if (!prev || prev.removed || row.removed || prev.notice || row.notice || row.replyTo || row.bits) return false
+  if (!prev || prev.shared !== row.shared || prev.reward || row.reward || prev.removed || row.removed || prev.notice || row.notice || row.replyTo || row.bits) return false
   if (!prev.login || prev.login !== row.login) return false
   if (prev.sentAt !== undefined && row.sentAt !== undefined && Math.abs(row.sentAt - prev.sentAt) > 120_000) return false
   return true

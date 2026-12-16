@@ -82,6 +82,8 @@ const validateChat = (raw: unknown): StoredChatPreferences => {
     const value = raw[key]
     if (key === 'highlight' || key === 'blocked') {
       if (typeof value === 'string') next[key] = value.slice(0, 1000)
+    } else if (key === 'fontSize') {
+      if (typeof value === 'number' && Number.isInteger(value) && value >= 12 && value <= 20) next[key] = value
     } else if (typeof value === 'boolean') {
       next[key] = value
     }

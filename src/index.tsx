@@ -1,6 +1,6 @@
 import { render } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { browserRoute, clickedChannel, fromRoute, leavePublicRoute, route, targetOf } from './routes'
+import { browserRoute, chatRoute, clickedChannel, fromRoute, leavePublicRoute, route, targetOf } from './routes'
 import type { Target } from './routes'
 import origins from './origins.json'
 import { previewURL } from './catalog'
@@ -40,13 +40,13 @@ const Privacy = () => <main class="privacy">
   <dl>{Object.entries(origins).map(([purpose, hosts]) => <div key={purpose}>
     <dt>{purpose}</dt><dd>{hosts.join(', ')}</dd>
   </div>)}</dl>
-  <p>Twitch handles sign-in and purchases in its own pages. If you sign in with the FKN extension, they open with your browser’s Twitch session. If you sign in without it, they load through FKN, which keeps Twitch’s cookies in this browser, and other fkn.app apps use the same Twitch sign-in. Tally keeps to the way you signed in until you log out. With your permission, Tally reads the visible profile, channel lists, playback progress, follow status, notification settings, subscription status, chat balances and recent messages. Tally applies your follow and notification choices through the connected channel controls. Subscribe, Gift a Sub and Get Bits open Twitch’s own subscription and Bits pages inside an attached frame where Twitch handles payment details directly; Tally never reads or stores payment methods.</p>
+  <p>Twitch handles sign-in and purchases in its own pages. If you sign in with the FKN extension, they open with your browser’s Twitch session. If you sign in without it, they load through FKN, which keeps Twitch’s cookies in this browser, and other fkn.app apps use the same Twitch sign-in. Tally keeps to the way you signed in until you log out. With your permission, Tally reads your profile, channel lists, playback progress, follow status, notification settings and subscription status. Tally applies your follow and notification choices through the connected channel controls. Subscribe, Gift a Sub and Get Bits open Twitch’s own subscription and Bits pages inside an attached frame where Twitch handles payment details directly; Tally never reads or stores payment methods.</p>
   <p>If you enable earlier guest messages, Tally sends the channel name to recent-messages.robotty.de without cookies. You can turn this off in Chat settings.</p>
   <p>This browser remembers your theme, player, chat and sidebar preferences locally. Tracked chat names and activity stay in this tab and clear on reload.</p>
   <p>This browser remembers whether to check Twitch when you open Tally. Log Out clears that choice and your lists across Tally tabs. After a sign-in with the extension, it also logs you out of Twitch in this browser. After a sign-in without it, it removes Twitch’s cookies from FKN, which signs other fkn.app apps out of Twitch too. That does not tell Twitch and leaves twitch.tv in your browser as it was.</p>
   <p>My clips reads titles, thumbnails and clip links from your Creator Dashboard. Choosing a download uses Twitch’s own control for the selected format. Download links stay in the dashboard.</p>
   <p>Tally requests public playback data, live playlists and video segments through FKN. With your permission, Tally also requests live playback options from your signed-in Twitch page on channels you subscribe to. Twitch serves the stream from hosts under ttvnw.net. Playback links stay out of the address bar and room messages.</p>
-  <p>Chat and Enter submit your message through the connected channel’s chat. Tally keeps drafts in this tab. Chat history, including any removed text you choose to keep, closes with the channel.</p>
+  <p>Chat reads public messages over a guest connection. With your permission, Tally uses your Twitch session in the account directory for earlier messages, chat identity, emotes, room permissions, balances and rewards. Twitch receives the messages, actions, votes, predictions and redemptions you confirm. Chat history, drafts and muted names stay in this tab until you leave the room.</p>
   <p>When you open Tally inside magni.fkn.app, choosing Share 8 seconds sends a short audio clip from the current player to Magni for one song search. Tally does not save the clip.</p>
   <p>Watch Together shares the leader’s Twitch link, position, speed and pause state with the room through FKN. Live streams use broadcast timestamps when available. Entered media links and their timing stay private. Social shares a link only when you choose to share. Anyone with a room invite can join.</p>
   <a href="#/">Back to Tally</a>
@@ -146,6 +146,7 @@ const App = () => {
   }, [session, hash])
   const [error, setError] = useState('')
   const target = fromRoute(hash)
+  const chatOnly = chatRoute(hash)
   const view = direct ? undefined : viewOf(hash)
   const compact = !!view && !!mini
   const selected = direct ?? archive ?? target ?? (compact ? mini : undefined)
@@ -154,9 +155,9 @@ const App = () => {
   const watchClass = compact ? 'watch mini' :
     ['watch', prefs.left && 'left', prefs.theater && 'theater', !showChat && 'hide-chat'].filter(Boolean).join(' ')
   const directory = useDirectory(view?.kind === 'clips' ? undefined : view, session, disconnect, restoring)
-  const channel = target?.kind === 'live' ? target.id : undefined
+  const channel = target?.kind === 'live' ? target.id : chatOnly
   const active = playing === playerKey && !!playerKey
-  const current = useChannel(channel, !directory.rail.live?.length)
+  const current = useChannel(channel, !chatOnly && !directory.rail.live?.length)
   const media = useMediaDetails(archive || compact || direct ? undefined : target)
   const rail = current?.channels.length ? { ...directory.rail, live: current.channels } : directory.rail
   const match = directory.known.find(row => row.login === channel)
@@ -188,7 +189,7 @@ const App = () => {
   const actions = useChannelActions({
     session, login: owner, known: directory.isFollowing(owner), connecting: chatSignIn.disabled,
     expire: disconnect, revoke: directory.revoke, chat: !!channel && !prefs.anonymous,
-    subscribable: details.subscribable,
+    subscribable: !chatOnly && details.subscribable,
     record: (state, rail) => {
       if (!owner) return
       directory.reconcile({ login: owner, name: details.name || owner, avatar: details.avatar,
@@ -247,7 +248,7 @@ const App = () => {
   }, [keepPlaying])
   useLayoutEffect(() => {
     if (view) lastDirectory.current = hash || '#/'
-    document.title = direct ? mediaTitle + ' · Tally' : target ? target.id + ' · Tally' : 'Tally'
+    document.title = chatOnly ? '#' + chatOnly + ' chat · Tally' : direct ? mediaTitle + ' · Tally' : target ? target.id + ' · Tally' : 'Tally'
   }, [hash, direct])
   // A manual theater toggle lasts for this selection, including seeks and reconnects.
   useLayoutEffect(() => {
@@ -310,6 +311,21 @@ const App = () => {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [!!selected, compact])
+  const streamChat = channel && <Chat key={channel} login={channel} session={session} signIn={chatSignIn}
+    avatar={directory.avatar} snapshot={actions.chatData} saveChat={actions.saveChat}
+    buyBits={session ? () => openPurchase({ kind: 'bits' }) : undefined}
+    badges={current?.badges} hide={chatOnly ? undefined : () => updateShowChat(false)} prefs={prefs} change={updateChat} />
+  const payment = session && purchase?.owner === session && <PurchaseDialog session={session} intent={purchase.intent}
+    onGuest={() => {
+      setPurchase(undefined)
+      reSignIn()
+    }}
+    close={opened => {
+      const refresh = purchase.intent.kind === 'bits' || purchase.intent.kind === 'subscribe'
+      setPurchase(undefined)
+      if (opened && refresh && owner && actions.signed) actions.run('read')
+    }} />
+  if (chatOnly) return <main class="standalone-chat">{streamChat}{prompt}{payment}</main>
   return <>
     <Header view={view} loading={directory.loadingLists} connected={!!session} avatar={directory.avatar} logOut={() => void logOut()} leaving={leaving} openStories={openStories} openBits={() => openPurchase({ kind: 'bits' })}
       known={[...directory.known, ...current?.channels ?? []]} games={directory.games} open={open}
@@ -333,16 +349,7 @@ const App = () => {
       setStories(undefined)
       directory.clearStoryHint()
     }} />}
-    {session && purchase?.owner === session && <PurchaseDialog session={session} intent={purchase.intent}
-      onGuest={() => {
-        setPurchase(undefined)
-        reSignIn()
-      }}
-      close={opened => {
-        const refresh = purchase.intent.kind === 'bits' || purchase.intent.kind === 'subscribe'
-        setPurchase(undefined)
-        if (opened && refresh && owner && actions.signed) actions.run('read')
-      }} />}
+    {payment}
     <div class="layout">
       {hash !== '#/privacy' && !(selected && prefs.theater) && <Rail loading={directory.loadingLists} connected={!!session} current={target} currentProfile={extra}
         openStories={openStories} stories={directory.stories}
@@ -411,10 +418,7 @@ const App = () => {
                 description={details.description} verified={details.verified} />}
             </>}
           </article>
-          {channel && <Chat key={channel} login={channel} session={session} signIn={chatSignIn}
-            avatar={directory.avatar} balances={actions.balances}
-            buyBits={session ? () => openPurchase({ kind: 'bits' }) : undefined}
-            badges={current?.badges} hide={() => updateShowChat(false)} prefs={prefs} change={updateChat} />}
+          {streamChat}
           {!channel && vodChat && !compact && <VodChat key={selected.id} videoId={selected.id} ownerId={media?.ownerId}
             initialOffset={target?.kind === 'video' ? target.seconds : 0}
             video={playerVideo} badges={media?.badges} hide={() => updateShowChat(false)} prefs={prefs} change={updateChat} />}

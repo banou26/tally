@@ -3,8 +3,8 @@ import { directoryFrame, frameTask, lacksCurrentUrl, type Session } from './auth
 import { accountRail, type AccountRail } from './following'
 import { delay } from './delay'
 import { desktopTwitch, targetOf } from './routes'
-import { twitchHistory } from './chat/recent'
-import type { ChatMessage } from './chat/irc'
+import { accountPath as listPath, grant } from './account-requests'
+import { readChat, type ChatSnapshot } from './chat/account'
 
 export const levels = {
   personalized: 'Personalized',
@@ -15,7 +15,6 @@ export const levels = {
 
 export type NotificationLevel = keyof typeof levels
 export type Relationship = { following: boolean, notifications?: NotificationLevel }
-export type Balances = { bits?: string, points?: string, recent?: ChatMessage[] }
 export type ChannelAction = 'read' | 'follow' | 'unfollow' | 'notifications' | NotificationLevel
 export type SubscriptionSignals = {
   hasManage: boolean
@@ -25,7 +24,6 @@ export type SubscriptionSignals = {
 }
 
 const site = 'https://www.twitch.tv'
-const listPath = '/directory/following/channels'
 const modes = Object.keys(levels) as NotificationLevel[]
 const labels: Record<NotificationLevel, string> = {
   personalized: 'Receive personalized notifications',
@@ -34,10 +32,6 @@ const labels: Record<NotificationLevel, string> = {
   off: 'Turn notifications off',
 }
 const reads = { reason: 'Show your follow and channel notification settings, subscription status, balances and recent chat', timeout: 1600 }
-
-/** Keep only the numeric labels displayed beside the chat editor. Never open a transaction. */
-export const balanceText = (value: string) =>
-  /^\d[\d,.\u00a0 ]{0,12}[kmb]?$/i.test(value.trim()) ? value.trim() : undefined
 
 /** Confirm active or unsubscribed state only from explicit opposing controls on `/subs/<login>`. */
 export const parseSubscriptionState = (s: SubscriptionSignals): boolean | undefined => {
@@ -66,43 +60,6 @@ const readSubscription = async (frame: Frame, login: string, signal: AbortSignal
   })
   await checkPage(frame, path, signal)
   return typeof result === 'boolean' ? result : undefined
-}
-
-const readBalances = async (frame: Frame, login: string, signal: AbortSignal) => {
-  const path = '/popout/' + login + '/chat'
-  signal.throwIfAborted()
-  await frame.goto(site + path + '?popout=', { waitUntil: 'commit', timeout: 7500 })
-  await checkPage(frame, path, signal)
-  const read = async (selector: string) => {
-    const item = frame.locator('button [data-test-selector="' + selector + '-balance-string"]')
-    if (await item.count({ timeout: 800 }) !== 1) return
-    return balanceText(await item.first().textContent({ timeout: 1000, reason: 'Show your current chat balances' }))
-  }
-  // The two indicators mount independently. Give the second one a chance to arrive on
-  // slower channels and keep the verified first label if only one balance is available.
-  let partial: Balances | undefined
-  let first = 0
-  const complete = await waitFor(signal, 12, async () => {
-    const [bits, points] = await Promise.all([read('bits'), read('copo')])
-    if (await frame.locator('[data-a-target="passport-login-button"], [data-a-target="login-button"]').count()) return {}
-    if (!bits && !points) return
-    if (bits && points) return { bits, points }
-    if (!partial) first = performance.now()
-    partial = { bits, points }
-    if (performance.now() - first >= 800) return partial
-  })
-  await checkPage(frame, path, signal)
-  if (await frame.locator('[data-a-target="passport-login-button"], [data-a-target="login-button"]').count()) return
-  const recent = await twitchHistory(frame, signal).catch(() => [])
-  await checkPage(frame, path, signal)
-  return { ...(complete ?? partial), recent }
-}
-
-const authorise = async (frame: Frame, category: 'storage' | 'interaction', reason: string, signal: AbortSignal) => {
-  signal.throwIfAborted()
-  const [grant] = await frame.requestPermissions([{ category, reason }])
-  signal.throwIfAborted()
-  if (!grant?.allow) throw Object.assign(Error('Permission declined.'), { status: 403, category })
 }
 
 const visible = async (frame: Frame, selector: string) => {
@@ -175,7 +132,7 @@ const selectedMode = async (frame: Frame) => {
 
 const selectNotifications = async (frame: Frame, selector: string, action: 'notifications' | NotificationLevel, signal: AbortSignal) => {
   const reason = action === 'notifications' ? 'Show your notification setting' : 'Update notifications for this channel'
-  await authorise(frame, 'interaction', reason, signal)
+  await grant(frame, signal, 'interaction', reason)
   const expanded = selector + '[aria-expanded="true"]'
   const open = async () => {
     await checkPage(frame, listPath, signal)
@@ -211,7 +168,7 @@ const unfollowConfirmation = '[role="alertdialog"] button[data-a-target="modal-u
 
 const setFollowing = async (frame: Frame, path: string, root: string, desired: boolean, signal: AbortSignal) => {
   const reason = desired ? 'Follow this channel' : 'Unfollow this channel'
-  await authorise(frame, 'interaction', reason, signal)
+  await grant(frame, signal, 'interaction', reason)
   await checkPage(frame, path, signal)
   const current = await relation(frame, root)
   if (current === desired) return
@@ -274,7 +231,7 @@ const withChannelFrame = async <T>(session: Session, cancel: AbortSignal,
   try {
     return await frameTask(signal, async () => {
       const frame = await session.attach(iframe, () => closed.abort())
-      await authorise(frame, 'storage', reads.reason, signal)
+      await grant(frame, signal, 'storage', reads.reason)
       return read(frame, iframe, signal)
     })
   } finally {
@@ -308,7 +265,7 @@ export const channelAction = async (
   chat: {
     allowed: () => boolean
     ready: (value: Relationship) => void
-    show: (balances: Balances) => void
+    show: (data: ChatSnapshot) => void
     subscribable?: () => boolean
     subscribed?: (value?: boolean) => void
   },
@@ -319,10 +276,10 @@ export const channelAction = async (
   const root = '[data-a-target="viewer-card"]' + scope
   const bell = 'main .user-card' + scope + ' button[aria-expanded][aria-label*="channel notification" i]'
   let deferred = false
-  const balances = async (frame: Frame, signal: AbortSignal) => {
+  const loadChat = async (frame: Frame, signal: AbortSignal) => {
     try {
-      const amounts = await readBalances(frame, login, signal)
-      if (amounts && !signal.aborted) chat.show(amounts)
+      const data = await readChat(frame, signal, login)
+      if (!signal.aborted && chat.allowed()) chat.show(data)
     } catch { /* Missing balances must not invalidate a confirmed follow or bell. */ }
   }
   const readSub = async (frame: Frame, signal: AbortSignal) => {
@@ -374,7 +331,7 @@ export const channelAction = async (
         chat.ready(state)
         if (document.hidden) deferred = true
         else {
-          if (wantChat) await balances(frame, signal)
+          if (wantChat) await loadChat(frame, signal)
           if (chat.subscribable?.()) await readSub(frame, signal)
         }
       }
@@ -402,7 +359,11 @@ export const channelAction = async (
       if (result.following && !result.notifications) return withChannelFrame(session, active, inspect)
       await withChannelFrame(session, active, async (frame, _, signal) => {
         if (document.hidden) return
-        if (chat.allowed()) await balances(frame, signal)
+        if (chat.allowed()) {
+          await frame.goto(desktopTwitch(site + listPath), { waitUntil: 'commit', timeout: 12_000 })
+          await waitFor(signal, 22, () => visible(frame, '[data-a-target="user-menu-toggle"] img').then(ok => ok || undefined))
+          if (chat.allowed()) await loadChat(frame, signal)
+        }
         if (chat.subscribable?.()) await readSub(frame, signal)
       })
     }

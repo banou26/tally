@@ -26,7 +26,6 @@ const pages = {
   '/twitchdev/videos': '<div data-a-target="video-tower-card-0">' + tile('/videos/400', 'Last broadcast', 'Studio', '1:42:05') + '</div>',
   '/twitchdev/clips': '<div data-a-target="portrait-clips-card-0"><div><div><a href="/twitchdev/clip/Demo">' +
     '<img width="150" height="200" loading="lazy" alt="A moment"></a></div></div><p title="A moment">A moment</p></div>',
-  '/popout/twitchdev/chat': '<label>Chat on Twitch<input data-a-target="chat-input"></label><button>Send</button><output></output>',
 }
 
 const locator = (scope, selector) => {
@@ -47,9 +46,7 @@ const locator = (scope, selector) => {
         button.click()
         return
       }
-      if (!reason || button?.getAttribute('aria-label') !== (window.identityTitle ?? 'Chat Identity')) throw Error('Unexpected chat click')
-      if (window.denyIdentity) throw Object.assign(Error(), { name: 'PermissionDeniedError' })
-      button.click()
+      throw Error('Unexpected click')
     },
     isVisible: async () => !!matches()[n]?.getClientRects().length,
     getAttribute: async key => matches()[n].getAttribute(key),
@@ -71,6 +68,9 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
   if (domains.join(',') !== 'www.twitch.tv') throw Error('Unexpected host')
   const doc = iframe.contentDocument
   const accountFrame = iframe.title === 'Channel controls'
+  const accountAPI = iframe.title === 'Twitch account'
+  let evaluation = false
+  let interaction = false
   const viewer = iframe.title === 'Subscriber playback'
   const storyFrame = iframe.title === 'Stories viewer'
   const purchaseFrame = iframe.title === 'Twitch subscriptions' || iframe.title === 'Purchase Bits'
@@ -93,6 +93,18 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
       window.fixtureReturning = false
     },
     evaluate: async (_, channel) => {
+      if (accountFrame || accountAPI) {
+        if (!connected || !iframe.isConnected || new URL(current).pathname !== '/directory/following/channels' || !evaluation) throw Error('Wrong account scope')
+        const { document, variables, write } = channel
+        const name = document.definitions[0].name.value
+        if (write && (!interaction || !accountAPI)) throw Error('Missing interaction')
+        if (window.failChatRead && !write) throw Error('Read failed')
+        window.chatOperations ??= []
+        window.chatOperations.push({ name, variables, write, cookies })
+        const client = doc.querySelector('nav button').__reactFiber$fixture.memoizedProps.value.client
+        const result = await client[write ? 'mutate' : 'query']({ [write ? 'mutation' : 'query']: document, variables, fetchPolicy: 'no-cache' })
+        return result.data
+      }
       if (!viewer || !window.viewerGrant || new URL(current).pathname !== '/' + channel) throw Error('Wrong playback scope')
       if (window.holdViewer) await new Promise(resolve => { window.resumeViewer = resolve })
       return '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=98000,RESOLUTION=192x108\nhttps://region.playlist.ttvnw.net/member/tiles.m3u8\n'
@@ -115,10 +127,15 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         window.storyPermission = window.storyCase !== 'denied'
         return [{ allow: window.storyPermission }]
       }
-      if (accountFrame) {
+      if (accountFrame || accountAPI) {
         if (asks.length !== 1 || !asks[0].reason) throw Error('Unexpected account grant')
         if (asks[0].category === 'storage') return [{ allow: !window.denyAccountRead }]
+        if (asks[0].category === 'evaluation') return [{ allow: evaluation = !window.denyEvaluation }]
         if (asks[0].category !== 'interaction') throw Error('Unexpected grant')
+        if (accountAPI) {
+          if (window.holdChatWrite) await new Promise(resolve => { window.finishGrant = resolve })
+          return [{ allow: interaction = !window.denyChatWrite }]
+        }
         if (window.holdAccountWrite) await new Promise(resolve => { window.resumeWrite = resolve })
         window.accountConsent = !window.denyAccountWrite
         return [{ allow: window.accountConsent }]
@@ -129,6 +146,14 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
     goto: async url => {
       if (!iframe.isConnected) throw Error('Detached')
       const { pathname } = new URL(url)
+      window.framePaths ??= []
+      window.framePaths.push(pathname)
+      if (accountAPI) {
+        if (pathname !== '/directory/following/channels' || !connected) throw Error('Unexpected account page')
+        current = url
+        mountAccount(doc, pathname, {}, () => {}, window.accountOptions)
+        return
+      }
       if (viewer) {
         if (!connected || !window.viewerGrant || !window.fixtureSubscriptions?.includes(pathname.slice(1)) ||
           new URL(url).origin !== 'https://www.twitch.tv' || iframe.allow !== "autoplay 'none'") throw Error('Wrong viewer page')
@@ -281,27 +306,6 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
       if (window.stalled) return new Promise(() => {})
       const content = window.fixturePages?.[pathname] ?? pages[pathname]
       if (typeof content !== 'string') throw Error('Unexpected Twitch page')
-      if (pathname === '/popout/twitchdev/chat') {
-        const mount = () => {
-          if (!iframe.isConnected) return
-          doc.body.innerHTML = pages[pathname]
-          doc.querySelector('button').onclick = () => {
-            window.testSends = (window.testSends ?? 0) + 1
-            doc.querySelector('output').textContent = 'Message rejected'
-          }
-          const identity = doc.createElement('button')
-          identity.setAttribute('aria-label', window.identityTitle ?? 'Chat Identity')
-          identity.onclick = () => {
-            window.identityClicks = (window.identityClicks ?? 0) + 1
-            doc.querySelector('output').textContent = 'Global badge'
-          }
-          if (window.delayIdentity) window.mountIdentity = () => doc.body.append(identity)
-          else doc.body.append(identity)
-        }
-        if (window.delayChat) window.mountChat = mount
-        else mount()
-        return
-      }
       doc.body.innerHTML = loggedIn + (window.fixtureRail ?? '') + '<main>' + content + '</main>'
       if (window.fixtureAvatar) doc.querySelector('[data-a-target="user-menu-toggle"] img').src = window.fixtureAvatar
       if (pathname === '/twitchdev/clips') {

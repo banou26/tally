@@ -8,14 +8,15 @@ const grant = async (page, reason) => {
   let dialog
   await expect.poll(async () => {
     dialog = page.frames().find(frame => frame.url().startsWith('chrome-extension:') && frame.parentFrame())
-    return !!dialog && await dialog.getByRole('button', { name: 'Apply', exact: true }).isVisible().catch(() => false)
+    return !!dialog && await dialog.getByText('Allow', { exact: true }).last().isVisible().catch(() => false)
   }, { timeout: 15_000 }).toBe(true)
   const label = await dialog.locator('body').innerText()
   expect(label).toContain('www.twitch.tv')
   expect(label).toContain(reason)
+  const direct = await dialog.getByText('Not now', { exact: true }).isVisible()
   await dialog.getByText('Session', { exact: true }).click()
   await dialog.getByText('Allow', { exact: true }).last().click()
-  await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
+  if (!direct) await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
 }
 
 /** Only a fictional local account is reachable. Exercise the native extension and both consent sheets. */
@@ -49,7 +50,7 @@ export const checkActions = async (page, stories = false) => {
         body: '<!doctype html><body><script>(' + mountStoryView.toString() +
           ')(document, "carousel", () => history.pushState(null, "", "/fixturelake/stories"))</script>',
       })
-      if (url.pathname !== grid && url.pathname !== card && url.pathname !== '/popout/fixturelake/chat') return route.abort()
+      if (url.pathname !== grid && url.pathname !== card) return route.abort()
       const body = '<!doctype html><meta charset="utf-8"><body><script>(' + mountAccount.toString() +
         ')(document, location.pathname, ' + JSON.stringify(account) +
         ', change => console.log("Changed fixture: " + change), { confirmUnfollow: true, recent: true })</script>'
@@ -71,6 +72,7 @@ export const checkActions = async (page, stories = false) => {
   await button('Sign in').click()
   await grant(page, 'Show your follow and channel notification settings')
   await expect(button('Notifications: Off')).toBeEnabled({ timeout: 17_000 })
+  await grant(page, 'Show your chat identity')
   await expect(page.getByTitle('Bits balance')).toHaveText('2.6K')
   await expect(page.getByRole('log').locator('.chat-text')).toHaveText(['Before joining', 'Earlier chatter', 'Last wave'])
   expect(changes).toEqual([])

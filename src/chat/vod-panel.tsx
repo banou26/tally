@@ -5,7 +5,7 @@ import { toggleUserInList } from './filters'
 import { classify, isTracked } from './preferences'
 import type { EmoteMap } from './emotes'
 import { loadEmotes } from './emotes'
-import { Message, RecentChatters, ViewerCard, type ChatBadges } from './messages'
+import { ChatSize, Message, RecentChatters, ViewerCard, type ChatBadges } from './messages'
 import { mergeVodComments, visibleVodComments, vodComments, type VodComment } from './vod-chat'
 import './chat.css'
 
@@ -195,7 +195,7 @@ export const VodChat = ({ videoId, ownerId, initialOffset = 0, video, prefs, cha
           <UsersRound size={19} />
         </button>
       </div>
-      {panel && <div class={'chat-panel ' + panel.kind} ref={box} role="dialog" tabIndex={-1}
+      {panel && <div class="chat-panel" data-edge={panel.kind === 'settings' ? 'bottom' : 'top'} ref={box} role="dialog" tabIndex={-1}
         aria-label={panel.kind === 'settings' ? 'Chat settings' : panel.kind === 'viewer' ? 'Viewer card' : 'Recent chatters'}>
         <div class="chat-panel-head">
           <strong>{panel.kind === 'settings' ? 'Chat settings' : panel.kind === 'viewer' ? 'Viewer card' : 'Recent chatters'}</strong>
@@ -211,6 +211,7 @@ export const VodChat = ({ videoId, ownerId, initialOffset = 0, video, prefs, cha
           onToggleTrack={() => change({ ...prefs, trackedUsers: toggleUserInList(prefs.trackedUsers, viewer.login) })} />}
         {panel.kind === 'settings' && <>
           <div class="chat-options">
+            <ChatSize prefs={prefs} change={change} />
             {(Object.keys(labels) as (keyof typeof labels)[]).map(key =>
               <label class="toggle" key={key}><input type="checkbox" checked={prefs[key]}
                 onChange={event => change({ ...prefs, [key]: event.currentTarget.checked })} />{labels[key]}</label>)}
@@ -230,7 +231,7 @@ export const VodChat = ({ videoId, ownerId, initialOffset = 0, video, prefs, cha
         {pinned && <div class="pin"><Pin size={16} aria-label="Pinned" /><Message row={pinned} prefs={prefs} emotes={emotes} badges={badges}
           inspect={inspect} offset={pinned.offsetSeconds} seek={video ? jumpTo : undefined} /></div>}
         <div class="chat-feed">
-          <div class={'messages' + (prefs.stripes ? ' stripes' : '')} ref={feed} role="log" tabIndex={0}
+          <div class={'messages' + (prefs.stripes ? ' stripes' : '')} ref={feed} role="log" tabIndex={0} style={{ fontSize: prefs.fontSize }}
             aria-label="Replay messages" onScroll={event => {
               const el = event.currentTarget
               if (follow && (el.clientWidth !== feedSize.current.width || el.clientHeight !== feedSize.current.height)) return

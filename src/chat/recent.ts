@@ -1,103 +1,108 @@
-import type { Frame } from '@fkn/lib'
-import { batch } from '../card-fields'
 import { readBytes } from '../player/request'
-import { earlierMessage, type ChatBadge, type ChatMessage } from './irc'
-import { delay } from '../delay'
+import { earlierMessage, type ChatBadge, type ChatMessage, type TwitchEmote } from './irc'
 
-const options = { reason: 'Show earlier messages from this chat', timeout: 1000 }
-const toHex = (value: number) => value.toString(16).padStart(2, '0')
+/** Include under the channel owner's user selection in a signed-in request. */
+export const recentFields = `
+  channel {
+    id
+    recentChatMessages {
+      id sentAt deletedAt
+      sender { id login displayName }
+      senderChatColor
+      senderBadges { setID version title imageURL(size: DOUBLE) }
+      parentMessage { id deletedAt }
+      content {
+        text
+        fragments {
+          text
+          content {
+            ... on Emote { emoteID: id }
+            ... on CheermoteToken { bitsAmount }
+          }
+        }
+      }
+    }
+  }
+`
 
-/** Accept Twitch inline hex or rgb/rgba color values, ignoring other properties such as background-color. */
-export const parseColor = (style: string | null): string => {
-  const value = /(?:^|;)\s*color\s*:\s*([^;]+)/i.exec(style ?? '')?.[1]?.trim()
-  if (!value) return ''
-  if (/^#[\da-f]{6}$/i.test(value)) return value.toLowerCase()
-  if (/^#[\da-f]{3}$/i.test(value)) {
-    return '#' + value.slice(1).toLowerCase().replace(/./g, char => char + char)
+const fields = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' ? value as Record<string, unknown> : {}
+const validId = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,128}$/.test(value)
+const badgePart = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,80}$/.test(value)
+const badgeImage = /^https:\/\/static-cdn\.jtvnw\.net\/badges\/v1\/[\w-]{1,80}\/[124]$/
+
+const senderBadges = (badges: unknown) => {
+  const result: ChatBadge[] = []
+  if (!Array.isArray(badges)) return result
+  for (const badge of badges.slice(0, 24)) {
+    const { setID: set, version, title, imageURL: url } = fields(badge)
+    if (!badgePart(set) || !badgePart(version) || result.some(item => item.set === set)) continue
+    if (url != null && (typeof url !== 'string' || !badgeImage.test(url))) continue
+    const label = typeof title === 'string' && title.trim().slice(0, 100)
+    result.push({ set, version, ...(url ? { url } : {}), ...(label ? { title: label } : {}) })
+    if (result.length === 6) break
   }
-  const rgb = /^rgba?\(\s*(\d{1,3})\s*(?:,\s*|\s+)(\d{1,3})\s*(?:,\s*|\s+)(\d{1,3})(?:\s*(?:,|\/)\s*(\d+(?:\.\d+)?|\.\d+)(%?))?\s*\)$/i.exec(value)
-  if (!rgb) return ''
-  const channels = [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])] as const
-  if (channels.some(channel => channel > 255)) return ''
-  if (rgb[4] !== undefined) {
-    const alpha = Number(rgb[4]) / (rgb[5] ? 100 : 1)
-    if (!(alpha > 0)) return ''
-  }
-  return '#' + channels.map(toHex).join('')
+  return result
 }
 
-/** Validate Twitch chat badge artwork from the public Twitch badge CDN and request the 2x asset. */
-export const parseDomBadge = (src: string | null, alt: string | null): ChatBadge | undefined => {
-  const url = src ? URL.parse(src.trim()) : null
-  if (!url || url.origin !== 'https://static-cdn.jtvnw.net' || url.username || url.password || url.search || url.hash) return
-  const match = /^\/badges\/v1\/([\w-]{1,80})\/([123])$/.exec(url.pathname)
-  if (!match) return
-  const version = match[2] === '1' ? '2' : match[2]!
-  const title = (alt ?? '').trim().replace(/\s+badge$/i, '').trim().slice(0, 100)
+// A partial fragment list can shift every subsequent emote onto the wrong word.
+const tokens = (text: string, fragments: unknown) => {
+  const plain = { emotes: [] }
+  if (!Array.isArray(fragments) || fragments.length > text.length) return plain
+  const emotes: TwitchEmote[] = []
+  let start = 0
+  let bits = 0
+  for (const part of fragments) {
+    const { text: word, content } = fields(part)
+    if (typeof word !== 'string' || !word || !text.startsWith(word, start)) return plain
+    const { emoteID, bitsAmount } = fields(content)
+    const end = start + word.length
+    if (validId(emoteID)) emotes.push({ id: emoteID, start, end })
+    if (typeof bitsAmount === 'number' && Number.isSafeInteger(bitsAmount) && bitsAmount > 0) bits += bitsAmount
+    start = end
+  }
+  if (start !== text.length) return plain
+  return { emotes, ...(bits && bits <= 99_999_999 ? { bits } : {}) }
+}
+
+const message = (id: string, row: Record<string, unknown>): ChatMessage | undefined => {
+  const sender = fields(row.sender)
+  const login = typeof sender.login === 'string' && sender.login.toLowerCase()
+  if (!login || !/^[a-z0-9_]{1,25}$/.test(login)) return
+  const { text, fragments } = fields(row.content)
+  if (typeof text !== 'string' || text.length > 1200 || !text.trim() || /[\r\n]/.test(text)) return
+  const userId = typeof sender.id === 'string' && /^\d{1,20}$/.test(sender.id) ? sender.id : ''
+  const displayName = typeof sender.displayName === 'string' && sender.displayName.trim().slice(0, 64)
+  const color = typeof row.senderChatColor === 'string' && /^#[\da-f]{6}$/i.test(row.senderChatColor)
+    ? row.senderChatColor.toLowerCase() : ''
+  const badges = senderBadges(row.senderBadges)
+  const sentAt = typeof row.sentAt === 'string' ? Date.parse(row.sentAt) : NaN
+  const parent = fields(row.parentMessage)
   return {
-    set: 'twitch:' + match[1]!,
-    version,
-    url: url.origin + '/badges/v1/' + match[1]! + '/' + version,
-    ...(title ? { title } : {}),
+    id, login, userId, displayName: displayName || login, text, color, first: false, ...tokens(text, fragments),
+    ...(badges.length ? { badges } : {}),
+    ...(Number.isFinite(sentAt) ? { sentAt } : {}),
+    ...(validId(parent.id) && parent.deletedAt == null ? { replyTo: parent.id } : {}),
   }
 }
 
-/** Read only the public message list on the same Twitch page used for balances. */
-export const twitchHistory = async (frame: Frame, signal: AbortSignal) => {
-  const messages = frame.locator('[role="log"] [data-a-target="chat-line-message"][data-a-user]')
-  let count = await messages.count(options)
-  if (!count && await frame.locator('[role="log"]').count(options)) {
-    for (let i = 0; !count && i < 5; i++) {
-      await delay(200, signal)
-      count = await messages.count(options)
+/** Keep the latest 25 recentChatMessages in reading order with their original IRC IDs for moderation. */
+export const twitchHistory = (input: unknown): ChatMessage[] => {
+  if (!Array.isArray(input) || input.length > 300) return []
+  const rows = new Map<string, ChatMessage | null>()
+  for (const item of input) {
+    const row = fields(item)
+    const { id } = row
+    if (!validId(id)) continue
+    // A deletion wins even if a stale copy follows it in the same snapshot.
+    if (row.deletedAt != null) rows.set(id, null)
+    else if (!rows.has(id)) {
+      const result = message(id, row)
+      if (result) rows.set(id, result)
     }
   }
-  if (!count) return []
-  const { rows } = await batch<ChatMessage>(messages, signal, async (line, index) => {
-    const user = await line.getAttribute('data-a-user', options)
-    if (!user || !/^\w{1,25}$/.test(user)) return
-    const body = line.locator('[data-a-target="chat-line-message-body"]')
-    const author = line.locator('[data-a-target="chat-message-username"]')
-    const badgeImgs = line.locator('img.chat-badge, [data-a-target="chat-badge"] img')
-    const [bodyCount, authorCount, badgeCount] = await Promise.all([
-      body.count(options),
-      author.count(options).catch(() => 0),
-      badgeImgs.count(options).catch(() => 0),
-    ])
-    if (bodyCount !== 1) return
-    const [rawText, [rawName, style], rawBadges] = await Promise.all([
-      body.first().textContent(options),
-      authorCount === 1
-        ? Promise.all([
-          author.first().textContent(options).catch(() => ''),
-          author.first().getAttribute('style', options).catch(() => null),
-        ])
-        : Promise.resolve(['', null] as const),
-      Promise.all(
-        Array.from({ length: Math.min(badgeCount, 6) }, (_, pos) => {
-          const img = badgeImgs.nth(pos)
-          return Promise.all([
-            img.getAttribute('src', options).catch(() => null),
-            img.getAttribute('alt', options).catch(() => null),
-          ])
-        }),
-      ),
-    ])
-    const text = rawText.trim()
-    if (!text || text.length > 1200 || await line.getAttribute('data-a-user', options) !== user) return
-    const displayName = rawName.trim().slice(0, 64) || user
-    const color = parseColor(style)
-    const badges: ChatBadge[] = []
-    for (const [src, alt] of rawBadges) {
-      const badge = parseDomBadge(src, alt)
-      if (badge && !badges.some(item => item.set === badge.set)) badges.push(badge)
-    }
-    return {
-      id: 'twitch:' + index, login: user.toLowerCase(), displayName, userId: '', text,
-      color, emotes: [], ...(badges.length ? { badges } : {}), first: false,
-    }
-  }, Math.max(0, count - 25), 25)
-  return rows
+  return [...rows.values()].filter(row => row !== null)
+    .sort((a, b) => (a.sentAt ?? 0) - (b.sentAt ?? 0)).slice(-25)
 }
 
 /** Guests can explicitly opt in to a public IRC history service. No viewer identity travels with the request. */

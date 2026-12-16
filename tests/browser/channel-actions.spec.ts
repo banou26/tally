@@ -106,7 +106,7 @@ test('a followed channel beyond the initial grid receives its own bell and read-
   await expect(page.getByTitle('Channel Points balance')).toHaveText('4.1K')
   expect(await log(page)).toEqual([])
   expect(await page.evaluate(() => Reflect.get(window, 'accountVisits'))).toEqual([
-    '/popout/lake/viewercard/lake', '/directory/following/channels', '/popout/lake/chat',
+    '/popout/lake/viewercard/lake', '/directory/following/channels',
   ])
   await expect(page.getByTitle('Channel controls')).toHaveCount(0)
   expect(await page.evaluate(() => [Object.keys(sessionStorage), { ...localStorage }])).toEqual([[], { 'tally.reconnect': '1' }])
@@ -324,7 +324,7 @@ for (const operation of ['notifications', 'unfollow']) {
   })
 }
 
-test('anonymous chat selected during a pending account read prevents the chat visit', async ({ page }) => {
+test('anonymous chat selected during a pending account read prevents a private chat read', async ({ page }) => {
   await page.addInitScript(() => Reflect.set(window, 'holdAccount', true))
   await open(page)
   await expect.poll(() => page.evaluate(() => Reflect.has(window, 'resumeAccount'))).toBe(true)
@@ -338,7 +338,7 @@ test('anonymous chat selected during a pending account read prevents the chat vi
   await expect(bell(page)).toHaveAccessibleName('Notifications: Off')
   await expect(bell(page)).toBeEnabled()
   await expect(page.getByTitle('Channel controls')).toHaveCount(0)
-  expect(await page.evaluate(() => Reflect.get(window, 'accountVisits'))).not.toContain('/popout/lake/chat')
+  expect(await page.evaluate(() => Reflect.get(window, 'chatOperations') ?? [])).toEqual([])
   await expect(page.getByTitle('Bits balance')).toHaveCount(0)
 })
 
@@ -348,7 +348,7 @@ test('returning to a channel opened in a background tab loads its balances exact
   await expect(bell(page)).toHaveAccessibleName('Notifications: Off')
   await expect(page.getByTitle('Channel controls')).toHaveCount(0)
   await expect(page.locator('.chat-balances')).toHaveCount(0)
-  expect(await page.evaluate(() => Reflect.get(window, 'accountVisits'))).not.toContain('/popout/lake/chat')
+  expect(await page.evaluate(() => Reflect.get(window, 'chatOperations') ?? [])).toEqual([])
   await page.evaluate(() => {
     Reflect.deleteProperty(document, 'hidden')
     for (let i = 0; i < 3; i++) document.dispatchEvent(new Event('visibilitychange'))
@@ -357,7 +357,7 @@ test('returning to a channel opened in a background tab loads its balances exact
   await expect(page.getByTitle('Channel Points balance')).toHaveText('4.1K')
   await expect(page.getByTitle('Channel controls')).toHaveCount(0)
   expect(await page.evaluate(() => Reflect.get(window, 'accountVisits'))).toEqual([
-    '/popout/lake/viewercard/lake', '/directory/following/channels', '/popout/lake/chat',
+    '/popout/lake/viewercard/lake', '/directory/following/channels', '/directory/following/channels',
   ])
   expect(await log(page)).toEqual([])
   expect(await player.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
@@ -395,11 +395,11 @@ test('switching to anonymous chat while hidden cancels a deferred balance check'
     document.dispatchEvent(new Event('visibilitychange'))
   })
   await expect(bell(page)).toBeEnabled()
-  expect(await page.evaluate(() => Reflect.get(window, 'accountVisits'))).not.toContain('/popout/lake/chat')
+  expect(await page.evaluate(() => Reflect.get(window, 'chatOperations') ?? [])).toEqual([])
   await expect(page.locator('.chat-balances')).toHaveCount(0)
 })
 
-test('the chat balances can arrive independently without losing the second one', async ({ page }) => {
+test('the directory can supply balances late without loading any chat page', async ({ page }) => {
   await page.addInitScript(() => Reflect.set(window, 'accountOptions', { late: 'bits' }))
   await open(page)
   await expect(page.getByTitle('Channel Points balance')).toHaveText('4.1K')

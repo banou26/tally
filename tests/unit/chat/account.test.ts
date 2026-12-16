@@ -1,0 +1,124 @@
+import { afterEach, expect, test, vi } from 'vitest'
+import type { Frame } from '@fkn/lib'
+import { accountPath, accountRequest, accountRequests } from '../../../src/account-requests'
+import type { Session } from '../../../src/auth'
+import { chatAccount, chatViewer, readChat } from '../../../src/chat/account'
+import { sendMessage } from '../../../src/chat/submit'
+
+const data = {
+  currentUser: { id: '42', login: 'me', bitsBalance: 0 },
+  user: {
+    id: '1', login: 'lake', chatSettings: { rules: ['Be kind'] }, self: { isModerator: false, chatRestrictedReasons: [] },
+    channel: { id: '1', communityPointsSettings: { isEnabled: true }, self: { communityPoints: { balance: 0 } } },
+  },
+}
+const viewer = chatViewer(data, 'lake')!
+const query = 'query TallyChat($login: String!) { user(login: $login) { id } }'
+const variables = { login: 'lake' }
+const signal = new AbortController().signal
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+const setup = () => {
+  const client = {
+    query: vi.fn().mockResolvedValue({ data }),
+    mutate: vi.fn().mockResolvedValue({ data: { sendChatMessage: { message: { id: 'sent' }, dropReason: null } } }),
+  }
+  const node = { __reactFiber$entry: { return: { memoizedProps: { value: { client } } } } }
+  const page = {
+    hidden: false, signed: true,
+    querySelector: (selector: string) => selector.includes('login-button') ? !page.signed : node,
+  }
+  const url = { origin: 'https://www.twitch.tv', pathname: accountPath }
+  vi.stubGlobal('location', url)
+  vi.stubGlobal('document', page)
+  const permissions = vi.fn().mockResolvedValue([{ allow: true }])
+  const evaluate = vi.fn(async (fn, arg) => fn(structuredClone(arg)))
+  const frame = { requestPermissions: permissions, evaluate } as unknown as Frame
+  const account = chatAccount(run => run(frame, signal), 'lake', () => viewer)
+  return { client, frame, page, url, account, evaluate, permissions }
+}
+
+test('the viewer and balances must belong to the requested channel and authenticated user', () => {
+  expect(viewer).toMatchObject({ channelID: '1', displayName: 'me', bits: 0, points: 0, rules: ['Be kind'], mod: false })
+  expect(chatViewer(data, 'other')).toBeUndefined()
+  expect(chatViewer({ ...data, currentUser: undefined }, 'lake')).toBeUndefined()
+  expect(chatViewer({ ...data, user: { ...data.user, chatSettings: {} } }, 'lake')).toBeUndefined()
+  expect(chatViewer({ ...data, user: { ...data.user, channel: { id: '2' } } }, 'lake')).toBeUndefined()
+  expect(chatViewer({ ...data, currentUser: { ...data.currentUser, bitsBalance: -1 } }, 'lake')?.bits).toBeUndefined()
+})
+
+test('the directory uses a read-only document for history, then a distinct, freshly authorized write', async () => {
+  const { frame, client, permissions, account } = setup()
+  expect(await readChat(frame, signal, 'lake')).toMatchObject({ viewer, recent: [] })
+  expect(client.mutate).not.toHaveBeenCalled()
+  expect(await sendMessage(account, viewer, 'hello', 'other', () => true)).toBe('sent')
+  expect(client.query).toHaveBeenCalledTimes(2)
+  expect(permissions.mock.calls.map(([grants]) => grants[0].category)).toEqual(['evaluation', 'interaction'])
+  expect(client.mutate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    mutation: expect.objectContaining({ kind: 'Document' }), fetchPolicy: 'no-cache',
+    variables: { input: { message: 'hello', channelID: '1', nonce: expect.any(String), replyParentMessageID: 'other' } },
+  }))
+})
+
+test('the directory rejects other destinations, signed-out sessions and mixed operations', async () => {
+  const { client, frame, url, page } = setup()
+  const read = () => accountRequest(frame, signal, query, variables)
+  url.pathname = '/login'
+  await expect(read()).rejects.toThrow()
+  url.pathname = accountPath
+  url.origin = 'https://example.org'
+  await expect(read()).rejects.toThrow()
+  url.origin = 'https://www.twitch.tv'
+  page.signed = false
+  await expect(read()).rejects.toThrow()
+  page.signed = true
+  await expect(accountRequest(frame, signal, query + ' mutation Other { test }', variables)).rejects.toThrow()
+  await expect(accountRequest(frame, signal, query, variables, true)).rejects.toThrow()
+  expect(client.query).not.toHaveBeenCalled()
+  expect(client.mutate).not.toHaveBeenCalled()
+})
+
+test('aborting before delivery never runs either operation, and an uncertain mutation never retries', async () => {
+  const { frame, client, account, evaluate } = setup()
+  await expect(accountRequest(frame, AbortSignal.abort(), query, variables)).rejects.toThrow()
+  expect(evaluate).not.toHaveBeenCalled()
+  client.mutate.mockResolvedValue({ data: { sendChatMessage: { message: { id: 'sent' } } }, errors: [{}] })
+  await expect(sendMessage(account, viewer, 'hello', undefined, () => true)).rejects.toThrow()
+  expect(client.mutate).toHaveBeenCalledTimes(1)
+})
+
+test('an account request reuses a single quiet directory and removes it on idle, reset or disconnect', async () => {
+  vi.useFakeTimers()
+  const owner = new AbortController()
+  const cancel = new AbortController()
+  const frames: { remove: () => void, isConnected: boolean }[] = []
+  vi.stubGlobal('document', {
+    createElement: () => ({ isConnected: true, remove() { this.isConnected = false } }),
+    body: { append: (item: typeof frames[number]) => frames.push(item) },
+  })
+  const goto = vi.fn()
+  const attach = vi.fn(async () => ({ requestPermissions: async () => [{ allow: true }], goto,
+    locator: () => ({ count: async () => 1 }) }))
+  const session = { signal: owner.signal, attach } as unknown as Session
+  const run = accountRequests(session, cancel.signal)
+  await Promise.all([run(async () => {}), run(async () => {})])
+  expect(attach).toHaveBeenCalledTimes(1)
+  expect(goto).toHaveBeenCalledWith('https://www.twitch.tv/directory/following/channels?no-mobile-redirect=true', expect.any(Object))
+  await vi.advanceTimersByTimeAsync(45_001)
+  expect(frames[0]?.isConnected).toBe(false)
+  await run(async () => {})
+  expect(attach).toHaveBeenCalledTimes(2)
+  const held = run(async () => new Promise(() => {}))
+  cancel.abort()
+  await expect(held).rejects.toThrow()
+  expect(frames[1]?.isConnected).toBe(false)
+  await expect(run(async () => {})).rejects.toThrow()
+  const next = accountRequests(session, signal)
+  await next(async () => {})
+  owner.abort()
+  expect(frames[2]?.isConnected).toBe(false)
+})

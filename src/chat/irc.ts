@@ -33,6 +33,8 @@ export type ChatMessage = {
   replyTo?: string
   action?: boolean
   bits?: number
+  shared?: boolean
+  reward?: 'highlight' | 'redemption'
   notice?: ChatNotice
 }
 
@@ -140,7 +142,7 @@ const parseCount = (value?: string) =>
   value && /^[1-9]\d{0,7}$/.test(value) ? Number(value) : undefined
 
 const parseNotice = (tags: Tags): ChatNotice | undefined => {
-  const msgId = tags['msg-id']?.trim() || ''
+  const msgId = (tags['msg-id'] === 'sharedchatnotice' ? tags['source-msg-id'] : tags['msg-id'])?.trim() || ''
   const kind: ChatNoticeKind = Object.hasOwn(noticeKinds, msgId) ? noticeKinds[msgId]! : 'other'
   const rawSystem = (tags['system-msg'] ?? '').trim().slice(0, 400)
   const systemMessage = !rawSystem && kind === 'announcement' ? 'Announcement' : rawSystem
@@ -173,6 +175,9 @@ const baseMessage = (id: string, login: string, displayName: string, text: strin
   text,
   emotes: parseEmotes(text, tags.emotes),
   badges: parseBadges(tags),
+  ...(/^\d{1,20}$/.test(tags['source-room-id'] ?? '') && tags['source-room-id'] !== tags['room-id'] && { shared: true }),
+  ...(tags['msg-id'] === 'highlighted-message' ? { reward: 'highlight' as const }
+    : /^[\w-]{1,128}$/.test(tags['custom-reward-id'] ?? '') && { reward: 'redemption' as const }),
   sentAt: /^\d{13}$/.test(tags['tmi-sent-ts'] ?? '') ? Number(tags['tmi-sent-ts']) : undefined,
 })
 
@@ -212,7 +217,7 @@ export const earlierMessage = (line: unknown, channel: string) => {
   return chatMessage(tags.id, login, text, tags)
 }
 
-/** Read the public room without account data. Twitch handles sending in its attached chat. */
+/** Read the public room without account data. Writes never go through this guest socket. */
 export const joinChat = (
   channel: string,
   onEvent: (event: ChatEvent) => void,

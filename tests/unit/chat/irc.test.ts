@@ -362,3 +362,19 @@ it('reads historical PRIVMSG bits and USERNOTICE lines via earlierMessage', () =
   expect(cheer?.bits).toBe(100)
   expect(earlierMessage('@id=h3;rm-deleted=1;msg-id=sub;system-msg=Deleted :tmi.twitch.tv USERNOTICE #studio', 'studio')).toBeUndefined()
 })
+
+it('identifies highlighted messages and shared room notices without conflating the home channel', () => {
+  const { client, events, receive, join } = setup()
+  join()
+  receive(
+    '@id=one;room-id=78;source-room-id=78;msg-id=highlighted-message :rain!r PRIVMSG #studio :Hello',
+    '@id=two;room-id=78;source-room-id=89;custom-reward-id=gift :iris!i PRIVMSG #studio :A reward',
+    '@id=three;room-id=78;source-room-id=89;login=wave;msg-id=sharedchatnotice;source-msg-id=sub;system-msg=Subscribed :tmi.twitch.tv USERNOTICE #studio',
+  )
+  const messages = events.flatMap(event => event.type === 'message' ? [event.message] : [])
+  expect(messages[0]).not.toHaveProperty('shared')
+  expect(messages[0]?.reward).toBe('highlight')
+  expect(messages[1]).toMatchObject({ shared: true, reward: 'redemption' })
+  expect(messages[2]).toMatchObject({ shared: true, notice: { kind: 'sub' } })
+  client.leave()
+})

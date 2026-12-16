@@ -7,6 +7,8 @@ export const defaults = {
   reverse: false,
   stripes: false,
   timestamps: false,
+  fontSize: 13,
+  pauseHover: false,
   readable: true,
   first: false,
   restore: false,
@@ -16,6 +18,7 @@ export const defaults = {
   blocked: '',
   trackedUsers: '',
   hideBots: false,
+  hideShared: false,
   hideCommands: false,
   hideActions: false,
   groupConsecutive: false,
@@ -53,6 +56,7 @@ export const isBlocked = (message: ChatMessage, prefs: Preferences): boolean =>
 /** Match toggleable anti-spam and display filters (bots, commands, /me actions). */
 export const isFilteredOut = (message: ChatMessage, prefs: Preferences): boolean =>
   Boolean(
+    (prefs.hideShared && message.shared) ||
     (prefs.hideBots && isBotMessage(message)) ||
     (prefs.hideCommands && !message.notice && message.text.trimStart().startsWith('!')) ||
     (prefs.hideActions && message.action),

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { fromRoute, route, targetOf, twitchLink } from '../../src/routes'
+import { chatHref, chatRoute, fromRoute, route, targetOf, twitchLink } from '../../src/routes'
 
 test.each([
   ['https://tally.fkn.app/Drunge_?from=room', '#/live/drunge_'],
@@ -30,4 +30,13 @@ test('the external action preserves the selected Twitch target and the video clo
   expect(twitchLink(targetOf('twitch.tv/videos/123?t=3m')!)).toBe('https://www.twitch.tv/videos/123?t=180s')
   expect(twitchLink(targetOf('clips.twitch.tv/AbC')!)).toBe('https://clips.twitch.tv/AbC')
   expect(twitchLink(targetOf('twitchdev')!)).toBe('https://www.twitch.tv/twitchdev')
+})
+
+test('standalone chat accepts only canonical channel names and never becomes a player target', () => {
+  expect(chatHref('rain')).toBe('/#/chat/rain')
+  expect(chatRoute('#/chat/rain')).toBe('rain')
+  expect(fromRoute('#/chat/rain')).toBeUndefined()
+  for (const hash of ['#/chat/login', '#/chat/Lake', '#/chat/', '#/chat/lake?token=123', '#/chat/www.twitch.tv/other', '#/chat/../lake']) {
+    expect(chatRoute(hash)).toBeUndefined()
+  }
 })

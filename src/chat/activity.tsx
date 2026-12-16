@@ -1,4 +1,4 @@
-import { Diamond, Shield } from 'lucide-preact'
+import { Coins, Diamond, Shield } from 'lucide-preact'
 import { previewText } from './filters'
 import type { ChatEvent, ChatMessage } from './irc'
 import { NoticeIcon } from './messages'
@@ -13,7 +13,7 @@ type ActivityEvent = Extract<ChatEvent, { type: 'delete' | 'clear' | 'message' }
 export const addActivity = (items: ActivityItem[], event: ActivityEvent, at: number): ActivityItem[] => {
   if (event.type === 'message') {
     const { message } = event
-    if (!message.notice && !message.bits) return items
+    if (!message.notice && !message.bits && !message.reward) return items
     return [{ at: message.sentAt ?? at, message }, ...items.slice(0, 49)]
   }
   const keep = items.filter(item => {
@@ -40,9 +40,10 @@ export const ActivityFeed = ({ items, prefs }: { items: ActivityItem[], prefs: P
       const notice = row?.notice
       const summary = 'label' in item ? item.label : notice?.kind === 'announcement'
         ? previewText(item.message.text) || 'Announcement'
+        : item.message.reward ? item.message.displayName + ' redeemed Channel Points'
         : notice?.systemMessage || item.message.displayName + ' cheered ' + item.message.bits + ' Bits'
       return <li key={row?.id}>
-        {notice ? <NoticeIcon kind={notice.kind} /> : row ? <Diamond size={14} aria-hidden="true" /> : <Shield size={14} aria-hidden="true" />}
+        {notice ? <NoticeIcon kind={notice.kind} /> : row?.reward ? <Coins size={14} aria-hidden="true" /> : row ? <Diamond size={14} aria-hidden="true" /> : <Shield size={14} aria-hidden="true" />}
         <span>{summary}</span>
         <time dateTime={new Date(item.at).toISOString()}>{clock.format(item.at)}</time>
       </li>
