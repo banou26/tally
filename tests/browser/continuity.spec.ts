@@ -18,13 +18,13 @@ const advanced = async (page: Page) => {
 
 type Scenario = {
   start?: number, end?: number, breakTail?: 'queued' | 'later', skew?: number, failure?: number, missingClock?: boolean, anotherBreak?: boolean,
-  rejectFirst?: boolean, pending?: boolean, windowSegments?: 13 | 15, lateClock?: boolean,
+  rejectFirst?: boolean, pending?: boolean, windowSegments?: 13 | 15, lateClock?: boolean, lateRefresh?: boolean,
   omitMarker?: number[], liveParts?: number[], resumePrimary?: Promise<void>, nextLive?: Promise<void>, shiftLiveTarget?: boolean,
 }
 
 const play = async (page: Page, {
   start = 0, end = 26, skew = 0, failure, missingClock, anotherBreak, rejectFirst, pending, windowSegments, lateClock,
-  omitMarker, liveParts, resumePrimary, nextLive, shiftLiveTarget, breakTail,
+  omitMarker, liveParts, resumePrimary, nextLive, shiftLiveTarget, breakTail, lateRefresh,
 }: Scenario = {}) => {
   await serve(page)
   await page.route(/\/assets\/platform-[\w-]+\.js$/, r => r.fulfill({
@@ -97,6 +97,12 @@ const play = async (page: Page, {
       if (breakTail === 'later' && !other && first === 2) {
         await page.waitForFunction(() => (document.querySelector<HTMLVideoElement>('.main-video')?.currentTime ?? 0) > 14.4,
           undefined, { timeout: 3500 })
+      }
+      if (lateRefresh && other && first === 2) {
+        // At 24.8s the corresponding preview timestamp is 28s, the end of
+        // its first update. Time this response from observed playback.
+        await page.waitForFunction(() => (document.querySelector<HTMLVideoElement>('.main-video')?.currentTime ?? 0) > 24.8,
+          undefined, { timeout: 3200 })
       }
       if (shiftLiveTarget) {
         const holdBack = !other && first > 0 ? 6 : 13
@@ -709,23 +715,38 @@ test('a 30 second preview refreshes at the actual two second cadence before the 
   expect(await updates()).toBeLessThanOrEqual(3)
 })
 
-test('the second preview refresh keeps a short aligned buffer playing through the break', async ({ page }) => {
-  // A 26s window has room for three reloads. Alignment leaves only 2.8s of preview video.
-  await play(page, { windowSegments: 13, end: 32, skew: -3.2 })
-  await expect(picture(page)).toBeVisible()
-  const live = await picture(page).elementHandle()
-  const start = await live!.evaluate(v => {
-    v.addEventListener('waiting', () => Reflect.set(window, 'previewStarved', true))
-    return (v as HTMLVideoElement).currentTime
-  })
-  await main(page).evaluate(v => { (v as HTMLVideoElement).playbackRate = 1.05 })
-  await expect.poll(() => live!.evaluate(v => (v as HTMLVideoElement).playbackRate)).toBeCloseTo(1.05, 4)
-  await expect.poll(() => position(page), { timeout: 9500 }).toBeGreaterThan(26)
-  await expect(status(page)).toHaveAttribute('data-break-state', 'alternate_playing', { timeout: 1000 })
-  expect(await live!.evaluate(v => (v as HTMLVideoElement).currentTime)).toBeGreaterThan(start + 5)
-  expect(await page.evaluate(() => Reflect.has(window, 'previewStarved'))).toBe(false)
-  expect(await reads(page)).toEqual(['twitchdev'])
-})
+for (const lateRefresh of [false, true]) {
+  test('the second preview refresh keeps a short aligned buffer playing through the break' + (lateRefresh ? ' when late' : ''),
+    async ({ page }) => {
+      // Ask for catch-up at the handoff. By the time the test driver sees
+      // the picture there may already be too little buffered video to accelerate.
+      await page.addInitScript(() => {
+        const observer = new MutationObserver(() => {
+          const live = document.querySelector<HTMLVideoElement>('video.break-preview[data-size=large]')
+          if (!live) return
+          observer.disconnect()
+          const boosted = () => Math.abs(live.playbackRate - 1.05) < 0.00001
+          const stats = { start: live.currentTime, accelerated: boosted(), waited: false }
+          Reflect.set(window, 'previewStats', stats)
+          live.addEventListener('waiting', () => { stats.waited = true })
+          live.addEventListener('ratechange', () => { if (boosted()) stats.accelerated = true })
+          document.querySelector<HTMLVideoElement>('video.main-video')!.playbackRate = 1.05
+        })
+        observer.observe(document, { subtree: true, attributes: true, attributeFilter: ['data-size'] })
+      })
+      await play(page, { windowSegments: 13, end: 32, skew: -3.2, lateRefresh })
+      await expect(picture(page)).toBeVisible()
+      const live = await picture(page).elementHandle()
+      await expect.poll(() => position(page), { timeout: 9500 }).toBeGreaterThan(26)
+      await expect(status(page)).toHaveAttribute('data-break-state', 'alternate_playing', { timeout: 1000 })
+      const stats = await page.evaluate(() => Reflect.get(window, 'previewStats'))
+      expect(stats).toMatchObject({ accelerated: true, waited: false })
+      expect(await live!.evaluate(v => (v as HTMLVideoElement).currentTime)).toBeGreaterThan(stats.start + 5)
+      const [primary, preview] = await sample(page)
+      expect(Math.abs(preview!.time - 3.2 - primary!.time)).toBeLessThan(0.6)
+      expect(await reads(page)).toEqual(['twitchdev'])
+    })
+}
 
 test('a slow lookup times out without stopping the primary or reusing another player’s result', async ({ page, context }) => {
   const other = await context.newPage()

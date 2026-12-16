@@ -23,7 +23,7 @@ const setup = () => {
   let shared = false
   let sessionChanged = () => {}
   const release = vi.fn()
-  const stream = { live: true, window: () => ({ start: 0, end: 12 }), metrics: () => ({ latency: lag + 6, targetLatency: 6 }) }
+  const stream = { live: true, previewLow: false, window: () => ({ start: 0, end: 12 }), metrics: () => ({ latency: lag + 6, targetLatency: 6 }) }
   const dispose = attachLiveCatchUp(video as unknown as HTMLVideoElement, stream, {
     getState: () => shared ? { status: 'joining', invite: '' } : { status: 'idle' },
     subscribe: notify => {
@@ -38,6 +38,20 @@ const setup = () => {
   }
   return { video, stream, update, dispose, release, join: () => { shared = true; sessionChanged() } }
 }
+
+it('holds automatic catch-up while the playing preview has a short buffer', () => {
+  const { video, stream, update, dispose } = setup()
+  expect(update()).toBe(1.05)
+  stream.previewLow = true
+  expect(update()).toBe(1)
+  expect(update()).toBe(1)
+  video.playbackRate = 1.5
+  expect(update()).toBe(1.5)
+  video.playbackRate = 1
+  stream.previewLow = false
+  expect(update()).toBe(1.05)
+  dispose()
+})
 
 it('drops its own speed on a stall, seek, pause, lost clock or end and cleans up on channel change', () => {
   const { video, stream, update, dispose, release } = setup()

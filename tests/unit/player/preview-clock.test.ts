@@ -64,6 +64,64 @@ const setup = (initialDelay = 0) => {
   return { main, preview, advance, unmute, show, fail, stop, stream }
 }
 
+it('protects a short continuous preview buffer without chasing each refill or changing user speed', () => {
+  const { main, preview, advance, stream, stop } = setup()
+  const speed = (rate: number) => {
+    main.playbackRate = rate
+    main.dispatchEvent(new Event('ratechange'))
+    return preview.playbackRate
+  }
+  expect(speed(1.05)).toBe(1.05)
+  let ahead = 1.2
+  Object.assign(preview, { buffered: {
+    length: 2, start: (i: number) => i ? 40 : 0, end: (i: number) => i ? 60 : preview.currentTime + ahead,
+  } })
+  advance(200)
+  expect(preview.playbackRate).toBe(1)
+  expect(stream.previewLow).toBe(true)
+  ahead = 2.3
+  advance(200, 0)
+  expect(preview.playbackRate).toBe(1)
+  expect(speed(1.5)).toBe(1.5)
+  expect(speed(1.05)).toBe(1)
+  ahead = 3.2
+  advance(200)
+  expect(preview.playbackRate).toBe(1.05)
+  ahead = 0.8
+  advance(200)
+  expect(stream.previewLow).toBe(true)
+  stop.abort()
+  expect(stream.previewLow).toBeUndefined()
+})
+
+it('keeps an independently controlled main clock in range while the preview buffer is short', () => {
+  const { main, preview, advance, stream, stop } = setup(0.27)
+  main.playbackRate = 1.05
+  main.dispatchEvent(new Event('ratechange'))
+  Object.assign(preview, { buffered: { length: 1, start: () => 0, end: () => preview.currentTime + 1 } })
+  advance(100)
+  expect(preview.playbackRate).toBe(1.05)
+  advance(100, 0)
+  expect(stream.previewLow).toBe(true)
+  expect(main.currentTime - preview.currentTime).toBeCloseTo(0.37)
+  expect(preview.playbackRate).toBe(1.05)
+  stop.abort()
+})
+
+it('waits for more buffer before catching up a measured audio delay', () => {
+  const { preview, advance, unmute, fail, stop } = setup()
+  let ahead = 1.95
+  Object.assign(preview, { buffered: { length: 1, start: () => 0, end: () => preview.currentTime + ahead } })
+  unmute()
+  advance(1900, 0)
+  expect(preview.playbackRate).toBe(1)
+  ahead = 3.1
+  advance(200)
+  expect(preview.playbackRate).toBe(1.05)
+  expect(fail).not.toHaveBeenCalled()
+  stop.abort()
+})
+
 it('waits for an exhausted primary playlist without bridging an unknown broadcast clock', () => {
   const { advance, stream, fail, stop } = setup()
   const broadcast = vi.spyOn(stream, 'broadcast', 'get')

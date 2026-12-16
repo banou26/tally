@@ -34,6 +34,8 @@ export type StreamControls = {
     kind: 'live' | 'break' | 'edge' | 'unknown', segment: string, time?: number, upcoming?: boolean, pendingEdge?: number
   }
   breakReport?: BreakReport
+  /** A presenting live feed with little media left must be able to hold automatic catch-up. */
+  previewLow?: boolean
   pictureRetryAt?: number
   program?: ProgramClock
   window: () => { start: number, end: number } | undefined

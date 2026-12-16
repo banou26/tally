@@ -4,7 +4,7 @@ import { streamLoader } from './loader'
 import { sourceRequest, type Source } from './source'
 import { liveRoot } from './twitch'
 import { bufferCodecs, LiveHls } from './live-hls'
-import { liveCatchUpRate } from './live-catchup'
+import { bufferedAhead, liveCatchUpRate } from './live-catchup'
 import { bufferedSoundDelay, compatibleCodecs, hasStreamAudio, pictureLevels, pictureOffset, picturePosition } from './breaks'
 import type { StreamControls } from './engine'
 import type { MediaFetch } from './request'
@@ -72,10 +72,14 @@ export const startPreview = (
   let soundStarted: { at: number, offset: number } | undefined
   let delayLimit = 0
   let lastMainWait: number | undefined
+  let holdBoost = false
   let expected = -1
   let spare = -1
   let firstTime: number | undefined
-  signal.addEventListener('abort', () => hls.destroy(), { once: true })
+  signal.addEventListener('abort', () => {
+    delete stream.previewLow
+    hls.destroy()
+  }, { once: true })
   primeWindow(hls, signal)
   hls.once(Hls.Events.MANIFEST_PARSED, () => {
     if (signal.aborted) return
@@ -113,7 +117,11 @@ export const startPreview = (
     hls.currentLevel = expected
   })
   const rate = () => {
-    video.playbackRate = delayLimit && main.playbackRate === 1 ? liveCatchUpRate : main.playbackRate
+    const desired = delayLimit && main.playbackRate === 1 ? liveCatchUpRate : main.playbackRate
+    const boost = Math.abs(desired - liveCatchUpRate) < 0.00001
+    const hold = boost && (main.playbackRate === 1 ? stream.previewLow : holdBoost)
+    const next = hold ? 1 : desired
+    if (Math.abs(video.playbackRate - next) > 0.00001) video.playbackRate = next
   }
   const firstSound = () => {
     if (video.muted || !video.volume) return
@@ -162,12 +170,10 @@ export const startPreview = (
       if (lastMainWait == null && !video.muted && video.volume > 0 && stream.broadcast?.kind === 'break' &&
         bufferedSoundDelay(age, -difference, video.currentTime, picturePosition(time, level.fragments), video.buffered, offset)) {
         delayLimit = Math.min(2.5, -difference + 0.2)
-        rate()
       }
     }
     if (delayLimit) {
       delayLimit = difference < -0.15 ? Math.min(delayLimit, -difference + 0.2) : 0
-      if (!delayLimit) rate()
     }
     const tolerance = presented ? 1.25 : 0.65
     if (difference > tolerance || difference < -Math.max(tolerance, delayLimit)) {
@@ -178,6 +184,15 @@ export const startPreview = (
       return fail('Clock drift')
     }
     lastMainWait = undefined
+    if (presented) {
+      // A two-second playlist can arrive just as the preview runs dry at 1.05×.
+      // Wait for a full extra second of headroom before accelerating again.
+      stream.previewLow = bufferedAhead(video) < (stream.previewLow ? 3 : 2)
+      // If another controller keeps the primary at 1.05×, only ease off when
+      // closely aligned. Give the preview its speed back at 300 ms behind.
+      holdBoost = stream.previewLow && difference > (holdBoost ? -0.3 : -0.15)
+      rate()
+    }
     if (firstTime == null) {
       firstTime = video.currentTime
       // A late announcement may leave no preparation time. Recheck on the next

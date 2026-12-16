@@ -9,6 +9,16 @@ export const liveCatchUpRate = 1.05
 export const shouldCatchUp = (delay: number, ahead: number, active: boolean) =>
   delay < LIVE_EDGE_MARGIN_SEC && delay > (active ? 0.15 : 0.5) && ahead >= (active ? 1 : 1.5)
 
+/** Only the continuous range containing the playhead can sustain faster playback. */
+export const bufferedAhead = (video: HTMLVideoElement) => {
+  const ranges = video.buffered
+  const time = video.currentTime
+  for (let i = 0; i < ranges.length; i++) {
+    if (ranges.start(i) <= time && ranges.end(i) > time) return ranges.end(i) - time
+  }
+  return 0
+}
+
 /** Own only the temporary live rate. A manual speed change or a shared playback clock takes priority. */
 export const attachLiveCatchUp = (video: HTMLVideoElement, stream: StreamControls, party: Pick<Party, 'getState' | 'subscribe'>) => {
   const stop = new AbortController()
@@ -24,17 +34,11 @@ export const attachLiveCatchUp = (video: HTMLVideoElement, stream: StreamControl
     return status === 'active' || status === 'joining'
   }
   const update = () => {
-    if (!stream.live || video.paused || video.seeking || video.ended || video.error || video.readyState < 3 ||
+    if (!stream.live || stream.previewLow || video.paused || video.seeking || video.ended || video.error || video.readyState < 3 ||
       shared() || (video.playbackRate !== 1 && !ours())) return reset()
     const { latency, targetLatency } = stream.metrics?.() ?? {}
     if (latency == null || targetLatency == null || targetLatency <= 0) return reset()
-    const ranges = video.buffered
-    const time = video.currentTime
-    let ahead = 0
-    for (let i = 0; i < ranges.length; i++) {
-      if (ranges.start(i) <= time && ranges.end(i) > time) ahead = ranges.end(i) - time
-    }
-    if (!shouldCatchUp(latency - targetLatency, ahead, active)) return reset()
+    if (!shouldCatchUp(latency - targetLatency, bufferedAhead(video), active)) return reset()
     if (!active) {
       video.playbackRate = liveCatchUpRate
       active = true
