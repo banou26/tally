@@ -115,7 +115,8 @@ export const chatError = (error: unknown, fallback = 'Chat unavailable. Try agai
       ? 'Permission declined.' : fallback
 
 /** Recheck both identities after permissions, then make exactly one request for a still-current action. */
-export const chatAccount = (run: AccountRequests, login: string, current: () => ChatViewer | undefined) => ({
+export const chatAccount = (run: AccountRequests, login: string, current: () => ChatViewer | undefined,
+  roleChanged?: (viewer: ChatViewer) => void) => ({
   load: () => run((frame, signal) => readChat(frame, signal, login)),
   query: <T>(query: string, variables: Record<string, unknown>) => run(async (frame, signal) => {
     const expected = current()
@@ -136,6 +137,7 @@ export const chatAccount = (run: AccountRequests, login: string, current: () => 
         const viewer = chatViewer(check, login)
         if (!viewer || viewer.id !== expected.id || viewer.channelID !== expected.channelID ||
           current()?.id !== expected.id || current()?.channelID !== expected.channelID) throw new ChatError('Chat account changed.')
+        if (viewer.mod !== expected.mod || viewer.vip !== expected.vip) roleChanged?.(viewer)
         if (document.hidden || !valid(viewer)) throw new ChatError('Action canceled.')
         dispatched = true
         return accountRequest<T>(frame, signal, mutation, variables, true)

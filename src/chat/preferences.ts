@@ -27,6 +27,7 @@ export const defaults = {
   roleStyle: false,
   theater: false,
   autoTheater: false,
+  autoModView: false,
   clickVideo: true,
   liveDuringBreaks: true,
   anonymous: false,

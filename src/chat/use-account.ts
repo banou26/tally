@@ -12,9 +12,13 @@ export const useChatAccount = (session: Session | undefined, login: string, room
   const connection = useMemo(() => {
     if (!session) return
     const cancel = new AbortController()
-    const account = chatAccount(accountRequests(session, cancel.signal), login, () => current.current)
+    const account = chatAccount(accountRequests(session, cancel.signal), login, () => current.current, fresh => {
+      if (cancel.signal.aborted) return
+      save(old => old.viewer.id === fresh.id && old.viewer.channelID === fresh.channelID
+        ? { ...old, viewer: { ...old.viewer, mod: fresh.mod, vip: fresh.vip } } : old)
+    })
     return { account, cancel }
-  }, [session, login])
+  }, [session, login, save])
   useLayoutEffect(() => {
     return () => connection?.cancel.abort()
   }, [connection])

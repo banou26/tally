@@ -38,6 +38,14 @@
   border-radius: 5px;
 }
 .chat button.chat-icon:hover, .chat button.chat-icon[aria-expanded=true] { background: #ffffff1a }
+.chat button.chat-icon[aria-pressed=true] { color: var(--accent); background: var(--subtle) }
+.moderator-tools {
+  display: flex;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.moderator-tools button { flex: auto; padding: 6px 4px; font-size: 12px; overflow-wrap: anywhere }
 .chat-panel {
   position: absolute;
   z-index: 3;

@@ -6,7 +6,7 @@ import type { Preferences } from './preferences'
 
 import {
   AtSign, Badge, BadgeCheck, Bot, Check, CircleAlert, Copy, Crown, Diamond, Ellipsis, Gem, Gift, Info, Coins, Radio,
-  Megaphone, MessageSquareReply, Reply, Search, Star, Sword, Trash2, UsersRound, Zap,
+  Megaphone, MessageSquareReply, Reply, Search, Shield, Star, Sword, Trash2, UsersRound, Zap,
 } from 'lucide-preact'
 import { memo } from 'preact/compat'
 import { useEffect, useState } from 'preact/hooks'
@@ -193,9 +193,10 @@ export const messageActionsKeyDown = (event: KeyboardEvent, reverse = false) => 
   next?.focus({ preventScroll: next === log })
 }
 
-type MessageActionsProps = { row: Row, onReply?: (row: Row) => void, onDelete?: (row: Row, trigger: HTMLButtonElement) => void }
+type RowAction = (row: Row, trigger: HTMLButtonElement) => void
+type MessageActionsProps = { row: Row, onReply?: (row: Row) => void, onDelete?: RowAction, onModerate?: RowAction }
 
-const MessageActions = ({ row, onReply, onDelete }: MessageActionsProps) => {
+const MessageActions = ({ row, onReply, onDelete, onModerate }: MessageActionsProps) => {
   const [result, setResult] = useState('')
   useEffect(() => {
     if (!result) return
@@ -229,6 +230,8 @@ const MessageActions = ({ row, onReply, onDelete }: MessageActionsProps) => {
         aria-label={result || 'Copy message from @' + row.login} onClick={event => void copy(event.currentTarget)}>
         <CopyIcon size={14} aria-hidden="true" />
       </button>
+      {onModerate && <button type="button" tabIndex={-1} title="Moderate" aria-label={'Moderate @' + row.login}
+        onClick={event => onModerate(row, event.currentTarget)}><Shield size={15} aria-hidden="true" /></button>}
       {onDelete && <button type="button" tabIndex={-1} title="Delete message" aria-label={'Delete message from @' + row.login}
         onClick={event => onDelete(row, event.currentTarget)}><Trash2 size={14} aria-hidden="true" /></button>}
     </span>
@@ -237,7 +240,7 @@ const MessageActions = ({ row, onReply, onDelete }: MessageActionsProps) => {
 
 /** A reply preview comes from the visible room history. Removed and filtered messages cannot resurface as quotes. */
 export const Message = memo(({
-  row, parent, prefs, emotes, badges, inspect, offset, seek, grouped, tracked, marked, viewer, onMark, onThread, onReply, onDelete,
+  row, parent, prefs, emotes, badges, inspect, offset, seek, grouped, tracked, marked, viewer, onMark, onThread, onReply, onDelete, onModerate,
 }: MessageActionsProps & {
   parent?: Row, prefs: Preferences, emotes: EmoteMap, badges?: ChatBadges, inspect: Inspect,
   offset?: number, seek?: (seconds: number) => void,
@@ -298,7 +301,7 @@ export const Message = memo(({
     {replyPreview}
     {onMark && offset === undefined && kind !== 'removed' && kind !== 'hidden' && row.text &&
       /^[a-z0-9_]{1,25}$/.test(row.login) && /^[\w-]{1,128}$/.test(row.id) &&
-      <MessageActions row={row} onReply={onReply} onDelete={onDelete} />}
+      <MessageActions row={row} onReply={onReply} onDelete={onDelete} onModerate={onModerate} />}
     {offset !== undefined && seek && (
       <button type="button" class="vod-time" title={'Jump to ' + vodClock(offset)} onClick={() => seek(offset)}>
         {vodClock(offset)}

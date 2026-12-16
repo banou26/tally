@@ -6,7 +6,7 @@ import type { Preferences } from './preferences'
 
 import {
   ArrowDown, ArrowDownUp, ArrowLeftFromLine, ArrowRightFromLine, ArrowUp, LockKeyhole, BookOpen, Pin,
-  Activity, Coins, Diamond, Info, Search, Settings, UsersRound, X,
+  Activity, Coins, Diamond, Info, Search, Settings, Shield, UsersRound, X,
 } from 'lucide-preact'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
@@ -179,7 +179,9 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const autoScroll = follow && !(prefs.pauseHover && hovering)
   const [readMarkId, setReadMarkId] = useState<string>()
   const [activity, setActivity] = useState<ActivityItem[]>([])
-  const [showActivity, setShowActivity] = useState(false)
+  const [watchActivity, setWatchActivity] = useState(false)
+  const [modActivity, setModActivity] = useState(true)
+  const [viewChoice, setViewChoice] = useState<boolean>()
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [threadId, setThreadId] = useState<string>()
@@ -211,6 +213,13 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const [emotes, setEmotes] = useState<EmoteMap>(new Map())
   const auth = prefs.anonymous ? undefined : session
   const { account, viewer: self, recent: earlier, ensure, update } = useChatAccount(auth, login, room, snapshot, saveChat)
+  const eligible = self?.mod && room === self.channelID
+  const modView = eligible && (viewChoice ?? prefs.autoModView)
+  const showActivity = modView ? modActivity : watchActivity
+  useLayoutEffect(() => {
+    setViewChoice(undefined)
+    setModActivity(true)
+  }, [account, self?.id, eligible, prefs.autoModView])
   const onPoints = useCallback((points: number) => update({ points }), [update])
   const openSelection = (selection: ChatSelection, trigger: HTMLElement) => {
     setFailure('')
@@ -250,7 +259,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
     moderation.current = []
     setRows([])
     setActivity([])
-    setShowActivity(false)
+    setWatchActivity(false)
     setFollow(true)
     setReadMarkId(undefined)
     setSearchOpen(false)
@@ -358,10 +367,11 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const order = prefs.reverse ? 'Show newest at bottom' : 'Show newest at top'
   const toggle = (kind: 'settings' | 'chatters', trigger: HTMLButtonElement) => setPanel(panel?.kind === kind ? undefined : { kind, trigger })
   const reply = replyId ? visible.find(row => row.id === replyId && !row.removed) : undefined
-  const deletion = panel?.kind === 'delete' && self ? visible.find(row => row.id === panel.id && canDelete(self, row)) : undefined
+  const selected = panel?.id ? visible.find(row => row.id === panel.id && !row.removed && !row.notice && !row.shared) : undefined
+  const deletion = panel?.kind === 'delete' && self && selected && canDelete(self, selected) ? selected : undefined
   useLayoutEffect(() => {
-    if (panel?.kind === 'delete' && !deletion) setPanel(undefined)
-  }, [panel, deletion])
+    if (panel?.kind === 'delete' && !selected) setPanel(undefined)
+  }, [panel, selected])
   const replyTo = useCallback((row: Row) => {
     setPanel(undefined)
     setReplyId(row.id)
@@ -369,7 +379,10 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const remove = useCallback((row: Row, trigger: HTMLButtonElement) => {
     setPanel({ kind: 'delete', id: row.id, trigger })
   }, [])
-  const participant = panel?.id && self?.mod ? visible.find(row => row.id === panel.id && !row.removed && !row.notice && !row.shared) : undefined
+  const moderate = useCallback((row: Row, trigger: HTMLButtonElement) => {
+    setPanel({ kind: 'moderation', id: row.id, trigger })
+  }, [])
+  const participant = self?.mod ? selected : undefined
   const applied = (event?: Moderation) => {
     if (event) {
       recordModeration(event)
@@ -409,8 +422,10 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
         </button>}
         <strong>{hide ? 'Stream Chat' : <a href={channelHref(login)} title="Open channel">#{login}</a>}</strong>
         <div class="chat-head-tools">
+          {eligible && <button type="button" class="chat-icon" title="Mod View" aria-label="Mod View"
+            aria-pressed={modView} onClick={() => setViewChoice(!modView)}><Shield size={18} /></button>}
           <button type="button" class="chat-icon" title="Activity feed" aria-label="Activity feed"
-            aria-expanded={showActivity} onClick={() => setShowActivity(value => !value)}>
+            aria-expanded={showActivity} onClick={() => (modView ? setModActivity : setWatchActivity)(value => !value)}>
             <Activity size={18} />
           </button>
           <button ref={searchButton} type="button" class="chat-icon" title="Search messages" aria-label="Search messages"
@@ -447,10 +462,11 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
             buy={buyBits && (() => { dismiss(); buyBits() })} sent={bits => { update({ bits }); dismiss() }} />}
           {deletion && <DeleteMessage account={account} viewer={self} row={deletion}
             remove={() => applied({ type: 'delete', id: deletion.id })} />}
+          {panel.kind === 'delete' && !deletion && <p class="chat-control" role="alert">Action canceled.</p>}
           {panel.kind === 'moderation' && (self.mod && (!panel.id || participant)
             ? <ModeratorTools account={account} viewer={self} row={participant} login={login} modes={modes}
               initial={panel.initial} done={applied} />
-            : <p class="chat-control">Moderation unavailable.</p>)}
+            : <p class="chat-control" role="alert">Moderation unavailable.</p>)}
         </>}
         {panel.kind === 'chatters' && <div class="chat-control-buttons chat-people">
           {account && <button onClick={() => showPanel('people', panel.trigger)}>People in chat</button>}
@@ -500,6 +516,8 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
             </button>)}
           </div>}
           <ChatSize prefs={prefs} change={change} />
+          {(eligible || prefs.autoModView) && <label class="toggle"><input type="checkbox" checked={prefs.autoModView}
+            onChange={event => change({ ...prefs, autoModView: event.currentTarget.checked })} />Start in Mod View where I moderate</label>}
           {settingsGroups.map(group => <div key={group.heading}>
             <h3 class="chat-group">{group.heading}</h3>
             {group.items.map(([key, label]) =>
@@ -523,6 +541,11 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
         </div>}
       </ChatPanel>}
       <div class="chat-body">
+        {modView && <div class="moderator-tools" role="group" aria-label="Moderator tools">
+          <button onClick={event => showPanel('moderation', event.currentTarget)}>Moderation</button>
+          <button onClick={event => showPanel('moderators', event.currentTarget)}>Moderators</button>
+          <button onClick={event => showPanel('vips', event.currentTarget)}>VIPs</button>
+        </div>}
         <RoomEvents account={account} viewer={self} login={login} prefs={prefs} rows={rows}
           moderation={moderation.current} muted={muted} onPoints={onPoints} />
         {showActivity && <ActivityFeed items={muted.length ? activity.filter(item =>
@@ -569,6 +592,8 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
                 inspect={inspect} parent={row.replyTo ? parents?.get(row.replyTo) : undefined}
                 grouped={grouped} tracked={isTracked(row.login, prefs)} marked={marked}
                 onReply={auth ? replyTo : undefined} onDelete={self && canDelete(self, row) ? remove : undefined}
+                onModerate={modView && !row.shared && row.userId && row.userId !== self.id &&
+                  row.userId !== self.channelID ? moderate : undefined}
                 onMark={toggleMark} onThread={row.replyTo && parents?.has(row.replyTo) ? openThread : undefined} />
               if (!marked) return [node]
               const divider = <div key={'mark:' + row.id} class="read-mark" role="separator" aria-label="Read up to here">
