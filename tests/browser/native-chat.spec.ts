@@ -41,7 +41,7 @@ test('a reply targets the visible message ID, never the quoted text, and can be 
   await button(page, 'Reply to @river').click()
   await draft.press('Enter')
   await expect(draft).toHaveValue('')
-  expect(await writes(page)).toMatchObject([{ name: 'TallySendMessage', variables: {
+  expect(await writes(page)).toMatchObject([{ name: 'sendChatMessage', variables: {
     input: { message: 'Draft preserved', replyParentMessageID: 'abc' },
   } }])
   await log.locator('> div').first().hover()

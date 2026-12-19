@@ -335,7 +335,7 @@ test('chat renders emotes, honors moderation, and switches to anonymous mode', a
   await expect(page.getByRole('log')).toBeVisible()
   expect(sent).toEqual([])
   const writes = await page.evaluate(() => Reflect.get(window, 'chatOperations').filter((op: { write: boolean }) => op.write))
-  expect(writes).toMatchObject([{ name: 'TallySendMessage', variables: { input: { message: 'Friendly' } } }])
+  expect(writes).toMatchObject([{ name: 'sendChatMessage', variables: { input: { message: 'Friendly' } } }])
   expect(await page.evaluate(() => Reflect.get(window, 'framePaths'))).not.toContain('/popout/twitchdev/chat')
   await settings.click()
   await page.getByLabel('Anonymous chat').check()
