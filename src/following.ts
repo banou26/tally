@@ -4,7 +4,7 @@ import type { Channel, FollowingTab, Recording } from './twitch'
 import type { Category } from './catalog'
 import type { Card } from './card-fields'
 import { eligible } from './catalog'
-import { attribute, avatar, batch, channelLabel, gameSlug, hasVerifiedBadge, image, preview, readOptions, target, text } from './card-fields'
+import { attribute, avatar, batch, channelLabel, gameSlug, hasVerifiedBadge, image, isFatalFrameError, preview, readOptions, target, text } from './card-fields'
 import { durationSeconds } from './media'
 import { directoryPage, streams } from './twitch'
 import { storyHint, type StoryHint } from './stories'
@@ -54,7 +54,9 @@ const channelCard = async (card: Card, sidebar = false): Promise<Channel | undef
     sidebar ? text(card, '[data-a-target="side-nav-live-status"] span', 24) : '',
   ])
   if (!eligible({ slug: game })) return
-  const verified = label.verified || await hasVerifiedBadge(card)
+  const verified = label.verified || (sidebar
+    ? await card.locator('.side-nav-card__title').count() > 0 && await hasVerifiedBadge(card.locator('.side-nav-card__title').first())
+    : await hasVerifiedBadge(card))
   const count = /^[\d,. ]+[km]?$/i.test(number) ? number : ''
   return { login: link.id, name: label.name || link.id, avatar: avatar(src), thumbnail: '', game, title: '',
     live: !!count, viewers: count ? count + ' viewers' : '', ...(verified && { verified: true }) }
@@ -131,7 +133,11 @@ export const followingPage = (session: Session, tab: FollowingTab, signal: Abort
     const hasVideos = overview && !!await frame.locator(videoCards).count()
     const hasRecommendations = overview && !!await frame.locator(recommended).count()
     if (!count && !hasVideos && !hasRecommendations) {
-      const empty = await frame.locator('main [data-a-target="find-out-more-button"], main [data-test-selector="no-results"]').count()
+      // Accounts following zero categories always render find-out-more-button on Overview before shelves finish hydrating.
+      const emptySelector = overview
+        ? 'main [data-test-selector="no-results"]'
+        : 'main [data-a-target="find-out-more-button"], main [data-test-selector="no-results"]'
+      const empty = await frame.locator(emptySelector).count()
       if (!empty && (attempt < 12 || !await frame.locator('main').count())) return
     }
     if (count && (overview || tab === 'live')) {
@@ -166,7 +172,10 @@ export const followingPage = (session: Session, tab: FollowingTab, signal: Abort
       page.channels = unique(result.rows, row => row.login)
       page.next = result.next
     }
-    page.account = await accountRail(frame, active)
+    page.account = await accountRail(frame, active).catch(error => {
+      if (active.aborted || isFatalFrameError(error)) throw error
+      return {}
+    })
     return page
   })
 

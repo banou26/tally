@@ -5,7 +5,7 @@ import type { Target } from './routes'
 import { accountStatus, directoryFrame, frameTask } from './auth'
 import { delay } from './delay'
 import type { Card } from './card-fields'
-import { attribute, avatar, batch, channelLabel, gameSlug, image, preview, readOptions, site, target, text } from './card-fields'
+import { attribute, avatar, batch, channelLabel, gameSlug, image, isFatalFrameError, preview, readOptions, site, target, text } from './card-fields'
 import { eligible } from './catalog'
 import { desktopTwitch, targetOf } from './routes'
 
@@ -157,7 +157,7 @@ export const directoryPage = async <T>(
 ) => {
   const url = address(view)
   const closed = new AbortController()
-  const signal = AbortSignal.any([session.signal, cancel, closed.signal, AbortSignal.timeout(45_000)])
+  const signal = AbortSignal.any([session.signal, cancel, closed.signal, AbortSignal.timeout(75_000)])
   signal.throwIfAborted()
   const iframe = directoryFrame('Twitch directory')
   try {
@@ -167,11 +167,17 @@ export const directoryPage = async <T>(
       const [grant] = await frame.requestPermissions([{ category: 'storage', reason: readOptions.reason }])
       signal.throwIfAborted()
       if (!grant?.allow) throw Object.assign(Error('Twitch access declined.'), { status: 403 })
-      await frame.goto(desktopTwitch(url), { waitUntil: 'commit', timeout: 25_000 })
+      await frame.goto(desktopTwitch(url), { waitUntil: 'commit', timeout: 30_000 })
       let ready = 0
       while (ready < 30) {
         signal.throwIfAborted()
-        const state = await accountStatus(frame)
+        let state: Awaited<ReturnType<typeof accountStatus>> = 'pending'
+        try {
+          state = await accountStatus(frame)
+        } catch (error) {
+          signal.throwIfAborted()
+          if (isFatalFrameError(error)) throw error
+        }
         if (state === 'guest') throw Object.assign(Error('Twitch session ended.'), { status: 401 })
         if (state === 'connected') {
           const result = await sample(frame, signal, ++ready)

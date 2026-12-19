@@ -3,7 +3,20 @@ import origins from './origins.json'
 import { targetOf } from './routes'
 
 export const site = 'https://www.twitch.tv'
-export const readOptions = { reason: 'Show Twitch channels and videos in Tally', timeout: 1800 }
+export const readOptions = { reason: 'Show Twitch channels and videos in Tally', timeout: 3500 }
+
+const fatalFrameErrors = new Set([
+  'AbortError', 'PermissionDeniedError', 'LocatorDeniedError',
+  'LocatorInvalidError', 'LocatorUnsupportedError', 'BackgroundStoppedError',
+])
+
+/** Errors that must stop a frame read immediately rather than skipping a single card. */
+export const isFatalFrameError = (error: unknown) => {
+  if (!(error instanceof Error)) return false
+  if (fatalFrameErrors.has(error.name)) return true
+  const status = (error as { status?: unknown }).status
+  return status === 401 || status === 403
+}
 export const preview = 'a[data-a-target="preview-card-image-link"]'
 export type Card = ReturnType<Frame['locator']>
 const mediaHosts = origins['Thumbnails, clips and Twitch emotes']
@@ -111,9 +124,16 @@ export const batch = async <T>(
   const count = await cards.count()
   const end = Math.min(offset + limit, count)
   const rows: T[] = []
-  for (let i = offset; i < end; i += 4) {
+  for (let i = offset; i < end; i += 6) {
     signal.throwIfAborted()
-    const page = Array.from({ length: Math.min(4, end - i) }, (_, n) => read(cards.nth(i + n), i + n))
+    const page = Array.from({ length: Math.min(6, end - i) }, async (_, n) => {
+      try {
+        return await read(cards.nth(i + n), i + n)
+      } catch (error) {
+        if (signal.aborted || isFatalFrameError(error)) throw error
+        return undefined
+      }
+    })
     const results = await Promise.all(page)
     signal.throwIfAborted()
     for (const result of results) if (result !== undefined) rows.push(result)

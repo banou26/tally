@@ -1,6 +1,6 @@
 import { expect, it } from 'vite-plus/test'
 import type { Card } from '../../src/card-fields'
-import { channelLabel, hasVerifiedBadge, parseChannelLabel } from '../../src/card-fields'
+import { batch, channelLabel, hasVerifiedBadge, parseChannelLabel } from '../../src/card-fields'
 
 const verifiedPath = 'M10 2 6 1 2 2 1 6l1 4 4 1 4-1 1-4-1-4ZM5.5 8.5 9 5 7.5 3.5l-2 2-1-1L3 6l2.5 2.5Z'
 
@@ -83,4 +83,20 @@ it('extracts clean channel names and verified status from SVG structures', async
 
   const missingSelector = makeCard('Studio', [])
   expect(await channelLabel(missingSelector, 'missing')).toEqual({ name: '', verified: false })
+})
+
+it('skips a single transiently failing card in batch without failing the whole list', async () => {
+  const cards = {
+    count: async () => 3,
+    nth: (index: number) => ({ index }),
+  } as unknown as Card
+  const result = await batch(cards, new AbortController().signal, async (_card, index) => {
+    if (index === 1) throw Error('Timed out reading detached card')
+    return index
+  })
+  expect(result.rows).toEqual([0, 2])
+  await expect(batch(cards, new AbortController().signal, async (_card, index) => {
+    if (index === 1) throw Object.assign(Error('Denied'), { name: 'PermissionDeniedError' })
+    return index
+  })).rejects.toThrow('Denied')
 })

@@ -109,6 +109,32 @@ it('reports a load error for missing Twitch markup so the viewer can retry', asy
   expect(remove).toHaveBeenCalledOnce()
 })
 
+it('retries when accountStatus throws transiently during navigation and rethrows fatal errors', async () => {
+  vi.useFakeTimers()
+  const remove = vi.fn()
+  vi.spyOn(auth, 'directoryFrame').mockReturnValue({ remove } as unknown as HTMLIFrameElement)
+  const status = vi.spyOn(auth, 'accountStatus')
+    .mockRejectedValueOnce(Error('Execution context was destroyed'))
+    .mockResolvedValue('connected')
+  const frame = {
+    requestPermissions: async () => [{ allow: true }],
+    goto: async () => {},
+    locator: (selector: string) => selector === 'main'
+      ? { count: async () => 1 }
+      : directory(['/studio/clip/Demo']).frame.locator(selector),
+  } as unknown as Frame
+  const controller = new AbortController()
+  const session = { backend: 'native' as const, signal: controller.signal, attach: async () => frame, disconnect: () => controller.abort(), signOut: async () => true }
+  const ok = recordings(session, { kind: 'clips', login: 'studio' }, controller.signal)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(await ok).toMatchObject([{ target: { kind: 'clip', id: 'Demo' } }])
+  expect(status).toHaveBeenCalledTimes(2)
+  expect(remove).toHaveBeenCalledOnce()
+
+  status.mockRejectedValueOnce(Object.assign(Error('Permission declined'), { name: 'PermissionDeniedError' }))
+  await expect(recordings(session, { kind: 'clips', login: 'studio' }, controller.signal)).rejects.toThrow('Permission declined')
+})
+
 it.each(['portrait', 'no-image'] as const)('waits briefly for lazy clips and returns usable %s links', async mode => {
   const { result, remove } = clipView(mode)
   await vi.advanceTimersByTimeAsync(900)

@@ -188,6 +188,20 @@ test('an empty category list stays empty, never borrowing the public catalog', a
   expect(await visits(page)).toEqual(['/directory', '/directory/following/games'])
 })
 
+test('Overview waits for live and video shelves even when the empty categories button renders first', async ({ page }) => {
+  await setup(page, '/#/following', { '/directory/following': '<button data-a-target="find-out-more-button">Find Out More</button>' })
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'twitchVisits').some(([url]: string[]) => new URL(url).pathname === '/directory/following'))).toBe(true)
+  await page.waitForTimeout(500)
+  await page.evaluate(html => {
+    const frame = document.querySelector<HTMLIFrameElement>('iframe.catalog-source')
+    if (frame?.contentDocument?.querySelector('main')) {
+      frame.contentDocument.querySelector('main')!.insertAdjacentHTML('beforeend', html)
+    }
+  }, pages['/directory/following'])
+  await expect(page.locator('main .streams .tile').first()).toContainText('Studio', { timeout: 3000 })
+  await expect(page.locator('main .following-video').first()).toContainText('Cloud study 100')
+})
+
 test('only a pending account read substitutes the avatar and Following cards', async ({ page }) => {
   await page.addInitScript(() => Reflect.set(window, 'stalled', true))
   await setup(page, '/#/following/games')
