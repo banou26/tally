@@ -155,7 +155,9 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         return
       }
       if (viewer) {
-        if (!connected || !window.viewerGrant || !window.fixtureSubscriptions?.includes(pathname.slice(1)) ||
+        const name = pathname.slice(1)
+        const subscribed = window.fixtureSubscriptions?.includes(name) || window.fixtureGraphqlSubscriptions?.includes(name)
+        if (!connected || !window.viewerGrant || !subscribed ||
           new URL(url).origin !== 'https://www.twitch.tv' || iframe.allow !== "autoplay 'none'") throw Error('Wrong viewer page')
         current = url
         window.viewerVisits ??= []
@@ -209,6 +211,7 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
           return
         }
         if (pathname.startsWith('/subs/')) {
+          window.lastSubFrameStyle = { height: iframe.style.height, transform: iframe.style.transform }
           const subscribed = window.fixtureSubscriptions?.includes(pathname.split('/').at(-1))
           doc.body.innerHTML = '<main><div data-a-target="sub-modal">' +
             '<div data-a-target="sub-tier-row-2000"></div><div data-a-target="sub-tier-row-3000"></div></div></main>'

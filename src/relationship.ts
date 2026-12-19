@@ -43,7 +43,18 @@ const readSubscription = async (frame: Frame, login: string, signal: AbortSignal
   const path = '/subs/' + login
   signal.throwIfAborted()
   await frame.goto(desktopTwitch(site + path), { waitUntil: 'commit', timeout: 10_000 })
-  await checkPage(frame, path, signal)
+  // Right after commit, currentUrl() may still briefly report the previous page.
+  const settled = await waitFor(signal, 10, async () => {
+    try {
+      await checkPage(frame, path, signal)
+      return true
+    } catch (error) {
+      if (error && typeof error === 'object' && 'status' in error && error.status === 401) throw error
+      if (error instanceof Error && error.message === 'Wrong channel.') return
+      throw error
+    }
+  })
+  if (!settled) await checkPage(frame, path, signal)
   // The modal can show only the higher tiers for several seconds before the account controls arrive.
   const result = await waitFor(signal, 30, async () => {
     if (await frame.locator('[data-a-target="passport-login-button"], [data-a-target="login-button"]').count()) return null
@@ -203,22 +214,28 @@ const findBell = async (frame: Frame, iframe: HTMLIFrameElement, selector: strin
   let height = 1200
   let last = 0
   let idle = 0
-  for (let step = 0; step < 60 && performance.now() < deadline; step++) {
-    signal.throwIfAborted()
-    if (await visible(frame, selector)) return true
-    const count = await cards.count({ timeout: 1000 })
-    idle = count > last ? 0 : idle + 1
-    if (idle >= 14) break
-    last = count
-    // Advance by about two rows as batches arrive. A full first page can span several viewports.
-    height = Math.min(20_000, height + (idle > 2 ? 2000 : 400))
-    iframe.style.height = height + 'px'
-    // IntersectionObserver clips the directory to the outer viewport, even in a taller frame.
-    iframe.style.transformOrigin = 'top left'
-    iframe.style.transform = 'scale(' + Math.min(1, innerWidth / width, innerHeight / height) + ')'
-    await delay(90, signal)
+  try {
+    for (let step = 0; step < 60 && performance.now() < deadline; step++) {
+      signal.throwIfAborted()
+      if (await visible(frame, selector)) return true
+      const count = await cards.count({ timeout: 1000 })
+      idle = count > last ? 0 : idle + 1
+      if (idle >= 14) break
+      last = count
+      // Advance by about two rows as batches arrive. A full first page can span several viewports.
+      height = Math.min(20_000, height + (idle > 2 ? 2000 : 400))
+      iframe.style.height = height + 'px'
+      // IntersectionObserver clips the directory to the outer viewport, even in a taller frame.
+      iframe.style.transformOrigin = 'top left'
+      iframe.style.transform = 'scale(' + Math.min(1, innerWidth / width, innerHeight / height) + ')'
+      await delay(90, signal)
+    }
+    return await visible(frame, selector)
+  } finally {
+    iframe.style.height = ''
+    iframe.style.transform = ''
+    iframe.style.transformOrigin = ''
   }
-  return visible(frame, selector)
 }
 
 // A channel read and a deferred chat read each own their document and permission check.
@@ -276,10 +293,11 @@ export const channelAction = async (
   const root = '[data-a-target="viewer-card"]' + scope
   const bell = 'main .user-card' + scope + ' button[aria-expanded][aria-label*="channel notification" i]'
   let deferred = false
-  const loadChat = async (frame: Frame, signal: AbortSignal) => {
+  const loadChat = async (frame: Frame, signal: AbortSignal): Promise<boolean | undefined> => {
     try {
       const data = await readChat(frame, signal, login)
       if (!signal.aborted && chat.allowed()) chat.show(data)
+      return data.subscribed
     } catch { /* Missing balances must not invalidate a confirmed follow or bell. */ }
   }
   const readSub = async (frame: Frame, signal: AbortSignal) => {
@@ -331,8 +349,10 @@ export const channelAction = async (
         chat.ready(state)
         if (document.hidden) deferred = true
         else {
-          if (wantChat) await loadChat(frame, signal)
-          if (chat.subscribable?.()) await readSub(frame, signal)
+          const subFromChat = wantChat ? await loadChat(frame, signal) : undefined
+          if (typeof subFromChat === 'boolean') {
+            if (!signal.aborted) chat.subscribed?.(subFromChat)
+          } else if (chat.subscribable?.()) await readSub(frame, signal)
         }
       }
       return state
@@ -359,12 +379,15 @@ export const channelAction = async (
       if (result.following && !result.notifications) return withChannelFrame(session, active, inspect)
       await withChannelFrame(session, active, async (frame, _, signal) => {
         if (document.hidden) return
+        let subFromChat: boolean | undefined
         if (chat.allowed()) {
           await frame.goto(desktopTwitch(site + listPath), { waitUntil: 'commit', timeout: 12_000 })
           await waitFor(signal, 22, () => visible(frame, '[data-a-target="user-menu-toggle"] img').then(ok => ok || undefined))
-          if (chat.allowed()) await loadChat(frame, signal)
+          if (chat.allowed()) subFromChat = await loadChat(frame, signal)
         }
-        if (chat.subscribable?.()) await readSub(frame, signal)
+        if (typeof subFromChat === 'boolean') {
+          if (!signal.aborted) chat.subscribed?.(subFromChat)
+        } else if (chat.subscribable?.()) await readSub(frame, signal)
       })
     }
   }

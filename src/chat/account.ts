@@ -9,6 +9,7 @@ const viewerFields = `
     id login chatSettings { rules }
     self {
       isModerator isVIP chatRestrictedReasons
+      subscriptionBenefit { id }
       chatModeratorStrikeStatus {
         warningDetails { id reason chatRulesCited }
         timeoutDetails { expiresAt reason }
@@ -33,6 +34,7 @@ type ViewerData = {
     chatSettings?: { rules?: string[] | null }
     self?: {
       isModerator?: boolean, isVIP?: boolean, chatRestrictedReasons?: string[]
+      subscriptionBenefit?: { id?: string } | null
       chatModeratorStrikeStatus?: {
         warningDetails?: { id?: string, reason?: string, chatRulesCited?: string[] }
         timeoutDetails?: { expiresAt?: string, reason?: string }
@@ -58,8 +60,15 @@ export type ChatViewer = {
 }
 
 /** The toolbar and composer use the same viewer and balances. */
-export type ChatSnapshot = { login: string, viewer: ChatViewer, recent: ChatMessage[] }
+export type ChatSnapshot = { login: string, viewer: ChatViewer, recent: ChatMessage[], subscribed?: boolean }
 export type SaveChat = (data: ChatSnapshot | ((old: ChatSnapshot) => ChatSnapshot)) => void
+
+/** Read confirmed subscription status only when Twitch explicitly returns `subscriptionBenefit`. */
+export const subscriptionFromSelf = (self?: NonNullable<ViewerData['user']>['self']): boolean | undefined => {
+  if (!self || !Object.hasOwn(self, 'subscriptionBenefit')) return
+  if (self.subscriptionBenefit === null) return false
+  if (typeof self.subscriptionBenefit?.id === 'string' && self.subscriptionBenefit.id.length > 0) return true
+}
 
 const id = (value?: string): value is string => typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value)
 const count = (value?: number) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
@@ -98,7 +107,11 @@ export const readChat = async (frame: Frame, signal: AbortSignal, login: string)
   const data = await accountRequest<ViewerData>(frame, signal, snapshot, { login })
   const viewer = chatViewer(data, login)
   if (!viewer) throw Error('Chat unavailable.')
-  return { login, viewer, recent: twitchHistory(data.user?.channel?.recentChatMessages, viewer.channelID) }
+  const subscribed = subscriptionFromSelf(data.user?.self)
+  return {
+    login, viewer, recent: twitchHistory(data.user?.channel?.recentChatMessages, viewer.channelID),
+    ...(subscribed !== undefined && { subscribed }),
+  }
 }
 
 /** Expected refusals stay in Tally. An uncertain write is never retried. */

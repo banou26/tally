@@ -269,3 +269,28 @@ test('signing out during a cloud subscription lookup discards the late playlist'
   expect(await memberReads(page)).toBe(0)
   expect(await video.evaluate(el => el.isConnected && !(el as HTMLVideoElement).paused)).toBe(true)
 })
+
+test('reads subscription status from Twitch Apollo GQL without navigating to /subs', async ({ page }) => {
+  await page.addInitScript(() => Reflect.set(window, 'fixtureGraphqlSubscriptions', ['studio']))
+  await setup(page, 'studio')
+  await expect(button(page, 'Subscribed')).toBeVisible()
+  await expect.poll(() => memberReads(page), { timeout: 5500 }).toBeGreaterThan(0)
+  expect(await page.evaluate(() => (Reflect.get(window, 'accountVisits') as string[]).filter(p => p.startsWith('/subs/')))).toEqual([])
+  await page.goto('/#/live/affiliate')
+  await expect(button(page, 'Subscribe')).toBeVisible()
+  await expect(button(page, 'Subscribed')).toHaveCount(0)
+  expect(await page.evaluate(() => (Reflect.get(window, 'accountVisits') as string[]).filter(p => p.startsWith('/subs/')))).toEqual([])
+})
+
+test('resets iframe size and transform left by bell discovery before checking /subs', async ({ page }) => {
+  const rows = Object.fromEntries(Array.from({ length: 64 }, (_, i) => ['row' + i, 'always']))
+  await page.addInitScript(follows => Object.assign(window, {
+    lazyAccount: 'studio',
+    lazyHeight: 5000,
+    fixtureFollows: follows,
+    fixtureSubscriptions: ['studio'],
+  }), { ...rows, studio: 'off' })
+  await setup(page, 'studio')
+  await expect(button(page, 'Subscribed')).toBeVisible({ timeout: 6000 })
+  expect(await page.evaluate(() => Reflect.get(window, 'lastSubFrameStyle'))).toEqual({ height: '', transform: '' })
+})

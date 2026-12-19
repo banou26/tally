@@ -80,6 +80,8 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
       communityPointsSettings: { isEnabled: true } }
     const self = { isModerator: !!config.mod, isVIP: false, chatRestrictedReasons: config.restrictions ?? [],
       chatModeratorStrikeStatus: config.warning ? { warningDetails: { id: 'warning1', reason: 'No spoilers' } } : null }
+    const gqlSubs = doc.defaultView?.top?.fixtureGraphqlSubscriptions
+    if (Array.isArray(gqlSubs)) self.subscriptionBenefit = gqlSubs.includes(login) ? { id: 'sub-' + login } : null
     const user = { id: channelID, login, self, channel, chatSettings: { rules: config.rules ?? [] } }
     const result = await config.handle?.(name, variables)
     if (result !== undefined) return { data: result }

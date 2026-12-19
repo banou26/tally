@@ -115,7 +115,7 @@ export const ChannelInfo = ({ target, details, label, live, coStream, overlay, c
     </div>
     <div class="channel-tools">
       {login && <ChannelActions key={login} login={login} state={actions} signIn={signIn} overlay={!!overlay}
-        subscribable={details.subscribable ?? (details.verified ? true : undefined)} channelName={name} purchase={purchase} />}
+        subscribable={actions.subscribed ? true : (details.subscribable ?? (details.verified ? true : undefined))} channelName={name} purchase={purchase} />}
       {children}
       {overlay && live && <span class="live-label">LIVE</span>}
       {!overlay && <div class="statistics">
