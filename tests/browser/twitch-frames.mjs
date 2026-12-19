@@ -510,4 +510,5 @@ export default {
   isPermissionDenied: e => e?.name === 'PermissionDeniedError',
   isLocatorInvalid: () => false,
   isLocatorUnsupported: () => false,
+  packages: async () => window.fixturePackages,
 }

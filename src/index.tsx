@@ -47,7 +47,7 @@ const Privacy = () => <main class="privacy">
   <p>My clips reads titles, thumbnails and clip links from your Creator Dashboard. Choosing a download uses Twitch’s own control for the selected format. Download links stay in the dashboard.</p>
   <p>Tally requests public playback data, live playlists and video segments through FKN. With your permission, Tally also requests live playback options from your signed-in Twitch page on channels you subscribe to. Twitch serves the stream from hosts under ttvnw.net. Playback links stay out of the address bar and room messages.</p>
   <p>Chat reads public messages over a guest connection. With your permission, Tally uses your Twitch session in the account directory for earlier messages, chat identity, emotes, room permissions, balances and rewards. Twitch receives the messages, actions, votes, predictions and redemptions you confirm. If you turn on automatic bonuses, Tally checks for and claims free Channel Points bonuses while you watch this room. Chat history, drafts, muted names and the automatic bonus choice stay in this tab until you leave the room.</p>
-  <p>When you open Tally inside magni.fkn.app, choosing Share 8 seconds sends a short audio clip from the current player to Magni for one song search. Tally does not save the clip.</p>
+  <p>When you open Tally inside magni.fkn.app, choosing Share 8 seconds sends a short audio clip from the current player to Magni for one song search. Using Identify music in player controls connects to Magni (https:magni.fkn.app) to send an 8-second audio fingerprint to Shazam by default, or an audio clip to Google or AudD when you choose them. Tally does not save the clip.</p>
   <p>Watch Together shares the leader’s Twitch link, position, speed and pause state with the room through FKN. Live streams use broadcast timestamps when available. Entered media links and their timing stay private. Social shares a link only when you choose to share. Anyone with a room invite can join.</p>
   <a href="#/">Back to Tally</a>
 </main>
@@ -299,7 +299,7 @@ const App = () => {
     if (!selected || compact) return
     const key = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || document.activeElement?.closest('dialog') ||
-        document.querySelector('dialog[open], .player-settings, .chat-panel, .emote-picker, .flyout') ||
+        document.querySelector('dialog[open], .player-settings, .music-panel, .chat-panel, .emote-picker, .flyout') ||
         (event.target as Element)?.closest?.('input,textarea,select,[contenteditable="true"]')) return
       if (event.key === 'Escape') {
         if (!document.fullscreenElement) setPrefs(old => old.theater ? { ...old, theater: false } : old)

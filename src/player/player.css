@@ -399,3 +399,105 @@
   font-size: 14px;
 }
 .magni-share button { min-height: 34px }
+.player .music-panel {
+  z-index: 4;
+  position: absolute;
+  inset: auto 10px 70px auto;
+  display: grid;
+  gap: 8px;
+  width: min(300px, calc(100% - 20px));
+  max-height: calc(100% - 80px);
+  padding: 10px 12px;
+  background: #18181bfa;
+  color: #fff;
+  border-radius: 6px;
+  box-shadow: 0 4px 18px #0008;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-size: 13px;
+}
+.music-panel :focus-visible { outline-color: #bf94ff }
+.music-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.music-close {
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  border: none;
+  background: transparent;
+  color: #dedee3;
+}
+.music-close:hover { background: #ffffff18; color: #fff }
+.music-service {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 500;
+}
+.music-service select {
+  max-width: 55%;
+  padding: 4px 6px;
+  color: #fff;
+  background: #35353b;
+}
+.music-note, .music-status, .music-meta {
+  margin: 0;
+  color: #adadb8;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.music-action {
+  min-height: 34px;
+  width: 100%;
+  background: #35353b;
+  color: #fff;
+}
+.music-action.primary { background: #772ce8 }
+.music-results {
+  display: grid;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #ffffff1c;
+}
+.music-match {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.music-artist { color: #dedee3; font-size: 12px }
+.music-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.music-links a, .music-links button, .music-links span {
+  font-size: 12px;
+  color: #bf94ff;
+  text-underline-offset: 2px;
+}
+.music-links button {
+  padding: 2px 6px;
+  min-height: 26px;
+  background: #ffffff12;
+  color: #fff;
+}
+.music-links input {
+  width: 100%;
+  font-size: 12px;
+  padding: 3px 6px;
+  color: #fff;
+  background: #26262c;
+}
+@container (max-width: 475px) {
+  .player .music-panel {
+    bottom: 58px;
+    max-height: calc(100% - 66px);
+    padding: 8px 10px;
+  }
+}

@@ -3,13 +3,14 @@ import type { PlayerAudio } from './audio'
 import type { Preferences } from '../chat/preferences'
 import { PLAYBACK_RATES } from '../preferences'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { ChevronLeft, ChevronRight, Maximize, Minimize, Minimize2, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
+import { ChevronLeft, ChevronRight, Maximize, Minimize, Minimize2, Music, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
 import { clock, replayTargets, seekWindow } from '../replay'
 import { SLEEP_PRESETS, formatSleepRemaining, sleepLabel } from './sleep-timer'
 import type { VodStoryboard } from './storyboard'
 import { storyboardFrameAt } from './storyboard'
 import { VideoStats } from './video-stats'
 import { AmbientSettings, type AmbientOptions } from './ambient'
+import { IdentifyMusic } from './identify-music'
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(n, hi))
 
@@ -93,10 +94,12 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
   const [state, setState] = useState(() => snapshot(video, stream, audio))
   const [full, setFull] = useState(false)
   const [options, setOptions] = useState<'main' | 'advanced'>()
+  const [musicOpen, setMusicOpen] = useState(false)
   const [stats, setStats] = useState(false)
   const backToAdvanced = useRef(false)
   const back = () => { backToAdvanced.current = true; setOptions('main') }
   const button = useRef<HTMLButtonElement>(null)
+  const musicButton = useRef<HTMLButtonElement>(null)
   const volume = useRef<HTMLDivElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const [tracks, setTracks] = useState<TrackSetting[]>([])
@@ -243,7 +246,7 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
         (e.target as Element).closest?.('button,input,select,textarea,a,[contenteditable=true],[role=log],dialog,.chat') ||
-        document.querySelector('dialog[open], .player-settings, .chat-panel, .emote-picker, .flyout')) return
+        document.querySelector('dialog[open], .player-settings, .music-panel, .chat-panel, .emote-picker, .flyout')) return
       const lower = e.key.toLowerCase()
       if (e.repeat && ['k', ' ', 'f', 'i', 'm', 'c'].includes(lower)) return
       // Directory scrolling stays with the page unless the viewer focuses the mini player.
@@ -312,11 +315,12 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
   }, [video, stream, audio])
 
   useLayoutEffect(() => {
-    if (!options) return
     if (restore) {
       setOptions(undefined)
+      setMusicOpen(false)
       return
     }
+    if (!options) return
     const outside = (event: Event) => {
       const node = event.target as Node
       // A pointer press on the settings trigger can focus its containing player before the click.
@@ -380,7 +384,12 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
       setStats(false)
       button.current?.focus({ preventScroll: true })
     }} />}
-    {options && !restore && <div class="settings-backdrop" aria-hidden="true" />}
+    {(options || musicOpen) && !restore && <div class="settings-backdrop" aria-hidden="true" />}
+    {musicOpen && !restore && <IdentifyMusic open={musicOpen} close={() => setMusicOpen(false)}
+      trigger={musicButton} video={video} output={() => {
+        const current = audio.output(video)
+        return current instanceof HTMLVideoElement ? current : undefined
+      }} />}
     {options && !restore && <div class="player-settings" ref={menu} tabIndex={-1} role="group"
       aria-label={options === 'advanced' ? 'Advanced settings' : 'Playback options'}>
       {options === 'advanced' ? <>
@@ -446,7 +455,7 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
         </button>
       </>}
     </div>}
-    <div class="controls" data-quiet={hidden && !options && !state.paused && preview === undefined || undefined}>
+    <div class="controls" data-quiet={hidden && !options && !musicOpen && !state.paused && preview === undefined || undefined}>
       <div class="control-row">
         <button aria-label={label} title={label} onClick={toggle}>{icon}</button>
         <button aria-label="Rewind up to 10 seconds" title="Rewind up to 10 seconds" disabled={state.back === undefined} onClick={rewind}>
@@ -464,8 +473,10 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
           {state.behind ? time + ' · Go live' : 'LIVE'}
         </button> : <span class="playtime">{time}</span>}
         <span class="spacer" />
+        {!restore && <button ref={musicButton} type="button" class="identify-music" aria-label="Identify music" title="Identify music"
+          aria-expanded={musicOpen} onClick={() => { setOptions(undefined); setMusicOpen(open => !open) }}><Music /></button>}
         {!restore && <button ref={button} aria-label="Player settings" title="Player settings"
-          aria-expanded={!!options} onClick={() => setOptions(options ? undefined : 'main')}><Settings /></button>}
+          aria-expanded={!!options} onClick={() => { setMusicOpen(false); setOptions(options ? undefined : 'main') }}><Settings /></button>}
         {minimize && !full && <button class="mini-mode" title="Mini player (I)" aria-label="Mini player" onClick={minimize}><Minimize2 /></button>}
         {document.pictureInPictureEnabled && !restore && <button class="pip" title="Picture in picture" aria-label="Picture in picture"
           onClick={() => {

@@ -1,0 +1,204 @@
+import type { RefObject } from 'preact'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { X } from 'lucide-preact'
+import {
+  identifyPlayback, messages, names, report, sources,
+  type Recording, type Result, type Selection,
+} from './magni-client'
+
+type Props = {
+  open: boolean
+  close: () => void
+  trigger: RefObject<HTMLButtonElement | null>
+  output: () => HTMLVideoElement | undefined
+  video: HTMLVideoElement
+}
+
+const disclosures: Record<Selection, string> = {
+  shazam: 'Sends an 8-second audio fingerprint to Shazam through Magni.',
+  all: 'Sends an 8-second sample to Shazam (fingerprint), Google and AudD (audio clip) through Magni.',
+  google: 'Sends an 8-second audio clip to Google Sound Search through Magni.',
+  audd: 'Sends an 8-second audio clip to AudD through Magni.',
+}
+
+const linksOf = (song: Recording) => {
+  const entries: { label: string, url?: string, key: string }[] = []
+  const seen = new Set<string>()
+  const push = (label: string, url: string | undefined, key: string) => {
+    if (url) {
+      if (seen.has(url)) return
+      seen.add(url)
+    }
+    entries.push({ label, url, key })
+  }
+  for (const track of sources(song)) {
+    push(names[track.provider], track.url, track.provider + '-main')
+    if (track.appleMusic) push('Apple Music', track.appleMusic, track.provider + '-apple')
+    if (track.spotify) push('Spotify', track.spotify, track.provider + '-spotify')
+  }
+  return entries
+}
+
+/** In-player music identification through the opt-in Magni FKN plugin (`magni@1`). */
+export const IdentifyMusic = ({ open, close, trigger, output, video }: Props) => {
+  const panel = useRef<HTMLDivElement>(null)
+  const active = useRef<AbortController | undefined>(undefined)
+  const [provider, setProvider] = useState<Selection>('shazam')
+  const [phase, setPhase] = useState<'listening' | 'searching'>()
+  const [result, setResult] = useState<Result>()
+  const [copiedUrl, setCopiedUrl] = useState<string>()
+  const [fallbackUrl, setFallbackUrl] = useState<string>()
+
+  const stop = () => {
+    active.current?.abort()
+    active.current = undefined
+    setPhase(undefined)
+  }
+
+  useEffect(() => {
+    stop()
+    setResult(undefined)
+    setCopiedUrl(undefined)
+    setFallbackUrl(undefined)
+  }, [video])
+
+  useEffect(() => () => stop(), [])
+
+  useLayoutEffect(() => {
+    if (!open) return
+    const outside = (event: Event) => {
+      const node = event.target as Node
+      if (event.type === 'focusin' && node === video.parentElement) return
+      if (!panel.current?.contains(node) && !trigger.current?.contains(node)) close()
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+      trigger.current?.focus({ preventScroll: true })
+    }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('focusin', outside)
+    document.addEventListener('keydown', escape)
+    panel.current?.querySelector<HTMLElement>('select, button')?.focus({ preventScroll: true })
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('focusin', outside)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [open, video])
+
+  if (!open) return null
+
+  const listen = async () => {
+    if (active.current) {
+      stop()
+      return
+    }
+    const target = output()
+    if (!target) {
+      setResult({ status: 'error', reason: 'no-audio' })
+      return
+    }
+    if (target.paused || target.ended) {
+      setResult({ status: 'error', reason: 'no-audio' })
+      return
+    }
+    if (target.muted || target.volume === 0) {
+      setResult({ status: 'error', reason: 'muted' })
+      return
+    }
+    const controller = active.current = new AbortController()
+    const onVolume = () => {
+      if (output() !== target || target.muted || target.volume === 0) controller.abort()
+    }
+    target.addEventListener('volumechange', onVolume, { signal: controller.signal })
+    setResult(undefined)
+    setCopiedUrl(undefined)
+    setFallbackUrl(undefined)
+    setPhase('listening')
+    const answer = await identifyPlayback(target, {
+      provider,
+      signal: controller.signal,
+      onPhase: next => { if (active.current === controller) setPhase(next) },
+    })
+    if (active.current !== controller) return
+    controller.abort()
+    active.current = undefined
+    setPhase(undefined)
+    setResult(answer)
+  }
+
+  const copyLink = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopiedUrl(url)
+      setFallbackUrl(undefined)
+    } catch {
+      setFallbackUrl(url)
+    }
+  }
+
+  const framed = window.top !== window
+  const summary = result?.outcomes && result.matches
+    ? report('all', result.outcomes, result.matches)
+    : result?.status === 'match'
+      ? { matches: result.matches ?? [{ track: result.track }], notes: [] }
+      : result?.status === 'error'
+        ? { matches: [], notes: [messages[result.reason]] }
+        : result?.status === 'no-match'
+          ? { matches: [], notes: ['No match found. Try another part of the song.'] }
+          : undefined
+
+  return <div class="music-panel" ref={panel} tabIndex={-1} role="group" aria-label="Identify music">
+    <div class="music-header">
+      <strong>Identify music</strong>
+      <button type="button" class="music-close" aria-label="Close identify music" onClick={() => {
+        close()
+        trigger.current?.focus({ preventScroll: true })
+      }}><X size={16} /></button>
+    </div>
+    <label class="music-service">Recognition service
+      <select aria-label="Recognition service" value={provider} disabled={!!phase}
+        onChange={event => {
+          setProvider(event.currentTarget.value as Selection)
+          setResult(undefined)
+        }}>
+        <option value="shazam">Shazam</option>
+        <option value="all">All services</option>
+        <option value="google">Google</option>
+        <option value="audd">AudD</option>
+      </select>
+    </label>
+    <p class="music-note">{disclosures[provider]}</p>
+    <button type="button" class={phase ? 'music-action' : 'music-action primary'} onClick={() => void listen()}>
+      {phase ? 'Cancel' : result && result.status !== 'cancelled' ? 'Listen again' : 'Listen'}
+    </button>
+    {phase && <p class="music-status" role="status" aria-live="polite">
+      {phase === 'listening' ? 'Listening…' : 'Searching…'}
+    </p>}
+    {summary && <div class="music-results" aria-live="polite">
+      {summary.matches.map((song, index) => {
+        const meta = [song.track.album, song.track.year].filter(Boolean).join(' · ')
+        const links = linksOf(song)
+        return <section key={song.track.title + '/' + song.track.artist + '/' + index} class="music-match">
+          <strong>{song.track.title}</strong>
+          <span class="music-artist">{song.track.artist}</span>
+          {meta && <small class="music-meta">{meta}</small>}
+          <div class="music-links">
+            {links.map(entry => !entry.url ? <span key={entry.key}>{entry.label}</span>
+              : !framed ? <a key={entry.key} href={entry.url} target="_blank" rel="noopener noreferrer">{entry.label}</a>
+                : fallbackUrl === entry.url
+                  ? <input key={entry.key} readOnly value={entry.url} aria-label={entry.label + ' link'}
+                    onFocus={event => event.currentTarget.select()} />
+                  : <button key={entry.key} type="button" onClick={() => void copyLink(entry.url!)}>
+                    {copiedUrl === entry.url ? 'Link copied' : 'Copy ' + entry.label + ' link'}
+                  </button>)}
+          </div>
+        </section>
+      })}
+      {summary.notes.map(note => <p key={note} class="music-status" role="status">{note}</p>)}
+    </div>}
+  </div>
+}

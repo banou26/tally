@@ -4,4 +4,5 @@ import { attachFrame, cloud, extension, fetch, isExtensionExposed, isLocatorInva
 export default {
   attachFrame, cloudLogin: cloud.attachFrame, fetch, isExtensionExposed, extensionEvents: extension.events,
   isLocatorInvalid, isLocatorUnsupported, isPermissionDenied,
+  packages: () => import('@fkn/lib/packages'),
 }

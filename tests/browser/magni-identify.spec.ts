@@ -1,0 +1,210 @@
+import { expect, test, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { serve } from './fixture'
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+
+const openChannel = async (page: Page, dir = 'build', muted = false) => {
+  await serve(page, dir)
+  await page.addInitScript(startMuted => {
+    Object.assign(window, { mediaPage: true, broadcastEnded: true })
+    localStorage.setItem('tally.prefs', JSON.stringify({ muted: startMuted }))
+    const calls: { kind: string, uri?: string, protocol?: string, provider?: string, samples?: number }[] = []
+    let installed = false
+    Reflect.set(window, 'magniCalls', calls)
+    Reflect.set(window, 'magniDeclineInstall', false)
+    Reflect.set(window, 'fixturePackages', {
+      install: async (uri: string) => {
+        calls.push({ kind: 'install', uri })
+        if (Reflect.get(window, 'magniDeclineInstall')) return null
+        installed = true
+        return { uri }
+      },
+      connect: async (uri: string, options: { protocol: string }) => {
+        calls.push({ kind: 'connect', uri, protocol: options.protocol })
+        if (!installed) throw Object.assign(Error('Missing'), { code: 'not-installed' })
+        return {
+          closed: new Promise<void>(() => {}),
+          remote: {
+            identify: async (samples: Float32Array, provider: string) => {
+              calls.push({ kind: 'identify', provider, samples: samples.length })
+              if (Reflect.get(window, 'magniHold')) {
+                await new Promise(resolve => Reflect.set(window, 'magniRelease', resolve))
+              }
+              return {
+                status: 'match',
+                track: {
+                  provider,
+                  title: 'Night Drive',
+                  artist: 'Solstice',
+                  album: 'Dusk',
+                  year: '2025',
+                  url: 'https://www.shazam.com/track/42',
+                },
+              }
+            },
+            identifyAll: async (samples: Float32Array) => {
+              calls.push({ kind: 'identifyAll', samples: samples.length })
+              return {
+                shazam: {
+                  status: 'match',
+                  track: { provider: 'shazam', title: 'Echoes', artist: 'Dawn', url: 'https://www.shazam.com/track/77' },
+                },
+                google: {
+                  status: 'match',
+                  track: { provider: 'google', title: 'Echoes', artist: 'Dawn', youtubeId: 'abcDEF123_-' },
+                },
+                audd: { status: 'error', reason: 'limit' },
+              }
+            },
+          },
+        }
+      },
+    })
+  }, muted)
+  const dirPath = 'tests/fixtures/media/continuity/primary'
+  await page.route('https://tally.test/fixture/tiles.m3u8', route => route.fulfill({
+    body: readFileSync(dirPath + '.m3u8', 'utf8').replaceAll('primary.mp4', 'tiles.mp4'),
+  }))
+  await page.route('https://tally.test/fixture/tiles.mp4', route => {
+    const bytes = readFileSync(dirPath + '.mp4')
+    const range = /^bytes=(\d+)-(\d+)$/.exec(route.request().headers().range ?? '')
+    if (!range) return route.fulfill({ body: bytes })
+    return route.fulfill({
+      status: 206,
+      body: bytes.subarray(Number(range[1]), Number(range[2]) + 1),
+      headers: { 'Content-Range': 'bytes ' + range[1] + '-' + range[2] + '/' + bytes.length },
+    })
+  })
+  await page.goto('/#/live/twitchdev')
+  const video = page.locator('video.main-video')
+  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0.1)
+  return video
+}
+
+for (const dir of ['build', 'dist'] as const) {
+  test(dir + ' identifies the playing song through Magni with Shazam default and installs on demand', async ({ page }) => {
+    const video = await openChannel(page, dir)
+    await button(page, 'Identify music').click()
+    const panel = page.getByRole('group', { name: 'Identify music' })
+    await expect(panel).toBeVisible()
+    await expect(panel.getByLabel('Recognition service')).toHaveValue('shazam')
+    await expect(panel).toContainText('audio fingerprint to Shazam')
+    await panel.getByRole('button', { name: 'Listen', exact: true }).click()
+    await expect(panel.getByText('Listening…')).toBeVisible()
+    await expect(panel.getByText('Night Drive')).toBeVisible({ timeout: 14_000 })
+    await expect(panel.getByText('Solstice')).toBeVisible()
+    await expect(panel.getByRole('link', { name: 'Shazam', exact: true })).toHaveAttribute('href', 'https://www.shazam.com/track/42')
+    const calls = await page.evaluate(() => Reflect.get(window, 'magniCalls') as { kind: string, uri?: string, protocol?: string, provider?: string, samples?: number }[])
+    expect(calls[0]).toEqual({ kind: 'connect', uri: 'https:magni.fkn.app', protocol: 'magni@1' })
+    expect(calls[1]).toEqual({ kind: 'install', uri: 'https:magni.fkn.app' })
+    expect(calls[2]).toEqual({ kind: 'connect', uri: 'https:magni.fkn.app', protocol: 'magni@1' })
+    expect(calls[3]?.kind).toBe('identify')
+    expect(calls[3]?.provider).toBe('shazam')
+    expect(calls[3]?.samples).toBeGreaterThan(16_000 * 3)
+    expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
+  })
+}
+
+test('switching to All services discloses uploads, merges matches and shows partial errors', async ({ page }) => {
+  await openChannel(page)
+  await button(page, 'Identify music').click()
+  const panel = page.getByRole('group', { name: 'Identify music' })
+  await panel.getByLabel('Recognition service').selectOption('all')
+  await expect(panel).toContainText('Shazam (fingerprint), Google and AudD (audio clip)')
+  await panel.getByRole('button', { name: 'Listen', exact: true }).click()
+  await expect(panel.getByText('Echoes')).toBeVisible({ timeout: 14_000 })
+  await expect(panel.getByRole('link', { name: 'Shazam', exact: true })).toHaveAttribute('href', 'https://www.shazam.com/track/77')
+  await expect(panel.getByRole('link', { name: 'Google', exact: true })).toHaveAttribute('href', 'https://youtu.be/abcDEF123_-')
+  await expect(panel.getByText('AudD · Search limit reached. Try again later.')).toBeVisible()
+})
+
+test('handles muted playback, declined install, cancel cleanup and channel switches cleanly', async ({ page }) => {
+  await openChannel(page, 'build', true)
+  await button(page, 'Identify music').click()
+  const panel = page.getByRole('group', { name: 'Identify music' })
+  await panel.getByRole('button', { name: 'Listen', exact: true }).click()
+  await expect(panel.getByText('Unmute playback to identify music.')).toBeVisible()
+  expect(await page.evaluate(() => Reflect.get(window, 'magniCalls'))).toEqual([])
+
+  await button(page, 'Unmute').click()
+  await button(page, 'Identify music').click()
+  await expect(panel).toBeVisible()
+  await page.evaluate(() => {
+    Reflect.set(window, 'magniDeclineInstall', true)
+    const video = document.querySelector<HTMLVideoElement & { captureStream?: () => MediaStream }>('video.main-video')!
+    const orig = video.captureStream!.bind(video)
+    video.captureStream = () => {
+      const stream = orig()
+      Reflect.set(window, 'capturedMusicTracks', stream.getTracks())
+      return stream
+    }
+  })
+  await panel.getByRole('button', { name: 'Listen', exact: true }).click()
+  await expect(panel.getByText('Listening…')).toBeVisible()
+  await panel.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(panel.getByRole('button', { name: 'Listen', exact: true })).toBeVisible()
+  await expect.poll(() => page.evaluate(() =>
+    (Reflect.get(window, 'capturedMusicTracks') as MediaStreamTrack[]).every(t => t.readyState === 'ended'))).toBe(true)
+
+  await panel.getByRole('button', { name: 'Listen', exact: true }).click()
+  await expect(panel.getByRole('button', { name: 'Listen', exact: true })).toBeVisible({ timeout: 14_000 })
+  await expect(panel.locator('.music-match')).toHaveCount(0)
+
+  await page.evaluate(() => {
+    Reflect.set(window, 'magniDeclineInstall', false)
+    Reflect.set(window, 'magniHold', true)
+  })
+  await panel.getByRole('button', { name: 'Listen', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => Reflect.has(window, 'magniRelease')), { timeout: 14_000 }).toBe(true)
+  await page.evaluate(() => { location.hash = '#/live/lake' })
+  await page.evaluate(() => Reflect.get(window, 'magniRelease')())
+  await expect(page.getByText('Night Drive')).toHaveCount(0)
+})
+
+test('framed Tally renders Copy link buttons instead of opening external links', async ({ page }) => {
+  await serve(page)
+  await page.route('https://host.test/', route => route.fulfill({
+    contentType: 'text/html',
+    body: '<iframe src="https://tally.test/#/live/twitchdev" allow="autoplay" width="960" height="650"></iframe>',
+  }))
+  await page.addInitScript(() => {
+    Object.assign(window, { mediaPage: true, broadcastEnded: true })
+    Reflect.set(window, 'fixturePackages', {
+      install: async (uri: string) => ({ uri }),
+      connect: async () => ({
+        closed: new Promise<void>(() => {}),
+        remote: {
+          identify: async (_samples: Float32Array, provider: string) => ({
+            status: 'match',
+            track: { provider, title: 'Framed Song', artist: 'Duo', url: 'https://www.shazam.com/track/88' },
+          }),
+          identifyAll: async () => ({}),
+        },
+      }),
+    })
+  })
+  const dirPath = 'tests/fixtures/media/continuity/primary'
+  await page.route('https://tally.test/fixture/tiles.m3u8', route => route.fulfill({
+    body: readFileSync(dirPath + '.m3u8', 'utf8').replaceAll('primary.mp4', 'tiles.mp4'),
+  }))
+  await page.route('https://tally.test/fixture/tiles.mp4', route => {
+    const bytes = readFileSync(dirPath + '.mp4')
+    const range = /^bytes=(\d+)-(\d+)$/.exec(route.request().headers().range ?? '')
+    if (!range) return route.fulfill({ body: bytes })
+    return route.fulfill({
+      status: 206,
+      body: bytes.subarray(Number(range[1]), Number(range[2]) + 1),
+      headers: { 'Content-Range': 'bytes ' + range[1] + '-' + range[2] + '/' + bytes.length },
+    })
+  })
+  await page.goto('https://host.test/')
+  const frame = page.frameLocator('iframe').first()
+  await expect.poll(() => frame.locator('video.main-video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0.1)
+  await frame.getByRole('button', { name: 'Identify music', exact: true }).click()
+  const panel = frame.getByRole('group', { name: 'Identify music' })
+  await panel.getByRole('button', { name: 'Listen', exact: true }).click()
+  await expect(panel.getByText('Framed Song')).toBeVisible({ timeout: 14_000 })
+  await expect(panel.getByRole('link', { name: 'Shazam' })).toHaveCount(0)
+  await expect(panel.getByRole('button', { name: 'Copy Shazam link', exact: true })).toBeVisible()
+})
