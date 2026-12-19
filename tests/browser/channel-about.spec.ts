@@ -2,18 +2,38 @@ import { expect, test, type Page } from '@playwright/test'
 import { serve } from './fixture'
 
 const image = 'https://panels.twitch.tv/panel-345-abcdef34-89ac-1234-9c52-123456789abc'
+const extIcon = 'https://extensions-discovery-images.twitch.tv/bttsqjy6dnv05acplp5vy0mflgrh3z/2.1.2/logo1234'
 const details = {
   followers: { totalCount: 64_000 },
-  channel: { socialMedias: [
-    { title: 'My videos', url: 'https://youtube.com/c/lake?utm_source=channel' },
-    { title: 'My pictures', url: 'https://www.instagram.com/lake/' },
-    { title: 'Not a profile', url: 'https://www.twitch.tv/lake' },
-  ] },
+  channel: {
+    socialMedias: [
+      { title: 'My videos', url: 'https://youtube.com/c/lake?utm_source=channel' },
+      { title: 'My pictures', url: 'https://www.instagram.com/lake/' },
+      { title: 'Short YouTube', url: 'https://tinyurl.com/lake' },
+    ],
+    selfInstalledExtensions: [{
+      installation: {
+        id: 'bttsqjy6dnv05acplp5vy0mflgrh3z:5.2.6:1',
+        activationConfig: { slot: 'extension-panel-1', anchor: 'PANEL' },
+        extension: {
+          id: 'bttsqjy6dnv05acplp5vy0mflgrh3z:5.2.6',
+          version: '5.2.6',
+          name: 'Sound Alerts',
+          authorName: 'soundalerts.com',
+          summary: 'Play stream sound alerts.',
+          iconURLs: { square100: extIcon, square24: null },
+          views: { panel: { height: 420, viewerURL: 'https://bttsqjy6dnv05acplp5vy0mflgrh3z.ext-twitch.tv/index.html' } },
+        },
+      },
+    }],
+  },
   panels: [
     { type: 'DEFAULT', title: 'Equipment', imageURL: image, description: '**Camera**: pocket\n**Light**: daylight' },
     { type: 'DEFAULT', title: 'Clips', imageURL: image + '1', linkURL: 'https://www.tiktok.com/@lake' },
+    { type: 'EXTENSION', id: '90', slotID: 'extension-panel-1' },
+    { type: 'EXTENSION', id: '91', slotID: 'extension-panel-3' },
     { type: 'DEFAULT', title: 'Schedule', description: 'Wednesday at 4pm' },
-    { type: 'DEFAULT', title: 'Private offer', imageURL: image + '2', linkURL: 'https://example.test/store' },
+    { type: 'DEFAULT', title: 'Shop', imageURL: image + '2', linkURL: 'https://example.test/store', description: '- [Merch](https://example.test/merch)' },
   ],
 }
 const open = async (page: Page, read: (login: string) => unknown, { framed = false, description = true } = {}) => {
@@ -31,6 +51,9 @@ const open = async (page: Page, read: (login: string) => unknown, { framed = fal
     return route.fulfill({ contentType: 'image/svg+xml', headers: { 'Access-Control-Allow-Origin': '*' },
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="74"><rect width="320" height="74" fill="navy"/></svg>' })
   })
+  await page.route('https://extensions-discovery-images.twitch.tv/**', route =>
+    route.fulfill({ contentType: 'image/svg+xml', headers: { 'Access-Control-Allow-Origin': '*' },
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="purple"/></svg>' }))
   await page.route('https://gql.twitch.tv/gql', async route => {
     const request = route.request()
     const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
@@ -61,7 +84,7 @@ const open = async (page: Page, read: (login: string) => unknown, { framed = fal
   return { about, calls, images }
 }
 
-test('scrolling to About loads public followers, profile links and creator cards once, without moving playback', async ({ page }) => {
+test('scrolling to About loads complete panels, markdown links and extension cards without upfront iframes', async ({ page }) => {
   await page.setViewportSize({ width: 1380, height: 580 })
   const { about, calls, images } = await open(page, login => ({ login, ...details }))
   const video = page.locator('.player video')
@@ -75,14 +98,16 @@ test('scrolling to About loads public followers, profile links and creator cards
   await expect(link).toHaveAttribute('href', 'https://www.youtube.com/c/lake')
   await expect(link).toHaveAttribute('target', '_blank')
   await expect(link).toHaveAttribute('rel', /noopener noreferrer/)
-  await expect(about.getByRole('link')).toHaveCount(3)
-  await expect(about.getByRole('link', { name: 'Clips' })).toHaveAttribute('href', 'https://www.tiktok.com/@lake')
+  await expect(about.getByRole('link', { name: 'Short YouTube' })).toHaveAttribute('href', 'https://tinyurl.com/lake')
+  await expect(about.getByRole('link', { name: 'Shop' })).toHaveAttribute('href', 'https://example.test/store')
+  await expect(about.getByRole('link', { name: 'Merch' })).toHaveAttribute('href', 'https://example.test/merch')
   await expect(about.locator('strong').filter({ hasText: 'Camera' })).toBeVisible()
   await expect(about).toContainText('Wednesday at 4pm')
-  await expect(about).not.toContainText('Private offer')
+  await expect(about.getByRole('heading', { name: 'Sound Alerts' })).toBeVisible()
+  await expect(about.locator('iframe')).toHaveCount(0)
   await about.getByText('Wednesday at 4pm').scrollIntoViewIfNeeded()
-  await expect.poll(() => images.slice().sort()).toEqual([image, image + '1'])
-  for (const img of await about.locator('img').all()) {
+  await expect.poll(() => images.slice().sort()).toEqual([image, image + '1', image + '2'])
+  for (const img of await about.locator('.creator-panel > img, .creator-panel > a > img').all()) {
     await expect(img).toHaveAttribute('loading', 'lazy')
     await expect(img).toHaveAttribute('referrerpolicy', 'no-referrer')
     await expect.poll(() => img.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBe(320)
@@ -94,6 +119,19 @@ test('scrolling to About loads public followers, profile links and creator cards
   }
   expect(calls).toEqual(['lake'])
   expect(await mounted?.evaluate(el => el.isConnected)).toBe(true)
+})
+
+test('loading an extension widget attaches a Twitch frame on demand and cleans it up on close', async ({ page }) => {
+  const { about } = await open(page, login => ({ login, ...details }))
+  await about.scrollIntoViewIfNeeded()
+  await expect(about.getByRole('heading', { name: 'Sound Alerts' })).toBeVisible()
+  await expect(about.locator('iframe')).toHaveCount(0)
+  await about.getByRole('button', { name: 'Load widget' }).click()
+  await expect(about.locator('iframe[title="Twitch extension: Sound Alerts"]')).toBeVisible()
+  await expect(about.locator('.extension-panel-frame')).toHaveAttribute('data-ready', 'true')
+  expect(await page.evaluate(() => Reflect.get(window, 'extVisits'))).toEqual(['https://www.twitch.tv/lake/about?no-mobile-redirect=true'])
+  await about.getByRole('button', { name: 'Close Sound Alerts' }).click()
+  await expect(about.locator('iframe')).toHaveCount(0)
 })
 
 test('a channel change ignores late panels and a missing profile keeps the original description', async ({ page }) => {
@@ -134,14 +172,13 @@ test('without an initial bio the creator can still have followers and panels', a
   expect(images).toEqual([])
 })
 
-test('the current broadcast label does not erase public About cards, standalone art or the widget destination', async ({ page }) => {
+test('the current broadcast label keeps standalone art and whitespace descriptions', async ({ page }) => {
   const { about } = await open(page, login => ({
     login, stream: { isMature: true }, followers: { totalCount: 1400 },
     panels: [
       { type: 'DEFAULT', description: 'Welcome to the channel!\n\n**Schedule**\nFridays', imageURL: image },
-      { type: 'DEFAULT', imageURL: image + '2' },
+      { type: 'DEFAULT', imageURL: image + '2', description: '\n' },
       { type: 'DEFAULT', imageURL: image + '3', linkURL: 'https://example.org/gear' },
-      { type: 'EXTENSION' },
       { type: 'DEFAULT', imageURL: image + '4', linkURL: 'http://www.twitter.com/lake' },
     ],
   }))
@@ -150,7 +187,5 @@ test('the current broadcast label does not erase public About cards, standalone 
   await expect(about.getByText('Schedule', { exact: true })).toBeVisible()
   await expect(about.locator('img')).toHaveCount(4)
   await expect(about.getByRole('link', { name: 'X', exact: true })).toHaveAttribute('href', 'https://x.com/lake')
-  await expect(about.locator('a[href*="example.org"]')).toHaveCount(0)
-  await expect(about.getByRole('link', { name: 'Interactive panels on Twitch' })).toHaveAttribute('href', 'https://www.twitch.tv/lake/about')
-  await expect(about.locator('iframe, script')).toHaveCount(0)
+  await expect(about.locator('a[href="https://example.org/gear"]')).toHaveCount(1)
 })

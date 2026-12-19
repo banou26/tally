@@ -417,7 +417,7 @@ const App = () => {
                 session={session} expire={disconnect} login={channel}
                 autoOpen={playerPhase === 'offline' && !session && !!current?.offline} />}
               {channel && <ChannelAbout login={channel} name={details.name || channel}
-                description={details.description} verified={details.verified} />}
+                description={details.description} verified={details.verified} session={session} />}
             </>}
           </article>
           {streamChat}

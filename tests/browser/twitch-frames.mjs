@@ -72,6 +72,8 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
   let evaluation = false
   let interaction = false
   const viewer = iframe.title === 'Subscriber playback'
+  const extPanel = iframe.title.startsWith('Twitch extension:')
+  let extGrant = false
   const storyFrame = iframe.title === 'Stories viewer'
   const purchaseFrame = iframe.title === 'Twitch subscriptions' || iframe.title === 'Purchase Bits'
   const leavingFrame = iframe.title === 'Twitch sign-out'
@@ -105,11 +107,21 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         const result = await client[write ? 'mutate' : 'query']({ [write ? 'mutation' : 'query']: document, variables, fetchPolicy: 'no-cache' })
         return result.data
       }
+      if (extPanel) {
+        if (!extGrant || !iframe.isConnected || !/^\/[a-z0-9_]{1,25}\/about$/i.test(new URL(current).pathname)) throw Error('Wrong extension scope')
+        if (window.extCase === 'missing') return 'missing'
+        doc.body.innerHTML = '<div class="extension-panel"><a href="/ext/' + channel.extId + '">Extension</a><iframe src="about:blank"></iframe></div>'
+        return 'ready'
+      }
       if (!viewer || !window.viewerGrant || new URL(current).pathname !== '/' + channel) throw Error('Wrong playback scope')
       if (window.holdViewer) await new Promise(resolve => { window.resumeViewer = resolve })
       return '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=98000,RESOLUTION=192x108\nhttps://region.playlist.ttvnw.net/member/tiles.m3u8\n'
     },
     requestPermissions: async asks => {
+      if (extPanel) {
+        if (asks.length !== 1 || asks[0].category !== 'evaluation' || !asks[0].reason) throw Error('Wrong extension request')
+        return [{ allow: extGrant = window.extCase !== 'denied' }]
+      }
       if (viewer) {
         if (asks.length !== 1 || asks[0].category !== 'evaluation' || !asks[0].reason) throw Error('Wrong playback request')
         window.viewerAsks = (window.viewerAsks ?? 0) + 1
@@ -152,6 +164,14 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         if (pathname !== '/directory/following/channels' || !connected) throw Error('Unexpected account page')
         current = url
         mountAccount(doc, pathname, {}, () => {}, window.accountOptions)
+        return
+      }
+      if (extPanel) {
+        const dest = new URL(url)
+        if (!extGrant || dest.origin !== 'https://www.twitch.tv' || !/^\/[a-z0-9_]{1,25}\/about$/i.test(dest.pathname)) throw Error('Wrong extension destination')
+        current = url
+        window.extVisits ??= []
+        window.extVisits.push(url)
         return
       }
       if (viewer) {

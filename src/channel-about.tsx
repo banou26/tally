@@ -1,8 +1,10 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { Link2 } from 'lucide-preact'
-import { channelAbout, type ProfileLink } from './about'
+import { Link2, Puzzle, X } from 'lucide-preact'
+import { channelAbout, parsePanelMarkdown, type DefaultAboutPanel, type ExtensionAboutPanel, type MarkdownInline, type ProfileLink } from './about'
+import type { Session } from './auth'
 import { compactCount } from './catalog'
+import { openExtensionPanel } from './extension-panel'
 import { CopyLink, Verified } from './ui'
 import './channel-about.css'
 
@@ -16,38 +18,148 @@ const Brand = ({ site }: { site: ProfileLink['site'] }) => <svg width="18" heigh
     : <Link2 size={20} />}
 </svg>
 
-const Profile = ({ link, children }: { link: ProfileLink, children?: ComponentChildren }) => {
+const ExternalLink = ({ href, label, title, children }: {
+  href: string, label: string, title?: string, children?: ComponentChildren,
+}) => {
   // The installed app runs in a frame without popups. CopyLink also handles unavailable clipboard access.
-  if (window.top !== window) return <>{children}<CopyLink href={link.href} label={'Copy ' + link.label + ' link'} /></>
-  return <a href={link.href} target="_blank" rel="noopener noreferrer nofollow ugc" referrerPolicy="no-referrer" title={link.site}>
-    {children || <><Brand site={link.site} />{link.label}</>}
+  if (window.top !== window) return <>{children}<CopyLink href={href} label={'Copy ' + label + ' link'} /></>
+  return <a href={href} target="_blank" rel="noopener noreferrer nofollow ugc" referrerPolicy="no-referrer" title={title}>
+    {children ?? label}
   </a>
 }
 
-const Body = ({ text }: { text: string }) => <>
-  {text.split(/\n\s*\n/).map((paragraph, index) => <p key={index}>
-    {paragraph.trim().split(/(\*\*[^*\n]+\*\*|\*[^*\n]+\*)/).map((part, i) =>
-      i % 2 === 0 ? part : part.startsWith('**') ? <strong key={i}>{part.slice(2, -2)}</strong> : <em key={i}>{part.slice(1, -1)}</em>)}
-  </p>)}
-</>
+const Profile = ({ link, children }: { link: ProfileLink, children?: ComponentChildren }) =>
+  <ExternalLink href={link.href} label={link.label} title={link.site}>
+    {children || <><Brand site={link.site} />{link.label}</>}
+  </ExternalLink>
 
-type About = Awaited<ReturnType<typeof channelAbout>>
-const CreatorPanel = ({ panel }: { panel: NonNullable<About>['panels'][number] }) => {
+const InlineNodes = ({ nodes }: { nodes: MarkdownInline[] }) => <>{nodes.map((node, index) => {
+  if (node.type === 'text') return node.value
+  if (node.type === 'code') return <code key={index}>{node.value}</code>
+  if (node.type === 'strong') return <strong key={index}><InlineNodes nodes={node.children} /></strong>
+  if (node.type === 'em') return <em key={index}><InlineNodes nodes={node.children} /></em>
+  if (node.type === 'del') return <del key={index}><InlineNodes nodes={node.children} /></del>
+  return <ExternalLink key={index} href={node.href} label={node.label}>{node.label}</ExternalLink>
+})}</>
+
+const Body = ({ text }: { text: string }) => {
+  const blocks = parsePanelMarkdown(text)
+  return <div class="panel-body">{blocks.map((block, index) => {
+    if (block.type === 'heading') {
+      const Tag = block.level === 1 ? 'h4' : block.level === 2 ? 'h5' : 'h6'
+      return <Tag key={index}><InlineNodes nodes={block.children} /></Tag>
+    }
+    if (block.type === 'list') {
+      return <ul key={index}>{block.items.map((item, i) => <li key={i}><InlineNodes nodes={item} /></li>)}</ul>
+    }
+    return <p key={index}>{block.lines.map((line, i) => <span key={i}>{i > 0 && <br />}<InlineNodes nodes={line} /></span>)}</p>
+  })}</div>
+}
+
+const CreatorPanel = ({ panel }: { panel: DefaultAboutPanel }) => {
   const [failed, setFailed] = useState(false)
-  const { title, image, body, link } = panel
+  const { title, image, alt, body, link } = panel
   // WebKit can start loading as soon as src is assigned.
-  const art = image && !failed ? <img loading="lazy" referrerPolicy="no-referrer" src={image} alt={link?.label ?? ''}
+  const art = image && !failed ? <img loading="lazy" referrerPolicy="no-referrer" src={image} alt={alt ?? link?.label ?? ''}
     onError={() => setFailed(true)} /> : null
   return <div class="creator-panel">
-    {title && <h3>{title}</h3>}
-    {link ? <Profile link={link}>{art}</Profile> : art}
+    {title && (link && !art ? <h3><ExternalLink href={link.href} label={link.label}>{title}</ExternalLink></h3> : <h3>{title}</h3>)}
+    {link && art ? <Profile link={link}>{art}</Profile> : link && !title ? <Profile link={link} /> : art}
     {body && <Body text={body} />}
   </div>
 }
 
+const ExtensionPanelCard = ({ login, panel, session }: { login: string, panel: ExtensionAboutPanel, session?: Session }) => {
+  const host = useRef<HTMLDivElement>(null)
+  const [state, setState] = useState<'idle' | 'loading' | 'open' | 'denied' | 'unavailable'>('idle')
+  const [iconFailed, setIconFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    if (state !== 'loading' && state !== 'open') return
+    const container = host.current
+    if (!container) return
+    const controller = new AbortController()
+    const iframe = document.createElement('iframe')
+    iframe.title = 'Twitch extension: ' + panel.name
+    iframe.referrerPolicy = 'no-referrer'
+    iframe.allow = "autoplay 'none'; encrypted-media *"
+    iframe.inert = true
+    container.replaceChildren(iframe)
+    void openExtensionPanel({
+      session,
+      login,
+      panel,
+      iframe,
+      signal: controller.signal,
+      onReady: () => {
+        if (controller.signal.aborted) return
+        iframe.inert = false
+        setState('open')
+      },
+      onClose: () => {
+        if (!controller.signal.aborted) setState('idle')
+      },
+    }).then(outcome => {
+      if (controller.signal.aborted) return
+      if (outcome !== 'open') {
+        iframe.remove()
+        setState(outcome)
+      }
+    }, () => {
+      if (!controller.signal.aborted) {
+        iframe.remove()
+        setState('unavailable')
+      }
+    })
+    return () => {
+      controller.abort()
+      iframe.remove()
+    }
+  }, [login, panel.extId, panel.slot, session, attempt, state === 'loading' || state === 'open'])
+
+  const active = state === 'loading' || state === 'open'
+  return <div class="creator-panel extension-panel-card">
+    <div class="extension-panel-head">
+      <div class="extension-panel-title">
+        {panel.icon && !iconFailed
+          ? <img class="extension-panel-icon" loading="lazy" referrerPolicy="no-referrer" src={panel.icon} alt=""
+            onError={() => setIconFailed(true)} />
+          : <Puzzle size={20} aria-hidden="true" />}
+        <div>
+          <h3>{panel.name}</h3>
+          {panel.author && <span class="extension-panel-author">{panel.author}</span>}
+        </div>
+      </div>
+      {active && <button type="button" class="icon-button" aria-label={'Close ' + panel.name} onClick={() => setState('idle')}>
+        <X size={18} />
+      </button>}
+    </div>
+    {!active && <>
+      {panel.summary && <p class="extension-panel-summary">{panel.summary}</p>}
+      {(state === 'denied' || state === 'unavailable') && <p class="extension-panel-status" role="status">
+        {state === 'denied' ? 'Permission declined to load this extension.' : 'Extension widget unavailable here.'}
+      </p>}
+      <div class="extension-panel-actions">
+        <button type="button" class="primary" onClick={() => {
+          setAttempt(n => n + 1)
+          setState('loading')
+        }}>{state === 'denied' || state === 'unavailable' ? 'Retry' : 'Load widget'}</button>
+        <ExternalLink href={panel.twitchHref} label="Open on Twitch" />
+      </div>
+    </>}
+    {active && <div class="extension-panel-stage" style={{ height: panel.height + 'px' }}>
+      <div class="extension-panel-frame" ref={host} data-ready={state === 'open' || undefined} />
+      {state === 'loading' && <div class="extension-panel-loading" role="status">Loading {panel.name}…</div>}
+    </div>}
+  </div>
+}
+
+type About = Awaited<ReturnType<typeof channelAbout>>
+
 /** Keep the existing description visible while additional public channel information loads on scroll. */
-export const ChannelAbout = ({ login, name, description, verified }: {
-  login: string, name: string, description?: string, verified?: boolean,
+export const ChannelAbout = ({ login, name, description, verified, session }: {
+  login: string, name: string, description?: string, verified?: boolean, session?: Session,
 }) => {
   const marker = useRef<HTMLDivElement>(null)
   const [result, setResult] = useState<{ login: string, data?: About }>()
@@ -86,7 +198,9 @@ export const ChannelAbout = ({ login, name, description, verified }: {
     </div>}
     <div class="about-marker" ref={marker} />
     {!!data?.panels.length && <div class="creator-panels">
-      {data.panels.map((panel, i) => <CreatorPanel key={i} panel={panel} />)}
+      {data.panels.map((panel, i) => panel.kind === 'extension'
+        ? <ExtensionPanelCard key={panel.id ?? panel.slot + ':' + i} login={login} panel={panel} session={session} />
+        : <CreatorPanel key={panel.id ?? i} panel={panel} />)}
     </div>}
   </section>
 }
