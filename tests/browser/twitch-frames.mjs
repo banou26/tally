@@ -243,7 +243,8 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
           window.accountChanges.push(change)
         }, window.accountOptions)
         if (pathname === '/directory/following/channels' && window.fixtureAvatar) {
-          doc.querySelector('[data-a-target="user-menu-toggle"] img').src = window.fixtureAvatar
+          const img = doc.querySelector('[data-a-target="user-menu-toggle"] img')
+          if (img) img.src = window.fixtureAvatar
         }
         if (pathname === '/directory/following/channels' && window.accountRail) {
           doc.body.insertAdjacentHTML('afterbegin', window.accountRail)

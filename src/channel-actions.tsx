@@ -108,7 +108,7 @@ export const useChannelActions = ({ session, login, known, chat, subscribable, c
         if (!active()) return
         subscribed = flag
         subChecked = true
-        show(false)
+        show(!readingExtras.current)
       },
     }).then(next => {
       if (!active()) return

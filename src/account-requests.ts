@@ -52,7 +52,7 @@ export const grant = async (frame: Frame, signal: AbortSignal, category: 'storag
   if (!answer?.allow) throw Object.assign(Error('Permission declined.'), { status: 403, category })
 }
 
-class DirectoryUnavailable extends Error {}
+export class DirectoryUnavailable extends Error {}
 
 /** Pass fixed documents and separate variables, never viewer text as executable source. */
 export const accountRequest = async <T>(frame: Frame, signal: AbortSignal, query: string, variables: Variables,

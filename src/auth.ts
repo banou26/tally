@@ -68,8 +68,8 @@ export const accountStatus = async (frame: Frame) => {
 }
 
 /** One read after a short wait. Twitch may replace the document between the two checks, which reads as pending. */
-const nextStatus = async (client: Client, frame: Frame, active: AbortSignal) => {
-  await delay(600, active)
+const nextStatus = async (client: Client, frame: Frame, active: AbortSignal, wait = 600) => {
+  await delay(wait, active)
   try {
     const state = await accountStatus(frame)
     active.throwIfAborted()
@@ -130,7 +130,7 @@ export const connect = async (client: Client, iframe: HTMLIFrameElement, signal:
       ...(client.backend === 'native' && { domains: ['twitch.tv'] }),
     })
     while (true) {
-      const state = await nextStatus(client, frame, active)
+      const state = await nextStatus(client, frame, active, reconnect ? 250 : 600)
       if (state === 'connected') {
         // The caller removes this frame at once, and an inline cloud frame commits nothing on removal.
         // A flush FKN cannot answer leaves the sign-in as it was before this call existed.

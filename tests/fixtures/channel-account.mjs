@@ -64,10 +64,53 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
     return
   }
   if (path !== '/directory/following/channels') throw Error('Unexpected account view')
-  container.innerHTML = '<nav><button data-a-target="user-menu-toggle"><img alt="Account" width="30" height="30"></button></nav>' +
+  const fixtureAvatar = doc.defaultView?.top?.fixtureAvatar
+  const meBase = () => ({ ...(fixtureAvatar && { profileImageURL: fixtureAvatar }) })
+  const mountNavAndCards = () => {
+    let nav = container.querySelector('nav button')
+    if (!nav) {
+      container.insertAdjacentHTML('afterbegin', '<nav><button data-a-target="user-menu-toggle"><img alt="Account" width="30" height="30"></button></nav>')
+      nav = container.querySelector('nav button')
+    }
+    const navImg = nav.querySelector('img')
+    if (navImg && fixtureAvatar) navImg.src = fixtureAvatar
+    nav.__reactFiber$fixture = { memoizedProps: { value: { client: { query: run, mutate: run } } } }
+    for (const name of Object.keys(account)) {
+      if (options.hideFromGrid === name) continue
+      const div = doc.createElement('div')
+      div.className = 'user-card'
+      div.innerHTML = '<a href="/' + name + '"><strong>' + name + '</strong></a>'
+      container.append(div)
+      button(div, { 'data-a-target': 'unfollow-button' }, 'Unfollow', () => { throw Error('Wrong follow target') })
+      const bell = button(div, { 'aria-expanded': 'false', 'aria-label': 'Modify channel notification preferences' }, '', () => {
+        const popup = doc.createElement('div')
+        doc.body.append(popup)
+        bell.setAttribute('aria-expanded', 'true')
+        for (const [id, label] of Object.entries(modes)) {
+          button(popup, { 'aria-pressed': String(account[name] === id), 'aria-label': label }, id, () => {
+            record(name + ' ' + id)
+            const prior = account[name]
+            if (!options.ignoreChange) account[name] = id
+            popup.remove()
+            bell.setAttribute('aria-expanded', 'false')
+            draw()
+            if (options.rollback) doc.defaultView.setTimeout(() => {
+              account[name] = prior
+              draw()
+            }, 300)
+          })
+        }
+      })
+      const draw = () => {
+        // Use a semantic label instead of bundling an image from another site.
+        bell.title = options.noIcon ? 'Notifications' : modes[account[name]]
+      }
+      draw()
+    }
+  }
+  container.innerHTML = (options.delayedNav ? '' : '<nav><button data-a-target="user-menu-toggle"><img alt="Account" width="30" height="30"></button></nav>') +
     '<h4 data-a-target="following-channels-header">Followed channels</h4>'
   // A synthetic account client exercises the same document shapes under the real FKN extension.
-  const nav = container.querySelector('nav button')
   const run = async ({ query, mutation, variables, fetchPolicy }) => {
     if (fetchPolicy !== 'no-cache') throw Error('Unexpected caching')
     const operation = (query ?? mutation).definitions[0]
@@ -76,7 +119,7 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
     const config = options.chat ?? {}
     const channelID = config.channelID ?? '1'
     const me = { id: config.viewerID ?? '42', login: 'viewer', displayName: 'Viewer', chatColor: '#008000',
-      bitsBalance: Number(options.bits ?? 2600) }
+      bitsBalance: Number(options.bits ?? 2600), ...meBase() }
     const channel = { id: channelID, self: { communityPoints: { balance: Number(options.points ?? 4100) } },
       communityPointsSettings: { isEnabled: true } }
     const self = { isModerator: !!config.mod, isVIP: false, chatRestrictedReasons: config.restrictions ?? [],
@@ -136,37 +179,6 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
       default: throw Error('Unexpected operation ' + name)
     }
   }
-  nav.__reactFiber$fixture = { memoizedProps: { value: { client: { query: run, mutate: run } } } }
-  for (const name of Object.keys(account)) {
-    if (options.hideFromGrid === name) continue
-    const div = doc.createElement('div')
-    div.className = 'user-card'
-    div.innerHTML = '<a href="/' + name + '"><strong>' + name + '</strong></a>'
-    container.append(div)
-    button(div, { 'data-a-target': 'unfollow-button' }, 'Unfollow', () => { throw Error('Wrong follow target') })
-    const bell = button(div, { 'aria-expanded': 'false', 'aria-label': 'Modify channel notification preferences' }, '', () => {
-      const popup = doc.createElement('div')
-      doc.body.append(popup)
-      bell.setAttribute('aria-expanded', 'true')
-      for (const [id, label] of Object.entries(modes)) {
-        button(popup, { 'aria-pressed': String(account[name] === id), 'aria-label': label }, id, () => {
-          record(name + ' ' + id)
-          const prior = account[name]
-          if (!options.ignoreChange) account[name] = id
-          popup.remove()
-          bell.setAttribute('aria-expanded', 'false')
-          draw()
-          if (options.rollback) doc.defaultView.setTimeout(() => {
-            account[name] = prior
-            draw()
-          }, 300)
-        })
-      }
-    })
-    const draw = () => {
-      // Use a semantic label instead of bundling an image from another site.
-      bell.title = options.noIcon ? 'Notifications' : modes[account[name]]
-    }
-    draw()
-  }
+  if (options.delayedNav) doc.defaultView.setTimeout(mountNavAndCards, 350)
+  else mountNavAndCards()
 }

@@ -1,10 +1,11 @@
 import type { Frame } from '@fkn/lib'
 import { accountRequest, grant, type AccountRequests } from '../account-requests'
+import { avatar } from '../card-fields'
 import { recentFields, twitchHistory } from './recent'
 import type { ChatMessage } from './irc'
 
 const viewerFields = `
-  currentUser { id login displayName chatColor bitsBalance }
+  currentUser { id login displayName chatColor bitsBalance profileImageURL(width: 70) }
   user(login: $login) {
     id login chatSettings { rules }
     self {
@@ -28,7 +29,7 @@ const snapshot = `query TallyChat($login: String!) {
 }`
 
 type ViewerData = {
-  currentUser?: { id?: string, login?: string, displayName?: string, chatColor?: string, bitsBalance?: number }
+  currentUser?: { id?: string, login?: string, displayName?: string, chatColor?: string, bitsBalance?: number, profileImageURL?: string }
   user?: {
     id?: string
     login?: string
@@ -62,7 +63,7 @@ export type ChatViewer = {
 }
 
 /** The toolbar and composer use the same viewer and balances. */
-export type ChatSnapshot = { login: string, viewer: ChatViewer, recent: ChatMessage[], following?: boolean, subscribed?: boolean }
+export type ChatSnapshot = { login: string, viewer: ChatViewer, recent: ChatMessage[], avatar?: string, following?: boolean, subscribed?: boolean }
 export type SaveChat = (data: ChatSnapshot | ((old: ChatSnapshot) => ChatSnapshot)) => void
 
 /** Read confirmed follow status only when Twitch explicitly returns `follower`. */
@@ -116,10 +117,12 @@ export const readChat = async (frame: Frame, signal: AbortSignal, login: string)
   const data = await accountRequest<ViewerData>(frame, signal, snapshot, { login })
   const viewer = chatViewer(data, login)
   if (!viewer) throw Error('Chat unavailable.')
+  const icon = avatar(data.currentUser?.profileImageURL ?? null)
   const following = followingFromSelf(data.user?.self)
   const subscribed = subscriptionFromSelf(data.user?.self)
   return {
     login, viewer, recent: twitchHistory(data.user?.channel?.recentChatMessages, viewer.channelID),
+    ...(icon && { avatar: icon }),
     ...(following !== undefined && { following }),
     ...(subscribed !== undefined && { subscribed }),
   }

@@ -192,7 +192,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
         owner: session,
         avatar: reading.avatar ?? old?.avatar,
         following,
-        stories: reading.stories,
+        stories: 'stories' in reading ? reading.stories : old?.stories,
       }
     })
   }

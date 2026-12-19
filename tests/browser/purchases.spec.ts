@@ -345,3 +345,19 @@ test('keeps avatar and subscription status in anonymous chat when the viewer car
   await expect(button(page, 'Retry follow status')).toBeVisible()
   await expect(button(page, 'Follow')).toHaveCount(0)
 })
+
+test('waits for top-nav hydration so avatar and subscription resolve in one directory visit', async ({ page }) => {
+  const avatarUrl = 'https://static-cdn.jtvnw.net/jtv_user_pictures/me-70x70.png'
+  await page.addInitScript(url => Object.assign(window, {
+    accountOptions: { brokenViewerCard: true, delayedNav: true },
+    fixtureAvatar: url,
+    fixtureFollows: { studio: 'off' },
+    fixtureGraphqlSubscriptions: ['studio'],
+  }), avatarUrl)
+  await setup(page, 'studio', { stubImages: true })
+  await expect(button(page, 'User menu').locator('img')).toHaveAttribute('src', avatarUrl)
+  await expect(button(page, 'Unfollow')).toBeEnabled()
+  await expect(button(page, 'Notifications: Off')).toBeVisible()
+  await expect(button(page, 'Subscribed')).toBeVisible()
+  expect(await page.evaluate(() => Reflect.get(window, 'accountVisits'))).toEqual(['/directory/following/channels'])
+})
