@@ -9,6 +9,7 @@ const viewerFields = `
     id login chatSettings { rules }
     self {
       isModerator isVIP chatRestrictedReasons
+      follower { followedAt }
       subscriptionBenefit { id }
       chatModeratorStrikeStatus {
         warningDetails { id reason chatRulesCited }
@@ -34,6 +35,7 @@ type ViewerData = {
     chatSettings?: { rules?: string[] | null }
     self?: {
       isModerator?: boolean, isVIP?: boolean, chatRestrictedReasons?: string[]
+      follower?: { followedAt?: string } | null
       subscriptionBenefit?: { id?: string } | null
       chatModeratorStrikeStatus?: {
         warningDetails?: { id?: string, reason?: string, chatRulesCited?: string[] }
@@ -60,8 +62,15 @@ export type ChatViewer = {
 }
 
 /** The toolbar and composer use the same viewer and balances. */
-export type ChatSnapshot = { login: string, viewer: ChatViewer, recent: ChatMessage[], subscribed?: boolean }
+export type ChatSnapshot = { login: string, viewer: ChatViewer, recent: ChatMessage[], following?: boolean, subscribed?: boolean }
 export type SaveChat = (data: ChatSnapshot | ((old: ChatSnapshot) => ChatSnapshot)) => void
+
+/** Read confirmed follow status only when Twitch explicitly returns `follower`. */
+export const followingFromSelf = (self?: NonNullable<ViewerData['user']>['self']): boolean | undefined => {
+  if (!self || !Object.hasOwn(self, 'follower')) return
+  if (self.follower === null) return false
+  if (typeof self.follower?.followedAt === 'string' && self.follower.followedAt.length > 0) return true
+}
 
 /** Read confirmed subscription status only when Twitch explicitly returns `subscriptionBenefit`. */
 export const subscriptionFromSelf = (self?: NonNullable<ViewerData['user']>['self']): boolean | undefined => {
@@ -107,9 +116,11 @@ export const readChat = async (frame: Frame, signal: AbortSignal, login: string)
   const data = await accountRequest<ViewerData>(frame, signal, snapshot, { login })
   const viewer = chatViewer(data, login)
   if (!viewer) throw Error('Chat unavailable.')
+  const following = followingFromSelf(data.user?.self)
   const subscribed = subscriptionFromSelf(data.user?.self)
   return {
     login, viewer, recent: twitchHistory(data.user?.channel?.recentChatMessages, viewer.channelID),
+    ...(following !== undefined && { following }),
     ...(subscribed !== undefined && { subscribed }),
   }
 }

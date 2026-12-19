@@ -1,6 +1,6 @@
 import { expect, it } from 'vite-plus/test'
 import { bellState, parseSubscriptionState } from '../../src/relationship'
-import { subscriptionFromSelf } from '../../src/chat/account'
+import { followingFromSelf, subscriptionFromSelf } from '../../src/chat/account'
 
 it('recognizes each explicit notification label before using the icon', () => {
   const off = 'M21 15v2h-2.586'.padEnd(237, '0')
@@ -36,4 +36,13 @@ it('reads subscription status from Twitch self.subscriptionBenefit only when exp
   expect(subscriptionFromSelf({ subscriptionBenefit: { id: '' } })).toBeUndefined()
   expect(subscriptionFromSelf({})).toBeUndefined()
   expect(subscriptionFromSelf(undefined)).toBeUndefined()
+})
+
+it('reads follow status from Twitch self.follower only when explicitly present', () => {
+  expect(followingFromSelf({ follower: { followedAt: '2025-04-15T12:19:07Z' } })).toBe(true)
+  expect(followingFromSelf({ follower: null })).toBe(false)
+  expect(followingFromSelf({ follower: {} })).toBeUndefined()
+  expect(followingFromSelf({ follower: { followedAt: '' } })).toBeUndefined()
+  expect(followingFromSelf({})).toBeUndefined()
+  expect(followingFromSelf(undefined)).toBeUndefined()
 })

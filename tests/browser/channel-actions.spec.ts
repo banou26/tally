@@ -106,7 +106,7 @@ test('a followed channel beyond the initial grid receives its own bell and read-
   await expect(page.getByTitle('Channel Points balance')).toHaveText('4.1K')
   expect(await log(page)).toEqual([])
   expect(await page.evaluate(() => Reflect.get(window, 'accountVisits'))).toEqual([
-    '/popout/lake/viewercard/lake', '/directory/following/channels',
+    '/directory/following/channels',
   ])
   await expect(page.getByTitle('Channel controls')).toHaveCount(0)
   expect(await page.evaluate(() => [Object.keys(sessionStorage), { ...localStorage }])).toEqual([[], { 'tally.reconnect': '1' }])
@@ -357,7 +357,7 @@ test('returning to a channel opened in a background tab loads its balances exact
   await expect(page.getByTitle('Channel Points balance')).toHaveText('4.1K')
   await expect(page.getByTitle('Channel controls')).toHaveCount(0)
   expect(await page.evaluate(() => Reflect.get(window, 'accountVisits'))).toEqual([
-    '/popout/lake/viewercard/lake', '/directory/following/channels', '/directory/following/channels',
+    '/directory/following/channels', '/directory/following/channels',
   ])
   expect(await log(page)).toEqual([])
   expect(await player.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)

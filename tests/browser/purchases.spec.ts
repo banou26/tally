@@ -3,8 +3,13 @@ import { serve } from './fixture'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
-const setup = async (page: Page, login = 'studio', options: { returning?: boolean, cloud?: boolean, purchaseCase?: string } = {}) => {
+const setup = async (page: Page, login = 'studio', options: { returning?: boolean, cloud?: boolean, purchaseCase?: string, stubImages?: boolean } = {}) => {
   await serve(page, 'dist')
+  if (options.stubImages) {
+    await page.route('https://static-cdn.jtvnw.net/**', r => r.fulfill({
+      contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="70" height="70"></svg>',
+    }))
+  }
   await page.addInitScript(({ returning, cloud, purchaseCase }) => {
     Object.assign(window, {
       catalogPage: true,
@@ -293,4 +298,50 @@ test('resets iframe size and transform left by bell discovery before checking /s
   await setup(page, 'studio')
   await expect(button(page, 'Subscribed')).toBeVisible({ timeout: 6000 })
   expect(await page.evaluate(() => Reflect.get(window, 'lastSubFrameStyle'))).toEqual({ height: '', transform: '' })
+})
+
+test('reads avatar, follow and subscription status when the viewer card fails to render', async ({ page }) => {
+  const avatarUrl = 'https://static-cdn.jtvnw.net/jtv_user_pictures/me-70x70.png'
+  await page.addInitScript(url => Object.assign(window, {
+    accountOptions: { brokenViewerCard: true },
+    fixtureAvatar: url,
+    fixtureFollows: { studio: 'off' },
+    fixtureGraphqlSubscriptions: ['studio'],
+  }), avatarUrl)
+  await setup(page, 'studio', { stubImages: true })
+  await expect(button(page, 'User menu').locator('img')).toHaveAttribute('src', avatarUrl)
+  await expect(button(page, 'Unfollow')).toBeEnabled()
+  await expect(button(page, 'Notifications: Off')).toBeVisible()
+  await expect(button(page, 'Subscribed')).toBeVisible()
+  await expect(button(page, 'Retry follow status')).toHaveCount(0)
+  await expect(page.getByText('Status unavailable.')).toHaveCount(0)
+  expect(await page.evaluate(() => (Reflect.get(window, 'accountVisits') as string[]).filter(p => p.startsWith('/popout/')))).toEqual([])
+
+  await page.evaluate(() => {
+    Reflect.set(window, 'fixtureFollows', {})
+    Reflect.set(window, 'accountVisits', [])
+  })
+  await page.goto('/#/live/affiliate')
+  await expect(button(page, 'User menu').locator('img')).toHaveAttribute('src', avatarUrl)
+  await expect(button(page, 'Follow')).toBeEnabled()
+  await expect(button(page, 'Retry follow status')).toHaveCount(0)
+  expect(await page.evaluate(() => (Reflect.get(window, 'accountVisits') as string[]).filter(p => p.startsWith('/popout/')))).toEqual([])
+})
+
+test('keeps avatar and subscription status in anonymous chat when the viewer card fails to render', async ({ page }) => {
+  const avatarUrl = 'https://static-cdn.jtvnw.net/jtv_user_pictures/me-70x70.png'
+  await page.addInitScript(url => {
+    localStorage.setItem('tally.prefs', JSON.stringify({ chat: { anonymous: true } }))
+    Object.assign(window, {
+      accountOptions: { brokenViewerCard: true },
+      fixtureAvatar: url,
+      fixtureFollows: {},
+      fixtureSubscriptions: ['studio'],
+    })
+  }, avatarUrl)
+  await setup(page, 'studio', { stubImages: true })
+  await expect(button(page, 'User menu').locator('img')).toHaveAttribute('src', avatarUrl)
+  await expect(button(page, 'Subscribed')).toBeVisible({ timeout: 9500 })
+  await expect(button(page, 'Retry follow status')).toBeVisible()
+  await expect(button(page, 'Follow')).toHaveCount(0)
 })

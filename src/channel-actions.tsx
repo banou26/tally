@@ -27,11 +27,12 @@ type Options = {
   connecting: boolean
   expire: () => void
   revoke: () => void
+  hydrate?: (account: AccountRail) => void
   record: (state: Relationship, account?: AccountRail) => void
 }
 
 /** Keep a single request per selection across theater, fullscreen and toolbar remounts. */
-export const useChannelActions = ({ session, login, known, chat, subscribable, connecting, expire, revoke, record }: Options) => {
+export const useChannelActions = ({ session, login, known, chat, subscribable, connecting, expire, revoke, hydrate, record }: Options) => {
   const [result, setResult] = useState<Result>()
   const [snapshot, setSnapshot] = useState<{ owner: Session, data: ChatSnapshot }>()
   const work = useRef<AbortController | undefined>(undefined)
@@ -53,6 +54,8 @@ export const useChannelActions = ({ session, login, known, chat, subscribable, c
   }, [session, login])
   const update = useRef(record)
   update.current = record
+  const hydrateRef = useRef(hydrate)
+  hydrateRef.current = hydrate
   const run = (action: ChannelAction) => {
     if (!session || !login || session.signal.aborted) return
     if (work.current && !readingExtras.current) return
@@ -86,6 +89,7 @@ export const useChannelActions = ({ session, login, known, chat, subscribable, c
     }, data => {
       if (!active()) return
       account = data
+      hydrateRef.current?.(data)
       if (value) update.current(value, account)
     }, {
       allowed: () => chatAllowed.current,

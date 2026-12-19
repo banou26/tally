@@ -18,6 +18,7 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
   const match = /^\/popout\/(\w+)\/viewercard\/(\w+)$/.exec(path)
   if (match) {
     if (match[1] !== match[2]) throw Error('Mismatched channel')
+    if (options.brokenViewerCard) return
     const name = options.wrongCard ? 'other' : match[1]
     const render = (initial = false) => {
       const followed = !initial && Object.hasOwn(account, name)
@@ -80,6 +81,9 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
       communityPointsSettings: { isEnabled: true } }
     const self = { isModerator: !!config.mod, isVIP: false, chatRestrictedReasons: config.restrictions ?? [],
       chatModeratorStrikeStatus: config.warning ? { warningDetails: { id: 'warning1', reason: 'No spoilers' } } : null }
+    if (options.graphqlFollow !== false) {
+      self.follower = Object.hasOwn(account, login) ? { followedAt: '2025-01-01T00:00:00Z' } : null
+    }
     const gqlSubs = doc.defaultView?.top?.fixtureGraphqlSubscriptions
     if (Array.isArray(gqlSubs)) self.subscriptionBenefit = gqlSubs.includes(login) ? { id: 'sub-' + login } : null
     const user = { id: channelID, login, self, channel, chatSettings: { rules: config.rules ?? [] } }

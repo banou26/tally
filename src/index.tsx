@@ -190,6 +190,7 @@ const App = () => {
     session, login: owner, known: directory.isFollowing(owner), connecting: chatSignIn.disabled,
     expire: disconnect, revoke: directory.revoke, chat: !!channel && !prefs.anonymous,
     subscribable: !chatOnly && details.subscribable,
+    hydrate: directory.hydrateAccount,
     record: (state, rail) => {
       if (!owner) return
       directory.reconcile({ login: owner, name: details.name || owner, avatar: details.avatar,

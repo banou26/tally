@@ -176,6 +176,26 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
   const rail = session ? { live: lists?.live, following: lists?.following } : { live: home?.channels }
   const following = present?.following
   const members = [...lists?.following ?? [], ...lists?.members ?? []]
+  // Hydrate account avatar, stories and sidebar follows without requiring a channel follow state.
+  const hydrateAccount = (reading: AccountRail) => {
+    if (!session || session.signal.aborted) return
+    setAccount(previous => {
+      const old = previous?.owner === session ? previous : undefined
+      const previousRows = old?.following ?? []
+      const latest = reading.follows
+      const shown = new Set(latest?.map(item => item.login))
+      const following = latest
+        ? [...enrich(latest, previousRows), ...previousRows.filter(item => !shown.has(item.login))]
+        : old?.following
+      return {
+        ...old,
+        owner: session,
+        avatar: reading.avatar ?? old?.avatar,
+        following,
+        stories: reading.stories,
+      }
+    })
+  }
   // A channel-specific result supersedes a partial or stale directory, in both directions.
   const reconcile = (row: Channel, followed: boolean, reading?: AccountRail) => {
     if (!session || session.signal.aborted) return
@@ -225,7 +245,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
     })
   }
   return {
-    data, rail, guest, following, avatar: lists?.avatar, reconcile, languages, setLanguages,
+    data, rail, guest, following, avatar: lists?.avatar, reconcile, hydrateAccount, languages, setLanguages,
     stories: lists?.stories,
     clearStoryHint: () => setAccount(old => old?.stories ? { ...old, stories: undefined } : old),
     revoke: () => { setAccount(undefined); setPage(undefined) },
