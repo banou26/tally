@@ -85,13 +85,15 @@ export const checkFollowing = async (page, open, mode) => {
     let prompt
     await expect.poll(async () => {
       prompt = page.frames().find(f => f.url().startsWith('chrome-extension:') && f.parentFrame())
-      return !!prompt && await prompt.getByRole('button', { name: 'Apply', exact: true }).isVisible().catch(() => false)
+      return !!prompt && await prompt.getByText('Allow', { exact: true }).last().isVisible().catch(() => false)
     }, { timeout: 15_000 }).toBe(true)
     const text = await prompt.locator('body').innerText()
     for (const reason of reasons) expect(text).toContain(reason)
+    // Since extension 0.1.66 a single request is answered at once. Earlier sheets confirm with Apply.
+    const direct = await prompt.getByText('Not now', { exact: true }).isVisible()
     await prompt.getByText('Session', { exact: true }).click()
     await prompt.getByText('Allow', { exact: true }).last().click()
-    await prompt.getByRole('button', { name: 'Apply', exact: true }).click()
+    if (!direct) await prompt.getByRole('button', { name: 'Apply', exact: true }).click()
   }
   await allow('Read data from www.twitch.tv', 'Show Twitch channels and videos in Tally')
 

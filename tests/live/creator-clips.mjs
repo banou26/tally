@@ -27,16 +27,18 @@ const grant = async (page, reason, next) => {
   await expect.poll(async () => {
     if (await next.isVisible()) return true
     const frame = page.frames().find(f => f.url().startsWith('chrome-extension:') && f.parentFrame())
-    if (await frame?.getByRole('button', { name: 'Apply', exact: true }).isVisible().catch(() => false)) sheet = frame
+    if (await frame?.getByText('Allow', { exact: true }).last().isVisible().catch(() => false)) sheet = frame
     return !!sheet
   }, { timeout: 15_000 }).toBe(true)
   if (!sheet) return
   const label = await sheet.locator('body').innerText()
   expect(label).toContain('dashboard.twitch.tv')
   expect(label).toContain(reason)
+  // Since extension 0.1.66 a single request is answered at once. Earlier sheets confirm with Apply.
+  const direct = await sheet.getByText('Not now', { exact: true }).isVisible()
   await sheet.getByText('Session', { exact: true }).click()
   await sheet.getByText('Allow', { exact: true }).last().click()
-  await sheet.getByRole('button', { name: 'Apply', exact: true }).click()
+  if (!direct) await sheet.getByRole('button', { name: 'Apply', exact: true }).click()
 }
 
 /** Exercise the extension and the browser’s download event with a fictional dashboard and attachment. */
