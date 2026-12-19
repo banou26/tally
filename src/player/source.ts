@@ -11,6 +11,8 @@ import origins from '../origins.json'
 export type Source = {
   url: string
   type: 'hls' | 'mp4'
+  /** Optional direct clip renditions returned alongside the clip playback grant. */
+  qualities?: { label: string, height: number, url: string }[]
   /** Independent access decision for the same channel's simultaneous picture. */
   preview?: (signal: AbortSignal) => Promise<Source>
 }

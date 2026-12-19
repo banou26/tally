@@ -379,7 +379,7 @@ const media = async (address, init) => {
       window.playbackLookups.push(variables.slug)
       return Response.json({ data: { clip: {
         playbackAccessToken: { value: 'clip+' + variables.slug, signature: 'clip-signature', authorization },
-        videoQualities: [{ quality: '720', sourceURL: 'https://d1ndex63qxojbr.cloudfront.net/tiles.mp4' }],
+        videoQualities: window.downloadFixture?.clipQualities ?? [{ quality: '720', sourceURL: 'https://d1ndex63qxojbr.cloudfront.net/tiles.mp4' }],
       } } })
     }
     if (operationName !== 'PlaybackAccessToken_Template') throw Error('Unexpected operation')
@@ -427,6 +427,7 @@ const media = async (address, init) => {
       if (searchParams.get('nauth') !== 'recording+' + channel || searchParams.get('nauthsig') !== 'recording-signature') {
         throw Error('Missing recording grant')
       }
+      if (window.downloadFixture?.master) return new Response(window.downloadFixture.master)
       return new Response('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=98000,RESOLUTION=192x108\nhttps://d2nvs31859zcd8.cloudfront.net/vod/tiles.m3u8\n')
     }
     if (pathname !== '/api/channel/hls/' + channel + '.m3u8' || searchParams.get('token') !== 'sample&=+' + channel ||
@@ -491,6 +492,19 @@ const media = async (address, init) => {
     '#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=95000,RESOLUTION=192x108', 'tiles.m3u8',
     '#EXT-X-STREAM-INF:BANDWIDTH=210000,RESOLUTION=384x216', 'second.m3u8',
   ].join('\n'))
+  if (window.downloadFixture?.playlist && hostname === 'd3vd9lfkzbru3h.cloudfront.net' && pathname.endsWith('.m3u8')) {
+    return new Response(window.downloadFixture.playlist)
+  }
+  if (hostname === 'd3vd9lfkzbru3h.cloudfront.net' && pathname.endsWith('.ts')) {
+    window.downloadedSegments ??= []
+    window.downloadedSegments.push(pathname)
+    if (window.downloadFixture?.hangSegment) {
+      return new Promise((_, reject) => {
+        init.signal.addEventListener('abort', () => { window.downloadAborted = true; reject(init.signal.reason) })
+      })
+    }
+    return new Response(new TextEncoder().encode(pathname.split('/').pop()))
+  }
   if (pathname.endsWith('.m3u8')) {
     const preview = pathname.startsWith('/preview/')
     const text = await (await fetch(preview ? '/fixture/preview.m3u8' : '/fixture/tiles.m3u8', init)).text()

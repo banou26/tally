@@ -11,6 +11,7 @@ import { ChannelInfo } from './channel'
 import { ChannelAbout } from './channel-about'
 import { StoryViewer } from './story-viewer'
 import { PurchaseDialog } from './purchase-dialog'
+import { DownloadDialog } from './download-dialog'
 import type { PurchaseIntent } from './purchase'
 import { useChannelActions } from './channel-actions'
 import type { WatchDetails } from './player/details'
@@ -136,6 +137,7 @@ const App = () => {
   const { session, controls, restoring, prompt, chatSignIn, disconnect, reSignIn, logOut, leaving } = useAccount(() => setArchiveLabel(undefined))
   const [stories, setStories] = useState<typeof session>()
   const [purchase, setPurchase] = useState<{ owner: typeof session, intent: PurchaseIntent }>()
+  const [download, setDownload] = useState<{ target: Target, title?: string }>()
   const openStories = () => setStories(session)
   const openPurchase = (intent: PurchaseIntent) => {
     if (session) setPurchase({ owner: session, intent })
@@ -208,6 +210,7 @@ const App = () => {
     chat={channel || vodChat ? { shown: showChat, toggle: () => updateShowChat(!showChat) } : undefined}
     shareAt={selected.kind === 'video' && !archive ? () =>
       playerVideo && Number.isFinite(playerVideo.currentTime) ? Math.floor(playerVideo.currentTime) : 0 : undefined}
+    onDownload={selected.kind !== 'direct' ? () => setDownload({ target: selected, title: details.title || details.name || label }) : undefined}
     actions={actions} signIn={() => chatSignIn.onClick()} purchase={openPurchase}>
     {archive && <button class="primary" onClick={returnLive}>Return to live</button>}
   </ChannelInfo>
@@ -352,6 +355,10 @@ const App = () => {
       directory.clearStoryHint()
     }} />}
     {payment}
+    {download && <DownloadDialog key={download.target.kind + '/' + download.target.id} target={download.target} title={download.title}
+      currentTime={download.target.kind === 'video' && selected?.kind === 'video' && selected.id === download.target.id && playerVideo
+        ? () => Number.isFinite(playerVideo.currentTime) ? Math.floor(playerVideo.currentTime) : 0 : undefined}
+      close={() => setDownload(undefined)} />}
     <div class="layout">
       {hash !== '#/privacy' && !(selected && prefs.theater) && <Rail loading={directory.loadingLists} connected={!!session} current={target} currentProfile={extra}
         openStories={openStories} stories={directory.stories}
@@ -360,7 +367,8 @@ const App = () => {
       <div class="content">
         {view?.kind === 'clips' ? <CreatorClips key={view.tab} tab={view.tab} session={session} signIn={chatSignIn} restoring={restoring} /> :
           view?.kind === 'following' ? session || restoring ?
-          <Following key={view.tab} tab={view.tab} directory={directory} remember={setArchiveLabel} /> : <main class="directory">
+          <Following key={view.tab} tab={view.tab} directory={directory} remember={setArchiveLabel}
+            onDownload={(item, title) => setDownload({ target: item.target, title })} /> : <main class="directory">
           <h1>Following</h1>
           <button class="primary" {...chatSignIn}>Sign in to see followed channels</button>
         </main> : view && <Explore key={hash} view={view} directory={directory} connected={!!session} preview={!compact} />}
@@ -415,6 +423,7 @@ const App = () => {
               </div>}
               {channel && <Broadcasts key={channel + (session ? '/account' : '')} select={setRecording} remember={setArchiveLabel}
                 session={session} expire={disconnect} login={channel}
+                onDownload={(item, title) => setDownload({ target: item.target, title })}
                 autoOpen={playerPhase === 'offline' && !session && !!current?.offline} />}
               {channel && <ChannelAbout login={channel} name={details.name || channel}
                 description={details.description} verified={details.verified} session={session} />}

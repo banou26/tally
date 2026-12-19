@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { Clapperboard, MessageSquare, Video } from 'lucide-preact'
+import { Clapperboard, Download, MessageSquare, Video } from 'lucide-preact'
 import type { Session } from './auth'
 import type { Library, Recording } from './twitch'
 import type { ClipPeriod, LibraryCard, VideoSort, VideoType } from './library'
@@ -12,6 +12,7 @@ import './library.css'
 type LibraryProps = {
   session?: Session, login: string, autoOpen?: boolean, expire: () => void,
   select: (recording: Recording) => void, remember: (recording: Recording) => void,
+  onDownload?: (recording: Recording, title?: string) => void,
 }
 
 const published = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', numberingSystem: 'latn' })
@@ -34,7 +35,7 @@ const Tile = ({ item, remember }: { item: LibraryCard, remember: () => void }) =
   </a>
 }
 
-const RecordingList = ({ kind, login, session, expire, remember, select }: LibraryProps & { kind: Library['kind'] }) => {
+const RecordingList = ({ kind, login, session, expire, remember, select, onDownload }: LibraryProps & { kind: Library['kind'] }) => {
   const [type, setType] = useState<VideoType>('ARCHIVE')
   const [sort, setSort] = useState<VideoSort>('TIME')
   const [period, setPeriod] = useState<ClipPeriod>('ALL_TIME')
@@ -131,6 +132,9 @@ const RecordingList = ({ kind, login, session, expire, remember, select }: Libra
             <Tile item={item} remember={() => remember(item)} />
             {kind === 'videos' && <button type="button" onClick={() => select(item)}>
               <MessageSquare size={15} aria-hidden="true" />Watch with live chat
+            </button>}
+            {onDownload && <button type="button" onClick={() => onDownload(item, item.title)}>
+              <Download size={15} aria-hidden="true" />Download
             </button>}
           </div>)}</div>
           {moreError ? <p role="status">Couldn’t load more. <button type="button" onClick={() => setAttempt(n => n + 1)}>Retry</button></p>

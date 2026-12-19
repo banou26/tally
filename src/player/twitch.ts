@@ -50,20 +50,27 @@ const clip = `query VideoAccessToken_Clip($slug: ID!) {
   }
 }`
 
-const clipAddress = (qualities: unknown) => {
-  let best: URL | undefined
-  let height = 0
+/** A validated direct clip rendition authorized by Twitch's playback grant. */
+export type ClipQuality = { label: string, height: number, url: string }
+
+/** Filter clip renditions to approved HTTPS MP4 hosts sorted highest quality first. */
+export const clipQualities = (qualities: unknown): ClipQuality[] => {
+  const byHeight = new Map<number, ClipQuality>()
   for (const row of Array.isArray(qualities) ? qualities : []) {
     const url = typeof row?.sourceURL === 'string' && URL.parse(row.sourceURL)
     const size = Number(row?.quality)
     if (!url || url.protocol !== 'https:' || url.username || url.password || url.port || !url.pathname.endsWith('.mp4')) continue
     if (!origins['Clip playback'].includes(url.hostname) && !origins['Thumbnails, clips and Twitch emotes'].includes(url.hostname)) continue
-    if (!Number.isFinite(size) || size <= height) continue
-    best = url
-    height = size
+    if (!Number.isFinite(size) || size <= 0) continue
+    if (!byHeight.has(size)) byHeight.set(size, { label: size + 'p', height: size, url: url.href })
   }
+  return [...byHeight.values()].sort((a, b) => b.height - a.height)
+}
+
+const clipAddress = (qualities: unknown) => {
+  const best = clipQualities(qualities)[0]
   if (!best) throw Error('No available clip.')
-  return best
+  return new URL(best.url)
 }
 
 /** Resolve one public selection. A missing or declined grant stops before any media request. */
@@ -112,10 +119,15 @@ const resolvePlayback = async (
   if (typeof value !== 'string' || !value || typeof signature !== 'string' || !signature) throw Error('Incomplete playback data.')
 
   if (kind === 'clip') {
-    const url = clipAddress(data.clip.videoQualities)
-    url.searchParams.set('token', value)
-    url.searchParams.set('sig', signature)
-    return { type: 'mp4', url: url.href }
+    const authorized = clipQualities(data.clip.videoQualities).map(item => {
+      const signed = new URL(item.url)
+      signed.searchParams.set('token', value)
+      signed.searchParams.set('sig', signature)
+      return { ...item, url: signed.href }
+    })
+    const best = authorized[0]
+    if (!best) throw Error('No available clip.')
+    return { type: 'mp4', url: best.url, qualities: authorized }
   }
   const url = new URL((kind === 'live' ? liveRoot : recordingRoot) + id + '.m3u8')
   if (playerType === 'site') {

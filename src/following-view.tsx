@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, EllipsisVertical, Heart, Play, Search, Video } from 'lucide-preact'
+import { ChevronLeft, ChevronRight, Download, EllipsisVertical, Heart, Play, Search, Video } from 'lucide-preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { useDirectory } from './directory'
 import type { FollowedVideo } from './following'
@@ -14,6 +14,7 @@ type Props = {
   tab: FollowingTab
   directory: ReturnType<typeof useDirectory>
   remember: (video: Recording) => void
+  onDownload?: (video: Recording, title?: string) => void
 }
 
 const destinations = Object.keys(followingTabs) as FollowingTab[]
@@ -98,7 +99,7 @@ const People = ({ channels }: { channels: Channel[] }) => {
   </>
 }
 
-const VideoCard = ({ entry, remember }: { entry: FollowedVideo, remember: Props['remember'] }) => {
+const VideoCard = ({ entry, remember, onDownload }: { entry: FollowedVideo, remember: Props['remember'], onDownload?: Props['onDownload'] }) => {
   const [failed, setFailed] = useState(false)
   const { target, thumbnail, progress, title, duration, name, avatar, views, date, channel } = entry
   const start = { ...target, seconds: 0 }
@@ -128,14 +129,15 @@ const VideoCard = ({ entry, remember }: { entry: FollowedVideo, remember: Props[
         <Play size={16} />Start from beginning
       </a>}
       {channel && <a href={channelHref(channel)}><Video size={16} />View channel</a>}
+      {onDownload && <button type="button" onClick={() => onDownload(entry, entry.title)}><Download size={16} />Download</button>}
       <CopyLink href={shareLink(start)} label="Copy Tally link" />
     </Menu>
   </div>
 }
 
-const Shelf = ({ title, videos, remember }: { title: string, videos: FollowedVideo[], remember: Props['remember'] }) =>
+const Shelf = ({ title, videos, remember, onDownload }: { title: string, videos: FollowedVideo[], remember: Props['remember'], onDownload?: Props['onDownload'] }) =>
   videos.length > 0 && <section class="channel-section"><h2>{title}</h2>
-    <div class="following-videos">{videos.map(item => <VideoCard key={item.target.id} entry={item} remember={remember} />)}</div>
+    <div class="following-videos">{videos.map(item => <VideoCard key={item.target.id} entry={item} remember={remember} onDownload={onDownload} />)}</div>
   </section>
 
 const empty: Record<FollowingTab, string> = {
@@ -144,7 +146,7 @@ const empty: Record<FollowingTab, string> = {
 }
 
 /** Account lists never borrow public recommendations as a substitute for an empty follow list. */
-export const Following = ({ tab, directory, remember }: Props) => {
+export const Following = ({ tab, directory, remember, onDownload }: Props) => {
   const { following, failed, pending, denied, retry, more, loadingMore } = directory
   const live = tab === 'overview' || tab === 'live'
   const rows = following?.channels ?? []
@@ -159,8 +161,8 @@ export const Following = ({ tab, directory, remember }: Props) => {
     {live && !!rows.length && <Channels rows={rows} heading="Live channels" />}
     {!!following?.recommended?.length && <Channels rows={following.recommended} heading="Recommended channels" />}
     {(tab === 'overview' || tab === 'videos') && <>
-      <Shelf title="Continue Watching" videos={videos.filter(v => v.continueWatching)} remember={remember} />
-      <Shelf title="Latest videos" videos={videos.filter(v => !v.continueWatching)} remember={remember} />
+      <Shelf title="Continue Watching" videos={videos.filter(v => v.continueWatching)} remember={remember} onDownload={onDownload} />
+      <Shelf title="Latest videos" videos={videos.filter(v => !v.continueWatching)} remember={remember} onDownload={onDownload} />
     </>}
     {tab === 'games' && following && !blank && <><h2>Followed categories</h2><Categories games={following.games} /></>}
     {tab === 'channels' && !!rows.length && <People channels={rows.map(row => {

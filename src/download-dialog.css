@@ -1,0 +1,61 @@
+.download-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 16px;
+  border: 0;
+  background: #0009;
+  color: var(--text);
+}
+.download-panel {
+  width: min(440px, 100%);
+  padding: 16px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--rail);
+  box-shadow: 0 12px 32px #0008;
+  display: grid;
+  gap: 12px;
+}
+.download-title { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+.download-title strong { font-size: 16px; font-weight: 650 }
+.download-name { margin: 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere }
+.download-field { display: grid; gap: 5px; font-size: 13px; font-weight: 600 }
+.download-field select, .download-field input {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--base);
+  color: var(--text);
+  font: inherit;
+  font-weight: 400;
+}
+.download-range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }
+.download-time-row { display: flex; gap: 6px; align-items: center }
+.download-time-row button { flex: none; padding: 7px 9px; font-size: 12px }
+.download-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.download-summary button { padding: 4px 8px; font-size: 12px }
+.download-progress { display: grid; gap: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums }
+.download-progress progress { width: 100%; height: 8px; accent-color: var(--accent) }
+.download-error { margin: 0; font-size: 13px; color: #ff8c8c }
+:root[data-theme="light"] .download-error { color: #b42318 }
+.download-status { display: grid; gap: 10px; font-size: 13px }
+.download-actions { display: flex; justify-content: flex-end; gap: 8px }
+.download-actions button { display: inline-flex; align-items: center; gap: 6px }

@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { ShareAnswer, Social } from '@banou/social'
-import { EllipsisVertical, MessageSquare, RefreshCw, Upload } from 'lucide-preact'
+import { Download, EllipsisVertical, MessageSquare, RefreshCw, Upload } from 'lucide-preact'
 import { clock } from './replay'
 import type { WatchDetails } from './player/details'
 import type { MediaDetails } from './catalog'
@@ -42,11 +42,12 @@ type Props = {
   purchase?: (intent: PurchaseIntent) => void
   chat?: { shown: boolean, toggle: () => void }
   shareAt?: () => number
+  onDownload?: () => void
   children?: ComponentChildren
 }
 
 /** Both player layouts use the same selection. Never infer live status from a directory thumbnail. */
-export const ChannelInfo = ({ target, details, label, live, coStream, overlay, closeOverlay, actions, signIn, purchase, chat, shareAt, children }: Props) => {
+export const ChannelInfo = ({ target, details, label, live, coStream, overlay, closeOverlay, actions, signIn, purchase, chat, shareAt, onDownload, children }: Props) => {
   const [shareTime, setShareTime] = useState(0)
   const [socialStatus, setSocialStatus] = useState('')
   const socialRef = useRef<{ ask?: unknown, share?: Social['share'] } | undefined>(undefined)
@@ -122,6 +123,9 @@ export const ChannelInfo = ({ target, details, label, live, coStream, overlay, c
         {live && login && <StreamAudience login={login} viewers={info ?? ''} game={details.game} title={details.title}
           startedAt={details.startedAt} coStream={coStream} />}
         {live && details.startedAt && <Uptime startedAt={details.startedAt} />}
+        {target && target.kind !== 'live' && onDownload && <button type="button" class="icon-button" aria-label="Download" title="Download" onClick={onDownload}>
+          <Download size={19} />
+        </button>}
         {target && <Menu name="Share" icon={<Upload size={19} />} onOpen={() => {
           setShareTime(shareAt?.() ?? 0)
           setSocialStatus('')
@@ -140,8 +144,11 @@ export const ChannelInfo = ({ target, details, label, live, coStream, overlay, c
           {socialStatus && <p class="menu-status" role="status">{socialStatus}</p>}
           {target.kind !== 'live' && login && <a href={channelHref(login)}>View channel</a>}
         </Menu>}
-        {(chat || (login && actions.signed)) && <Menu name="More channel options" icon={<EllipsisVertical size={19} />}>
+        {(chat || (login && actions.signed) || (target?.kind === 'live' && onDownload)) && <Menu name="More channel options" icon={<EllipsisVertical size={19} />}>
           {chat && <button type="button" onClick={chat.toggle}><MessageSquare size={18} />{chat.shown ? 'Hide chat' : 'Show chat'}</button>}
+          {target?.kind === 'live' && onDownload && <button type="button" onClick={onDownload}>
+            <Download size={18} />Download current broadcast
+          </button>}
           {login && actions.signed && <button type="button" disabled={actions.busy} onClick={() => actions.run('read')}>
             <RefreshCw size={18} />Refresh channel status
           </button>}
