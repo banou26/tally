@@ -9,23 +9,48 @@ import { parseSearchCommand, previewText, searchesMentions } from './filters'
 import { chatError, ChatError, type ChatAccount, type ChatViewer } from './account'
 import { sendMessage } from './submit'
 import { chatCommands, selectChatCommand, type ChatSelection } from './commands'
+import { virtualGridRange } from './virtual-grid'
 
 const EmotePicker = ({ emotes, select, close, loading }: {
   emotes: EmoteMap, select: (code: string) => void, close: () => void, loading: boolean,
 }) => {
   const field = useRef<HTMLInputElement>(null)
+  const scroller = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => field.current?.focus(), [])
   const [query, setQuery] = useState('')
-  const [limit, setLimit] = useState(48)
-  const search = query.trim().toLowerCase()
   const [provider, setProvider] = useState('')
-  const providers = [...new Set([...emotes.values()].map(item => item.provider))]
-  const matches = [...emotes.values()].filter(emote =>
-    (!provider || provider === emote.provider) && emote.code.toLowerCase().includes(search))
+  const [scrollTop, setScrollTop] = useState(0)
+  const [box, setBox] = useState({ width: 280, height: 210 })
+  const search = query.trim().toLowerCase()
+  const providers = useMemo(() => [...new Set([...emotes.values()].map(item => item.provider))], [emotes])
+  const matches = useMemo(() => [...emotes.values()].filter(emote =>
+    (!provider || provider === emote.provider) && emote.code.toLowerCase().includes(search)), [emotes, provider, search])
+
+  useLayoutEffect(() => {
+    const node = scroller.current
+    if (!node) return
+    const measure = () => {
+      const width = node.clientWidth
+      const height = node.clientHeight
+      if (width > 0 || height > 0) setBox(old => old.width === width && old.height === height ? old : { width, height })
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
+
+  useLayoutEffect(() => {
+    setScrollTop(0)
+    if (scroller.current) scroller.current.scrollTop = 0
+  }, [search, provider])
+
+  const range = virtualGridRange({ width: box.width, height: box.height, scrollTop, total: matches.length })
+
   return <div class="emote-picker" role="group" aria-label="Emotes">
     <div>
       <input ref={field} type="search" aria-label="Search emotes" placeholder="Search emotes" value={query}
-        onInput={event => { setQuery(event.currentTarget.value); setLimit(48) }}
+        onInput={event => setQuery(event.currentTarget.value)}
         onKeyDown={event => {
           if (event.key !== 'Enter' || event.isComposing || !matches[0]) return
           event.preventDefault()
@@ -36,16 +61,20 @@ const EmotePicker = ({ emotes, select, close, loading }: {
     {providers.length > 1 && <div class="emote-providers">{['', ...providers].map(name =>
       <button key={name} type="button" aria-pressed={provider === name} onClick={() => {
         setProvider(name)
-        setLimit(48)
         field.current?.focus()
       }}>{name || 'All'}</button>)}</div>}
-    <div class="emote-grid" key={search + provider}>
-      {matches.slice(0, limit).map(({ code, provider, url }) =>
-        <button type="button" class="chat-icon" key={code} title={code + ' · ' + provider} onClick={() => select(code)}>
-          <img alt={code} loading="lazy" referrerPolicy="no-referrer" src={url} />
-        </button>)}
-      {matches.length > limit && <button type="button" onClick={() => setLimit(limit + 48)}>More emotes</button>}
-      {!matches.length && <span role="status">{loading ? 'Loading emotes…' : 'No matching emotes'}</span>}
+    <div class="emote-grid" ref={scroller} onScroll={event => setScrollTop(event.currentTarget.scrollTop)}>
+      {matches.length ? <div class="emote-grid-spacer" style={{ height: range.totalHeight + 'px' }}>
+        <div class="emote-grid-window" style={{
+          transform: 'translateY(' + range.offsetTop + 'px)',
+          gridTemplateColumns: 'repeat(' + range.cols + ', minmax(0, 1fr))',
+        }}>
+          {matches.slice(range.startIndex, range.endIndex).map(({ code, provider, url }) =>
+            <button type="button" class="chat-icon" key={code} title={code + ' · ' + provider} onClick={() => select(code)}>
+              <img alt={code} loading="lazy" referrerPolicy="no-referrer" src={url} />
+            </button>)}
+        </div>
+      </div> : <span role="status">{loading ? 'Loading emotes…' : 'No matching emotes'}</span>}
     </div>
   </div>
 }
