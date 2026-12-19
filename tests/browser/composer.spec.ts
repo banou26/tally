@@ -40,7 +40,7 @@ for (const backend of ['native', 'cloud']) {
     await expect(input).toHaveValue('')
     await expect(input).toBeFocused()
     expect(await writes(page)).toEqual([{
-      name: 'TallySendMessage', write: true, cookies: backend === 'native' ? 'native' : 'persistent',
+      name: 'sendChatMessage', write: true, cookies: backend === 'native' ? 'native' : 'persistent',
       variables: { input: { message: original, channelID: '1', nonce: expect.stringMatching(/^[a-f0-9]{32}$/), replyParentMessageID: null } },
     }])
     await input.press('ArrowUp')
@@ -95,7 +95,7 @@ for (const outcome of ['uncertain', 'lost']) {
     const input = await connect(page)
     await page.evaluate(outcome => {
       Reflect.get(window, 'accountOptions').chat.handle = (name: string) => {
-        if (name !== 'TallySendMessage') return
+        if (name !== 'sendChatMessage') return
         if (outcome === 'lost') throw Error('Uncertain acknowledgement')
         return { sendChatMessage: { dropReason: null, message: null } }
       }
@@ -251,11 +251,38 @@ test('a failed account read leaves the same draft ready for an explicit retry', 
   expect(await writes(page)).toHaveLength(1)
 })
 
+test('inactive room modes in chatRestrictedReasons and null reasons still allow sending', async ({ page }) => {
+  const input = await connect(page, {
+    restrictions: ['SUBSCRIBERS_ONLY', 'SLOW_MODE'],
+    chatSettings: { isSubscribersOnlyModeEnabled: false, slowModeDurationSeconds: null, followersOnlyDurationMinutes: 10 },
+  })
+  await post(page).click()
+  await expect(input).toHaveValue('')
+  expect(await writes(page)).toHaveLength(1)
+  await page.evaluate(() => {
+    const opts = Reflect.get(window, 'accountOptions').chat
+    opts.restrictions = null
+    opts.handle = (name: string) => name === 'TallyChatCheck'
+      ? {
+        currentUser: { id: '42', login: 'viewer', displayName: 'Viewer', chatColor: '#008000', bitsBalance: 2600 },
+        user: {
+          id: '1', login: 'twitchdev', chatSettings: { rules: [] },
+          self: { isModerator: false, isVIP: false, chatRestrictedReasons: null, chatModeratorStrikeStatus: null },
+        },
+      }
+      : undefined
+  })
+  await input.fill('Second message')
+  await post(page).click()
+  await expect(input).toHaveValue('')
+  expect(await writes(page)).toHaveLength(2)
+})
+
 test('opening identity cannot lose an acknowledgement for the unchanged draft', async ({ page }) => {
   const input = await connect(page)
   await page.evaluate(() => {
     Reflect.get(window, 'accountOptions').chat.handle = (name: string) => {
-      if (name === 'TallySendMessage') return new Promise(resolve => Reflect.set(window, 'finishSend', () =>
+      if (name === 'sendChatMessage') return new Promise(resolve => Reflect.set(window, 'finishSend', () =>
         resolve({ sendChatMessage: { message: { id: 'accepted' }, dropReason: null } })))
     }
   })

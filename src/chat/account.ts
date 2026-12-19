@@ -7,7 +7,8 @@ import type { ChatMessage } from './irc'
 const viewerFields = `
   currentUser { id login displayName chatColor bitsBalance profileImageURL(width: 70) }
   user(login: $login) {
-    id login chatSettings { rules }
+    id login
+    chatSettings { rules followersOnlyDurationMinutes isSubscribersOnlyModeEnabled isEmoteOnlyModeEnabled isUniqueChatModeEnabled slowModeDurationSeconds }
     self {
       isModerator isVIP chatRestrictedReasons
       follower { followedAt }
@@ -33,7 +34,14 @@ type ViewerData = {
   user?: {
     id?: string
     login?: string
-    chatSettings?: { rules?: string[] | null }
+    chatSettings?: {
+      rules?: string[] | null
+      followersOnlyDurationMinutes?: number | null
+      isSubscribersOnlyModeEnabled?: boolean | null
+      isEmoteOnlyModeEnabled?: boolean | null
+      isUniqueChatModeEnabled?: boolean | null
+      slowModeDurationSeconds?: number | null
+    }
     self?: {
       isModerator?: boolean, isVIP?: boolean, chatRestrictedReasons?: string[]
       follower?: { followedAt?: string } | null
@@ -90,7 +98,19 @@ export const chatViewer = ({ currentUser: viewer, user }: ViewerData, login: str
   const rules = user.chatSettings.rules
   if (rules !== null && (!Array.isArray(rules) || rules.some(rule => typeof rule !== 'string'))) return
   const self = user.self
-  const reasons = self?.chatRestrictedReasons
+  const rawReasons = self && Object.hasOwn(self, 'chatRestrictedReasons')
+    ? self.chatRestrictedReasons === null ? []
+      : Array.isArray(self.chatRestrictedReasons) && self.chatRestrictedReasons.every(code => typeof code === 'string' && code)
+        ? self.chatRestrictedReasons : undefined
+    : undefined
+  const chatSettings = user.chatSettings
+  // Twitch lists restriction types the viewer is not exempt from even when that mode is off.
+  const restrictions = rawReasons?.filter(code => {
+    if (code === 'SLOW_MODE' || code === 'EMOTE_ONLY' || code === 'R9K_MODE') return false
+    if (code === 'SUBSCRIBERS_ONLY' || code === 'SUBS_ONLY') return chatSettings.isSubscribersOnlyModeEnabled !== false
+    if (code === 'FOLLOWERS_ONLY' || code === 'FOLLOWERS_ONLY_ZERO') return chatSettings.followersOnlyDurationMinutes !== null
+    return true
+  })
   const strike = self?.chatModeratorStrikeStatus
   const warning = strike?.warningDetails
   const until = Date.parse(strike?.timeoutDetails?.expiresAt ?? '')
@@ -101,7 +121,7 @@ export const chatViewer = ({ currentUser: viewer, user }: ViewerData, login: str
     color: /^#[0-9a-f]{6}$/i.test(viewer.chatColor ?? '') ? viewer.chatColor! : '',
     mod: self?.isModerator === true || user.id === viewer.id, vip: self?.isVIP === true,
     rules: rules?.filter(Boolean) ?? [],
-    restrictions: Array.isArray(reasons) && reasons.every(code => typeof code === 'string' && code) ? reasons : undefined,
+    restrictions,
     warning: warning?.id ? { id: warning.id, text: [warning.reason, ...warning.chatRulesCited ?? []].filter(Boolean).join(' · ') } : undefined,
     timeout: Number.isFinite(until) ? until : undefined,
     bits: count(viewer.bitsBalance),

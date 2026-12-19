@@ -129,7 +129,7 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
     }
     const gqlSubs = doc.defaultView?.top?.fixtureGraphqlSubscriptions
     if (Array.isArray(gqlSubs)) self.subscriptionBenefit = gqlSubs.includes(login) ? { id: 'sub-' + login } : null
-    const user = { id: channelID, login, self, channel, chatSettings: { rules: config.rules ?? [] } }
+    const user = { id: channelID, login, self, channel, chatSettings: { rules: config.rules ?? [], ...config.chatSettings } }
     const result = await config.handle?.(name, variables)
     if (result !== undefined) return { data: result }
     switch (name) {
@@ -165,7 +165,7 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
         return { data: { currentUser: me, channel: { id: channelID, self: { availableEmoteSetsPaginated: {
           edges: [{ node: { id: '2', emotes: [{ id: '25', token: 'Kappa' }] } }], pageInfo: { hasNextPage: false },
         } } } } }
-      case 'TallySendMessage':
+      case 'sendChatMessage':
         if (!mutation || input.channelID !== channelID || !/^[a-f0-9]{32}$/.test(input.nonce) || !input.message) throw Error()
         if (input.message === 'Hello from fixture') console.log('Tally chat fixture received text')
         return { data: { sendChatMessage: { dropReason: config.dropReason ?? null, message: { id: 'confirmed' } } } }

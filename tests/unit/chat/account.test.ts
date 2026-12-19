@@ -77,11 +77,43 @@ test('the directory uses a read-only document for history, then a distinct, fres
 
 test('a partial account check cannot authorize a chat send', async () => {
   const { account, client } = setup()
-  for (const self of [{}, { chatRestrictedReasons: null }, { chatRestrictedReasons: 'NONE' }, { chatRestrictedReasons: [null] }]) {
+  for (const self of [{}, { chatRestrictedReasons: 'NONE' }, { chatRestrictedReasons: [null] }]) {
     client.query.mockResolvedValueOnce({ data: { ...data, user: { ...data.user, self } } })
     await expect(sendMessage(account, viewer, 'Hold this draft', undefined, () => true)).rejects.toThrow('Check chat restrictions')
   }
   expect(client.mutate).not.toHaveBeenCalled()
+})
+
+test('real Twitch restriction payloads allow exempt viewers and inactive room modes while blocking active ones', async () => {
+  const { account, client } = setup()
+  const send = () => sendMessage(account, viewer, 'salut', undefined, () => true)
+  client.query.mockResolvedValueOnce({ data: { ...data, user: { ...data.user, self: { ...data.user.self, chatRestrictedReasons: null } } } })
+  await expect(send()).resolves.toBe('sent')
+  client.query.mockResolvedValueOnce({
+    data: {
+      ...data,
+      user: {
+        ...data.user,
+        chatSettings: { rules: ['Be kind'], isSubscribersOnlyModeEnabled: false, slowModeDurationSeconds: null, followersOnlyDurationMinutes: 10 },
+        self: { ...data.user.self, chatRestrictedReasons: ['SUBSCRIBERS_ONLY', 'SLOW_MODE'] },
+      },
+    },
+  })
+  await expect(send()).resolves.toBe('sent')
+  client.query.mockResolvedValueOnce({
+    data: {
+      ...data,
+      user: {
+        ...data.user,
+        chatSettings: { rules: ['Be kind'], isSubscribersOnlyModeEnabled: false, followersOnlyDurationMinutes: 10 },
+        self: { ...data.user.self, chatRestrictedReasons: ['SUBSCRIBERS_ONLY', 'FOLLOWERS_ONLY', 'SLOW_MODE'] },
+      },
+    },
+  })
+  await expect(send()).rejects.toThrow('Only eligible followers can chat.')
+  expect(client.mutate).toHaveBeenCalledTimes(2)
+  const doc = client.mutate.mock.calls[0]![0].mutation
+  expect(doc.definitions[0].name.value).toBe('sendChatMessage')
 })
 
 test('announcements and shoutouts recheck the caller and require explicit success', async () => {

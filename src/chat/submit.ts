@@ -6,16 +6,31 @@ const refusals: Record<string, string> = {
   USER_BANNED: 'You can’t chat in this channel.',
   USER_TIMED_OUT: 'You’re timed out in this channel.',
   USER_WARNED: 'Review the moderator warning first.',
+  USER_SUSPENDED: 'Your account cannot chat right now.',
   EMOTE_ONLY: 'This room only accepts emotes.',
   SLOW_MODE: 'Slow mode is on. Wait before sending.',
   FOLLOWERS_ONLY: 'Only eligible followers can chat.',
   FOLLOWERS_ONLY_ZERO: 'Follow this channel to chat.',
   SUBS_ONLY: 'Only subscribers can chat.',
+  SUBSCRIBERS_ONLY: 'Only subscribers can chat.',
   R9K_MODE: 'This room requires unique messages.',
   AUTOMOD_HELD: 'Held for moderator review.',
+  CHANNEL_SETTINGS: 'Blocked by this channel’s moderation settings.',
+  MESSAGE_REJECTED: 'Blocked by this channel’s moderation settings.',
+  MSG_BAD_CHARACTERS: 'Your message contains unsupported characters.',
   INVALID_REPLY_PARENT: 'The original message is unavailable.',
   VERIFIED_ACCOUNT: 'Verify your Twitch account to chat.',
+  VERIFIED_EMAIL_ONLY: 'Verify your Twitch account to chat.',
   REQUIRES_VERIFIED_PHONE_NUMBER: 'Twitch requires a verified phone number.',
+  REQUIRE_VERIFIED_PHONE_NUMBER: 'Twitch requires a verified phone number.',
+  BANNED_EMAIL_ALIAS: 'You can’t chat in this channel.',
+  BANNED_PHONE_ALIAS: 'You can’t chat in this channel.',
+  CHANNEL_IP_BLOCKED: 'You can’t chat in this channel.',
+  CHANNEL_SUSPENDED: 'Chat is unavailable in this channel.',
+  DISMISS_NUDGE: 'Review Twitch’s chat notice before sending.',
+  UNEXPECTED_ERROR: 'Couldn’t send message. Try again.',
+  USER_HAS_CHAT_CONSEQUENCE: 'You can’t chat in this channel right now.',
+  CHANNEL_HAS_CONSEQUENCE: 'Chat is restricted in this channel right now.',
   RATE_LIMIT: 'Too many messages. Wait before sending.',
 }
 
@@ -49,8 +64,9 @@ export const sendMessage = async (account: ChatAccount, viewer: ChatViewer, text
   const input = {
     channelID: viewer.channelID, message, nonce: crypto.randomUUID().replaceAll('-', ''), replyParentMessageID: parent ?? null,
   }
+  // Twitch's Apollo link routes this exact operation name outside BatchHttpLink and replays integrity challenges.
   const { sendChatMessage: result } = await account.change<SendResponse>('Send this message to the selected channel',
-    'mutation TallySendMessage($input: SendChatMessageInput!) { sendChatMessage(input: $input) { dropReason message { id } } }',
+    'mutation sendChatMessage($input: SendChatMessageInput!) { sendChatMessage(input: $input) { dropReason message { id } } }',
     { input }, fresh => {
       check(fresh, viewer)
       return current()
