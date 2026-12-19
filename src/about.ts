@@ -111,7 +111,7 @@ const text = (value: unknown, limit: number) =>
 /** Accept only credential-free HTTP(S) URLs with a valid hostname and no control characters. */
 export const safeHref = (raw: unknown): string | undefined => {
   const value = text(raw, 1024)
-  if (!value || /[\u0000-\u001f\u007f\\\s]/.test(value)) return
+  if (!value || /[\p{Cc}\\\s]/u.test(value)) return
   const normalized = /^http:\/\//i.test(value) ? 'https://' + value.slice(7) : value
   const url = URL.parse(normalized)
   if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:')) return

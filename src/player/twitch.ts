@@ -67,12 +67,6 @@ export const clipQualities = (qualities: unknown): ClipQuality[] => {
   return [...byHeight.values()].sort((a, b) => b.height - a.height)
 }
 
-const clipAddress = (qualities: unknown) => {
-  const best = clipQualities(qualities)[0]
-  if (!best) throw Error('No available clip.')
-  return new URL(best.url)
-}
-
 /** Resolve one public selection. A missing or declined grant stops before any media request. */
 export const twitchSource = async (
   target: Target, markup: string, send: MediaFetch, signal: AbortSignal,

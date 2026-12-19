@@ -190,7 +190,7 @@ test('an empty category list stays empty, never borrowing the public catalog', a
 
 test('Overview waits for live and video shelves even when the empty categories button renders first', async ({ page }) => {
   await setup(page, '/#/following', { '/directory/following': '<button data-a-target="find-out-more-button">Find Out More</button>' })
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'twitchVisits').some(([url]: string[]) => new URL(url).pathname === '/directory/following'))).toBe(true)
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'twitchVisits').some(([url]: string[]) => new URL(url!).pathname === '/directory/following'))).toBe(true)
   await page.waitForTimeout(500)
   await page.evaluate(html => {
     const frame = document.querySelector<HTMLIFrameElement>('iframe.catalog-source')

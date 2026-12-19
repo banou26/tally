@@ -215,7 +215,7 @@ export const safeFilename = (
 ) => {
   const cleaned = title
     .replace(/[\u2013\u2014]/g, '-')
-    .replace(/[<>:"/\\|?*\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/[<>:"/\\|?*]+|\p{Cc}+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 80)
