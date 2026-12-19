@@ -85,7 +85,8 @@ const play = async (page: Page, {
         else if (nextLive) await nextLive
       }
       origin ||= Date.now()
-      let first = Math.min(16 - size, Math.floor((Date.now() - origin) / 2000))
+      // Allow a small margin for timer rounding near 2s/6s reload boundaries.
+      let first = Math.min(16 - size, Math.floor((Date.now() - origin + 50) / 2000))
       // Publish just the first returning fragment, then let the test release its successor.
       if (!other && nextLive && primaryUpdates === 1) first = 1
       // A six-second reload can arrive at 5999 ms. Shift the target with all

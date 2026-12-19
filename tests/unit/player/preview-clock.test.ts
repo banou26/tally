@@ -108,6 +108,75 @@ it('keeps an independently controlled main clock in range while the preview buff
   stop.abort()
 })
 
+it('re-engages buffer hold after recovery even if difference stayed slightly behind', () => {
+  const { main, preview, advance, stream, stop } = setup()
+  main.playbackRate = 1.05
+  main.dispatchEvent(new Event('ratechange'))
+  let ahead = 1.5
+  Object.assign(preview, { buffered: { length: 1, start: () => 0, end: () => preview.currentTime + ahead } })
+  advance(200)
+  expect(preview.playbackRate).toBe(1)
+  expect(stream.previewLow).toBe(true)
+  // Drift behind slightly while holding so difference lands around -0.18s.
+  ahead = 3.2
+  advance(1800, 1620, 1800)
+  expect(stream.previewLow).toBe(false)
+  expect(preview.playbackRate).toBe(1.05)
+  // Next cycle drops back under 2s while difference is still -0.18s.
+  ahead = 1.6
+  advance(200)
+  expect(stream.previewLow).toBe(true)
+  expect(preview.playbackRate).toBe(1)
+  stop.abort()
+})
+
+it('holds catch-up when buffer is critically low until nearing drift limit', () => {
+  const { main, preview, advance, stream, stop } = setup()
+  let ahead = 0.6
+  Object.assign(preview, { buffered: { length: 1, start: () => 0, end: () => preview.currentTime + ahead } })
+  advance(350, 0, 350)
+  main.playbackRate = 1.05
+  main.dispatchEvent(new Event('ratechange'))
+  advance(100)
+  expect(stream.previewLow).toBe(true)
+  expect(preview.playbackRate).toBe(1)
+  // Once behind past -0.75s, resume catch-up to avoid hitting the drift limit.
+  advance(450, 0, 450)
+  expect(preview.playbackRate).toBe(1.05)
+  stop.abort()
+})
+
+it('initializes preview buffer hold immediately at handoff before next timeupdate', () => {
+  let now = 100
+  vi.spyOn(performance, 'now').mockImplementation(() => now)
+  const stop = new AbortController()
+  const media = () => Object.assign(new EventTarget(), {
+    muted: true, volume: 0.6, currentTime: 10, playbackRate: 1, paused: false, readyState: 4, seeking: false,
+    played: { length: 1 }, videoWidth: 320, videoHeight: 180,
+    buffered: { length: 1, start: () => 0, end: () => 11.2 }, getVideoPlaybackQuality: () => ({ totalVideoFrames: 24 }),
+  }) as unknown as HTMLVideoElement
+  const main = media()
+  const preview = media()
+  const show = vi.fn(() => {
+    main.playbackRate = 1.05
+    main.dispatchEvent(new Event('ratechange'))
+    return true
+  })
+  const fail = vi.fn()
+  const stream: StreamControls = {
+    live: true, window: () => ({ start: 0, end: 60 }),
+    get broadcast() { return { kind: 'break' as const, time: main.currentTime, segment: '1' } },
+  }
+  startPreview(preview, { type: 'hls', url: liveRoot + 'lake.m3u8' }, vi.fn(), stop.signal,
+    { channel: 'lake', main, stream, show, fail })
+  now += 100; main.currentTime += 0.1; preview.currentTime += 0.1; preview.dispatchEvent(new Event('timeupdate'))
+  now += 100; main.currentTime += 0.1; preview.currentTime += 0.1; preview.dispatchEvent(new Event('timeupdate'))
+  expect(show).toHaveBeenCalledTimes(1)
+  expect(stream.previewLow).toBe(true)
+  expect(preview.playbackRate).toBe(1)
+  stop.abort()
+})
+
 it('waits for more buffer before catching up a measured audio delay', () => {
   const { preview, advance, unmute, fail, stop } = setup()
   let ahead = 1.95

@@ -123,6 +123,17 @@ export const startPreview = (
     const next = hold ? 1 : desired
     if (Math.abs(video.playbackRate - next) > 0.00001) video.playbackRate = next
   }
+  const syncRate = (difference: number) => {
+    const ahead = bufferedAhead(video)
+    // A two-second playlist can arrive just as the preview runs dry at 1.05×.
+    // Wait for a full extra second of headroom before accelerating again.
+    stream.previewLow = ahead < (stream.previewLow ? 3 : 2)
+    // If another controller keeps the primary at 1.05×, ease off while aligned
+    // or critically short on buffer, without letting the clock drift near the limit.
+    holdBoost = stream.previewLow &&
+      (difference > (holdBoost ? -0.35 : -0.22) || (ahead < (holdBoost ? 1 : 0.75) && difference > -0.75))
+    rate()
+  }
   const firstSound = () => {
     if (video.muted || !video.volume) return
     video.removeEventListener('volumechange', firstSound)
@@ -184,15 +195,7 @@ export const startPreview = (
       return fail('Clock drift')
     }
     lastMainWait = undefined
-    if (presented) {
-      // A two-second playlist can arrive just as the preview runs dry at 1.05×.
-      // Wait for a full extra second of headroom before accelerating again.
-      stream.previewLow = bufferedAhead(video) < (stream.previewLow ? 3 : 2)
-      // If another controller keeps the primary at 1.05×, only ease off when
-      // closely aligned. Give the preview its speed back at 300 ms behind.
-      holdBoost = stream.previewLow && difference > (holdBoost ? -0.3 : -0.15)
-      rate()
-    }
+    if (presented) syncRate(difference)
     if (firstTime == null) {
       firstTime = video.currentTime
       // A late announcement may leave no preparation time. Recheck on the next
@@ -206,6 +209,7 @@ export const startPreview = (
     // until the sound handoff, including when the stream has video only.
     video.muted = true
     presented = show(!!audioCodec, difference)
+    if (presented) syncRate(difference)
     // Muted autoplay can start the picture long before the viewer enables sound.
     if (presented && audioCodec) video.addEventListener('volumechange', firstSound, { signal })
   }
