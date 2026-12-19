@@ -107,8 +107,12 @@ const play = async (page: Page, {
       if (refresh === 'late' && other && first === 2) {
         // At 24.8s the corresponding preview timestamp is 28s, the end of
         // its first update. Time this response from observed playback.
-        await page.waitForFunction(() => (document.querySelector<HTMLVideoElement>('.main-video')?.currentTime ?? 0) > 24.8,
-          undefined, { timeout: 3200 })
+        await page.waitForFunction(() => {
+          if ((document.querySelector<HTMLVideoElement>('.main-video')?.currentTime ?? 0) <= 24.8) return false
+          const stats = Reflect.get(window, 'previewStats') as { rateAtLateRefresh?: number } | undefined
+          if (stats) stats.rateAtLateRefresh = document.querySelector<HTMLVideoElement>('video.break-preview')?.playbackRate
+          return true
+        }, undefined, { timeout: 3200 })
       }
       if (shiftLiveTarget) {
         const holdBack = !other && first > 0 ? 6 : 13
@@ -742,10 +746,42 @@ for (const refresh of ['normal', 'late'] as const) {
           if (!live) return
           observer.disconnect()
           const boosted = () => Math.abs(live.playbackRate - 1.05) < 0.00001
-          const stats = { start: live.currentTime, accelerated: boosted(), waited: false }
+          const normal = () => Math.abs(live.playbackRate - 1) < 0.00001
+          const ahead = () => live.buffered.length ? live.buffered.end(live.buffered.length - 1) - live.currentTime : 0
+          let waitStart: number | null = null
+          const stats = {
+            start: live.currentTime,
+            accelerated: boosted(),
+            eased: false,
+            waited: false,
+            waitMs: 0,
+            rateAtWait: null as number | null,
+            aheadAtWait: null as number | null,
+            rateAtLateRefresh: undefined as number | undefined,
+          }
+          const finishWait = () => {
+            if (waitStart === null) return
+            stats.waitMs += performance.now() - waitStart
+            waitStart = null
+          }
           Reflect.set(window, 'previewStats', stats)
-          live.addEventListener('waiting', () => { stats.waited = true })
-          live.addEventListener('ratechange', () => { if (boosted()) stats.accelerated = true })
+          Reflect.set(window, 'readPreviewStats', () => ({
+            ...stats,
+            waitMs: stats.waitMs + (waitStart === null ? 0 : performance.now() - waitStart),
+          }))
+          live.addEventListener('waiting', () => {
+            stats.waited = true
+            if (stats.rateAtWait === null) {
+              stats.rateAtWait = live.playbackRate
+              stats.aheadAtWait = ahead()
+            }
+            if (waitStart === null) waitStart = performance.now()
+          })
+          live.addEventListener('playing', finishWait)
+          live.addEventListener('ratechange', () => {
+            if (boosted()) stats.accelerated = true
+            else if (stats.accelerated && normal()) stats.eased = true
+          })
           document.querySelector<HTMLVideoElement>('video.main-video')!.playbackRate = 1.05
         })
         observer.observe(document, { subtree: true, attributes: true, attributeFilter: ['data-size'] })
@@ -755,8 +791,22 @@ for (const refresh of ['normal', 'late'] as const) {
       const live = await picture(page).elementHandle()
       await expect.poll(() => position(page), { timeout: 9500 }).toBeGreaterThan(26)
       await expect(status(page)).toHaveAttribute('data-break-state', 'alternate_playing', { timeout: 1000 })
-      const stats = await page.evaluate(() => Reflect.get(window, 'previewStats'))
-      expect(stats).toMatchObject({ accelerated: true, waited: false })
+      const stats = await page.evaluate(() => (Reflect.get(window, 'readPreviewStats') as () => {
+        start: number
+        accelerated: boolean
+        eased: boolean
+        waited: boolean
+        waitMs: number
+        rateAtWait: number | null
+        aheadAtWait: number | null
+        rateAtLateRefresh?: number
+      })())
+      if (refresh === 'normal') {
+        expect(stats).toMatchObject({ accelerated: true, eased: true, waited: false })
+      } else {
+        expect(stats).toMatchObject({ accelerated: true, eased: true, rateAtLateRefresh: 1 })
+        expect(stats.waitMs, JSON.stringify(stats)).toBeLessThan(500)
+      }
       expect(await live!.evaluate(v => (v as HTMLVideoElement).currentTime)).toBeGreaterThan(stats.start + 5)
       const [primary, preview] = await sample(page)
       expect(Math.abs(preview!.time - 3.2 - primary!.time)).toBeLessThan(0.6)
