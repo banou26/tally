@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Session } from './auth'
-import { catalog, clipDetails, expandCatalog, languageCatalog, mergeCatalog, shortcuts, videoDetails } from './catalog'
+import { availableSearch, catalog, clipDetails, expandCatalog, languageCatalog, mergeCatalog, shortcuts, videoDetails } from './catalog'
 import type { Catalog, MediaDetails, Selection } from './catalog'
 import type { Target } from './routes'
 import type { Channel, Listing, FollowingTab } from './twitch'
@@ -133,6 +133,14 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
       const listing: Listing | undefined = view.kind === 'search' ? view :
         view.kind === 'live' || view.kind === 'home' ? { kind: 'live' } : undefined
       const selection: Selection = view.kind === 'game' || view.kind === 'search' ? view : { kind: 'home' }
+      const publicPage = async () => {
+        try {
+          return await catalog(selection, signal)
+        } catch (error) {
+          if (selection.kind !== 'search' || cancelled()) throw error
+          return availableSearch(selection.query, home, signal)
+        }
+      }
       if (session && listing) {
         const { channels: rows, account: rail } = await channels(session, listing, signal, accountRail)
         if (cancelled()) return
@@ -140,7 +148,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
         show({ data: { ...empty, channels: rows } })
         try {
           // Never add followed logins, private video history or account fields to the public query.
-          const extra = await catalog(selection, signal)
+          const extra = await publicPage()
           if (cancelled()) return
           if (selection.kind === 'home') setHome(extra)
           const merged = enrich(rows, [...extra.channels, ...extra.shortcuts])
@@ -148,7 +156,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
           if (listing.kind === 'live') remember(rail, { live: merged })
         } catch { /* The attached list remains usable if public metadata is unavailable. */ }
       } else {
-        const data = await catalog(selection, signal)
+        const data = await publicPage()
         if (cancelled()) return
         if (selection.kind === 'home') setHome(data)
         show({ data })

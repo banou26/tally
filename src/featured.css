@@ -229,3 +229,7 @@
   .feature-caption .watch-live { font-size: 13px; padding-inline: 12px }
   .directory-controls .sorting > svg:first-child, .directory-controls .live-heading > span { display: none }
 }
+
+.limited-search { display: flex; align-items: center; gap: 10px; margin-top: 15px; font-size: 13px; color: var(--muted) }
+.limited-search button { padding: 5px; background: transparent; color: var(--accent) }
+.limited-search + .section-heading { margin-top: 10px }

@@ -136,7 +136,7 @@ export const Explore = ({ view, directory, connected, preview, openSearch }: Pro
     <Home directory={directory} connected={connected} preview={preview} />
   </main>
   if (view.kind === 'search') return <main class="directory">
-    <SearchResults query={view.query} data={data} pending={loading} languages={languages} choose={setLanguages} edit={openSearch} />
+    <SearchResults query={view.query} data={data} retrySearch={directory.retry} pending={loading} languages={languages} choose={setLanguages} edit={openSearch} />
     {failed && <DirectoryError directory={directory} />}
   </main>
   if (view.kind === 'live' && view.small) return <main class="directory"><SmallRooms directory={directory} shelf={false} /></main>

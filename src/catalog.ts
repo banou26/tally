@@ -8,8 +8,9 @@ import { coStreamFields, readCoStream, type CoStream } from './co-stream'
 export type Category = { name: string, slug: string, cover: string, viewers: string, tags: string[] }
 export type Catalog = {
   channels: Channel[], games: Category[], shortcuts: Channel[]
-  /** Only the anonymous search response may supply logins for public recording shelves. */
+  /** Only public catalog rows may supply logins for recording shelves. */
   publicMatches?: Channel[]
+  limited?: boolean
   related?: Category[]
   badges?: ReadonlyMap<string, { url: string, title: string }>
   profile?: Channel
@@ -374,6 +375,41 @@ export const catalog = async (view: Selection, cancel: AbortSignal): Promise<Cat
     throw Error('Directory unavailable.')
   }
   return result
+}
+
+/** A directory search can fail independently of browsing and visiting a public profile.
+ * Match public home rows locally. The only possible extra profile is the exact login typed by the viewer.
+ */
+export const availableSearch = async (query: string, home: Catalog | undefined, signal: AbortSignal): Promise<Catalog> => {
+  const text = query.trim().toLowerCase()
+  const term = text.replace(/^@/, '')
+  const login = /^[a-z0-9_]{1,25}$/.test(term) && targetOf(term)?.kind === 'live' ? term : undefined
+  const matches = (value: string) => !!term && value.toLowerCase().includes(term)
+  const known = home && [...home.channels, ...home.shortcuts].find(row => row.login === login)
+  signal.throwIfAborted()
+  const [directory, direct] = await Promise.all([
+    home ?? catalog({ kind: 'home' }, signal).catch(() => undefined),
+    login && !known ? publicQuery<Directory>(views.channel, {
+      login, global: false, badges: false, rail: false, logins: [],
+    }, signal).catch(() => undefined) : undefined,
+  ])
+  signal.throwIfAborted()
+  // Use the listing eligibility check, never the watch page's identity-only fallback.
+  const exact = known ?? (login && direct?.user?.login?.toLowerCase() === login ? channel(direct.user)[0] : undefined)
+  const channels = new Map<string, Channel>()
+  if (exact) channels.set(exact.login, exact)
+  const peopleOnly = text.startsWith('@')
+  for (const row of [...directory?.channels ?? [], ...directory?.shortcuts ?? []]) {
+    if (channels.has(row.login)) continue
+    if (matches(row.login) || matches(row.name) ||
+      !peopleOnly && (matches(row.title) || matches(row.game) || row.tags?.some(matches))) channels.set(row.login, row)
+  }
+  const games = peopleOnly ? [] : directory?.games.filter(game =>
+    matches(game.name) || matches(game.slug) || game.tags.some(matches)) ?? []
+  return {
+    channels: [...channels.values()], games, shortcuts: [], limited: true,
+    publicMatches: [...channels.values()].filter(row => matches(row.login) || matches(row.name)),
+  }
 }
 
 const viewsCount = (value?: number) => value != null && Number.isSafeInteger(value) && value >= 0

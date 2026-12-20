@@ -314,3 +314,99 @@ test('connected search never supplies an attached channel or follow list to publ
   expect(JSON.stringify(calls)).not.toContain('privatefixture')
   await expect(page.locator('video')).toHaveCount(0)
 })
+
+const partialSearch = async (page: Page, connected = false) => {
+  await serve(page, 'dist')
+  await mockImages(page)
+  await page.addInitScript(connected => {
+    Object.assign(window, { catalogPage: true })
+    if (connected) {
+      sessionStorage.setItem('tally.reconnect', '1')
+      Object.assign(window, { fixtureReturning: true, fixturePages: {
+        '/search': '<div data-test-selector="search-result-live-channel__name"><a href="/privatefixture">Private fixture</a></div>',
+      } })
+    }
+  }, connected)
+  const calls: string[] = []
+  let fails = true
+  await page.route('https://gql.twitch.tv/gql', route => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
+    const request = route.request()
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    const { query, variables } = request.postDataJSON()
+    expect(request.headers().cookie).toBeUndefined()
+    expect(request.headers().authorization).toBeUndefined()
+    const name = /query (\w+)/.exec(query)?.[1] ?? ''
+    calls.push(name + (variables.login ? '/' + variables.login : ''))
+    const response = (data: object) => route.fulfill({ headers, json: { data } })
+    if (name === 'TallySearch') {
+      if (fails) return route.fulfill({ headers, json: { data: { searchFor: null }, errors: [{ message: 'failed integrity check' }] } })
+      return response({ searchFor: { channels: { edges: [{ item: { login: 'success' } }] } } })
+    }
+    if (name === 'TallyHome') return response({ games, streams: { edges: [stream('artroom', 410)] } })
+    if (name === 'TallyChannel') {
+      const login = variables.login
+      return response({ user: login === 'studio' ? { login, displayName: 'Studio', stream: stream('studio', 780).node }
+        : login === 'hidden' ? { login, stream: { ...stream('hidden', 30).node, isMature: true } }
+          : login === 'different' ? { login: 'notrequested' } : null })
+    }
+    if (name === 'TallyBroadcasts') return response({ user: { login: variables.login, videos: { edges: [{ node: {
+      id: '816', title: 'Winter landscape', lengthSeconds: 600, game: art, resourceRestriction: null,
+    } }] } } })
+    return response({})
+  })
+  return { calls, recover: () => { fails = false } }
+}
+
+test('guest search shows the exact public channel and recordings when search is declined, and can retry', async ({ page }) => {
+  const { calls, recover } = await partialSearch(page)
+  await page.goto('/#/search?term=Studio')
+  await expect(page.locator('.channel-match')).toHaveAttribute('href', '#/channel/studio')
+  await expect(page.locator('main .streams .tile')).toHaveAttribute('href', '#/live/studio')
+  await expect(page.locator('main .following-video .tile')).toHaveAttribute('href', '#/video/816')
+  await expect(page.getByText('Limited results')).toBeVisible()
+  await expect(page.locator('video, iframe.catalog-source')).toHaveCount(0)
+  await button(page, 'Save for later').last().click()
+  expect(calls.filter(name => name === 'TallySearch')).toHaveLength(1)
+  expect(calls.filter(name => name.startsWith('TallyBroadcasts'))).toEqual(['TallyBroadcasts/studio'])
+  recover()
+  await button(page, 'Retry search').click()
+  await expect(page.locator('.channel-match')).toHaveAttribute('href', '#/channel/success')
+  await expect(page.getByText('Limited results')).toHaveCount(0)
+  expect(calls.filter(name => name === 'TallySearch')).toHaveLength(2)
+  expect(await persisted(page)).not.toMatch(/studio|816|Winter landscape/i)
+})
+
+test('limited guest results keep local videos, categories and relevant stream titles without treating titles as logins', async ({ page }) => {
+  const { calls } = await partialSearch(page)
+  await page.goto('/#/search?term=studio')
+  const recording = page.locator('.following-video')
+  await recording.getByRole('button', { name: 'Save for later' }).click()
+  const search = async (query: string) => {
+    await page.evaluate(value => { location.hash = '#/search?term=' + encodeURIComponent(value) }, query)
+    await expect(page.locator('main h1')).toContainText(query)
+    await expect(button(page, 'Retry search')).toBeVisible()
+  }
+  await search('Winter landscape')
+  await expect(page.locator('main .following-video')).toContainText('Winter landscape')
+  await search('Creative')
+  await expect(page.locator('main .category')).toHaveCount(2)
+  await search('at the lake')
+  await expect(page.locator('main .streams .tile')).toHaveAttribute('href', '#/live/artroom')
+  expect(calls.some(name => name.includes('/Winter landscape') || name.includes('/at the lake'))).toBe(false)
+  await search('hidden')
+  await expect(page.locator('main .channel-match, main .stream-card')).toHaveCount(0)
+  await search('different')
+  await expect(page.locator('main .channel-match, main .stream-card')).toHaveCount(0)
+  expect(calls.some(name => /TallyBroadcasts\/(hidden|different|notrequested)/.test(name))).toBe(false)
+})
+
+test('a public search refusal cannot forward a private search result into a channel or recording request', async ({ page }) => {
+  const { calls } = await partialSearch(page, true)
+  await page.goto('/#/search?term=Drawing%20classes')
+  await expect(page.locator('main .channel-match')).toHaveAttribute('href', '#/channel/privatefixture')
+  await expect.poll(() => calls.includes('TallySearch')).toBe(true)
+  await expect(page.locator('main .streams .tile')).toHaveAttribute('href', '#/live/privatefixture')
+  expect(calls.filter(name => name.includes('/privatefixture'))).toEqual([])
+  await expect(page.locator('video')).toHaveCount(0)
+})

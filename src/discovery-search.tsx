@@ -12,7 +12,7 @@ import { Loading } from './loading'
 
 const tabs = ['Top', 'Live', 'Channels', 'Categories', 'Videos'] as const
 
-// Only logins returned by public search may leave this tab for a recording read.
+// A connected result, local save or history row must never trigger a public recording read.
 const useBroadcasts = (data?: Catalog) => {
   const matches = data?.publicMatches
   const [result, setResult] = useState<{ source: typeof matches, items: LibraryEntry[], failed: boolean }>()
@@ -39,8 +39,8 @@ const useBroadcasts = (data?: Catalog) => {
 }
 
 /** Public directory results plus recordings already available in this tab. Search never starts media. */
-export const SearchResults = ({ query, data, languages, choose, edit, pending }: {
-  query: string, data?: Catalog, languages: string[], choose: (next: string[]) => void, edit?: () => void, pending: boolean,
+export const SearchResults = ({ query, data, retrySearch, languages, choose, edit, pending }: {
+  query: string, data?: Catalog, retrySearch: () => void, languages: string[], choose: (next: string[]) => void, edit?: () => void, pending: boolean,
 }) => {
   const [tab, setTab] = useState<typeof tabs[number]>('Top')
   const { settings, pins, hidden, history, saved, resume, dismissed } = useCollection()
@@ -71,6 +71,9 @@ export const SearchResults = ({ query, data, languages, choose, edit, pending }:
       </nav>
       <Language languages={languages} choose={choose} />
     </div>
+    {data?.limited && <div class="limited-search" role="status"><span>Limited results</span>
+      <button type="button" onClick={retrySearch}>Retry search</button>
+    </div>}
     {pending ? <Loading kind="streams" label="Loading channels" heading /> : data && <>
       {!!channels.length && <>
         <div class="section-heading"><h2>Channels</h2></div>
