@@ -16,11 +16,13 @@ const stream = async (page: Page, slow = false) => {
       parts.slice(first, first + 15).join('') + (end ? '#EXT-X-ENDLIST\n' : '') })
   })
   const release = Promise.withResolvers<void>()
+  let held = false
   if (slow) {
     page.once('close', () => release.resolve())
     const offset = parts[15]!.match(/BYTERANGE:\d+@(\d+)/)![1]
     await page.route('**/fixture/tiles.mp4', async route => {
       if (route.request().headers().range?.startsWith('bytes=' + offset + '-')) {
+        held = true
         await release.promise
       }
       return route.fallback()
@@ -33,16 +35,21 @@ const stream = async (page: Page, slow = false) => {
     await page.evaluate(() => Reflect.set(window, 'broadcastEnded', true))
     end = true
   }
-  return { video, finish, release: release.resolve }
+  return { video, finish, held: () => held, release: release.resolve }
 }
 
 test('a short buffer underrun recovers near live without skipping or changing the saved playback speed', async ({ page }) => {
   test.setTimeout(55_000)
-  const { video, release } = await stream(page, true)
+  const { video, held, release } = await stream(page, true)
   try {
-    // WebKit can hold the last decoded frame without dispatching waiting.
+    // The 12 fps fixture can stall before 14.8s without dispatching waiting.
+    // Check the withheld request and the last half second of buffered media.
     const time = () => video.evaluate((v: HTMLVideoElement) => v.currentTime)
-    await expect.poll(time, { intervals: [80], timeout: 6500 }).toBeGreaterThan(14.8)
+    await expect.poll(() => held() && video.evaluate((v: HTMLVideoElement) => {
+      if (!v.buffered.length) return false
+      const end = v.buffered.end(v.buffered.length - 1)
+      return end >= 14.8 && v.currentTime >= end - 0.5 && v.currentTime <= end
+    }), { intervals: [80], timeout: 6500 }).toBe(true)
     await page.waitForTimeout(450)
     const stopped = await time()
     await page.waitForTimeout(900)
