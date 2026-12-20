@@ -39,6 +39,14 @@ test('My clips checks the selected row and only uses an offered native download 
   await expect(button(page, 'Download Portrait')).toHaveCount(0)
   expect(await clipActions(page)).toEqual(['open created', 'open created', 'Share River at dawn'])
   await expect(page.locator('a[href*="delivery="]')).toHaveCount(0)
+  for (const [width, height] of [[1280, 720], [820, 620], [320, 580]] as const) {
+    await page.setViewportSize({ width, height })
+    await pick(page).scrollIntoViewIfNeeded()
+    const player = (await page.locator('.watch.mini').boundingBox())!
+    const action = (await pick(page).boundingBox())!
+    expect(action.x + action.width <= player.x || action.y + action.height <= player.y ||
+      action.y >= player.y + player.height).toBe(true)
+  }
   await pick(page).click()
   await expect(page.locator('iframe[title="My clips"]')).toHaveCount(0)
   expect(await clipActions(page)).toEqual(['open created', 'open created', 'Share River at dawn', 'Download Landscape'])

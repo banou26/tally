@@ -114,6 +114,23 @@ test('emote picker uses virtual infinite scroll instead of More emotes', async (
   await grid.evaluate(node => { node.scrollTop = node.scrollHeight })
   const last = picker.getByRole('button', { name: 'Emote399', exact: true })
   await expect(last).toBeVisible()
+  // Search, clear and return to the same offset before the browser dispatches its next scroll event.
+  const counts = await picker.evaluate(async panel => {
+    const field = panel.querySelector('input')!
+    const grid = () => panel.querySelector<HTMLElement>('.emote-grid')!
+    await new Promise(requestAnimationFrame)
+    const sizes = []
+    for (const value of ['Emote005', '']) {
+      field.value = value
+      field.dispatchEvent(new InputEvent('input', { bubbles: true }))
+      await Promise.resolve()
+      sizes.push(grid().scrollHeight)
+    }
+    grid().scrollTop = grid().scrollHeight
+    return sizes
+  })
+  expect(counts[0]!).toBeLessThan(counts[1]!)
+  await expect(last).toBeVisible()
   const bottomCount = await grid.locator('button').count()
   expect(bottomCount).toBeLessThan(120)
   await picker.getByLabel('Search emotes').fill('Emote005')

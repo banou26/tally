@@ -1,4 +1,18 @@
 .creator-clips .directory-tabs { flex-wrap: wrap; row-gap: 8px }
+/* Give the clip actions and the mini player separate space, even when there is no page to scroll. */
+.content:has(> .creator-clips + .watch.mini) {
+  display: flex;
+  & .creator-clips { flex: 1; min-width: 0 }
+  & .watch.mini {
+    position: sticky; flex: none; align-self: flex-end; margin: 18px 18px 18px 0;
+    right: auto; width: clamp(264px, 32vw, 408px);
+  }
+  @media (width < 680px) {
+    flex-direction: column;
+    & .watch.mini { order: -1; align-self: center; margin: 0; width: min(408px, 100%); inset: var(--top) auto auto }
+    & .clip-rows button { scroll-margin-top: calc(var(--top) + min(56.25vw, 230px) + 68px) }
+  }
+}
 .clip-control { height: 34px; width: 110px; border-radius: 20px }
 .clip-rows { list-style: none; margin: 0 0 90px; padding: 0; border-top: 1px solid var(--line) }
 .clip-rows li {

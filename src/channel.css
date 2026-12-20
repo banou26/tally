@@ -75,7 +75,11 @@
 .stream-overlay .channel-actions .subscribe.subscribed { background: color-mix(in srgb, var(--primary) 72%, #202026); color: #fff }
 .stream-overlay .channel-actions .subscribe.subscribed svg { color: #fff }
 .stream-overlay .unfollow-dialog { text-shadow: none }
-.player:has(.controls[data-quiet]) .stream-overlay:not(:focus-within):not(:has(dialog[open])) { opacity: 0; visibility: hidden }
+/* Keep keyboard access and dialog focus return available while the picture is clear. */
+.player:has(.controls[data-quiet]) .stream-overlay:not(:focus-within):not(:has(dialog[open])) {
+  opacity: 0;
+  & > * { pointer-events: none }
+}
 @media (prefers-reduced-motion: no-preference) { .stream-overlay { transition: opacity .15s } }
 .hide-chat:has(.show-chat) .stream-overlay { padding-right: 55px }
 .left.hide-chat:has(.show-chat) .stream-overlay { padding-left: 55px }

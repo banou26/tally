@@ -30,6 +30,7 @@ const EmotePicker = ({ emotes, select, close, loading }: {
   useLayoutEffect(() => {
     const node = scroller.current
     if (!node) return
+    setScrollTop(0)
     const measure = () => {
       const width = node.clientWidth
       const height = node.clientHeight
@@ -39,14 +40,11 @@ const EmotePicker = ({ emotes, select, close, loading }: {
     const observer = new ResizeObserver(measure)
     observer.observe(node)
     return () => observer.disconnect()
-  }, [])
-
-  useLayoutEffect(() => {
-    setScrollTop(0)
-    if (scroller.current) scroller.current.scrollTop = 0
   }, [search, provider])
 
   const range = virtualGridRange({ width: box.width, height: box.height, scrollTop, total: matches.length })
+  // Returning to the same offset within a frame can coalesce away the scroll event on the old grid.
+  const resultsKey = provider + ':' + search
 
   return <div class="emote-picker" role="group" aria-label="Emotes">
     <div>
@@ -64,7 +62,7 @@ const EmotePicker = ({ emotes, select, close, loading }: {
         setProvider(name)
         field.current?.focus()
       }}>{name || 'All'}</button>)}</div>}
-    <div class="emote-grid" ref={scroller} onScroll={event => setScrollTop(event.currentTarget.scrollTop)}>
+    <div key={resultsKey} class="emote-grid" ref={scroller} onScroll={event => setScrollTop(event.currentTarget.scrollTop)}>
       {matches.length ? <div class="emote-grid-spacer" style={{ height: range.totalHeight + 'px' }}>
         <div class="emote-grid-window" style={{
           transform: 'translateY(' + range.offsetTop + 'px)',
