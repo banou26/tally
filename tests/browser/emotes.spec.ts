@@ -120,6 +120,8 @@ test('emote picker uses virtual infinite scroll instead of More emotes', async (
   await expect(picker.getByRole('button', { name: 'Emote005', exact: true })).toBeVisible()
   expect(await grid.evaluate(node => node.scrollTop)).toBe(0)
   await picker.getByLabel('Search emotes').fill('')
+  // Clearing the query replaces the single result before the grid can scroll again.
+  await expect(picker.getByRole('button', { name: 'Emote000', exact: true })).toBeVisible()
   await grid.evaluate(node => { node.scrollTop = node.scrollHeight })
   await picker.getByRole('button', { name: 'Emote399', exact: true }).click()
   await expect(input).toHaveValue('Emote399 ')
