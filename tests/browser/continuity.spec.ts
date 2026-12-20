@@ -267,14 +267,14 @@ for (const when of ['on handoff', 'after unmuting']) {
     if (muted) {
       await expect(picture(page)).toHaveJSProperty('muted', true)
       const start = await position(page)
-      await expect.poll(() => position(page), { timeout: 6200 }).toBeGreaterThan(start + 3.25)
+      await expect.poll(() => position(page), { timeout: 6200, intervals: [150] }).toBeGreaterThan(start + 3.25)
     }
     await page.getByLabel('Volume', { exact: true }).fill('0.6')
     await expect(picture(page)).toHaveJSProperty('muted', false)
     const preview = await picture(page).elementHandle()
     const [initial, live] = await sample(page)
     await background(page, true)
-    await expect.poll(() => position(page), { timeout: 8000 }).toBeGreaterThan(initial!.time + 3.5)
+    await expect.poll(() => position(page), { timeout: 8000, intervals: [150] }).toBeGreaterThan(initial!.time + 3.5)
     expect(await preview!.evaluate((v: HTMLVideoElement) => v.isConnected && !v.muted && !v.paused)).toBe(true)
     const [primary, current] = await sample(page)
     expect(primary!.muted).toBe(true)
