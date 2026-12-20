@@ -46,7 +46,7 @@ const Privacy = () => <main class="privacy">
   <p>This browser remembers your theme, player, chat and sidebar preferences locally. Tracked chat names and activity stay in this tab and clear on reload.</p>
   <p>This browser remembers whether to check Twitch when you open Tally. Log Out clears that choice and your lists across Tally tabs. After a sign-in with the extension, it also logs you out of Twitch in this browser. After a sign-in without it, it removes Twitch’s cookies from FKN, which signs other fkn.app apps out of Twitch too. That does not tell Twitch and leaves twitch.tv in your browser as it was.</p>
   <p>My clips reads titles, thumbnails and clip links from your Creator Dashboard. Choosing a download uses Twitch’s own control for the selected format. Download links stay in the dashboard.</p>
-  <p>Tally requests public playback data, live playlists and video segments through FKN. With your permission, Tally also requests live playback options from your signed-in Twitch page on channels you subscribe to. Twitch serves the stream from hosts under ttvnw.net. Playback links stay out of the address bar and room messages.</p>
+  <p>Tally requests public playback data, playlists and video segments through FKN. With your permission, Tally checks live playback options on subscribed channels and uses your signed-in Twitch account for recordings that require access. Playback links stay out of the address bar and room messages.</p>
   <p>Chat reads public messages over a guest connection. With your permission, Tally uses your Twitch session in the account directory for earlier messages, chat identity, emotes, room permissions, balances and rewards. Twitch receives the messages, actions, votes, predictions and redemptions you confirm. If you turn on automatic bonuses, Tally checks for and claims free Channel Points bonuses while you watch this room. Chat history, drafts, muted names and the automatic bonus choice stay in this tab until you leave the room.</p>
   <p>When you open Tally inside magni.fkn.app, choosing Share 8 seconds sends a short audio clip from the current player to Magni for one song search. Using Identify music in player controls connects to Magni (https:magni.fkn.app) to send an 8-second audio fingerprint to Shazam by default, or an audio clip to Google or AudD when you choose them. Tally does not save the clip.</p>
   <p>Watch Together shares the leader’s Twitch link, position, speed and pause state with the room through FKN. Live streams use broadcast timestamps when available. Entered media links and their timing stay private. Social shares a link only when you choose to share. Anyone with a room invite can join.</p>
@@ -130,7 +130,7 @@ const App = () => {
   }
   const [full, setFull] = useState(false)
   const [watchInfo, setWatchInfo] = useState<{ key: string | number, info: WatchDetails }>()
-  const [playerPhase, setPlayerPhase] = useState<PlayerPhase>('resolving')
+  const [playback, setPlayback] = useState<{ phase: PlayerPhase, restricted?: string | number }>({ phase: 'resolving' })
   const [playerVideo, setPlayerVideo] = useState<HTMLVideoElement>()
   const [playing, setPlaying] = useState<string | number>()
   const [archiveLabel, setArchiveLabel] = useState<Recording>()
@@ -153,6 +153,8 @@ const App = () => {
   const compact = !!view && !!mini
   const selected = direct ?? archive ?? target ?? (compact ? mini : undefined)
   const playerKey = selected && (selected.kind === 'direct' ? selected.sequence : selected.kind + '/' + selected.id)
+  const accountOnly = !!playerKey && playback.restricted === playerKey
+  const publicTarget = !accountOnly && selected?.kind !== 'direct' ? selected : undefined
   const mediaTitle = direct?.source.type === 'hls' ? 'HLS stream' : 'MP4 video'
   const watchClass = compact ? 'watch mini' :
     ['watch', prefs.left && 'left', prefs.theater && 'theater', !showChat && 'hide-chat'].filter(Boolean).join(' ')
@@ -210,7 +212,7 @@ const App = () => {
     chat={channel || vodChat ? { shown: showChat, toggle: () => updateShowChat(!showChat) } : undefined}
     shareAt={selected.kind === 'video' && !archive ? () =>
       playerVideo && Number.isFinite(playerVideo.currentTime) ? Math.floor(playerVideo.currentTime) : 0 : undefined}
-    onDownload={selected.kind !== 'direct' ? () => setDownload({ target: selected, title: details.title || details.name || label }) : undefined}
+    onDownload={publicTarget ? () => setDownload({ target: publicTarget, title: details.title || details.name || label }) : undefined}
     actions={actions} signIn={() => chatSignIn.onClick()} purchase={openPurchase}>
     {archive && <button class="primary" onClick={returnLive}>Return to live</button>}
   </ChannelInfo>
@@ -336,15 +338,13 @@ const App = () => {
       known={[...directory.known, ...current?.channels ?? []]} games={directory.games} open={open}
       keepPlaying={keepPlaying} togglePlaying={() => updateKeepPlaying(!keepPlaying)}
       light={light} toggleTheme={toggleTheme}>
-      <Together target={archive ?? target ?? (compact ? mini : undefined)} watch={watch}
-        video={!direct ? playerVideo : undefined}
-        activityInfo={(archive ?? target ?? (compact ? mini : undefined)) && !direct ? {
+      <Together target={publicTarget} watch={watch}
+        video={publicTarget ? playerVideo : undefined}
+        activityInfo={publicTarget ? {
           title: details.title || label,
           name: details.name,
           game: details.game,
-          image: (archive ?? target ?? (compact ? mini : undefined))?.kind === 'live'
-            ? previewURL((archive ?? target ?? (compact ? mini : undefined))!.id)
-            : undefined,
+          image: publicTarget.kind === 'live' ? previewURL(publicTarget.id) : undefined,
           avatar: details.avatar,
         } : undefined} />
       {controls}
@@ -377,6 +377,8 @@ const App = () => {
             <div class="video-wrap">
               <Player target={selected} key={playerKey} party={watch.party} audio={audio} storiesOpen={!!stories}
                 subscriber={actions.subscribed && selected.kind === 'live' && owner === selected.id ? session : undefined}
+                recordingSession={selected.kind === 'video' ? session : undefined} restoring={restoring}
+                signInForRecording={chatSignIn.disabled ? undefined : chatSignIn.onClick}
                 offlineImage={channel ? offlineImage : undefined}
                 storyboardUrl={selected.kind === 'video' && !archive ? media?.storyboardUrl : undefined}
                 mediaMeta={selected.kind !== 'direct' ? {
@@ -390,7 +392,7 @@ const App = () => {
                 lowLatency={lowLatency} onLowLatency={updateLowLatency}
                 preferredQuality={quality} onQuality={updateQuality}
                 playbackRate={playbackRate} onPlaybackRate={updatePlaybackRate}
-                onPhase={setPlayerPhase} onVideo={setPlayerVideo}
+                onPhase={(phase, restricted) => setPlayback({ phase, restricted: restricted ? playerKey : undefined })} onVideo={setPlayerVideo}
                 keepPlaying={keepPlaying} onKeepPlaying={updateKeepPlaying}
                 handoff={video => { playable.current = video && target ? { video, target } : undefined }}
                 prefs={prefs} change={updateChat}
@@ -424,7 +426,7 @@ const App = () => {
               {channel && <Broadcasts key={channel + (session ? '/account' : '')} select={setRecording} remember={setArchiveLabel}
                 session={session} expire={disconnect} login={channel}
                 onDownload={(item, title) => setDownload({ target: item.target, title })}
-                autoOpen={playerPhase === 'offline' && !session && !!current?.offline} />}
+                autoOpen={playback.phase === 'offline' && !session && !!current?.offline} />}
               {channel && <ChannelAbout login={channel} name={details.name || channel}
                 description={details.description} verified={details.verified} session={session} />}
             </>}

@@ -11,6 +11,9 @@ export const liveRoot = 'https://usher.ttvnw.net/api/channel/hls/'
 /** VOD HLS can use the specific recording distribution as well as Twitch delivery hosts. */
 export const recordingRoot = 'https://usher.ttvnw.net/vod/'
 
+/** Only an explicit refusal can request a recording check from a connected account. */
+export class RecordingRestricted extends Error {}
+
 /** Give time-sensitive reads the same FKN cache key within one second. */
 export const currentRead = (init: RequestInit) => {
   const headers = new Headers(init.headers)
@@ -108,6 +111,9 @@ const resolvePlayback = async (
   const data = reply?.data
   const playback = kind === 'clip' ? data?.clip?.playbackAccessToken
     : kind === 'video' ? data?.videoPlaybackAccessToken : data?.streamPlaybackAccessToken
+  if (!reply?.errors?.length && kind === 'video' && playback?.authorization?.isForbidden === true) {
+    throw new RecordingRestricted('Playback unavailable.')
+  }
   if (reply?.errors?.length || playback?.authorization?.isForbidden !== false) throw Error('Playback unavailable.')
   const { value, signature } = playback
   if (typeof value !== 'string' || !value || typeof signature !== 'string' || !signature) throw Error('Incomplete playback data.')

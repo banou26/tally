@@ -64,7 +64,9 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
     return
   }
   if (path !== '/directory/following/channels') throw Error('Unexpected account view')
-  const fixtureAvatar = doc.defaultView?.top?.fixtureAvatar
+  // The extension runs this fixture inside a cross-origin Twitch frame. Mock
+  // settings belong to the script's own window, never to a parent it can't read.
+  const fixtureAvatar = window.fixtureAvatar
   const meBase = () => ({ ...(fixtureAvatar && { profileImageURL: fixtureAvatar }) })
   const mountNavAndCards = () => {
     let nav = container.querySelector('nav button')
@@ -127,7 +129,7 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
     if (options.graphqlFollow !== false) {
       self.follower = Object.hasOwn(account, login) ? { followedAt: '2025-01-01T00:00:00Z' } : null
     }
-    const gqlSubs = doc.defaultView?.top?.fixtureGraphqlSubscriptions
+    const gqlSubs = window.fixtureGraphqlSubscriptions
     if (Array.isArray(gqlSubs)) self.subscriptionBenefit = gqlSubs.includes(login) ? { id: 'sub-' + login } : null
     const user = { id: channelID, login, self, channel, chatSettings: { rules: config.rules ?? [], ...config.chatSettings } }
     const result = await config.handle?.(name, variables)

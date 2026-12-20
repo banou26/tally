@@ -14,7 +14,7 @@ export type TrackSetting = {
 }
 
 /** A live playlist can stop advancing even while every network request succeeds. */
-export type PlaybackFailure = 'offline' | { stalledAt: string }
+export type PlaybackFailure = 'offline' | 'recording-denied' | { stalledAt: string }
 
 /** Optional engine measurements in seconds and bits per second. No media addresses cross this boundary. */
 export type StreamMetrics = {

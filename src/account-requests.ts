@@ -2,13 +2,14 @@ import { parse, type DocumentNode } from '@0no-co/graphql.web'
 import type { Frame } from '@fkn/lib'
 import { directoryFrame, frameTask, type Session } from './auth'
 import { delay } from './delay'
+import origins from './origins.json'
 import { desktopTwitch } from './routes'
 
 /** The non-playing account directory, also used by the follow and notification controls. */
 export const accountPath = '/directory/following/channels'
 
 type Variables = Record<string, unknown>
-type Operation = { document: DocumentNode, variables: Variables, write: boolean }
+type Operation = { document: DocumentNode, variables: Variables, write: boolean, recording?: string, hosts?: string[] }
 type Client = {
   query: (options: { query: DocumentNode, variables: Variables, fetchPolicy: 'no-cache', errorPolicy: 'all' }) => Promise<Reply>
   mutate: (options: { mutation: DocumentNode, variables: Variables, fetchPolicy: 'no-cache' }) => Promise<Reply>
@@ -19,10 +20,11 @@ type Component = { memoizedProps?: Props, return?: Component }
 
 // Serialized by FKN. Only the directory's own client applies the viewer's session.
 // The provider can move as Twitch wraps the navigation in more components.
-const inDirectory = async ({ document: operation, variables, write }: Operation) => {
-  if (location.origin !== 'https://www.twitch.tv' || location.pathname !== '/directory/following/channels' ||
-    document.querySelector('[data-a-target="login-button"], [data-a-target="passport-login-button"]') ||
-    !document.querySelector('[data-a-target="user-menu-toggle"] img') || (write && document.hidden)) return
+const inDirectory = async ({ document: operation, variables, write, recording, hosts }: Operation) => {
+  const connected = () => location.origin === 'https://www.twitch.tv' && location.pathname === '/directory/following/channels' &&
+    !document.querySelector('[data-a-target="login-button"], [data-a-target="passport-login-button"]') &&
+    !!document.querySelector('[data-a-target="user-menu-toggle"] img')
+  if (!connected() || (write && document.hidden)) return
   const node = document.querySelector('nav a, nav button, [data-a-target="user-menu-toggle"]')
   const key = node && Object.keys(node).find(name => name.startsWith('__reactFiber$') || name.startsWith('__reactInternalInstance$'))
   if (!node || !key) return
@@ -36,7 +38,58 @@ const inDirectory = async ({ document: operation, variables, write }: Operation)
       const result = write
         ? await client.mutate({ mutation: operation, variables, fetchPolicy: 'no-cache' })
         : await client.query({ query: operation, variables, fetchPolicy: 'no-cache', errorPolicy: 'all' })
-      if (write && result.errors?.length) return
+      if ((write || recording) && result.errors?.length) return
+      if (recording) {
+        // Like live subscriber playback, redeem the grant here. Never return a
+        // playback credential, the account response or a second player to Tally.
+        const data = result.data as {
+          currentUser?: { id?: string }, video?: { id?: string },
+          videoPlaybackAccessToken?: { authorization?: { isForbidden?: boolean }, signature?: string, value?: string }
+        } | undefined
+        const grant = data?.videoPlaybackAccessToken
+        if (write || !/^\d{1,24}$/.test(recording) || variables.vodID !== recording || data?.video?.id !== recording ||
+          !/^[1-9]\d{0,19}$/.test(data.currentUser?.id ?? '') || grant?.authorization?.isForbidden !== false ||
+          typeof grant.value !== 'string' || !grant.value || typeof grant.signature !== 'string' || !grant.signature) return
+        const url = new URL('https://usher.ttvnw.net/vod/' + recording + '.m3u8')
+        url.search = new URLSearchParams({ allow_source: 'true', nauth: grant.value, nauthsig: grant.signature }).toString()
+        const response = await fetch(url, { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(8000) })
+        if (response.status !== 200 || Number(response.headers.get('content-length')) > 131072) return
+        const reader = response.body?.getReader()
+        if (!reader) return
+        const decoder = new TextDecoder()
+        let text = ''
+        let length = 0
+        while (true) {
+          const part = await reader.read()
+          if (part.done) break
+          length += part.value.byteLength
+          if (length > 131072) {
+            await reader.cancel()
+            return
+          }
+          text += decoder.decode(part.value, { stream: true })
+        }
+        text += decoder.decode()
+        if (!connected()) return
+        const lines = text.split(/\r?\n/)
+        if (lines[0] !== '#EXTM3U') return
+        const variants = ['#EXTM3U']
+        for (let i = 1; i < lines.length; i++) {
+          const line = lines[i]!
+          if (!line.startsWith('#EXT-X-STREAM-INF:')) continue
+          const next = URL.parse(lines[i + 1] ?? '')
+          if (next?.protocol !== 'https:' || next.username || next.password || next.port || next.hash ||
+            !next.pathname.endsWith('.m3u8')) continue
+          if (!hosts?.includes(next.hostname) && !next.hostname.endsWith('.ttvnw.net')) continue
+          if ([...next.searchParams.keys()].some(key => /^(?:nauth|nauthsig|token|sig|signature|authorization|oauth)$/i.test(key))) continue
+          const decoded = decodeURIComponent(next.href)
+          if ([grant.value, grant.signature].some(value => line.includes(value) || next.href.includes(value) || decoded.includes(value))) continue
+          const attributes = line.slice('#EXT-X-STREAM-INF:'.length).match(/(?:^|,)(?:BANDWIDTH=\d+|RESOLUTION=\d+x\d+|FRAME-RATE=\d+(?:\.\d+)?|CODECS="[a-z0-9, ._-]+")(?=,|$)/gi)
+            ?.map(part => part.replace(/^,/, ''))
+          if (attributes?.some(part => part.startsWith('BANDWIDTH='))) variants.push('#EXT-X-STREAM-INF:' + attributes.join(','), next.href)
+        }
+        return variants.length > 1 ? variants.join('\n') + '\n' : undefined
+      }
       return result.data
     } catch {
       return
@@ -69,7 +122,7 @@ export const accountRequest = async <T>(frame: Frame, signal: AbortSignal, query
 }
 
 /** Reuse one non-playing directory for a burst of explicit account actions. Drop it when idle or on cancellation. */
-export const accountRequests = (session: Session, cancel: AbortSignal) => {
+export const accountRequests = (session: Session, cancel: AbortSignal, purpose: 'chat' | 'recording' = 'chat') => {
   const active = AbortSignal.any([session.signal, cancel])
   let pending: Promise<Frame> | undefined
   let idle: ReturnType<typeof setTimeout> | undefined
@@ -89,7 +142,9 @@ export const accountRequests = (session: Session, cancel: AbortSignal) => {
     const iframe = page = directoryFrame('Twitch account')
     const frame = await session.attach(iframe, () => { if (page === iframe) release() })
     await grant(frame, signal, 'storage', 'Check your Twitch account and the channel you selected')
-    await grant(frame, signal, 'evaluation', 'Use your Twitch account for the chat controls you choose')
+    await grant(frame, signal, 'evaluation', purpose === 'recording'
+      ? 'Check whether your Twitch account can play this recording'
+      : 'Use your Twitch account for the chat controls you choose')
     await frame.goto(desktopTwitch('https://www.twitch.tv' + accountPath), { waitUntil: 'commit', timeout: 12_000 })
     for (let i = 0; i < 40; i++) {
       signal.throwIfAborted()
@@ -126,3 +181,24 @@ export const accountRequests = (session: Session, cancel: AbortSignal) => {
 
 /** A bounded account transaction. Navigating away cancels outstanding work. */
 export type AccountRequests = ReturnType<typeof accountRequests>
+
+/** A single, non-playing account check. Close the directory as soon as the recording decision arrives. */
+export const viewerRecording = async (session: Session, id: string, signal: AbortSignal) => {
+  if (!/^\d{1,24}$/.test(id)) return
+  const close = new AbortController()
+  const read = accountRequests(session, AbortSignal.any([signal, close.signal]), 'recording')
+  try {
+    const document = parse('query TallyRecording($vodID: ID!) {' +
+      ' currentUser { id } video(id: $vodID) { id }' +
+      ' videoPlaybackAccessToken(id: $vodID, params: { platform: "web", playerBackend: "mediaplayer", playerType: "site" }) {' +
+      ' authorization { isForbidden } signature value } }', { noLocation: true })
+    const master = await read(frame => frame.evaluate(inDirectory, {
+      document, variables: { vodID: id }, recording: id, hosts: origins['Recording playback'], write: false,
+    }))
+    signal.throwIfAborted()
+    session.signal.throwIfAborted()
+    if (typeof master === 'string' && master.startsWith('#EXTM3U\n#EXT-X-STREAM-INF:') && master.length <= 131072) return master
+  } finally {
+    close.abort()
+  }
+}

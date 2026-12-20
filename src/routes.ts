@@ -18,6 +18,11 @@ const offset = (time: string | null) => {
   return match ? Number(match[1] ?? 0) * 3_600 + Number(match[2] ?? 0) * 60 + Number(match[3] ?? 0) : 0
 }
 
+const recordingPath = (path: string, search: string): Extract<Target, { kind: 'video' }> | undefined => {
+  const id = /^\/videos\/(\d{1,24})\/?$/.exec(path)?.[1]
+  if (id) return { kind: 'video', id, seconds: offset(new URLSearchParams(search).get('t')) }
+}
+
 /** Parse channel names and Twitch's public watch links, dropping tracking parameters. */
 export const targetOf = (raw: string): Target | undefined => {
   const value = raw.trim()
@@ -25,7 +30,7 @@ export const targetOf = (raw: string): Target | undefined => {
   if (login.test(name) && !reserved.has(name.toLowerCase())) return { kind: 'live', id: name.toLowerCase() }
   const url = URL.parse(value.includes('://') ? value : 'https://' + value)
   if (!url || url.protocol !== 'https:' || url.username || url.password || url.port) return
-  if (url.origin === site) return url.hash ? fromRoute(url.hash) : channelPath(url.pathname)
+  if (url.origin === site) return url.hash ? fromRoute(url.hash) : channelPath(url.pathname) ?? recordingPath(url.pathname, url.search)
   const path = url.pathname.replace(/\/$/, '').slice(1)
   const [first, second, third, extra] = path.split('/')
   if (extra !== undefined || !first) return
@@ -34,9 +39,7 @@ export const targetOf = (raw: string): Target | undefined => {
     return
   }
   if (!['www.twitch.tv', 'twitch.tv', 'm.twitch.tv'].includes(url.hostname)) return
-  if (first === 'videos' && second && /^\d{1,24}$/.test(second) && !third) {
-    return { kind: 'video', id: second, seconds: offset(url.searchParams.get('t')) }
-  }
+  if (first === 'videos') return recordingPath(url.pathname, url.search)
   if (!login.test(first) || reserved.has(first.toLowerCase())) return
   if (!second) return { kind: 'live', id: first.toLowerCase() }
   if (second === 'clip' && third && clip.test(third)) return { kind: 'clip', id: third }
@@ -93,7 +96,12 @@ export const shareLink = (target: Target) => site + (target.kind === 'live' && c
 export const browserRoute = () => {
   const { pathname, hash, search } = location
   if (!standalone) return hash
-  const target = hash ? fromRoute(hash) : channelPath(pathname)
+  const target = hash ? fromRoute(hash) : channelPath(pathname) ?? recordingPath(pathname, search)
+  if (!hash && target?.kind === 'video') {
+    const canonical = route(target)
+    history.replaceState(history.state, '', '/' + canonical)
+    return canonical
+  }
   if (target?.kind === 'live') {
     const canonical = channelHref(target.id)
     if (canonical.startsWith('/') && pathname + search + hash !== canonical) history.replaceState(history.state, '', canonical)

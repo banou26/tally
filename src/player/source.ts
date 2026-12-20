@@ -11,6 +11,8 @@ import origins from '../origins.json'
 export type Source = {
   url: string
   type: 'hls' | 'mp4'
+  /** Only the selected viewer’s authorized VOD variants, kept in memory for this playback. */
+  recordingMaster?: string
   /** Optional direct clip renditions returned alongside the clip playback grant. */
   qualities?: { label: string, height: number, url: string }[]
   /** Independent access decision for the same channel's simultaneous picture. */
@@ -57,7 +59,13 @@ export const channelSource = (target: Target, origin: string): Source => {
 export const sourceRequest = (send: MediaFetch, source: Source) => {
   const base = new URL(source.url)
   const transport = source.url.startsWith(liveRoot) ? liveRequest(send) : send
-  return mediaRequest(transport, url => {
+  const read: MediaFetch = (address, options) => {
+    if (address === source.url && source.recordingMaster && address.startsWith(recordingRoot)) {
+      return Promise.resolve(new Response(source.recordingMaster, { headers: { 'Content-Type': 'application/vnd.apple.mpegurl' } }))
+    }
+    return transport(address, options)
+  }
+  return mediaRequest(read, url => {
     if (url.origin === base.origin) return true
     if (source.url.startsWith(recordingRoot) && origins['Recording playback'].includes(url.hostname)) return true
     // Mux places the master, variants and fragments on three different hosts.

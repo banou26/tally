@@ -99,6 +99,14 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         if (!connected || !iframe.isConnected || new URL(current).pathname !== '/directory/following/channels' || !evaluation) throw Error('Wrong account scope')
         const { document, variables, write } = channel
         const name = document.definitions[0].name.value
+        if (name === 'TallyRecording') {
+          if (!accountAPI || write || channel.recording !== variables.vodID) throw Error('Wrong recording request')
+          window.recordingChecks ??= []
+          window.recordingChecks.push({ id: variables.vodID, cookies })
+          if (window.holdRecording) await new Promise(resolve => { window.releaseRecording = resolve })
+          if (!window.recordingAllowed) return
+          return '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=98000,RESOLUTION=192x108\nhttps://d2nvs31859zcd8.cloudfront.net/viewer/tiles.m3u8\n'
+        }
         if (write && (!interaction || !accountAPI)) throw Error('Missing interaction')
         if (window.failChatRead && !write) throw Error('Read failed')
         window.chatOperations ??= []
@@ -428,6 +436,7 @@ const media = async (address, init) => {
         throw Error('Missing recording grant')
       }
       if (window.downloadFixture?.master) return new Response(window.downloadFixture.master)
+      if (window.recordingStatus) return new Response(null, { status: window.recordingStatus })
       return new Response('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=98000,RESOLUTION=192x108\nhttps://d2nvs31859zcd8.cloudfront.net/vod/tiles.m3u8\n')
     }
     if (pathname !== '/api/channel/hls/' + channel + '.m3u8' || searchParams.get('token') !== 'sample&=+' + channel ||

@@ -7,7 +7,7 @@ import { streamLoader } from './loader'
 import { retainedStart, resumeTarget, seekWindow } from '../replay'
 import { programClock } from './program'
 import { bufferLimits, liveHistory, shareBuffer } from './history'
-import { liveRoot } from './twitch'
+import { liveRoot, recordingRoot } from './twitch'
 import { breakAhead, breakRange, keepBreakChoice, pendingLiveEdge, refillingAtEdge } from './breaks'
 import { bufferCodecs, LiveHls } from './live-hls'
 import { viewerLevels } from './viewer-levels'
@@ -136,7 +136,11 @@ export const startHls = (
   })
   hls.on(Hls.Events.ERROR, (_, data) => {
     if (!data.fatal || signal.aborted) return
-    const absent = data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR && data.response?.code === 404
+    const manifest = data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR
+    if (manifest && url.startsWith(recordingRoot) && (data.response?.code === 401 || data.response?.code === 403)) {
+      return fail('recording-denied')
+    }
+    const absent = manifest && data.response?.code === 404
     fail(absent && url.startsWith(liveRoot) ? 'offline' : undefined)
   })
   hls.once(Hls.Events.LEVEL_UPDATED, (_, { details }) => {

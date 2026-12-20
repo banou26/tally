@@ -146,7 +146,7 @@ describe('downloadVodRange, downloadClipFile and authorization boundaries', () =
   it('refuses subscriber-only or forbidden VODs without fetching any media playlists (APP-889)', async () => {
     const fetchSpy = vi.fn(async (url: string) => {
       if (url.includes('www.twitch.tv/videos/999')) {
-        return new Response('<script>var clientId="' + 'a'.repeat(30) + '", query=\'query PlaybackAccessToken_Template($x:ID!){streamPlaybackAccessToken(x:$x){value}}\'</script>')
+        return new Response('<script>var endpoint="https://gql.twitch.tv/gql",clientId="' + 'a'.repeat(30) + '", query=\'query PlaybackAccessToken_Template($x:ID!){streamPlaybackAccessToken(x:$x){value}}\'</script>')
       }
       if (url === 'https://gql.twitch.tv/gql') {
         return Response.json({
@@ -157,6 +157,6 @@ describe('downloadVodRange, downloadClipFile and authorization boundaries', () =
     })
     await expect(loadDownloadOptions({ kind: 'video', id: '999', seconds: 0 }, fetchSpy, new AbortController().signal))
       .rejects.toThrow()
-    expect(fetchSpy.mock.calls.some(([u]) => String(u).includes('usher.ttvnw.net') || String(u).includes('cloudfront.net'))).toBe(false)
+    expect(fetchSpy.mock.calls.map(([url]) => new URL(url).hostname)).toEqual(['www.twitch.tv', 'gql.twitch.tv'])
   })
 })

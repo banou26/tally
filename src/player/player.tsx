@@ -5,6 +5,7 @@ import { Play, Radio, Video } from 'lucide-preact'
 
 import type { Target } from '../routes'
 import type { Session } from '../auth'
+import { viewerRecording } from '../account-requests'
 import { route } from '../routes'
 import { seekWindow } from '../replay'
 import { syncPlayback } from '../party'
@@ -23,6 +24,7 @@ import { Controls, type PlayerSettings } from './controls'
 import { Ambient } from './ambient'
 import { BreakPreview, type VideoGestures } from './break-preview'
 import { subscriberPlaylist } from './subscriber'
+import { recordingRoot, RecordingRestricted } from './twitch'
 import './player.css'
 
 /** Visible state of the player viewport. */
@@ -36,13 +38,16 @@ type Props = PlayerSettings & {
   party: Party
   audio: PlayerAudio
   subscriber?: Session
+  recordingSession?: Session
+  signInForRecording?: () => void
+  restoring?: boolean
   storiesOpen: boolean
   offlineImage?: string
   storyboardUrl?: string
   mediaMeta?: MediaSessionInfo
   preferredQuality?: number
   onQuality?: (height?: number) => void
-  onPhase?: (phase: PlayerPhase) => void
+  onPhase?: (phase: PlayerPhase, restricted: boolean) => void
   onVideo?: (video?: HTMLVideoElement) => void
   overlay?: ComponentChildren
   details: (info: WatchDetails) => void
@@ -53,7 +58,7 @@ type Props = PlayerSettings & {
 const load = async () => (await import('../platform')).default.fetch
 
 /** One primary video per selected target. The player never passes an external resource URL to the browser. */
-export const Player = ({ target, party, audio, subscriber, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
+export const Player = ({ target, party, audio, subscriber, recordingSession, signInForRecording, restoring, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
   offlineImage, storyboardUrl, mediaMeta, onPhase, onVideo, minimize, restore, handoff, lowLatency = true, onLowLatency, preferredQuality, onQuality, playbackRate = 1, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
   const singleClick = useRef<number | undefined>(undefined)
@@ -71,6 +76,7 @@ export const Player = ({ target, party, audio, subscriber, storiesOpen, prefs, c
   const boostRef = useRef<ReturnType<typeof createSpeedBoostController> | undefined>(undefined)
   const [seekBadge, setSeekBadge] = useState<{ delta: number, side: 'left' | 'right' }>()
   const [phase, setPhase] = useState<PlayerPhase>('resolving')
+  const [restricted, setRestricted] = useState(false)
   const [choosing, setChoosing] = useState(false)
   const [invalid, setInvalid] = useState(false)
   const live = target.kind === 'live'
@@ -105,6 +111,7 @@ export const Player = ({ target, party, audio, subscriber, storiesOpen, prefs, c
     active.current = controller
     const { signal } = controller
     setPoster(undefined)
+    setRestricted(false)
     setPhase('resolving')
     void load().then(async send => {
       signal.throwIfAborted()
@@ -118,7 +125,11 @@ export const Player = ({ target, party, audio, subscriber, storiesOpen, prefs, c
         const image = await watchPoster(item.poster, send, signal).catch(() => undefined)
         if (!signal.aborted) setPoster(image)
       }
-    }).catch(() => { if (!signal.aborted) setPhase('failed') })
+    }).catch(error => {
+      if (signal.aborted) return
+      setRestricted(error instanceof RecordingRestricted)
+      setPhase('failed')
+    })
   }
 
   useEffect(() => {
@@ -143,8 +154,8 @@ export const Player = ({ target, party, audio, subscriber, storiesOpen, prefs, c
   }, [stream, phase, mediaMeta?.title, mediaMeta?.artist, mediaMeta?.album, mediaMeta?.artwork])
   useEffect(() => {
     activity(phase === 'active')
-    onPhase?.(phase)
-  }, [phase])
+    onPhase?.(phase, restricted)
+  }, [phase, restricted])
   const hasBoard = !!storyboardUrl && storyboard?.url === storyboardUrl
   const loadBoard = !live && !restore && !!storyboardUrl && !hasBoard && (phase === 'ready' || phase === 'active' || phase === 'loading')
   useEffect(() => {
@@ -240,22 +251,27 @@ export const Player = ({ target, party, audio, subscriber, storiesOpen, prefs, c
     }
   }, [party, stream, share])
 
-  const play = async (media: Source, stalledAt?: string) => {
-    active.current?.abort()
+  const play = async (media: Source, stalledAt?: string, controller = new AbortController()) => {
+    if (controller.signal.aborted) return
+    if (controller !== active.current) active.current?.abort()
     const video = element.current!
-    const controller = new AbortController()
     active.current = controller
     const { signal } = controller
     appliedPosition.current = position
     setPhase('loading')
     setPoster(undefined)
-    setSource(media)
+    setSource(media.recordingMaster ? undefined : media)
     const finish = (reason?: PlaybackFailure | 'ended') => {
       if (signal.aborted) return
       controller.abort()
       video.removeAttribute('src')
       video.load()
       setStream(undefined)
+      if (reason === 'recording-denied' && target.kind === 'video' && media === published.current) {
+        published.current = undefined
+        setSource(undefined)
+        setRestricted(true)
+      }
       if (reason === 'ended') return setPhase('ended')
       if (live && typeof reason === 'object') {
         if (!stalledAt) return resolve(true, reason.stalledAt)
@@ -281,6 +297,37 @@ export const Player = ({ target, party, audio, subscriber, storiesOpen, prefs, c
     } catch { finish() }
   }
 
+  // Restoration can finish after the public request. Only denied recordings use
+  // this path. Losing the account must release the decoder as well as the lookup.
+  useLayoutEffect(() => {
+    if (!restricted || !recordingSession || recordingSession.signal.aborted || target.kind !== 'video') return
+    const controller = new AbortController()
+    const { signal } = controller
+    active.current?.abort()
+    active.current = controller
+    const video = element.current!
+    const stop = () => {
+      controller.abort()
+      if (active.current !== controller) return
+      video.pause()
+      video.removeAttribute('src')
+      video.load()
+      setStream(undefined)
+      setPhase('failed')
+    }
+    recordingSession.signal.addEventListener('abort', stop, { once: true })
+    setPhase('resolving')
+    void viewerRecording(recordingSession, target.id, signal).then(recordingMaster => {
+      if (signal.aborted) return
+      if (!recordingMaster) return setPhase('failed')
+      return play({ type: 'hls', url: recordingRoot + target.id + '.m3u8', recordingMaster }, undefined, controller)
+    }).catch(() => { if (!signal.aborted) setPhase('failed') })
+    return () => {
+      recordingSession.signal.removeEventListener('abort', stop)
+      stop()
+    }
+  }, [restricted, recordingSession])
+
   const touchSeek = (side: 'left' | 'right') => {
     const video = element.current
     if (!video || !stream) return false
@@ -296,7 +343,8 @@ export const Player = ({ target, party, audio, subscriber, storiesOpen, prefs, c
     return true
   }
 
-  const message = phase === 'ended' ? 'Stream ended' : phase === 'offline' ? 'Channel is offline'
+  const message = restricted && recordingSession ? 'Couldn’t confirm access to this video.'
+    : phase === 'ended' ? 'Stream ended' : phase === 'offline' ? 'Channel is offline'
     : phase === 'stalled' ? 'Stream stopped updating' : live ? 'Stream unavailable'
       : phase === 'unavailable' ? 'No direct video available' : 'Couldn’t load video'
   const manual = !live && (phase === 'unavailable' || (source && source !== published.current))
@@ -380,10 +428,10 @@ export const Player = ({ target, party, audio, subscriber, storiesOpen, prefs, c
       minimize={share ? minimize : undefined} restore={restore}
       onLowLatency={onLowLatency} onPlaybackRate={onPlaybackRate} keepPlaying={keepPlaying} onKeepPlaying={onKeepPlaying}
       prefs={prefs} change={change} ambient={ambient} onAmbient={onAmbient} />}
-    {(phase === 'resolving' || phase === 'loading') && <span class="buffering" role="status" aria-label="Loading video" />}
+    {(phase === 'resolving' || phase === 'loading' || (restricted && restoring)) && <span class="buffering" role="status" aria-label="Loading video" />}
     {phase === 'ready' && source && <button class="center-play" onClick={() => void play(source)}
       aria-label="Play" title="Play"><Play fill="currentColor" /></button>}
-    {['unavailable', 'offline', 'failed', 'stalled', 'ended'].includes(phase) && <div class="player-message">
+    {!(restricted && restoring) && ['unavailable', 'offline', 'failed', 'stalled', 'ended'].includes(phase) && <div class="player-message">
       {phase === 'offline' && offlineImage && <img class="offline-banner" alt="" referrerPolicy="no-referrer" src={offlineImage} />}
       {live ? <Radio size={34} /> : <Video size={34} />}
       <strong role="status">{message}</strong>
@@ -401,7 +449,9 @@ export const Player = ({ target, party, audio, subscriber, storiesOpen, prefs, c
         <button type="button" onClick={() => { setChoosing(false); setInvalid(false) }}>Cancel</button>
         {invalid && <span role="alert">Enter an HTTPS .m3u8 or .mp4 link.</span>}
       </form> : <div class="player-actions">
-        {(live || phase === 'failed') && <button class={manual ? undefined : 'primary'} onClick={() => {
+        {restricted && !recordingSession && signInForRecording &&
+          <button class="primary" onClick={signInForRecording}>Log in to check access</button>}
+        {(live || phase === 'failed') && <button class={manual || (restricted && !recordingSession) ? undefined : 'primary'} onClick={() => {
           if (source && source !== published.current) void play(source)
           else resolve(true)
         }}>Retry</button>}
