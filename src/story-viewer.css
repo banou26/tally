@@ -1,3 +1,5 @@
+.channel-rail .rail-heading { order: -2 }
+.rail-stories[data-hint] { order: -1 }
 .rail-stories {
   display: flex; align-items: center; gap: 9px; width: 100%; min-height: 44px;
   padding: 3px 10px; font-size: 14px; background: transparent; border-radius: 0;

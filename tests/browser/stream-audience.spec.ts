@@ -69,7 +69,7 @@ test('one channel read supplies the unique audience and an internal co-stream ro
   await expect(panel.getByRole('link', { name: /Studio/ })).toHaveAttribute('href', channel('studio'))
   source.active = false
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-  await expect(page.locator('.statistics [title="Viewers"]')).toHaveText('413')
+  await expect(page.locator('.host-line [title="Viewers"]')).toHaveText('413')
   await expect(panel).toHaveCount(0)
   expect(page.context().pages()).toHaveLength(1)
 })
@@ -88,6 +88,6 @@ test('the co-stream list fits a phone and expires after missed refreshes', async
   await expect(last).toBeInViewport({ ratio: 1 })
   source.available = false
   await page.clock.fastForward(125_000)
-  await expect(page.locator('.statistics [title="Viewers"]')).toHaveText('7,000')
+  await expect(page.locator('.host-line [title="Viewers"]')).toHaveText('7K')
   await expect(panel).toHaveCount(0)
 })

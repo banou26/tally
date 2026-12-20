@@ -21,5 +21,14 @@ export const mountStoryView = (doc, type, clicked) => {
     viewer.querySelector('button').onclick = () => { viewer.querySelector('h2').textContent = 'Lake study' }
     viewer.lastChild.onclick = () => viewer.remove()
     doc.body.replaceChildren(viewer)
+    if (type === 'covered') {
+      const old = viewer.cloneNode(false)
+      old.hidden = true
+      doc.body.prepend(old)
+    }
+    if (type === 'between-items') {
+      doc.defaultView.setTimeout(() => { viewer.hidden = true }, 350)
+      doc.defaultView.setTimeout(() => { viewer.hidden = false }, 1150)
+    }
   }
 }

@@ -27,32 +27,39 @@ const firstRow = (cards: Locator) => cards.evaluateAll(elements => {
   return tops.filter(top => top === tops[0]).length
 })
 
-test('Browse fits seven categories and four streams at the measured desktop size', async ({ page }) => {
-  await page.setViewportSize({ width: 1574, height: 1253 })
+test('Browse fits six categories and four streams at the measured desktop size', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
   await browse(page)
   const categories = page.locator('.category')
-  expect(await firstRow(categories)).toBe(7)
-  expect(await page.getByRole('heading', { name: 'Browse' }).boundingBox()).toMatchObject({ x: 264, y: 74, height: 60 })
-  expect(await page.getByRole('button', { name: 'Games', exact: true }).boundingBox()).toMatchObject({ x: 268, y: 162, height: 45 })
+  expect(await firstRow(categories)).toBe(6)
+  const title = (await page.getByRole('heading', { name: 'Browse' }).boundingBox())!
+  expect(Math.round(title.x)).toBe(251)
+  expect(Math.round(title.y)).toBe(85)
+  const games = (await page.getByRole('button', { name: 'Games', exact: true }).boundingBox())!
+  expect(Math.round(games.height)).toBe(32)
+  expect(Math.round(games.y)).toBe(143)
   const live = page.getByRole('link', { name: 'Live Channels', exact: true })
-  expect(await live.boundingBox()).toMatchObject({ y: 239, height: 32 })
-  expect(await page.getByLabel('Filter categories').boundingBox()).toMatchObject({ x: 264, y: 295, width: 268, height: 32 })
-  expect(await page.getByLabel('Sort by').boundingBox()).toMatchObject({ y: 295, width: 197, height: 32 })
+  expect(await page.locator('.filter-field').boundingBox()).toMatchObject({ y: 84, width: 285, height: 38 })
+  expect(await page.getByLabel('Sort by').boundingBox()).toMatchObject({ y: 142, height: 33 })
   const cover = (await categories.first().locator('.box-art').boundingBox())!
-  expect(cover).toMatchObject({ x: 264, y: 347 })
-  expect(cover.width / cover.height).toBeCloseTo(3 / 4)
+  expect(Math.round(cover.x)).toBe(251)
+  expect(cover.y).toBe(195)
+  expect(cover.width / cover.height).toBeCloseTo(1.23)
+  await expect(page.getByRole('heading', { name: 'Smaller live rooms' })).toBeInViewport()
   await live.click()
   const streams = page.locator('.stream-card')
   await expect(streams).toHaveCount(12)
   expect(await firstRow(streams)).toBe(4)
   const card = streams.first()
   const avatar = (await card.locator('.avatar').boundingBox())!
-  expect(avatar.width).toBe(40)
-  for (const selector of ['.card-copy strong', '.card-copy span', '.game-link', '.tags a']) {
-    expect((await card.locator(selector).first().boundingBox())!.x).toBe(avatar.x + 48)
+  expect(avatar.width).toBe(33)
+  for (const selector of ['.card-copy strong', '.video-owner', '.game-link']) {
+    expect((await card.locator(selector).first().boundingBox())!.x).toBe(avatar.x + 43)
   }
-  await expect(card.locator('.card-copy span')).toHaveCSS('font-size', '14px')
-  await expect(card.locator('.game-link')).toHaveCSS('font-size', '14px')
+  await expect(card.locator('.video-owner')).toHaveCSS('font-size', '13px')
+  await expect(card.locator('.game-link')).toHaveCSS('font-size', '12.5px')
+  await card.getByRole('button', { name: 'More about Artist0' }).click()
+  await expect(card.locator('.tags a').first()).toBeVisible()
 })
 
 test('compact Browse keeps type shortcuts and filter controls reachable without page overflow', async ({ page }) => {
@@ -64,8 +71,9 @@ test('compact Browse keeps type shortcuts and filter controls reachable without 
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     await expect(page.getByLabel('Filter categories')).toBeInViewport({ ratio: 1 })
     await expect(sort).toBeInViewport({ ratio: 1 })
-    expect((await sort.boundingBox())!.width).toBeGreaterThanOrEqual(150)
-    await expect.poll(() => page.locator('.category .tags > span').first().evaluate(el => el.clientWidth >= el.scrollWidth)).toBe(true)
+    expect((await sort.boundingBox())!.width).toBeGreaterThanOrEqual(74)
+    await expect.poll(() => page.locator('.category strong').first().evaluate(el => el.clientWidth >= el.scrollWidth)).toBe(true)
+    await expect(page.locator('.category strong').first()).toHaveAttribute('title', /Science discussion/)
   }
   await page.setViewportSize({ width: 280, height: 720 })
   const last = page.getByRole('button', { name: 'Esports' })

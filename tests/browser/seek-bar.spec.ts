@@ -31,7 +31,7 @@ const assertEdges = async (player: Locator) => {
   expect(paint.y + paint.height).toBeCloseTo(frame.y + frame.height, 1)
 }
 
-test('the bottom strip follows the live picture across theater, chat changes and mini mode', async ({ page }) => {
+test('the timeline clears the picture and yields to compact controls in the mini player', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const player = await start(page)
   const video = await player.locator('.main-video').elementHandle()
@@ -49,9 +49,13 @@ test('the bottom strip follows the live picture across theater, chat changes and
   await player.getByRole('button', { name: 'Theater mode', exact: true }).click()
   await player.press('i')
   await expect(page.getByRole('button', { name: 'Return to channel' })).toBeVisible()
-  await assertEdges(player)
+  await expect(player.getByLabel('Playback position')).toBeHidden()
+  const controls = (await player.locator('.control-row').boundingBox())!
+  const screen = (await player.locator('.main-video').boundingBox())!
+  expect(controls.y).toBeGreaterThanOrEqual(screen.y + screen.height - .1)
   await player.press('i')
   await expect(chat).toBeVisible()
+  await assertEdges(player)
   if (await page.evaluate(() => document.fullscreenEnabled)) {
     await player.getByRole('button', { name: 'Fullscreen', exact: true }).click()
     await expect(player.getByRole('button', { name: 'Exit fullscreen' })).toBeVisible()
@@ -116,4 +120,26 @@ test.describe('touch seeking', () => {
     await expect(video).toHaveJSProperty('paused', true)
     expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['twitchdev'])
   })
+})
+
+test('the timeline sits directly under the buttons with a full, separate seek target', async ({ page }) => {
+  const player = await start(page)
+  for (const [width, height] of [[1600, 900], [1030, 800], [390, 844], [320, 580]] as const) {
+    await page.setViewportSize({ width, height })
+    const gap = await player.evaluate(node => {
+      const row = node.querySelector('.control-row')!.getBoundingClientRect()
+      const target = node.querySelector('.controls > input')!.getBoundingClientRect()
+      const line = node.querySelector('.seek-track')!
+      const center = line.getBoundingClientRect().bottom - parseFloat(getComputedStyle(line, '::before').bottom)
+      const knob = parseFloat(getComputedStyle(line, '::after').height)
+      return {
+        between: center - row.bottom - line.getBoundingClientRect().height / 2,
+        knob: center - knob / 2 - row.bottom, hit: target.height, overlap: row.bottom - target.top,
+      }
+    })
+    expect(gap.between, width + 'px').toBeLessThanOrEqual(5)
+    expect(gap.knob).toBeGreaterThanOrEqual(-.1)
+    expect(gap.hit).toBeGreaterThanOrEqual(24)
+    expect(gap.overlap).toBeLessThanOrEqual(.1)
+  }
 })

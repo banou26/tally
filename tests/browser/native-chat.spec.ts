@@ -445,7 +445,8 @@ test('cheering requires reviewing a separate message and amount', async ({ page 
   await expect(panel).toHaveCount(0)
   await expect(draft).toHaveValue('Untouched')
   await expect(page.getByTitle('Bits balance')).toHaveText('2K')
-  await expect(button(page, 'Get Bits, 2K Bits')).toBeVisible({ timeout: 1500 })
+  await expect(page.getByTitle('Bits balance')).toHaveCount(1)
+  await expect(page.locator('.toolbar')).not.toContainText('2K Bits')
   expect(await writes(page)).toMatchObject([{ name: 'TallyCheer', variables: {
     input: { content: 'Cheer600 Well done', bits: 600, targetID: '1', shouldCheerAnyway: false },
   } }])

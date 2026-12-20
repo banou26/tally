@@ -16,9 +16,9 @@ export const iconFromHeader = (svg: Element) => {
   mark.removeAttribute('aria-hidden')
   mark.setAttribute('width', '512')
   mark.setAttribute('height', '512')
-  const primary = getComputedStyle(svg).getPropertyValue('--primary').trim()
+  const primary = getComputedStyle(svg).getPropertyValue('--mark').trim()
   if (!primary) throw Error('Missing header theme color')
-  return new XMLSerializer().serializeToString(mark).replaceAll('var(--primary)', primary) + '\n'
+  return new XMLSerializer().serializeToString(mark).replaceAll('var(--mark)', primary) + '\n'
 }
 
 /** Exercise the same file, network and listing rules as FKN for private or registered public packages. */

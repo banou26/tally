@@ -1,61 +1,134 @@
-.download-dialog {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  display: grid;
-  place-items: center;
-  width: 100vw;
-  height: 100dvh;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  padding: 16px;
-  border: 0;
-  background: #0009;
-  color: var(--text);
-}
 .download-panel {
-  width: min(440px, 100%);
-  padding: 16px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--rail);
-  box-shadow: 0 12px 32px #0008;
+  padding: 7px 11px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
-.download-title { display: flex; align-items: center; justify-content: space-between; gap: 12px }
-.download-title strong { font-size: 16px; font-weight: 650 }
-.download-name { margin: 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere }
-.download-field { display: grid; gap: 5px; font-size: 13px; font-weight: 600 }
+.download-name { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.download-length { margin-top: -8px; font-size: 12px; color: var(--muted) }
+.download-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; font-size: 13px; font-weight: 550 }
 .download-field select, .download-field input {
   width: 100%;
   min-width: 0;
-  padding: 7px 9px;
-  border-radius: 5px;
-  border: 1px solid var(--line);
-  background: var(--base);
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--well);
   color: var(--text);
-  font: inherit;
-  font-weight: 400;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
-.download-range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }
-.download-time-row { display: flex; gap: 6px; align-items: center }
-.download-time-row button { flex: none; padding: 7px 9px; font-size: 12px }
-.download-summary {
-  display: flex;
-  flex-wrap: wrap;
+.download-field input { text-align: center; font-size: 15px }
+.download-quality { display: flex; align-items: center; justify-content: space-between; gap: 10px }
+.download-quality select { width: auto; max-width: 75%; padding-block: 8px; font-size: 13px; text-overflow: ellipsis }
+.range-editor { min-width: 0; font-variant-numeric: tabular-nums }
+.range-zoom, .range-presets, .download-time-row { display: flex; align-items: center; justify-content: space-between; gap: 6px }
+.range-zoom { padding-bottom: 6px; min-height: 32px; font-size: 12px; color: var(--muted) }
+.range-zoom button, .download-time-row button, .selection-actions button, .download-actions button, .download-summary strong {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--muted);
+  justify-content: center;
+  gap: 6px;
 }
-.download-summary button { padding: 4px 8px; font-size: 12px }
+.range-zoom button, .download-time-row button { padding: 4px 7px; font-size: 12px; font-weight: 550; min-height: 28px }
+.range-zoom button, .download-time-row button:nth-child(2):not(:last-child) { background: transparent; color: var(--accent) }
+.range-zoom button { padding-right: 0 }
+.range-strip {
+  display: flex;
+  position: relative;
+  overflow: hidden;
+  background: var(--well);
+  height: clamp(46px, 12vw, 62px);
+  border-radius: 7px 7px 0 0;
+}
+.range-strip span {
+  display: grid;
+  place-items: center;
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 600;
+  border-right: 1px solid #0009;
+}
+.range-strip .strip-frame { position: absolute; left: 50%; transform: translateX(-50%); height: 100%; overflow: hidden }
+.range-strip img { position: absolute; left: 0; top: 0; max-width: none; max-height: none }
+.range-strip i { position: absolute; inset-block: 0; min-width: 2px; border: 2px solid var(--primary); box-shadow: 0 0 0 100vw #07070a80 }
+.range-handles { display: grid; margin: -11px -7px 4px; position: relative }
+.range-handles input[type=range] {
+  appearance: none;
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  cursor: ew-resize;
+  touch-action: none;
+  background: linear-gradient(var(--hover), var(--hover)) center / calc(100% - 14px) 3px no-repeat;
+}
+.range-handles input::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 16px;
+  border: 1px solid #171121;
+  border-radius: 4px;
+  background: var(--primary);
+}
+.range-handles input::-moz-range-thumb {
+  width: 13px;
+  height: 15px;
+  border: 1px solid #171121;
+  border-radius: 4px;
+  background: var(--primary);
+}
+.download-range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px }
+.download-time-row { margin-top: 4px }
+.range-presets { flex-wrap: wrap; justify-content: flex-start; margin-top: 14px }
+.range-presets button {
+  min-height: 30px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 11px;
+  background: var(--subtle);
+}
+.range-presets button[aria-pressed=true], .range-presets button[aria-pressed=true]:hover { background: var(--text); color: var(--base) }
+.download-summary {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.download-summary strong { font-weight: 600 }
+.download-summary small { font-size: 12px; color: var(--muted) }
 .download-progress { display: grid; gap: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums }
 .download-progress progress { width: 100%; height: 8px; accent-color: var(--accent) }
-.download-error { margin: 0; font-size: 13px; color: #ff8c8c }
+.download-panel .download-error { margin: 0; padding: 0; font-size: 13px; color: #ff8c8c; background: transparent }
 :root[data-theme="light"] .download-error { color: #b42318 }
-.download-status { display: grid; gap: 10px; font-size: 13px }
-.download-actions { display: flex; justify-content: flex-end; gap: 8px }
-.download-actions button { display: inline-flex; align-items: center; gap: 6px }
+.download-status { display: grid; gap: 10px; font-size: 13px; overflow-wrap: anywhere }
+.download-actions, .selection-actions { display: flex; justify-content: flex-end; align-items: center; gap: 10px }
+.download-actions button, .selection-actions button { min-height: 36px; border-radius: 8px }
+.selection-actions button { flex: 1; padding: 7px 8px }
+.download-actions:has(:only-child) button { width: 100% }
+.selection-actions + .download-actions button { background: transparent; color: var(--accent); min-height: 28px; padding: 4px }
+@media (max-width: 575px) {
+  .download-panel { padding: 6px }
+}
+@media (max-width: 370px) {
+  .download-panel { padding: 4px; gap: 10px }
+  .range-presets { gap: 4px }
+  .range-presets button { font-size: 11px; padding: 5px 7px }
+  .download-range { gap: 10px }
+  .download-time-row { gap: 2px }
+  .download-time-row button { padding-inline: 4px }
+  .download-field input { padding: 7px 4px }
+  .selection-actions button { font-size: 12px; padding-inline: 4px }
+  .selection-actions button:first-child:not(:last-child) { flex: .75 }
+}

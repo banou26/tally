@@ -20,6 +20,7 @@ test('the partner badge belongs to the channel even when the broadcast is omitte
   await expect(heading).toHaveText('STUDIO')
   await expect(page.getByText('Excluded broadcast')).toHaveCount(0)
   await page.keyboard.press('Alt+t')
+  await page.getByRole('button', { name: 'Channel details' }).click()
   await expect(page.locator('.stream-overlay .verified')).toBeVisible()
   await page.keyboard.press('Escape')
   const input = page.getByRole('combobox', { name: 'Channel or Twitch link' })

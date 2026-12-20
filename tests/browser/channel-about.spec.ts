@@ -36,8 +36,9 @@ const details = {
     { type: 'DEFAULT', title: 'Shop', imageURL: image + '2', linkURL: 'https://example.test/store', description: '- [Merch](https://example.test/merch)' },
   ],
 }
-const open = async (page: Page, read: (login: string) => unknown, { framed = false, description = true } = {}) => {
+const open = async (page: Page, read: (login: string) => unknown, { framed = false, description = true } = {}, media?: Promise<void>) => {
   await serve(page, 'dist')
+  if (media) await page.route('**/fixture/tiles.m3u8', async route => { await media; await route.fallback() })
   await page.addInitScript(() => {
     Reflect.set(window, 'catalogPage', true)
     Reflect.set(window, 'channelPage', true)
@@ -228,4 +229,40 @@ test('the current broadcast label keeps standalone art and whitespace descriptio
   await expect(about.locator('img')).toHaveCount(4)
   await expect(about.getByRole('link', { name: 'X', exact: true })).toHaveAttribute('href', 'https://x.com/lake')
   await expect(about.locator('a[href="https://example.org/gear"]')).toHaveCount(1)
+})
+
+test('an empty About result cannot move Recent broadcasts out from under a press', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  const answer = Promise.withResolvers<null>()
+  const { about, calls } = await open(page, () => answer.promise, { description: false })
+  await expect(page.locator('.stream-index')).toBeVisible()
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
+  await expect.poll(() => calls.length).toBe(1)
+  const control = page.getByRole('button', { name: 'Recent broadcasts', exact: true })
+  const before = (await control.boundingBox())!
+  await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2)
+  await page.mouse.down()
+  answer.resolve(null)
+  await expect(about).toHaveCount(0)
+  const after = (await control.boundingBox())!
+  await page.mouse.up()
+  expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1)
+  await expect(control).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('the first decoded frame does not push the shelf and About marker down', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  const wait = Promise.withResolvers<void>()
+  const { about } = await open(page, login => ({ login, followers: { totalCount: 1 } }), { description: false }, wait.promise)
+  const control = page.getByRole('button', { name: 'Recent broadcasts', exact: true })
+  await expect(control).toBeVisible()
+  const position = () => control.evaluate(node => Math.round(node.getBoundingClientRect().top + scrollY))
+  await page.evaluate(() => document.fonts.ready.then(() => true))
+  const before = await position()
+  await expect(page.locator('.save-moment')).toHaveCount(0)
+  wait.resolve()
+  await expect(page.getByRole('button', { name: 'Save this moment', exact: true })).toBeVisible()
+  expect(Math.abs(await position() - before)).toBeLessThanOrEqual(1)
+  await about.scrollIntoViewIfNeeded()
+  await expect(about).toContainText('1 follower')
 })

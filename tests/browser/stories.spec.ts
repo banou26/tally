@@ -152,3 +152,36 @@ test('a guest does not load stories or a connected account page', async ({ page 
   await expect(page.getByTitle('Stories viewer')).toHaveCount(0)
   expect(await played(page)).toBe(0)
 })
+
+for (const mode of ['item', 'timeout', 'covered', 'between-items']) {
+  test('a visible Story survives ' + mode + ' without an extra click or a second viewer', async ({ page }) => {
+    await setup(page, mode)
+    await entry(page).click()
+    const host = story(page).locator('.story-document[data-ready]')
+    await expect(host).toBeVisible({ timeout: 2400 })
+    const iframe = page.locator('iframe[title="Stories viewer"]')
+    const handle = await iframe.elementHandle()
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'storyChecks') ?? 0), { timeout: 3600 }).toBeGreaterThanOrEqual(4)
+    await expect(host).toBeVisible()
+    expect(await handle!.evaluate(el => el.isConnected)).toBe(true)
+    const viewer = page.frameLocator('iframe[title="Stories viewer"]')
+    await viewer.getByRole('button', { name: 'Next story' }).click()
+    await expect(viewer.getByText('Lake study')).toBeVisible()
+    expect(await played(page)).toBe(1)
+    await button(page, 'Close stories').click()
+    await expect(story(page)).toHaveCount(0)
+    await expect(entry(page)).toBeFocused()
+  })
+}
+for (const mode of ['leave', 'external']) {
+  test('an open Story that navigates away closes without offering to reopen the page for ' + mode, async ({ page }) => {
+    await setup(page, mode)
+    const video = (await page.locator('video.main-video').elementHandle())!
+    await entry(page).click()
+    await expect(story(page).locator('.story-document[data-ready]')).toBeVisible()
+    await expect(story(page)).toHaveCount(0, { timeout: 3200 })
+    await expect(page.getByTitle('Stories viewer')).toHaveCount(0)
+    expect(await played(page)).toBe(1)
+    expect(await video.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
+  })
+}

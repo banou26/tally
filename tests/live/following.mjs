@@ -101,7 +101,6 @@ export const checkFollowing = async (page, open, mode) => {
   const choose = label => tabs.getByRole('link', { name: label, exact: true }).click()
   await expect(app.locator('main .stream-card')).toHaveCount(1, { timeout: 15_000 })
   await expect(app.locator('.profile-menu img')).toHaveAttribute('src', image('me'))
-  await expect(app.locator('.quick-follows a')).toHaveCount(1)
   await choose('Videos')
   await expect(app.locator('.following-video')).toHaveCount(4)
   await expect(app.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50')
@@ -109,8 +108,12 @@ export const checkFollowing = async (page, open, mode) => {
   await expect(app.locator('main a.category')).toHaveCount(2)
   await choose('Channels')
   await expect(app.locator('main .person')).toHaveCount(2)
+  await expect(app.locator('.quick-follows a')).toHaveCount(0)
+  await expect(app.locator('.person[href="#/channel/studio"]')).toBeVisible()
   await choose('Overview')
-  await expect(app.locator('main .stream-card')).toHaveCount(2)
+  await expect(app.locator('main .featured')).toContainText('Studio')
+  await expect(app.locator('main .stream-card')).toHaveCount(1)
+  await expect(app.locator('main .stream-card')).toContainText('Other')
   await expect(app.locator('main .following-video')).toHaveCount(2)
   const fresh = mode === 'second-tab' ? await context.newPage() : undefined
   try {

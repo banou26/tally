@@ -1,12 +1,17 @@
 import type { Social } from '@banou/social'
 import type { Target } from './routes'
 
-import { Users } from 'lucide-preact'
+import { Check, Copy, RefreshCw, UserMinus, UsersRound, X } from 'lucide-preact'
+import type { Party, PartyState } from '@banou/watch-together'
+import { createPortal } from 'preact/compat'
 import { defaultName } from '@banou/social/names'
 import { inviteFromHash } from '@banou/watch-together/invite'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
-import { activityController, type ActivityInfo, type watchParty } from './party'
+import { activityController, buildActivity, type ActivityInfo, type watchParty } from './party'
+import { Avatar } from './ui'
+import { clock } from './replay'
+import './party.css'
 import { route } from './routes'
 
 const playbackOf = (target: Target, video?: HTMLVideoElement): ActivityInfo['playback'] => {
@@ -78,21 +83,157 @@ const Activity = ({ social, target, info, video }: {
   </>
 }
 
-/** Keeps one party across navigation. Social sharing is requested separately for each selection. */
+type Watch = ReturnType<typeof watchParty>
+type Active = Extract<PartyState, { status: 'active' }>
+
+const dialogs = new WeakMap<Party, () => void>()
+
+/** A second way into the same room when the player is in theater or the top bar is out of view. */
+export const PartyBadge = ({ watch }: { watch: Watch }) => {
+  const { party } = watch
+  const [state, setState] = useState(party.getState)
+  useLayoutEffect(() => party.subscribe(setState), [party])
+  if (state.status !== 'active') return null
+  return <button type="button" class="party-badge" aria-label="Open party" title="Watch together" aria-haspopup="dialog"
+    onClick={() => dialogs.get(party)?.()}>
+    <UsersRound size={17} /><span class="party-title">Together ·</span>{state.members.length}
+  </button>
+}
+
+const Preview = ({ target, info, video }: { target: Target, info?: ActivityInfo, video?: HTMLVideoElement }) => {
+  const { title, detail, image, icon } = buildActivity(target, info)
+  const [seconds, setSeconds] = useState(() => playbackOf(target, video)?.position)
+  useEffect(() => {
+    if (!video || target.kind === 'live') return
+    const tick = () => setSeconds(Math.floor(video.currentTime))
+    tick()
+    video.addEventListener('timeupdate', tick)
+    return () => video.removeEventListener('timeupdate', tick)
+  }, [video])
+  return <div class="party-preview">
+    {image ? <img alt="" src={image} referrerPolicy="no-referrer" /> : <Avatar name={info?.name || title} src={icon} size={44} />}
+    <div><strong>{title}</strong><small>{detail}{seconds != null ? ' · ' + clock(seconds) : ''}</small></div>
+  </div>
+}
+
+const displayName = (party: Party, id: string) => party.nameOf(id) || defaultName(id)
+
+const Roster = ({ watch, state, announce, toggle, error }: {
+  watch: Watch, state: Active, announce: boolean, toggle: () => void, error: (text: string) => void,
+}) => {
+  const { party } = watch
+  const [changing, setChanging] = useState(false)
+  const [removing, setRemoving] = useState<string>()
+  const [notice, setNotice] = useState('')
+  const [, refresh] = useState(0)
+  useLayoutEffect(() => party.onPresence(() => refresh(value => value + 1)), [party])
+  useEffect(() => {
+    if (removing && !state.members.includes(removing)) setRemoving(undefined)
+  }, [state.members, removing])
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(''), 2500)
+    return () => clearTimeout(timer)
+  }, [notice])
+
+  const change = async (id: string, action: 'pass' | 'reclaim' | 'remove') => {
+    const current = party.getState()
+    if (changing || current.status !== 'active' || current.invite !== state.invite || !current.members.includes(id)) return
+    if (!current.isOwner && (action !== 'pass' || !current.isLeader)) return
+    setChanging(true)
+    setRemoving(undefined)
+    error('')
+    try {
+      if (action === 'remove') await party.kick(id)
+      else if (action === 'pass') await party.transferLeader(id)
+      else await party.reclaimLeader()
+    } catch {
+      if (party.invite() === state.invite) {
+        error(action === 'remove' ? 'Couldn’t remove this member.' : 'Couldn’t change the leader. Try again.')
+      }
+    } finally { setChanging(false) }
+  }
+
+  return <>
+    <p class="party-summary">{state.isLeader ? 'You lead' : 'Following ' + displayName(party, state.leader)} · {state.members.length} in party</p>
+    <ul class="party-roster" aria-label="Who controls playback?">
+      {party.roster().map(member => {
+        const name = member.name || defaultName(member.id)
+        return <li key={member.id}>
+          <div class="party-member">
+            <Avatar name={name} size={36} />
+            <bdi>{name}{member.self ? ' (you)' : ''}</bdi>
+            {member.leader ? <strong><Check size={15} />Leading</strong> :
+              member.self && state.isOwner ?
+                <button type="button" disabled={changing} onClick={() => void change(member.id, 'reclaim')}>Take back control</button>
+              : !member.self && (state.isOwner || state.isLeader) &&
+                <button type="button" disabled={changing} title={'Pass control to ' + name}
+                  aria-label={state.members.length > 2 ? 'Pass control to ' + name : undefined}
+                  onClick={() => void change(member.id, 'pass')}>Pass control</button>}
+            {state.isOwner && !member.self && <button type="button" class="icon-button" title={'Remove ' + name}
+              aria-label={'Remove ' + name} aria-expanded={removing === member.id} disabled={changing}
+              onClick={() => setRemoving(removing === member.id ? undefined : member.id)}><UserMinus size={16} /></button>}
+          </div>
+          {removing === member.id && state.isOwner && <div class="party-remove">
+            <span>Remove {name} from the party?</span>
+            <button type="button" onClick={() => setRemoving(undefined)}>Cancel</button>
+            <button type="button" disabled={changing} onClick={() => void change(member.id, 'remove')}>Remove member</button>
+          </div>}
+        </li>
+      })}
+    </ul>
+    <label class="party-announce">Announce joins<input type="checkbox" checked={announce} onChange={toggle} /></label>
+    <div class="party-actions">
+      <button type="button" onClick={() => void party.leave()}>Leave party</button>
+      {state.members.length > 1 && <button type="button" class="primary" onClick={() => {
+        error('')
+        setNotice(watch.sync() ? state.isLeader ? 'Playback update sent' : 'Sync requested' : 'Playback sync unavailable.')
+      }}><RefreshCw size={16} />Sync playback</button>}
+    </div>
+    {notice && <p role="status">{notice}</p>}
+  </>
+}
+
+const Invite = ({ party, invite }: { party: Party, invite: string }) => {
+  const field = useRef<HTMLInputElement>(null)
+  const [copied, setCopied] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const copy = async () => {
+    if (party.invite() !== invite) return
+    try {
+      await navigator.clipboard.writeText(invite)
+      setCopied(true)
+      setFailed(false)
+    } catch {
+      field.current?.select()
+      setFailed(true)
+    }
+  }
+  return <div class="party-invite">
+    <label>Invite code<input ref={field} autoComplete="off" readOnly value={invite}
+      onFocus={event => event.currentTarget.select()} /></label>
+    <button type="button" onClick={() => void copy()}>
+      {copied ? <><Check size={16} />Copied</> : <><Copy size={16} />Copy invite</>}
+    </button>
+    {failed && <p role="status">Select and copy the code.</p>}
+  </div>
+}
+
+/** Keep the party across navigation. Activity sharing stays opt-in for each public selection. */
 export const Together = ({ target, watch, activityInfo, video }: {
   target: Target | undefined
-  watch: ReturnType<typeof watchParty>
+  watch: Watch
   activityInfo?: Omit<ActivityInfo, 'playback'>
   video?: HTMLVideoElement
 }) => {
   const dialog = useRef<HTMLDialogElement>(null)
-  const next = useRef<HTMLSelectElement>(null)
   const { party } = watch
   const [state, setState] = useState(party.getState)
   const [error, setError] = useState('')
   const [social, setSocial] = useState<Social>()
-  const [copied, setCopied] = useState(false)
-  const [changing, setChanging] = useState(false)
+  const [viewing, setViewing] = useState(false)
+  const [announce, setAnnounce] = useState(false)
+  const [arrival, setArrival] = useState('')
   const hash = target && route(target)
 
   useLayoutEffect(() => { watch.select(hash) }, [hash])
@@ -105,14 +246,37 @@ export const Together = ({ target, watch, activityInfo, video }: {
       off()
       leave()
     }
-  }, [])
+  }, [party])
+  useEffect(() => {
+    if (state.status !== 'active') setAnnounce(false)
+    if (!announce || state.status !== 'active') {
+      setArrival('')
+      return
+    }
+    let members = state.members
+    return party.subscribe(next => {
+      if (next.status !== 'active') return
+      const joined = next.members.filter(id => !members.includes(id) && id !== next.self)
+      members = next.members
+      if (joined.length) setArrival(joined.map(id => displayName(party, id)).join(', ') + ' joined the party')
+    })
+  }, [party, announce, state.status])
+  useEffect(() => {
+    if (!arrival) return
+    const timer = setTimeout(() => setArrival(''), 4000)
+    return () => clearTimeout(timer)
+  }, [arrival])
 
   const open = () => {
-    setCopied(false)
+    setViewing(true)
     setError('')
     dialog.current?.showModal()
     if (!social) void import('@banou/social').then(module => setSocial(module.social), () => setError('Social unavailable.'))
   }
+  useLayoutEffect(() => {
+    dialogs.set(party, open)
+    return () => { dialogs.delete(party) }
+  }, [party, social])
   const join = (form: HTMLFormElement) => {
     const code = String(new FormData(form).get('invite') ?? '').trim()
     const invite = inviteFromHash(code, location.origin)
@@ -120,65 +284,48 @@ export const Together = ({ target, watch, activityInfo, video }: {
     setError('')
     void party.join(invite)
   }
-  const handoff = async (id?: string) => {
-    if (changing || state.status !== 'active') return
-    setChanging(true)
-    setError('')
-    try {
-      if (id) await party.transferLeader(id)
-      else await party.reclaimLeader()
-    } catch {
-      if (party.invite() === state.invite) setError('Couldn’t change the leader. Try again.')
-    } finally { setChanging(false) }
-  }
+
   return <>
-    <button type="button" class="party" title="Watch together" aria-label="Watch together" onClick={open}>
-      <Users size={20} />{state.status === 'active' && <span>{state.members.length}</span>}
+    <button type="button" class="party" title="Watch together" aria-label="Watch together" aria-haspopup="dialog"
+      aria-expanded={viewing} onClick={open}>
+      <UsersRound size={20} />{state.status === 'active' && <span>{state.members.length}</span>}
     </button>
-    <dialog ref={dialog} aria-labelledby="party-title">
-      <form onSubmit={event => {
-        event.preventDefault()
-        if (state.status !== 'active' && state.status !== 'joining') join(event.currentTarget)
-      }}>
-        <h2 id="party-title">Watch together</h2>
-        {state.status === 'active' ? <>
-          <p>{state.isLeader ? 'You lead' : 'Following ' + defaultName(state.leader)} · {state.members.length} in party</p>
-          <label>Invite code<input readOnly value={state.invite} onFocus={event => event.currentTarget.select()} /></label>
-          <button type="button" onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(state.invite)
-              setCopied(true)
-            } catch {
-              setError('Select and copy the code.')
-            }
-          }}>{copied ? 'Copied' : 'Copy invite'}</button>
-          {state.isLeader && state.members.length > 1 && <div class="party-lead">
-            <select aria-label="New leader" ref={next} disabled={changing}>
-              {state.members.filter(id => id !== state.self).map(id =>
-                <option value={id} key={id}>{defaultName(id)}</option>)}
-            </select>
-            <button type="button" disabled={changing} onClick={() => void handoff(next.current!.value)}>Pass control</button>
-          </div>}
-          {state.isOwner && !state.isLeader && <button type="button" disabled={changing}
-            onClick={() => void handoff()}>Take back control</button>}
-          <button type="button" onClick={() => void party.leave()}>Leave party</button>
-        </> : state.status === 'joining' ?
-          <button type="button" onClick={() => void party.leave()}>Cancel connection</button> :
-          <>
-            <button type="button" class="primary" onClick={() => {
-              setError('')
-              setCopied(false)
-              void party.create()
-            }}>Start a party</button>
-            <label>Invite code<input name="invite" autoComplete="off" spellcheck={false} required /></label>
-            <button>Join party</button>
-            {state.status === 'failed' && <p role="alert">Could not connect. Try again.</p>}
-            {state.status === 'ended' && state.reason !== 'left' && <p role="status">Party ended.</p>}
-          </>}
-        {target && social && <Activity key={hash} social={social} target={target} info={activityInfo} video={video} />}
-        {error && <p role="alert">{error}</p>}
-        <button type="button" onClick={() => dialog.current?.close()}>Close</button>
-      </form>
-    </dialog>
+    {createPortal(<>
+      {!viewing && arrival && <div role="status" class="party-arrival">{arrival}</div>}
+      <dialog class="party-sheet" ref={dialog} aria-labelledby="party-title"
+        onClose={() => setViewing(false)} onClick={event => { if (event.target === event.currentTarget) dialog.current?.close() }}>
+        <div class="dialog-heading">
+          <h2 id="party-title">Watch together</h2>
+          <button type="button" class="icon-button" aria-label="Close" onClick={() => dialog.current?.close()}>Close<X size={18} /></button>
+        </div>
+        <form onSubmit={event => {
+          event.preventDefault()
+          if (state.status !== 'active' && state.status !== 'joining') join(event.currentTarget)
+        }}>
+          {viewing && target && <Preview key={hash} target={target} info={activityInfo} video={video} />}
+          {viewing && (state.status === 'active' ? <>
+            <Roster key={state.roomId} watch={watch} state={state} announce={announce}
+              toggle={() => setAnnounce(!announce)} error={setError} />
+            {arrival && <p role="status">{arrival}</p>}
+            <Invite key={state.roomId} party={party} invite={state.invite} />
+          </> : state.status === 'joining' ?
+            <button type="button" onClick={() => void party.leave()}>Cancel connection</button> :
+            <>
+              <button type="button" class="primary" onClick={() => {
+                setError('')
+                void party.create()
+              }}><UsersRound size={17} />Start a party</button>
+              <div class="party-invite">
+                <label>Invite code<input name="invite" autoComplete="off" spellcheck={false} maxLength={384} required /></label>
+                <button>Join party</button>
+              </div>
+              {state.status === 'failed' && <p role="alert">Could not connect. Try again.</p>}
+              {state.status === 'ended' && state.reason !== 'left' && <p role="status">Party ended.</p>}
+            </>)}
+          {target && social && <Activity key={hash} social={social} target={target} info={activityInfo} video={video} />}
+          {error && <p role="alert">{error}</p>}
+        </form>
+      </dialog>
+    </>, document.body)}
   </>
 }

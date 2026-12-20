@@ -211,7 +211,7 @@ test('full-page light reaches the page through the header, rail and chat without
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Chat settings' }).click()
-  await expect(page.locator('.chat-panel')).toHaveCSS('background-color', 'rgb(24, 24, 27)')
+  await expect(page.locator('.chat-panel')).toHaveCSS('background-color', 'rgb(24, 24, 29)')
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect(layer(page)).toBeHidden()
   expect(await opacity()).toEqual(solid)

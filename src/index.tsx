@@ -6,12 +6,22 @@ import origins from './origins.json'
 import { previewURL } from './catalog'
 import { useAccount } from './account'
 import { Broadcasts } from './browse'
-import { Header } from './header'
+import { Header, PhoneNav } from './header'
+import { Settings, type AppPanel } from './settings'
+import { CreatorPage, CreatorShelf } from './creator-view'
+import { SavedLibrary } from './saved-library'
+import { sectionOf } from './sections'
+import { collection, entryKey, useCollection, type LibraryEntry } from './collection'
+import { useWatchRoom } from './watch-room'
+import { useVisibleViewport } from './viewport'
+import { clock, type SeekWindow } from './replay'
+import type { StreamControls } from './player/engine'
+import type { VodStoryboard } from './player/storyboard'
 import { ChannelInfo } from './channel'
 import { ChannelAbout } from './channel-about'
 import { StoryViewer } from './story-viewer'
 import { PurchaseDialog } from './purchase-dialog'
-import { DownloadDialog } from './download-dialog'
+import { DownloadDialog, LiveRangeDialog } from './download-dialog'
 import type { CdnArchive } from './player/cdn-archive'
 import { recordingRoot } from './player/twitch'
 import type { PurchaseIntent } from './purchase'
@@ -31,10 +41,10 @@ import { Player, type DirectVideo, type PlayerPhase } from './player/player'
 import { playerAudio } from './player/audio'
 import { ambientDefaults, type AmbientOptions } from './player/ambient'
 import { sourceLink } from './player/source'
-import { Together } from './together'
+import { Together, PartyBadge } from './together'
 import { watchParty } from './party'
 import { Rail } from './rail'
-import { ArrowUpLeft, PanelRightOpen, X } from 'lucide-preact'
+import { ArrowLeftRight, Expand, Info, PanelRightOpen, X } from 'lucide-preact'
 import './style.css'
 
 const Privacy = () => <main class="privacy">
@@ -45,7 +55,7 @@ const Privacy = () => <main class="privacy">
   </div>)}</dl>
   <p>Twitch handles sign-in and purchases in its own pages. If you sign in with the FKN extension, they open with your browser’s Twitch session. If you sign in without it, they load through FKN, which keeps Twitch’s cookies in this browser, and other fkn.app apps use the same Twitch sign-in. Tally keeps to the way you signed in until you log out. With your permission, Tally reads your profile, channel lists, playback progress, follow status, notification settings and subscription status. Tally applies your follow and notification choices through the connected channel controls. Subscribe, Gift a Sub and Get Bits open Twitch’s own subscription and Bits pages inside an attached frame where Twitch handles payment details directly; Tally never reads or stores payment methods.</p>
   <p>If you enable earlier guest messages, Tally sends the channel name to recent-messages.robotty.de without cookies. You can turn this off in Chat settings.</p>
-  <p>This browser remembers your theme, player, chat and sidebar preferences locally. Tracked chat names and activity stay in this tab and clear on reload.</p>
+  <p>This browser remembers your theme, player, chat and sidebar preferences locally. Bookmarks, history, saved moments and their thumbnails, reminders and channel choices clear on reload or sign-out. Feed layout, tracked chat names and activity stay in this tab and clear on reload.</p>
   <p>This browser remembers whether to check Twitch when you open Tally. Log Out clears that choice and your lists across Tally tabs. After a sign-in with the extension, it also logs you out of Twitch in this browser. After a sign-in without it, it removes Twitch’s cookies from FKN, which signs other fkn.app apps out of Twitch too. That does not tell Twitch and leaves twitch.tv in your browser as it was.</p>
   <p>My clips reads titles, thumbnails and clip links from your Creator Dashboard. Choosing a download uses Twitch’s own control for the selected format. Download links stay in the dashboard.</p>
   <p>Tally requests public playback data, playlists and video segments through FKN. With your permission, Tally checks live playback options on subscribed channels and uses your signed-in Twitch account for recordings that require access. When Twitch declines a recording playback token, Tally may read public archive playlists and video segments from Twitch’s CloudFront hosts through FKN. Playback links stay out of the address bar and room messages.</p>
@@ -57,6 +67,14 @@ const Privacy = () => <main class="privacy">
 </main>
 
 const App = () => {
+  useVisibleViewport()
+  const { settings: feed, history: recent, hidden } = useCollection()
+  const [panel, setPanel] = useState<AppPanel>()
+  const [search, setSearch] = useState(0)
+  const [dockLeft, swapDock] = useState(false)
+  const [stream, setStream] = useState<StreamControls>()
+  const [board, setBoard] = useState<VodStoryboard>()
+  const [published, setPublished] = useState(false)
   const [initial] = useState(loadStored)
   const stored = useRef(initial)
   const persist = (patch: Partial<StoredPreferences>) => {
@@ -132,15 +150,20 @@ const App = () => {
     })
   }
   const [full, setFull] = useState(false)
+  const [showDetails, setShowDetails] = useState(false)
   const [watchInfo, setWatchInfo] = useState<{ key: string | number, info: WatchDetails }>()
   const [playback, setPlayback] = useState<{ phase: PlayerPhase, restricted?: string | number }>({ phase: 'resolving' })
   const [playerVideo, setPlayerVideo] = useState<HTMLVideoElement>()
   const [playing, setPlaying] = useState<string | number>()
   const [archiveLabel, setArchiveLabel] = useState<Recording>()
-  const { session, controls, restoring, prompt, chatSignIn, disconnect, reSignIn, logOut, leaving } = useAccount(() => setArchiveLabel(undefined))
+  const { session, controls, restoring, prompt, chatSignIn, disconnect, reSignIn, logOut, leaving } = useAccount(() => {
+    setArchiveLabel(undefined)
+    collection.reset()
+  })
   const [stories, setStories] = useState<typeof session>()
   const [purchase, setPurchase] = useState<{ owner: typeof session, intent: PurchaseIntent }>()
-  const [download, setDownload] = useState<{ target: Target, archive?: CdnArchive, title?: string }>()
+  const [download, setDownload] = useState<{ target: Target, archive?: CdnArchive, title?: string, initialRange?: SeekWindow }>()
+  const [clipRange, setClipRange] = useState<{ initialRange?: SeekWindow }>()
   const openStories = () => setStories(session)
   const openPurchase = (intent: PurchaseIntent) => {
     if (session) setPurchase({ owner: session, intent })
@@ -148,18 +171,24 @@ const App = () => {
   useLayoutEffect(() => {
     setStories(undefined)
     setPurchase(undefined)
+    setDownload(undefined)
+    setClipRange(undefined)
+    setPanel(undefined)
   }, [session, hash])
   const [error, setError] = useState('')
   const target = fromRoute(hash)
   const chatOnly = chatRoute(hash)
   const view = direct ? undefined : viewOf(hash)
-  const compact = !!view && !!mini
+  const section = direct ? undefined : sectionOf(hash)
+  const creator = section?.kind === 'creator' ? section.login : undefined
+  const library = section?.kind === 'library'
+  const compact = !!(section || view) && !!mini
   const selected = direct ?? archive ?? target ?? (compact ? mini : undefined)
   const playerKey = selected && (selected.kind === 'direct' ? selected.sequence : selected.kind + '/' + selected.id)
   const accountOnly = !!playerKey && playback.restricted === playerKey
   const publicTarget = !accountOnly && selected?.kind !== 'direct' ? selected : undefined
   const mediaTitle = direct?.source.type === 'hls' ? 'HLS stream' : 'MP4 video'
-  const watchClass = compact ? 'watch mini' :
+  const watchClass = compact ? 'watch mini' + (dockLeft ? ' dock-left' : '') :
     ['watch', prefs.left && 'left', prefs.theater && 'theater', !showChat && 'hide-chat'].filter(Boolean).join(' ')
   const watchPage = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -177,10 +206,21 @@ const App = () => {
     return () => observer.disconnect()
   }, [playerKey, compact, full, prefs.theater, showChat, !!archive])
   const directory = useDirectory(view?.kind === 'clips' ? undefined : view, session, disconnect, restoring)
+  const revoke = () => {
+    directory.revoke()
+    setArchiveLabel(undefined)
+    collection.reset()
+  }
+  useLayoutEffect(() => {
+    if (directory.denied) { collection.reset(); setArchiveLabel(undefined) }
+  }, [directory.denied])
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute('data-reduce', feed.reduce)
+  }, [feed.reduce])
   const channel = target?.kind === 'live' ? target.id : chatOnly
   const active = playing === playerKey && !!playerKey
-  const current = useChannel(channel, !chatOnly && !directory.rail.live?.length)
-  const media = useMediaDetails(archive || compact || direct ? undefined : target)
+  const current = useChannel(channel ?? creator, !chatOnly && !directory.rail.live?.length)
+  const media = useMediaDetails(selected?.kind === 'direct' ? undefined : selected)
   const rail = current?.channels.length ? { ...directory.rail, live: current.channels } : directory.rail
   const match = directory.known.find(row => row.login === channel)
   const extra = current?.profile?.login === channel ? current?.profile : undefined
@@ -188,8 +228,8 @@ const App = () => {
   const saved = selected && archiveLabel?.target.kind === selected.kind &&
     archiveLabel.target.id === selected.id ? archiveLabel : undefined
   const offlineImage = extra?.offlineImage || match?.offlineImage
-  const details = target?.kind === 'live' && !archive ?
-    { ...match, ...info, ...extra, name: extra?.name || info?.name || match?.name || target.id,
+  const details = selected?.kind === 'live' ?
+    { ...match, ...info, ...extra, name: extra?.name || info?.name || match?.name || selected.id,
       title: extra?.title || info?.title || match?.title, game: extra?.game || info?.game || match?.game,
       avatar: extra?.avatar || info?.avatar || match?.avatar, viewers: extra?.viewers || info?.viewers || match?.viewers,
       description: extra?.description || info?.description || match?.description, offlineImage,
@@ -198,6 +238,13 @@ const App = () => {
       game: info?.game || media?.game, gameSlug: media?.gameSlug, avatar: info?.avatar || media?.avatar,
       color: media?.color, login: info?.login || media?.login, verified: info?.verified ?? media?.verified,
       subscribable: media?.subscribable ?? (media?.verified ? true : undefined) }
+  const followed = [...rail.following ?? [], ...rail.members?.filter(item => !rail.following?.some(row => row.login === item.login)) ?? []]
+  const mediaActions = {
+    remember: (entry: LibraryEntry) => {
+      if (entry.target.kind !== 'live') setArchiveLabel({ ...entry, target: entry.target, duration: entry.duration ?? '' })
+    },
+    onDownload: (entry: LibraryEntry) => setDownload({ target: entry.target, title: entry.title }),
+  }
   const label = target ? (target.kind === 'video' ? 'Video ' : target.kind === 'clip' ? 'Clip ' : '') + target.id : mediaTitle
   const minimize = target && !archive ? () => {
     setMini(target)
@@ -210,23 +257,60 @@ const App = () => {
   const owner = compact || direct ? undefined : channel && !archive ? channel : details.login
   const actions = useChannelActions({
     session, login: owner, known: directory.isFollowing(owner), connecting: chatSignIn.disabled,
-    expire: disconnect, revoke: directory.revoke, chat: !!channel && !prefs.anonymous,
+    expire: disconnect, revoke, chat: !!channel && !prefs.anonymous,
     subscribable: !chatOnly && details.subscribable,
     hydrate: directory.hydrateAccount,
     record: (state, rail) => {
       if (!owner) return
+      if (!state.following) {
+        if (collection.read().pins.includes(owner)) collection.togglePin(owner)
+        if (collection.read().hidden.includes(owner)) collection.toggleHidden(owner)
+      }
       directory.reconcile({ login: owner, name: details.name || owner, avatar: details.avatar,
         title: details.title || '', game: details.game || '', viewers: details.viewers || '',
         live, thumbnail: '' }, state.following, rail)
     },
   })
+  const previousEntry = publicTarget && recent.find(item => entryKey(item.target) === entryKey(publicTarget))
+  const entry = publicTarget && active && published ? {
+    target: publicTarget, title: details.title || previousEntry?.title || details.name || label,
+    thumbnail: media?.thumbnail || saved?.thumbnail || previousEntry?.thumbnail || (publicTarget.kind === 'live' ? previewURL(publicTarget.id) : ''),
+    avatar: details.avatar || previousEntry?.avatar, name: compact ? previousEntry?.name || details.name : details.name || previousEntry?.name,
+    verified: details.verified ?? previousEntry?.verified, channel: owner || previousEntry?.channel,
+    game: details.game || previousEntry?.game, views: media?.views, date: media?.date,
+    duration: media?.duration ? clock(media.duration) : saved?.duration || previousEntry?.duration,
+  } : undefined
+  const openRange = (initialRange?: SeekWindow) => {
+    if (!entry) return
+    if (entry.target.kind === 'live') setClipRange({ initialRange })
+    if (entry.target.kind === 'video') setDownload({ target: entry.target, title: entry.title, initialRange })
+  }
+  const playingStream = active && published ? stream : undefined
+  const theaterDetails = prefs.theater && !full && active && published && publicTarget && publicTarget.kind !== 'clip'
+  useLayoutEffect(() => setShowDetails(false), [playerKey, prefs.theater, full])
+  const extras = useWatchRoom({
+    target: publicTarget, entry, details, video: playerVideo, stream: playingStream, board, compact, session, select,
+    channels: [...followed, ...rail.live ?? []], coStream: current?.coStream,
+    badge: <>
+      <PartyBadge watch={watch} />
+      {theaterDetails && <button type="button" aria-label="Channel details" title="Channel details" aria-expanded={showDetails}
+        onClick={() => setShowDetails(value => !value)}><Info size={17} /></button>}
+    </>,
+    starting: playback.phase === 'resolving' || playback.phase === 'loading',
+    sync: prefs.sync, openRange, showChat: () => { if (!showChat) updateShowChat(true) },
+    openSettings: () => setPanel('Playback'),
+  })
+  const currentDownload = download && download.target.kind === 'video' && download.target.id === entry?.target.id &&
+    entry.target.kind === 'video' && !download.archive
   const channelInfo = (overlay: boolean) => selected && <ChannelInfo details={details} label={label} live={live}
-    overlay={overlay} secondary={prefs.theater && !overlay}
+    overlay={overlay} secondary={prefs.theater && !overlay && (!theaterDetails || showDetails)}
     closeOverlay={() => {
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
       setPrefs(old => ({ ...old, theater: false }))
     }}
     coStream={current?.coStream}
+    openRange={entry && entry.target.kind !== 'clip' ? () => openRange() : undefined}
+    entry={entry}
     target={selected.kind === 'direct' ? undefined : selected}
     chat={channel || vodChat ? { shown: showChat, toggle: () => updateShowChat(!showChat) } : undefined}
     shareAt={selected.kind === 'video' && !archive ? () =>
@@ -243,8 +327,8 @@ const App = () => {
       selectedRoute.current = value
       const next = viewOf(value)
       const media = playable.current
-      if (!next) setMini(undefined)
-      else if (keepPlaying && next.kind !== 'home' && media && !media.video.paused && !media.video.ended) {
+      if (!next && !sectionOf(value)) setMini(undefined)
+      else if (keepPlaying && next?.kind !== 'home' && media && !media.video.paused && !media.video.ended) {
         setMini(media.target)
         setPrefs(old => old.theater ? { ...old, theater: false } : old)
       }
@@ -272,8 +356,8 @@ const App = () => {
     }
   }, [keepPlaying])
   useLayoutEffect(() => {
-    if (view) lastDirectory.current = hash || '#/'
-    document.title = chatOnly ? '#' + chatOnly + ' chat · Tally' : direct ? mediaTitle + ' · Tally' : target ? target.id + ' · Tally' : 'Tally'
+    if (view || section) lastDirectory.current = hash || '#/'
+    document.title = chatOnly ? '#' + chatOnly + ' chat · Tally' : direct ? mediaTitle + ' · Tally' : target ? target.id + ' · Tally' : library ? 'Library · Tally' : creator ? creator + ' · Tally' : 'Tally'
   }, [hash, direct])
   // A manual theater toggle lasts for this selection, including seeks and reconnects.
   useLayoutEffect(() => {
@@ -349,7 +433,8 @@ const App = () => {
         (event.target as Element)?.closest?.('input,textarea,select,[contenteditable="true"]')) return
       if (event.key === 'Escape') {
         if (!document.fullscreenElement) setPrefs(old => old.theater ? { ...old, theater: false } : old)
-      } else if (event.code === 'KeyT' && event.altKey) {
+      } else if (event.code === 'KeyT' && !event.shiftKey && !event.repeat && !document.fullscreenElement &&
+        (event.altKey || !(event.target as Element)?.closest?.('button,a,.chat'))) {
         event.preventDefault()
         setPrefs(old => ({ ...old, theater: !old.theater }))
       }
@@ -358,6 +443,7 @@ const App = () => {
     return () => window.removeEventListener('keydown', key)
   }, [!!selected, compact])
   const streamChat = channel && <Chat key={channel} login={channel} session={session} signIn={chatSignIn}
+    stream={live ? playingStream : undefined} room={chatOnly ? undefined : extras.room}
     liveVideo={live && showChat && !compact && !stories && !purchase && !leaving ? playerVideo : undefined}
     avatar={directory.avatar} snapshot={actions.chatData} saveChat={actions.saveChat}
     buyBits={session ? () => openPurchase({ kind: 'bits' }) : undefined}
@@ -374,7 +460,8 @@ const App = () => {
     }} />
   if (chatOnly) return <main class="standalone-chat">{streamChat}{prompt}{payment}</main>
   return <>
-    <Header view={view} loading={directory.loadingLists} connected={!!session} avatar={directory.avatar} logOut={() => void logOut()} leaving={leaving} openStories={openStories} openBits={() => openPurchase({ kind: 'bits' })}
+    <Header view={view} library={library} show={setPanel} searchTick={search}
+      followed={followed.filter(row => !hidden.includes(row.login))} loading={directory.loadingLists} connected={!!session} avatar={directory.avatar} logOut={() => void logOut()} leaving={leaving} openStories={openStories} openBits={() => openPurchase({ kind: 'bits' })}
       known={[...directory.known, ...current?.channels ?? []]} games={directory.games} open={open}
       keepPlaying={keepPlaying} togglePlaying={() => updateKeepPlaying(!keepPlaying)}
       light={light} toggleTheme={toggleTheme}>
@@ -389,6 +476,11 @@ const App = () => {
         } : undefined} />
       {controls}
     </Header>
+    {panel && <Settings page={panel} show={setPanel} prefs={prefs} change={updateChat} light={light} toggleTheme={toggleTheme}
+      keepPlaying={keepPlaying} togglePlaying={() => updateKeepPlaying(!keepPlaying)} ambient={ambient} setAmbient={updateAmbient}
+      quality={quality} setQuality={updateQuality} playing={!compact && active ? playerVideo : undefined}
+      openChat={!compact && (channel || vodChat) ? extras.openChat : undefined}
+      channels={followed.filter(row => !hidden.includes(row.login))} connected={!!session} />}
     {prompt}
     {session && stories === session && <StoryViewer session={session} close={() => {
       setStories(undefined)
@@ -396,27 +488,36 @@ const App = () => {
     }} />}
     {payment}
     {download && <DownloadDialog key={download.archive ? 'archive/' + download.archive.location.folder : download.target.kind + '/' + download.target.id}
-      target={download.target} archive={download.archive} title={download.title}
+      target={download.target} archive={download.archive} title={download.title} initialRange={download.initialRange}
+      video={currentDownload ? playerVideo : undefined} storyboard={currentDownload ? board : undefined}
+      {...(currentDownload && extras.range)}
       currentTime={download.target.kind === 'video' && selected?.kind === 'video' && selected.id === download.target.id && playerVideo
         ? () => Number.isFinite(playerVideo.currentTime) ? Math.floor(playerVideo.currentTime) : 0 : undefined}
       close={() => setDownload(undefined)} />}
+    {clipRange && playerVideo && playingStream?.live && <LiveRangeDialog video={playerVideo} stream={playingStream}
+      title={entry?.title} initialRange={clipRange.initialRange} close={() => setClipRange(undefined)} {...extras.range} />}
     <div class="layout">
       {hash !== '#/privacy' && !(selected && prefs.theater) && <Rail loading={directory.loadingLists} connected={!!session} current={target} currentProfile={extra}
         openStories={openStories} stories={directory.stories}
         followOrder={railOrder} onFollowOrder={updateRailOrder}
         lists={rail} shortcuts={current?.shortcuts.length ? current.shortcuts : directory.guest} reselect={archive ? returnLive : undefined} />}
       <div class="content">
-        {view?.kind === 'clips' ? <CreatorClips key={view.tab} tab={view.tab} session={session} signIn={chatSignIn} restoring={restoring} /> :
+        {library ? <SavedLibrary tab={section.tab} session={session} restoring={restoring} expire={disconnect} revoke={revoke}
+          moments={extras.marks} {...mediaActions} /> :
+          section?.kind === 'creator' ? <CreatorPage key={section.login} login={section.login} tab={section.tab}
+            profile={current?.profile} offline={current?.offline} session={session} directory={directory} expire={disconnect} revoke={revoke}
+            signIn={chatSignIn.onClick} connecting={chatSignIn.disabled} purchase={openPurchase} {...mediaActions} /> :
+          view?.kind === 'clips' ? <CreatorClips key={view.tab} tab={view.tab} session={session} signIn={chatSignIn} restoring={restoring} /> :
           view?.kind === 'following' ? session || restoring ?
-          <Following key={view.tab} tab={view.tab} directory={directory} remember={setArchiveLabel}
+          <Following session={session} expire={disconnect} revoke={revoke} openStories={openStories} key={view.tab} tab={view.tab} directory={directory} remember={setArchiveLabel}
             onDownload={(item, title) => setDownload({ target: item.target, title })} /> : <main class="directory">
           <h1>Following</h1>
           <button class="primary" {...chatSignIn}>Sign in to see followed channels</button>
-        </main> : view && <Explore key={hash} view={view} directory={directory} connected={!!session} preview={!compact} />}
+        </main> : view && <Explore key={hash} openSearch={() => setSearch(n => n + 1)} view={view} directory={directory} connected={!!session} preview={!compact} />}
         {selected && <div ref={watchPage} class={watchClass} role={compact ? 'complementary' : 'main'} aria-label={compact ? 'Mini player' : undefined}>
           <article>
             <div class="video-wrap">
-              <Player target={selected} key={playerKey} party={watch.party} audio={audio} storiesOpen={!!stories}
+              <Player target={selected} onPublished={setPublished} onStream={setStream} onStoryboard={setBoard} watchTools={extras.tools} key={playerKey} party={watch.party} audio={audio} storiesOpen={!!stories}
                 subscriber={actions.subscribed && selected.kind === 'live' && owner === selected.id ? session : undefined}
                 recordingSession={selected.kind === 'video' ? session : undefined} restoring={restoring}
                 signInForRecording={chatSignIn.disabled ? undefined : chatSignIn.onClick}
@@ -440,17 +541,19 @@ const App = () => {
                 details={info => setWatchInfo({ key: playerKey!, info })}
                 activity={active => setPlaying(active ? playerKey : undefined)}
                 overlay={compact ? <div class="mini-heading">
+                  <button type="button" class="icon-button move-mini" onClick={() => swapDock(side => !side)}
+                    aria-label="Swap sides" title="Swap sides"><ArrowLeftRight size={18} /></button>
                   <button type="button" class="icon-button" onClick={restore}
                     aria-label={mini.kind === 'live' ? 'Return to channel' : 'Return to video'} title="Expand player (I)">
-                    <ArrowUpLeft size={20} />
+                    <Expand size={18} />
                   </button>
-                  <strong>{info?.name || info?.title || mini.id}</strong>
+                  <strong>{entry?.name || entry?.title || info?.name || info?.title || mini.id}</strong>
                   <button type="button" class="icon-button" onClick={() => setMini(undefined)}
                     aria-label="Close mini player" title="Close"><X size={20} /></button>
-                </div> : (prefs.theater || full) && channelInfo(true)} />
+                </div> : (full || (prefs.theater && (!theaterDetails || showDetails))) && channelInfo(true)} />
               {(channel || vodChat) && !compact && !showChat && <button type="button" class="icon-button show-chat" title="Show chat"
                 aria-label="Show chat" onClick={() => updateShowChat(true)}><PanelRightOpen size={19} /></button>}
-              {prefs.theater && <button type="button" class="icon-button exit-theater" title="Exit theater"
+              {prefs.theater && !active && <button type="button" class="icon-button exit-theater" title="Exit theater"
                 aria-label="Exit theater" onClick={() => setPrefs(old => ({ ...old, theater: false }))}><X size={20} /></button>}
             </div>
             {!compact && <>
@@ -464,6 +567,9 @@ const App = () => {
                   </button>
                 })}</div>
               </div>}
+              {extras.index}
+              {owner && !channel && publicTarget && <CreatorShelf key={owner} login={owner} name={details.name || owner}
+                avatar={details.avatar} verified={details.verified} kind="videos" exclude={publicTarget.id} {...mediaActions} />}
               {channel && <Broadcasts key={channel + (session ? '/account' : '')} select={setRecording} remember={setArchiveLabel}
                 session={session} expire={disconnect} login={channel}
                 onDownload={(item, title) => setDownload({ target: item.target, title })}
@@ -476,16 +582,19 @@ const App = () => {
           </article>
           {streamChat}
           {!channel && vodChat && !compact && <VodChat key={selected.id} videoId={selected.id} ownerId={media?.ownerId}
+            login={details.login} room={extras.room} stream={playingStream}
             initialOffset={target?.kind === 'video' ? target.seconds : 0}
             video={playerVideo} badges={media?.badges} hide={() => updateShowChat(false)} prefs={prefs} change={updateChat} />}
         </div>}
         {hash === '#/privacy' && <Privacy />}
-        {!view && !selected && hash !== '#/privacy' && <main class="home">
+        {!view && !section && !selected && hash !== '#/privacy' && <main class="home">
           <h1>Link unavailable</h1>
           <a href="#/">Open a channel</a>
         </main>}
       </div>
     </div>
+    {!(selected && prefs.theater) && <PhoneNav view={view} library={library} watching={!!selected && !compact}
+      watch={publicTarget ? route(publicTarget) : recent[0] ? route(recent[0].target) : undefined} />}
     {error && <div role="alert">{error}</div>}
   </>
 }

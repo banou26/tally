@@ -75,7 +75,7 @@ it('stores only non-default values and deletes the key when restored to defaults
     quality: 720,
     railOrder: 'viewers' as const,
     ambient: { enabled: true, area: 'full-page' as const, fill: 'vivid' as const, spread: 140 },
-    chat: { ...storedDefaults().chat, timestamps: true, reverse: true, roleStyle: true, trackedUsers: 'alice' },
+    chat: { ...storedDefaults().chat, timestamps: false, sync: false, mentions: false, reverse: true, roleStyle: true, trackedUsers: 'alice' },
   }
   saveStored(dirty)
   expect(JSON.parse(store.getItem(PREFS_KEY)!)).toEqual({
@@ -86,7 +86,7 @@ it('stores only non-default values and deletes the key when restored to defaults
     quality: 720,
     railOrder: 'viewers',
     ambient: { enabled: true, area: 'full-page', fill: 'vivid', spread: 140 },
-    chat: { timestamps: true, reverse: true, roleStyle: true },
+    chat: { timestamps: false, sync: false, mentions: false, reverse: true, roleStyle: true },
   })
 
   saveStored(storedDefaults())

@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact'
 import { ChartNoAxesColumn, ChevronDown, Pin, Radio, Trophy } from 'lucide-preact'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { compactCount, publicQuery } from '../catalog'
@@ -85,6 +86,7 @@ type Room = { id: string, poll?: Ballot, prediction?: Ballot, pin?: { id: string
 type Options = {
   account?: ChatAccount, viewer?: ChatViewer, login: string, prefs: Preferences, rows: Row[],
   moderation: Moderation[], muted?: string[], onPoints: (n: number) => void,
+  hidden?: boolean, fallback?: ComponentChildren, actions?: ComponentChildren,
 }
 
 const id = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,128}$/.test(value)
@@ -313,17 +315,19 @@ const EventCard = ({ login, account, viewer, event, now, onPoints }: BallotProps
   }
 
   return <div class="room-event">
-    <button type="button" class="room-summary" aria-expanded={open} aria-label={event.kind}
+    <button type="button" class="chat-icon ballot-toggle" title={event.kind + ' · ' + event.title} aria-expanded={open} aria-label={event.kind}
       aria-describedby={summary} onClick={() => {
         if (!open) setAccess(undefined)
         setOpen(!open)
       }}>
-      <Icon size={15} aria-hidden="true" />
-      <span id={summary}><strong>{event.kind}</strong> <bdi>{event.title}</bdi></span>
-      <small>{seconds ? Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') : 'Locked'}</small>
-      <ChevronDown size={15} aria-hidden="true" />
+      <Icon size={17} aria-hidden="true" />
+      <span id={summary} hidden>{event.title}</span>
     </button>
     {open && <div class="room-choices" ref={choices} role="group" aria-label={event.kind + ' choices'}>
+      <div class="room-question">
+        <strong>{event.title}</strong>
+        <small>{seconds ? Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') : 'Locked'}</small>
+      </div>
       {event.choices.map(item => {
         const share = total ? Math.round(100 * item.count / total) : 0
         return <label key={item.id}>
@@ -405,10 +409,14 @@ export const RoomEvents = (props: Options) => {
   }, [ticking])
   const pin = room?.pin && !props.muted?.includes(room.pin.row.login) && room.pin.ends > now && visiblePin(room.pin.row, props)
   const signed = !prefs.anonymous && viewer && viewer.channelID === room?.id ? viewer : undefined
+  if (props.hidden) return <div class="room-events" ref={root} />
   return <div class="room-events" ref={root}>
-    {pin && room.pin && <Pinned key={room.pin.id} row={pin} id={room.pin.id}
-      account={signed?.mod && !pin.shared ? account : undefined}
-      done={() => setRoom(old => old?.pin?.id === room.pin?.id ? { ...old!, pin: undefined } : old)} />}
+    <div class="room-banner">
+      {pin && room.pin ? <Pinned key={room.pin.id} row={pin} id={room.pin.id}
+        account={signed?.mod && !pin.shared ? account : undefined}
+        done={() => setRoom(old => old?.pin?.id === room.pin?.id ? { ...old!, pin: undefined } : old)} /> : props.fallback}
+      {props.actions}
+    </div>
     {[room?.poll, room?.prediction].map(event => event && (!event.closes || event.closes > now) &&
       <EventCard key={event.key + ':' + signed?.id} event={event} now={now} login={login}
         account={signed && account} viewer={signed} onPoints={onPoints} />)}

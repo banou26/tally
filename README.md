@@ -13,10 +13,10 @@ Use Node 24 with npm. Run `npm ci`, then `npm run dev`. Open http://localhost:45
 Home, Browse, public search and public channel pages work as a guest. A channel has a short address such as [tally.fkn.app/drunge_](https://tally.fkn.app/drunge_). Existing channel fragments still work. Watch Together and the packaged app keep using internal fragments.
 
 - On **Home**, click the featured picture to watch, or use the arrows or swipe to switch channels. Hovering over the picture briefly starts a muted preview. Touch, reduced motion and data saving require **Play preview**. Leaving the page or moving the preview out of view releases its player.
-- In **Browse**, choose **Categories** or **Live Channels**. Filter the current cards by name or tag, choose a type or sort by viewer count. Hover over a collapsed sidebar avatar or focus it with the keyboard to see the channel and its current stream.
+- In **Browse**, filter category artwork by name, type or tag. Sort by audience or name. **Smaller live rooms** has its own list of channels with fewer than 2500 viewers. **Follow category** adds a local favorite to this tab. Open **Live Channels** for all public streams.
 - On **Live Channels** or a game page, open **Language** and search by English or native name. Pick one or more broadcast languages or choose **All languages** to clear the filter. The selection stays in this tab while you browse.
-- Press **/** to search. Suggestions come from cards already loaded. Use the arrow keys and Enter to open a suggestion, or select **Search for** to see channel and category results. Submitting a channel name or Twitch link directly opens the player.
-- On a channel, open **Recent broadcasts** or **Clips** to load that list. Guest broadcasts must be marked unrestricted. **Watch with live chat** keeps the channel’s chat beside a recording.
+- Press **/** to search. Suggestions come from cards, bookmarks and recordings already in the tab. Use the arrow keys and Enter to open a suggestion. Select **Search for** to separate live rooms, channels, categories and videos. Video matches include available recordings from the first two public channel results. A pasted channel name or Twitch link opens the player.
+- Select a creator’s name to open their profile with **Home**, **Videos**, **Clips**, **Schedule** and **About**. **Remind me** adds a scheduled broadcast to the notification bell. On the watch page, **Recent broadcasts** and **Clips** load on request. **Watch with live chat** keeps the channel’s live conversation beside a recording.
 - A verified marker belongs to the creator. When Twitch confirms a co-stream, open the audience count to see the main broadcaster and up to five co-streamers. The displayed total is the organizer’s combined audience.
 - Scroll to **About** for the follower total, social profiles and informational cards provided by the creator. The framed app lets you copy supported profile links. Public panels stay visible even when a broadcast carries a mature label. Tally can display standalone art without activating an unknown link. Interactive widgets open on the channel’s Twitch About page.
 
@@ -32,10 +32,10 @@ Twitch handles account requests inside its own pages. Tally never reads or store
 
 ### Following
 
-- **Overview** groups live channels, recommendations and recordings. The circles above the tabs open followed streams that are live.
-- **Live** shows followed live channels. The sidebar uses the same connected directory. Use the arrows beside **Followed Channels** to switch between **Recommended for You** (Twitch’s order), descending viewer count and channel name. In the compact sidebar, the arrows sit below the heart.
+- **Overview** pairs one featured stream with **Continue watching**. **Customize** controls the resume shelf, viewer counts and interest filters.
+- **Live** combines language and interest filters, grid or list view, and sorting by pinned order, audience size or name. The sidebar has its own sort control. Hover over an avatar or focus it with the keyboard for stream details.
 - **Videos** separates Continue Watching from Latest videos. When Twitch displays a percentage and duration, clicking the thumbnail resumes at an approximate position. Use the card menu to start from the beginning or copy a link without that progress.
-- **Categories** opens the categories followed on Twitch. **Channels** includes offline channels and a filter for the loaded names. **Show more** reads another batch of up to 24 cards when the page has more to show.
+- **Categories** includes Twitch follows and categories selected in this tab. **Channels** lets you search, pin, move, hide or restore channels and manage their alerts. Hiding only affects your feed. Unfollowing requires confirmation. **Show more** reads the next available batch.
 
 Choose **Open stories** in the sidebar or user menu to open the connected viewer in Tally. This requests permission to open Stories on your Following page. Twitch handles the stories and their read state. A no-new-stories hint still lets you open available stories. Closing the viewer restores the original stream’s audio setting.
 
@@ -45,9 +45,21 @@ On a channel, the filled heart means you already follow it. Tally checks that sp
 
 - Choose **Follow** to follow a channel. Pressing the filled heart asks you to confirm before unfollowing.
 - Use the bell to select **Personalized**, **Always**, **Go Live Only** or **Off**. Tally requests permission for the relevant interaction and checks the channel's updated controls before showing the change.
-- Partner and Affiliate channels offer **Subscribe** and **Gift a Sub** beside **Follow**. For signed-in viewers, **Subscribed** opens the current subscription when Twitch confirms it. Tally refreshes the status when the dialog closes. **Get Bits** opens Twitch’s own Bits page for purchases. Twitch handles payment details directly. Tally never reads or stores payment methods. Anonymous chat hides both balances.
+- On Partner and Affiliate channels, **Subscribe** opens the subscription, gift and Bits options. **Subscribed** offers management after Twitch confirms the subscription. Tally refreshes the status when checkout closes. Twitch handles payment details directly. Anonymous chat hides the balances.
+
+## Library and settings
+
+- [Library](https://tally.fkn.app/#/library) groups unfinished recordings, **Watch later**, **Moments**, saved **Clips** and **History**. Save from a card without starting playback. Removing an item from Continue leaves History and Twitch progress alone.
+- Press **B** to name a moment. Select **Moments** for your markers and any chapters Twitch provides. Live markers depend on the available video window. When a moment expires, its label stays until you remove it.
+- Use the scissors or **Player settings** > **Advanced** to select a range. Drag the handles, enter times, or use one-second adjustments and presets. Preview uses the current player and stops at the end. A recording can show an estimated size at the selected quality. A live selection uses only the current buffer. Saving a selection creates a private marker.
+- Open **Settings** from the top bar or user menu. Playback, Chat, Following and Appearance share the controls in the rest of Tally. Chat settings open inside the current conversation while watching.
+
+Bookmarks, moments, local history, reminders, pinned and hidden channels and category choices clear on reload or sign-out. Tally stores up to 100 recent plays and 200 saved moments in memory. Pasted private media links never enter the Library. Feed layout and interest options apply to this tab.
 
 ## Playback
+
+- Press **S** to switch channels. **Back** returns to the previous room. For co-streams, **Keep the same delay** carries a broadcast time over only when both players can place that exact instant.
+- Select the resolution under the picture to switch between available qualities or return to **Auto**. Select **LIVE** to check the available rewind window.
 
 - After a brief interruption leaves you less than five seconds behind the selected live point, Tally plays at 1.05× until it catches up. It waits for enough buffered video and keeps normal speed for longer rewinds. During a break, automatic catch-up pauses if the live preview has less than two seconds buffered and can resume once it has three. Watch Together manages its own timing. Catch-up never changes the saved speed for recordings or clips.
 - Opening a channel from Browse, Following, search, the sidebar or a direct channel link starts playback. Selecting the same channel while watching a recording with live chat returns to live and keeps chat connected.
@@ -61,7 +73,7 @@ On a channel, the filled heart means you already follow it. Tally checks that sp
 - Paste a Twitch recording link or open `https://tally.fkn.app/videos/123?t=2m` with the recording ID and optional timestamp. Playback starts automatically when available. If a recording requires account access, connect Twitch and allow the playback check. Public clips play from the highest supported MP4 rendition. The header also accepts standalone HTTPS links ending in `.m3u8` or `.mp4`. Media addresses stay out of routes, history and room messages.
 - Tally requests progressive MP4 in 512 KiB ranges and loads the demuxer only for a longer file. A non-range response is limited to 16 MiB. The streaming paths need MediaSource and a browser-supported codec.
 - Click the video or press **K** or **Space** to toggle playback. On touch screens, the first tap reveals hidden controls. Double-click or press **F** for fullscreen. **M** toggles mute and the up and down arrows adjust volume. Your chosen volume and mute carry over to the next channel in this tab. A browser’s autoplay mute applies to one video.
-- **Alt + T** opens theater mode. The player shows the stream information over the picture and keeps chat alongside. Scroll down for channel details, recent broadcasts and clips without leaving theater. In theater or fullscreen, select the channel name or avatar to return to the channel. Select the Tally icon to go home. **Esc** exits. **I** switches between the channel and its mini player. Opening Browse, Following, a category or search results also keeps a playing public stream in the corner. Turn off **Keep playing in Browse** in the user menu to stop that handoff.
+- **T** or **Alt + T** opens theater. Chat can stay beside the video. Use **Channel details** to reveal the creator controls. **Esc** exits. **I** switches between the channel and its mini player. Browsing keeps a playing public stream in a movable corner player, or above the phone navigation. **Watch** takes you back. Turn off **Keep playing in Browse** in the user menu to stop automatic handoff.
 - Scroll over the speaker or volume slider to adjust volume. In **Player settings**, choose whether a click toggles playback and whether each new selection starts in theater mode. Keyboard controls and automatic playback work independently. Quality, audio tracks and captions appear when available. Recordings and clips support 0.5× to 2× playback. Theater and picture-in-picture controls depend on the viewport and browser.
 - Under **Player settings** > **Advanced**, **Low Latency** keeps a live broadcast closer to the current moment. Turning it off allows extra buffering. Neither choice moves a paused or rewound viewer. **Mini Player** controls the same setting as **Keep playing in Browse**. **Video Stats** shows resolution, frames, dropped frames and buffer size, plus live latency, bitrate, throughput and codecs when available.
 - **Player settings** > **Advanced** > **Live during breaks** is on by default. When Twitch supplies a [simultaneous picture](https://help.twitch.tv/s/article/picture-by-picture-ads?language=en_US) for the same channel, Tally can show it at up to 360p with the live audio. The original picture stays above chat or in an inset. Click the smaller picture to swap them. On supported browsers the floating picture-in-picture window follows the large picture, even in a background tab. Sound follows the larger picture and respects mute. If you switch tabs, Tally keeps playing live audio during the break. A muted tab without picture-in-picture releases the preview until you return or unmute. Turning the setting off immediately restores the original player and stops preview requests in this tab.
@@ -103,6 +115,10 @@ Serve all variants and segments from the same origin. The player also recognizes
 ## Chat and sharing
 
 Tally renders its own chat, including the composer and error states. It never loads Twitch’s chat page. With your permission, Tally uses Twitch’s non-playing account directory to check your channel and identity and apply signed-in actions. If a request fails, the feed stays open.
+
+Switch between **Chat** or **Replay**, **Moments** and **Channel** without losing the draft. On rewind, **With video** holds messages beyond the picture’s broadcast time. **Live chat** restores the current conversation. Select a mapped timestamp to seek. When delayed, confirm before posting to the current room or keep the draft.
+
+Open **More chat tools** for **Pause chat**, search or **While you were away**. Catch-up offers the paused position, live video and recent reactions. Missed messages and marker names stay hidden until you reveal them. The quick emote drawer sits above your draft. **All emotes** opens the full picker.
 
 Settings, viewer cards, moderation, emotes and commands open inside chat. **Escape** closes the current panel. On short phones, channel details follow chat so the composer stays in reach.
 

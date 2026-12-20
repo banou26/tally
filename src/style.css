@@ -7,65 +7,82 @@
 }
 :root {
   color-scheme: dark;
-  font: 14px/1.45 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font: 14px/1.42 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: -.018em;
   background: var(--base);
   color: var(--text);
-  --base: #0e0e10;
-  --panel: #18181b;
-  --rail: #1f1f23;
-  --well: #26262c;
-  --text: #efeff1;
-  --muted: #adadb8;
-  --line: #ffffff21;
-  --subtle: #ffffff14;
-  --hover: #ffffff24;
-  --button: #35353b;
-  --accent: #bf94ff;
-  --primary: #9147ff;
-  --primary-hover: #772ce8;
-  /* Auto-hide covers the top of the page. Docked reserves its own strip instead. */
+  --base: #101014;
+  --panel: #18181d;
+  --rail: var(--panel);
+  --raised: #202026;
+  --well: #29292f;
+  --soft: #25252c;
+  --text: #f7f7f9;
+  --muted: #b4b4c0;
+  --line: #303036;
+  --subtle: #ffffff12;
+  --hover: #323239;
+  --button: var(--well);
+  --accent: #b49afa;
+  --primary: #b69bff;
+  --primary-hover: #c9b8ff;
+  --on-primary: #21123d;
+  --mark: #9147ff;
+  --live: #ff6269;
+  --shadow: 0 12px 56px #07070d66, 0 0 0 1px #ffffff0d;
+  --space: clamp(18px, 2.2vw, 36px);
   --cover-gap: max(0px, var(--fkn-cover-height, 0px) - 4px);
-  --header-row: 50px;
+  --header-row: 58px;
   --header: calc(var(--header-row) + var(--cover-gap));
   --top: calc(var(--header) + var(--fkn-inset-top, 0px));
+  --bottom: 0px;
 }
 :root[data-theme="light"] {
   color-scheme: light;
-  --base: #f7f7f8;
+  --base: #f7f7f9;
   --panel: #fff;
-  --rail: #efeff1;
-  --well: #dedee3;
-  --text: #0e0e10;
-  --muted: #53535f;
-  --line: #0002;
+  --raised: #fff;
+  --well: #f0eff4;
+  --soft: #eeeef3;
+  --text: #19191f;
+  --muted: #555560;
+  --line: #dfdfe6;
   --subtle: #0000000d;
-  --hover: #0000001a;
-  --button: #e6e6ea;
-  --accent: #5c16c5;
-  --primary: #772ce8;
-  --primary-hover: #5c16c5;
+  --hover: #e6e4ee;
+  --accent: #6740ca;
+  --primary: #633bd1;
+  --on-primary: #fff;
+  --primary-hover: #502bbd;
+  --mark: #772ce8;
+  --live: #bf1227;
+  --shadow: 0 12px 56px #16142524, 0 0 0 1px #1818200b;
 }
-:root body { background: inherit; color: inherit; font: inherit }
+:root body {
+  background: inherit; color: inherit; font: inherit; letter-spacing: inherit;
+  font-synthesis: none; -webkit-font-smoothing: antialiased;
+}
 * { box-sizing: border-box }
 body, h1, h2, h3, p, dd { margin: 0 }
 a { color: var(--accent); text-decoration: none }
 a:hover { text-decoration: underline }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 button, input, select {
+  -webkit-tap-highlight-color: transparent;
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 7px 12px;
   color: inherit;
   background: var(--button);
   font: inherit;
+  letter-spacing: inherit;
   min-width: 0;
 }
 button, select { cursor: pointer }
-button { font-weight: 600; font-size: 13px; line-height: 1.3; border: 0 }
+button { touch-action: manipulation; font-weight: 580; font-size: 13px; line-height: 1.3; border: 0 }
 button:hover:not(:disabled) { background-color: var(--hover) }
 button:disabled { opacity: .6; cursor: default }
 input::placeholder { color: var(--muted) }
-button.primary, a.primary { background: var(--primary); color: #fff; font-weight: 650 }
+button.primary, a.primary { background: var(--primary); color: var(--on-primary); font-weight: 620 }
 button.primary:hover:not(:disabled), a.primary:hover { background: var(--primary-hover) }
 .icon-button { border: none; background: transparent; width: 30px; height: 30px; flex: none; display: grid; padding: 0; place-items: center; color: inherit }
 .icon-button:hover:not(:disabled), .icon-button[aria-expanded=true] { background: var(--hover) }
@@ -82,52 +99,67 @@ button.primary:hover:not(:disabled), a.primary:hover { background: var(--primary
   position: sticky;
   top: var(--fkn-inset-top, 0px);
   z-index: 15;
-  display: grid;
-  grid-template-columns: 1fr clamp(230px, 32vw, 392px) 1fr;
+  display: flex;
   align-items: center;
-  gap: 16px;
-  padding-inline: 10px;
-  padding-top: var(--cover-gap);
+  gap: 28px;
+  padding: var(--cover-gap) 22px 0;
   height: var(--header);
-  box-shadow: 0 1px 4px #0006;
-  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  background: var(--base);
 }
 .topbar > nav, .navigation, .open, .brand, .party, .dialog-heading, .shortcut { display: flex; align-items: center }
-.navigation { height: 100%; gap: 24px; min-width: 0 }
-.nav-link { display: grid; height: 100%; place-items: center; color: inherit; font-size: 18px; font-weight: 500; letter-spacing: -.01em; padding: 0; background: none; border-radius: 0 }
-.nav-link svg { display: none }
-.nav-link[aria-current] { color: var(--accent); box-shadow: inset 0 -2px var(--accent) }
-.navigation .nav-link:hover { background: transparent; color: var(--accent); text-decoration: none }
-.navigation > .menu-anchor { margin-left: -6px }
-.topbar > nav { gap: 10px; justify-content: flex-end }
-.topbar .signup, .topbar .login { padding: 6px 13px; border-radius: 20px; height: 30px; white-space: nowrap }
+.navigation { height: 100%; gap: 23px; flex: none }
+.brand { color: var(--text); gap: 8px; font-size: 24px; letter-spacing: -.061em; text-decoration: none }
+.brand b { font-weight: 775 }
+.navigation .brand { margin-inline-end: 5px }
+.brand svg { width: 30px; height: 30px }
+.brand:hover, .navigation .nav-link:hover { text-decoration: none }
+.nav-link {
+  display: grid; height: 100%; place-items: center; color: var(--muted); font-size: 14px;
+  font-weight: 570; padding-top: 2px; border-bottom: 2px solid transparent;
+}
+.nav-link[aria-current] { border-color: var(--accent); color: var(--accent) }
+.navigation .nav-link:hover { color: var(--accent) }
+.topbar > nav { height: 100%; flex: none; gap: 9px; margin-inline-start: auto }
+.topbar :is(.icon-button,.party) { width: 34px; height: 34px; border-radius: 8px }
+.topbar .signup, .topbar .login { padding: 7px 12px; border-radius: 9px; height: 34px; white-space: nowrap }
 .topbar .login:has(.loading-avatar) { padding: 0; background: transparent }
 .topbar .login .loading-avatar { width: 30px; height: 30px }
 .topbar .login:has(.loading-avatar) ~ .profile-menu { display: none }
-.topbar .party { background: transparent; padding: 5px; gap: 3px; min-width: 30px; white-space: nowrap }
+.topbar .party { background: transparent; padding: 0 5px; justify-content: center; gap: 3px; min-width: 30px; white-space: nowrap }
+.topbar .party:has(span) { width: auto }
 .topbar .party:hover { background: var(--hover) }
 .topbar .profile-menu > button { border-radius: 50% }
-.open { position: relative; min-width: 0 }
-.search-box { flex: 1; min-width: 0; position: relative }
-.search-box input { width: 100%; padding: 6px 36px 6px 12px; background: transparent; border: 1px solid #888891; border-radius: 8px 0 0 8px; height: 36px }
-.search-box input:hover { border-color: var(--text) }
-.search-box input:focus { outline: none; border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary) }
-.clear-search { position: absolute; top: 3px; right: 4px }
-.start-search, .cancel-search { display: none }
-.search-submit { display: grid; place-items: center; border-radius: 0 8px 8px 0; width: 36px; height: 36px; padding: 0; background: var(--subtle) }
-.search-submit svg { width: 22px; height: 22px }
-.profile-menu .flyout { width: min(252px, calc(100vw - 20px)) }
-.profile-menu .flyout > :is(a,button) { min-height: 32px; padding-block: 5px; gap: 8px }
-@media (min-width: 1061px) {
-  .navigation { gap: 32px }
-  .navigation .brand { width: 52px; margin-left: -10px; margin-right: -16px; justify-content: center; height: 100% }
-  .navigation > .menu-anchor { margin-left: -8px }
-  .navigation > .menu-anchor > .icon-button { width: 32px; height: 32px }
+.topbar .profile-menu { margin-left: 5px }
+.notices { position: relative }
+.notices[data-unread]::after {
+  content: ''; position: absolute; right: 5px; top: 5px; width: 7px; height: 7px;
+  border: 1px solid var(--base); border-radius: 50%; background: var(--live);
 }
+.open { position: relative; min-width: 0; width: clamp(230px,28vw,485px); margin-left: clamp(6px,5vw,180px) }
+.search-box { flex: 1; min-width: 0; position: relative }
+.search-box input {
+  width: 100%; font-size: 13px; font-weight: 430; padding: 0 38px;
+  background: var(--soft); border: 1px solid var(--line); border-radius: 9px; height: 36px;
+}
+.search-box kbd { position: absolute; right: 8px; top: 8px; pointer-events: none }
+kbd { font: 500 11px Inter, sans-serif; min-width: 19px; padding: 2px 5px; border-radius: 4px; text-align: center;
+  background: var(--panel); color: var(--muted); border: 1px solid color-mix(in srgb,var(--muted) 25%, transparent) }
+.search-box input:hover { border-color: var(--muted) }
+.search-box input:focus { outline: none; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent) }
+.topbar .clear-search { position: absolute; top: 1px; right: 4px }
+.start-search, .cancel-search { display: none }
+.search-submit { position: absolute; left: 3px; display: grid; place-items: center; width: 34px; height: 33px; padding: 0;
+  background: transparent; color: var(--muted) }
+.search-submit svg { width: 17px; height: 17px; stroke-width: 1.8 }
+.profile-menu .flyout .fallback-notices { display: none }
+.profile-menu .flyout { width: min(252px, calc(100vw - 20px)) }
+.profile-menu .flyout > :is(a,button) { min-height: 36px; padding-block: 5px; gap: 9px }
+.phone-nav { display: none }
 .menu-anchor { position: relative }
 .flyout, .suggestions {
   position: absolute; top: calc(100% + 5px); z-index: 10; padding: 8px;
-  background: var(--rail); border-radius: 6px; color: var(--text); box-shadow: 0 3px 14px #0007, 0 0 2px #0005;
+  background: var(--raised); border-radius: 12px; color: var(--text); box-shadow: var(--shadow);
   width: min(235px, calc(100vw - 20px)); text-align: left; max-height: min(520px, 65dvh); overflow: auto;
 }
 .flyout.right { right: 0 }
@@ -159,12 +191,12 @@ button.primary:hover:not(:disabled), a.primary:hover { background: var(--primary
 .privacy p { margin: 15px 0 }
 dl div { padding: 10px 0; border-bottom: 1px solid var(--line) }
 dd { overflow-wrap: anywhere }
-.watch { display: flex; align-items: flex-start; --chat-width: 340px; --transport-height: 60px }
-.watch article { flex: 1; min-width: 0 }
+.watch { display: flex; align-items: flex-start; --chat-width: clamp(325px, 24.7vw, 392px); --transport-height: 56px }
+.watch > article { flex: 1; min-width: 0 }
 iframe { width: 100%; height: 100%; border: 0; display: block }
 aside.chat {
-  position: sticky; top: var(--top); flex: none; width: var(--chat-width); height: calc(100dvh - var(--top));
-  min-height: 280px; border-inline: 1px solid var(--line);
+  position: sticky; top: var(--top); flex: none; width: var(--chat-width); height: calc(100dvh - var(--top) - var(--bottom));
+  min-height: 268px; border-inline: 1px solid var(--line);
 }
 .hide-chat .chat { display: none }
 .left .chat { order: -1 }
@@ -174,6 +206,7 @@ aside.chat {
 #app:has(.watch.theater) .topbar { display: none }
 .watch.theater {
   --top: var(--fkn-inset-top, 0px);
+  --bottom: 0px;
   --theater-height: calc(100dvh - var(--top));
   --picture-height: var(--theater-height);
 }
@@ -182,27 +215,45 @@ aside.chat {
 .watch.theater .chat { min-height: 0 }
 .watch.mini {
   position: fixed;
-  inset: auto 18px 18px auto;
-  width: min(408px, calc(100vw - 36px));
+  inset: auto 22px 22px auto;
+  width: clamp(252px,24vw,390px);
+  border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
   z-index: 12;
   background: black;
   color: white;
   box-shadow: 0 3px 16px #0009;
 }
+.watch.mini.dock-left { left: 22px; right: auto }
 .watch.mini .video-wrap { width: 100%; position: relative; top: auto }
 .watch.mini .player { min-height: 0; max-height: none }
-.mini-heading {
-  position: absolute;
-  inset: 0 0 auto;
-  padding: 6px 7px 24px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  background: linear-gradient(#000b, transparent);
-  pointer-events: none;
+.watch.mini .player:not(:fullscreen) {
+  --transport-height: 46px;
+  background: var(--panel);
 }
-.mini-heading button { pointer-events: auto }
-.mini-heading strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.watch.mini .player:not(:fullscreen) .controls {
+  display: flex;
+  justify-content: flex-start;
+  background: var(--panel);
+  padding: 0;
+}
+.watch.mini .player:not(:fullscreen) .controls > :not(.control-row),
+.watch.mini .player:not(:fullscreen) :is(.edge,.playtime,.spacer,.volume-control input,[aria-label^="Rewind"],[aria-label="Fullscreen"],.center-play) {
+  display: none;
+}
+.watch.mini .control-row { padding-inline: 8px }
+.watch.mini .control-row button { color: var(--text) }
+.mini-heading {
+  position: absolute; z-index: 2; inset: auto 0 0; height: var(--transport-height);
+  display: flex; align-items: center; justify-content: flex-end; padding: 0 8px; gap: 3px;
+  color: var(--text); pointer-events: none;
+}
+.mini-heading button { pointer-events: auto; background: none; border-radius: 8px }
+.mini-heading strong {
+  position: absolute; inset: auto 0 100%; padding: 24px 12px 8px; color: white;
+  font-size: 13px; font-weight: 570; background: linear-gradient(transparent, #07070bc7);
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.watch.mini .player:fullscreen .mini-heading { display: none }
 [role=alert] { background: #3b2820; color: #ffdac0; border-radius: 6px; padding: 10px 16px; margin: 12px auto; max-width: 560px }
 #app > [role=alert] { position: fixed; top: var(--top); left: 50%; transform: translateX(-50%); z-index: 20 }
 dialog { background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 10px; padding: 22px; width: min(390px, 94vw) }
@@ -232,76 +283,124 @@ output { color: var(--accent); font-size: 24px; letter-spacing: 2px }
 .announce { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
 .catalog-source { position: fixed; top: 0; left: 0; width: 1280px; height: 900px; opacity: 0; pointer-events: none }
 
-@media (max-width: 1060px) {
-  .navigation { gap: 16px }
-  .topbar { gap: 8px }
-  .topbar > nav { gap: 6px }
-  .nav-link { font-size: 15px }
-  .navigation .flyout { left: -60px }
+@media (max-width: 1119px) {
+  .topbar { gap: 19px; padding-inline: 15px }
+  .navigation { gap: 17px }
+  .open { margin-left: 0 }
+  .topbar > nav { gap: 4px }
 }
-@media (max-width: 820px) {
-  .nav-link span { display: none }
-  .nav-link svg { display: block }
-  .navigation { gap: 12px }
-  .topbar { grid-template-columns: 1fr 32vw 1fr }
-  .topbar .signup { display: none }
+@media (max-width: 987px) {
+  .watch { --chat-width: 300px }
+}
+@media (max-width: 939px) {
+  .navigation .brand b, .topbar .settings-trigger, .search-box kbd, .topbar .signup { display: none }
+  .open { flex: 1 }
+}
+@media (max-width: 739px) {
+  :root { --header-row: 51px; --bottom: calc(50px + max(6px,env(safe-area-inset-bottom))); --space: 15px }
+  #app:has(.watch.theater), #app:has(.standalone-chat) { --bottom: 0px }
+  .topbar { padding-inline: 13px; gap: 10px }
+  .navigation .brand b { display: block; font-size: 21px }
+  .navigation .brand svg { width: 25px; height: 27px }
+  .topbar .nav-link { display: none }
+  .topbar > nav { gap: 6px; margin: 0 }
+  .topbar .profile-menu { margin-left: 2px }
+  .topbar .profile-menu .avatar { width: 29px !important; height: 29px !important }
+  .topbar .open { width: auto; margin-left: auto; flex: none }
+  .topbar .open.searching { position: absolute; inset: var(--cover-gap) 6px 0; height: var(--header-row); background: var(--base); z-index: 2 }
+  .open:not(.searching) :is(.search-box,.search-submit) { display: none }
+  .open:not(.searching) .start-search { display: grid }
+  .open.searching .cancel-search { display: grid; margin-right: 4px }
+  .open.searching .search-submit { left: 41px }
+  .suggestions { max-height: 55dvh; width: 100%; left: 0 }
+  .topbar .login { padding-inline: 10px }
+  .layout { padding-bottom: var(--bottom) }
+  .phone-nav {
+    position: fixed; z-index: 14; inset: auto 0 0; display: flex; justify-content: space-around; align-items: stretch;
+    height: var(--bottom); padding: 6px 3px max(6px,env(safe-area-inset-bottom)); background: var(--panel);
+    border-top: 1px solid var(--line);
+  }
+  .phone-nav a { display: flex; flex-direction: column; gap: 4px; align-items: center; justify-content: center;
+    color: var(--muted); min-width: min(66px,24vw); font-size: 11px; font-weight: 520; text-decoration: none }
+  .phone-nav :is([aria-current],a:hover) { color: var(--accent) }
+  .watch { --transport-height: 52px }
   .watch .chat { width: clamp(280px, 40vw, var(--chat-width)) }
+  .watch.mini, .watch.mini.dock-left { inset: auto 0 var(--bottom); width: 100%; border-radius: 0; background: var(--panel) }
+  .content:has(> .watch.mini) { padding-bottom: 78px }
+  .watch.mini .player:not(:fullscreen) { height: 78px; --transport-height: 0px }
+  .watch.mini .player:not(:fullscreen) video { width: 34%; height: 100%; object-fit: cover }
+  .watch.mini .player:not(:fullscreen) .controls { inset: 0 81px 0 34%; width: auto; height: 100% }
+  .watch.mini .control-row { padding: 0 5px }
+  .watch.mini .mini-heading { height: 100% }
+  .watch.mini .mini-heading strong { bottom: 0; width: 34%; padding: 16px 6px 5px; font-size: 12px }
+  .watch.mini .move-mini { display: none }
+}
+@media (max-width: 739px) and (max-height: 530px), (max-width: 739px) and (orientation:landscape) and (max-height: 620px) {
+  :root { --bottom: 0px }
+  .phone-nav { display: none }
+  .topbar .nav-link { display: grid }
+}
+@media (max-width: 559px) and (max-height: 530px) {
+  .topbar .nav-link { display: none }
 }
 @media (max-width: 559px), (max-width: 820px) and (orientation: portrait) {
-  .watch:not(.theater) { flex-direction: column; container-type: inline-size; --stage-height: calc(56.25vw + var(--transport-height)) }
-  .watch:not(.theater) article { display: contents; container-type: normal }
-  .watch:not(.theater) article > * { width: 100% }
-  .watch:not(.theater) .video-wrap { position: sticky; top: var(--top); z-index: 4 }
-  .watch:not(.theater) aside.chat {
-    width: 100%; order: 2; height: calc(100dvh - var(--top) - var(--above-chat, 50dvh));
+  .watch:not(.theater,.mini) { flex-direction: column; container-type: inline-size; --stage-height: calc(56.25vw + var(--transport-height)) }
+  .watch:not(.theater,.mini) > article { display: contents; container-type: normal }
+  .watch:not(.theater,.mini) > article > * { width: 100% }
+  .watch:not(.theater,.mini) .video-wrap { position: sticky; top: var(--top); z-index: 4 }
+  .watch:not(.theater,.mini) aside.chat {
+    width: 100%; order: 2; height: calc(var(--visible-height, 100dvh) - var(--top) - var(--bottom) - var(--above-chat, 50dvh));
     border-top: 1px solid var(--line); position: static;
   }
   .watch:not(.theater) .chat-surface { scroll-margin-top: calc(var(--top) + var(--stage-height)) }
-  .watch:not(.theater) .library, .watch:not(.theater) .channel-about { order: 3 }
+  .watch:not(.theater) :is(.library,.channel-about,.stream-index,.creator-shelf) { order: 3 }
   .watch:not(.theater) article > .channel-about { width: auto; align-self: stretch; margin: 12px }
-  .watch:not(.theater) .stream-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
-  .watch:not(.theater) .stream-tags { flex-wrap: nowrap; overflow: hidden }
-  .watch:not(.theater) .stream-tags .tags { flex-wrap: nowrap; overflow: hidden }
-  .watch:not(.theater) .stream-tags .tags > a { flex: none }
-  .watch:not(.theater) .stream-tags .game-link { flex: none; max-width: 70%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
-  /* If the channel details would push the composer offscreen, keep them directly after chat. */
-  @media (height < calc(56.25vw + 540px)) {
-    .watch:not(.theater) aside.chat { order: 1; height: calc(100dvh - var(--top) - var(--stage-height)) }
+  @media (height < calc(56.25vw + 485px)) {
+    .watch:not(.theater,.mini) aside.chat { order: 1; min-height: min(220px, 40dvh); height: calc(100dvh - var(--top) - var(--bottom) - var(--stage-height)) }
     .watch:not(.theater) article > :is(.toolbar, .recording) { order: 2 }
   }
-  /* Release the sticky picture when it would leave less than one usable chat panel. */
-  @media (height < calc(56.25vw + 400px)) {
-    .watch:not(.theater) .video-wrap { position: relative; top: auto }
+  @media (height < calc(56.25vw + 430px)) {
+    .watch:not(.theater,.mini) .video-wrap { position: relative; top: auto }
     .watch:not(.theater) .chat-surface { scroll-margin-top: var(--top) }
   }
   .watch.theater { flex-direction: column; container-type: inline-size }
-  .watch.theater:not(.hide-chat):has(.chat) { --picture-height: max(38dvh, 56.25vw + var(--transport-height)) }
-  .watch.theater article { display: contents; container-type: normal }
-  .watch.theater article > * { width: 100%; order: 2 }
-  .watch.theater article > .video-wrap { order: 0 }
-  .watch.theater article > .channel-about { width: auto; align-self: stretch; margin: 12px }
-  .watch.theater .chat {
-    order: 1; position: static; width: 100%; height: calc(var(--theater-height) - var(--picture-height)); min-height: 260px;
+  .watch.theater:not(.hide-chat):has(.chat) { --picture-height: min(50dvh, max(184px, 56.25vw)) }
+  .watch.theater > article { display: contents; container-type: normal }
+  .watch.theater > article > * { width: 100%; order: 2 }
+  .watch.theater > article > .video-wrap { order: 0 }
+  .watch.theater > article > .channel-about { width: auto; align-self: stretch; margin: 12px }
+  .watch.theater .chat { order: 1; position: static; width: 100%; height: calc(var(--theater-height) - var(--picture-height)); min-height: 260px }
+}
+@media (max-width: 360px) {
+  .topbar { gap: 4px; padding-inline: 7px }
+  .topbar > nav { gap: 2px }
+  .topbar .navigation .brand b { font-size: 18px }
+  .topbar :is(.icon-button,.party) { width: 30px; min-width: 30px }
+  .topbar .notices { display:none }
+  .topbar .profile-menu .fallback-notices { display: flex }
+  .open.searching .search-submit { left:37px }
+}
+@media (max-width: 310px) {
+  .topbar .navigation .brand b { display:none }
+  .topbar .login { padding-inline: 6px }
+}
+:root[data-reduce] *, :root[data-reduce] *::before, :root[data-reduce] *::after {
+  animation: none !important; transition: none !important; scroll-behavior: auto !important;
+}
+:root[data-keyboard] .phone-nav { display: none }
+:root[data-keyboard] { --bottom: 0px }
+:root[data-keyboard] .watch:not(.theater,.mini) .video-wrap { position: relative; top: auto }
+:root[data-keyboard] .watch:not(.theater,.mini) .chat-surface { scroll-margin-block-start: var(--top) }
+
+@media (max-width: 559px), (max-width: 820px) and (orientation: portrait) {
+  :root[data-keyboard] .layout { padding-bottom: calc(100dvh - var(--visible-height)) }
+  :root[data-keyboard] .watch:not(.theater,.mini) .chat {
+    height: max(228px, var(--visible-height) - var(--top) - var(--above-chat, var(--stage-height))); min-height: 0;
+  }
+  :root[data-keyboard] .watch.theater .chat {
+    height: max(228px, var(--visible-height) - var(--picture-height)); min-height: 0;
   }
 }
-@media (max-width: 590px) {
-  .topbar { display: flex; justify-content: space-between; padding-inline: 8px }
-  .topbar .navigation { flex: none }
-  .topbar .open { flex: 1; margin-left: auto; justify-content: flex-end }
-  .open:not(.searching) :is(.search-box, .search-submit) { display: none }
-  .open:not(.searching) .start-search { display: grid; width: 32px; height: 36px }
-  .topbar .open.searching { position: absolute; inset: var(--cover-gap) 6px auto; height: var(--header-row); background: var(--panel); z-index: 2 }
-  .open.searching .cancel-search { display: grid; margin-right: 6px }
-  .suggestions { max-height: 55dvh; width: 100%; left: 0 }
-  .topbar > nav { flex: none; gap: 4px }
-  .topbar .login { padding-inline: 10px }
-  .watch:not(.theater) .stream-tags .tags { display: none }
-  .watch:not(.theater) .stream-tags .game-link { max-width: 100% }
-  .watch:not(.theater) .channel-info { padding-bottom: 8px }
-  .watch:not(.theater) .channel-tools { margin-top: 8px }
-}
-@media (max-width: 350px) {
-  .topbar .navigation { gap: 9px }
-  .topbar .navigation .menu-anchor { display: none }
-  .topbar .party { padding-inline: 1px; min-width: 22px }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition: none !important }
 }

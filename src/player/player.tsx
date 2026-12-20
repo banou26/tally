@@ -22,6 +22,7 @@ import { startPlayback } from './engine'
 import { sourceLink, watchPoster, watchSource } from './source'
 import { MagniShare } from './magni'
 import { Controls, type PlayerSettings } from './controls'
+import { viewpointPosition } from './viewpoint'
 import { Ambient } from './ambient'
 import { BreakPreview, type VideoGestures } from './break-preview'
 import { resolveCdnArchive, type ArchiveLocation } from './cdn-archive'
@@ -51,6 +52,9 @@ type Props = PlayerSettings & {
   onQuality?: (height?: number) => void
   onPhase?: (phase: PlayerPhase, restricted: boolean) => void
   onVideo?: (video?: HTMLVideoElement) => void
+  onStream?: (stream?: StreamControls) => void
+  onStoryboard?: (board?: VodStoryboard) => void
+  onPublished?: (available: boolean) => void
   overlay?: ComponentChildren
   details: (info: WatchDetails) => void
   activity: (playing: boolean) => void
@@ -63,7 +67,8 @@ const load = async () => (await import('../platform')).default.fetch
 export const Player = (props: Props) => <SharedPlayer.Provider><WatchPlayer {...props} /></SharedPlayer.Provider>
 
 const WatchPlayer = ({ target, party, audio, subscriber, recordingSession, signInForRecording, restoring, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
-  offlineImage, storyboardUrl, mediaMeta, onPhase, onVideo, minimize, restore, handoff, lowLatency = true, onLowLatency, preferredQuality, onQuality, playbackRate = 1, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
+  offlineImage, storyboardUrl, mediaMeta, onPhase, onVideo, onStream, onStoryboard, onPublished, watchTools, minimize, restore, handoff,
+  lowLatency = true, onLowLatency, preferredQuality, onQuality, playbackRate = 1, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
   const player = usePlayer()
   // Tally owns the Twitch MediaSource. Attach it before the first gesture without mounting a second decoder.
@@ -81,6 +86,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, recordingSession, signI
   const archiveHintRef = useRef<{ hint?: ArchiveLocation, clientId?: string }>({})
   const [poster, setPoster] = useState<string>()
   const [stream, setStream] = useState<StreamControls>()
+  const resumeAt = useRef<number | null | undefined>(watchTools?.resumeAt)
   const [picture, setPicture] = useState<HTMLVideoElement>()
   const [storyboard, setStoryboard] = useState<{ url: string, board: VodStoryboard }>()
   const [boosting, setBoosting] = useState(false)
@@ -99,6 +105,29 @@ const WatchPlayer = ({ target, party, audio, subscriber, recordingSession, signI
   const qualityPreference = useRef(preferredQuality)
   qualityPreference.current = preferredQuality
   useEffect(() => { stream?.setLowLatency?.(lowLatency) }, [stream, lowLatency])
+  useLayoutEffect(() => {
+    if (!stream) return
+    onStream?.(stream)
+    return () => onStream?.()
+  }, [stream, onStream])
+  useEffect(() => {
+    const video = element.current
+    // The page may expose its watch tools only after it sees the new public stream.
+    if (resumeAt.current === undefined) resumeAt.current = watchTools?.resumeAt
+    const broadcast = resumeAt.current
+    if (!video || !stream?.live || broadcast == null) return
+    const stop = new AbortController()
+    const apply = () => {
+      if (video.readyState < 2 || video.seeking) return
+      stop.abort()
+      resumeAt.current = null
+      const position = viewpointPosition(video, stream, broadcast)
+      if (position !== undefined) void player.seek(position)
+    }
+    for (const event of ['loadeddata', 'canplay', 'seeked']) video.addEventListener(event, apply, { signal: stop.signal })
+    apply()
+    return () => stop.abort()
+  }, [stream, player, watchTools?.resumeAt])
   useEffect(() => {
     const video = element.current
     if (video && stream?.live && phase === 'active') return attachLiveCatchUp(video, stream, party)
@@ -174,7 +203,13 @@ const WatchPlayer = ({ target, party, audio, subscriber, recordingSession, signI
     activity(phase === 'active')
     onPhase?.(phase, restricted)
   }, [phase, restricted])
-  const hasBoard = !!storyboardUrl && storyboard?.url === storyboardUrl
+  const board = storyboardUrl && storyboard?.url === storyboardUrl ? storyboard.board : undefined
+  const hasBoard = !!board
+  useLayoutEffect(() => {
+    if (!board) return
+    onStoryboard?.(board)
+    return () => onStoryboard?.()
+  }, [board, onStoryboard])
   const loadBoard = !live && !restore && !!storyboardUrl && !hasBoard && (phase === 'ready' || phase === 'active' || phase === 'loading')
   useEffect(() => {
     if (!loadBoard || !storyboardUrl) return
@@ -246,6 +281,11 @@ const WatchPlayer = ({ target, party, audio, subscriber, recordingSession, signI
 
   const share = source && source === published.current && target.kind !== 'direct'
     ? route(target) : undefined
+  useLayoutEffect(() => {
+    if (!stream || !share) return
+    onPublished?.(true)
+    return () => onPublished?.(false)
+  }, [onPublished, !!share, stream])
   // Only an active, publicly resolved target can move into Browse. Never carry a pasted replacement.
   useLayoutEffect(() => {
     if (!stream || !share || !minimize) return
@@ -479,8 +519,9 @@ const WatchPlayer = ({ target, party, audio, subscriber, recordingSession, signI
         return current instanceof HTMLVideoElement ? current : undefined
       }} />}
     {phase === 'active' && stream && <Controls video={element.current!} stream={stream} audio={audio}
+      watchTools={share ? watchTools : undefined} title={mediaMeta?.title}
       picture={picture} hasPreview={live && !!source?.preview} allowAutomaticMusic={!!share && !restore && !storiesOpen}
-      storyboard={storyboardUrl && storyboard?.url === storyboardUrl ? storyboard.board : undefined}
+      storyboard={board}
       minimize={share ? minimize : undefined} restore={restore}
       onLowLatency={onLowLatency} onPlaybackRate={onPlaybackRate} keepPlaying={keepPlaying} onKeepPlaying={onKeepPlaying}
       prefs={prefs} change={change} ambient={ambient} onAmbient={onAmbient} />}

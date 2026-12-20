@@ -1,0 +1,275 @@
+import { expect, test, type Page } from '@playwright/test'
+import { serve } from './fixture'
+import { image, pages, side } from '../fixtures/following'
+
+const creator = 'studio'
+const owner = { login: creator, displayName: 'Studio', profileImageURL: image('studio'), roles: { isPartner: true } }
+const still = 'https://static-cdn.jtvnw.net/painting.jpg'
+const game = { name: 'Art', displayName: 'Art', slug: 'art' }
+const recording = {
+  id: '401', title: 'Light in the valley', previewThumbnailURL: still, lengthSeconds: 20, owner,
+  game, resourceRestriction: null, viewCount: 1270, publishedAt: '2026-03-01T17:01:00Z',
+  moments: { edges: [{ node: { description: 'Mixing colors', positionMilliseconds: 0 } },
+    { node: { description: 'Painting the cabin', positionMilliseconds: 8000 } }] },
+}
+const clip = { title: 'One last detail', thumbnailURL: still, durationSeconds: 18, slug: 'LastBird', viewCount: 320, game }
+const player = (page: Page) => page.locator('video.main-video')
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true })
+const open = async (page: Page, path = '#/live/studio', connected = false) => {
+  await serve(page, 'dist')
+  await page.addInitScript(({ connected, pages, side }) => {
+    if (connected) sessionStorage.setItem('tally.reconnect', '1')
+    Object.assign(window, { fixtureReturning: connected, fixturePages: pages, fixtureRail: side, fixtureFollows: { studio: 'off' },
+      catalogPage: true, mediaPage: true, channelPage: true, liveQualities: true })
+  }, { connected, pages, side })
+  await page.route('https://static-cdn.jtvnw.net/**', r => r.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#3d3d63"/></svg>',
+  }))
+  const calls: string[] = []
+  await page.route('https://gql.twitch.tv/gql', r => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Client-ID,Content-Type' }
+    if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers })
+    const { query } = r.request().postDataJSON()
+    const operation = /query (\w+)/.exec(query)?.[1]
+    calls.push(operation ?? '')
+    const user = { ...owner, description: 'A studio by the water.',
+      stream: { type: 'live', title: 'Last light at Pine Lake', viewersCount: 4362, game } }
+    const data = operation === 'TallyChannel' ? { user } :
+      operation === 'TallySchedule' ? { user: { ...owner, channel: { schedule: { segments: [
+        { title: 'Night skies', startAt: new Date(Date.now() + 7200000).toISOString() },
+      ] } } } } :
+        operation === 'TallyVideo' ? { video: recording } :
+          operation === 'TallyClip' ? { clip: { ...clip, broadcaster: owner } } :
+            operation === 'TallyBroadcasts' ? { user: { ...owner, videos: { edges: [{ node: recording }] } } } :
+              operation === 'TallyClips' ? { user: { ...owner, clips: { edges: [{ node: clip }] } } } : {}
+    return r.fulfill({ headers, json: { data } })
+  })
+  await page.goto('/' + path)
+  return calls
+}
+
+test('creator tabs group public media, schedule reminders, profile and account actions without autoplay', async ({ page }) => {
+  const calls = await open(page, '#/channel/studio')
+  const profile = page.getByRole('navigation', { name: 'Channel sections' })
+  await expect(page.getByRole('heading', { name: /Studio/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Watch live' })).toBeVisible()
+  await expect(page.locator('.creator-shelf .media-title')).toHaveText(['Light in the valley', 'One last detail'])
+  await expect(player(page)).toHaveCount(0)
+  await profile.getByText('Schedule').click()
+  await expect(page.getByText('Night skies')).toBeVisible()
+  await button(page, 'Remind me').click()
+  await button(page, 'My notifications').click()
+  const notices = page.getByRole('dialog', { name: 'Notifications' })
+  await expect(notices).toContainText('Night skies')
+  await notices.getByRole('button', { name: 'Remove' }).click()
+  await expect(notices).toContainText('No new alerts')
+  await page.keyboard.press('Escape')
+  await profile.getByText('About').click()
+  await expect(page.locator('.creator-summary')).toContainText('A studio by the water')
+  await profile.getByText('Videos').click()
+  await expect(page.getByLabel('Video type')).toBeVisible()
+  await page.getByLabel('Sort videos').selectOption('VIEWS')
+  await button(page, 'Save for later').click()
+  await profile.getByText('Clips').click()
+  await expect(page.getByLabel('Clip period')).toBeVisible()
+  await button(page, 'Save for later').click()
+  await expect(player(page)).toHaveCount(0)
+  await page.getByRole('link', { name: 'Library', exact: true }).click()
+  const library = page.getByRole('navigation', { name: 'Library sections' })
+  await library.getByText('Clips').click()
+  await expect(page.locator('main .media-title')).toHaveText('One last detail')
+  await expect(page.locator('main .tile')).toHaveAttribute('href', '#/clip/LastBird')
+  await button(page, 'Remove bookmark').click()
+  await expect(page.getByText('No saved clips')).toBeVisible()
+  await library.getByText('Watch later').click()
+  await expect(page.locator('main .media-title')).toHaveText('Light in the valley')
+  expect(calls).toEqual(expect.arrayContaining(['TallySchedule', 'TallyClips', 'TallyBroadcasts']))
+  await expect(page.locator('iframe')).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByText('No bookmarks yet')).toBeVisible()
+})
+
+test('a chapter seeks without a second decoder and a named bookmark reopens from Library', async ({ page }) => {
+  await open(page, '#/video/401')
+  await expect(player(page)).toHaveJSProperty('paused', false)
+  const original = (await player(page).elementHandle())!
+  await button(page, 'Pause').click()
+  await tab(page, 'Moments').click()
+  await page.getByRole('button', { name: /Painting the cabin/ }).click()
+  await expect.poll(() => player(page).evaluate((video: HTMLVideoElement) => video.currentTime)).toBeCloseTo(8, 1)
+  await button(page, 'Save').click()
+  const editor = page.getByRole('dialog', { name: 'Save a moment' })
+  await editor.getByLabel('Moment name').fill('Bring out the stars')
+  await editor.getByRole('button', { name: 'Save moment' }).click()
+  await expect(page.locator('.saved-moments')).toContainText('Bring out the stars')
+  await tab(page, 'Replay').click()
+  expect(await original.evaluate(element => element.isConnected)).toBe(true)
+  await button(page, 'Play').click()
+  await page.getByRole('link', { name: 'Library', exact: true }).click()
+  await expect(page.getByRole('complementary', { name: 'Mini player' })).toBeVisible()
+  await expect(page.locator('main .media-title')).toHaveText('Light in the valley')
+  const card = page.locator('main .media-card')
+  await card.getByRole('button', { name: 'Options for Light in the valley' }).click()
+  await button(page, 'Remove from Continue watching').click()
+  await expect(page.getByText('No unfinished recordings')).toBeVisible()
+  const library = page.getByRole('navigation', { name: 'Library sections' })
+  await library.getByText('History').click()
+  await expect(page.locator('main .media-title')).toHaveText('Light in the valley')
+  await library.getByText('Moments').click()
+  await page.getByRole('button', { name: /^Bring out the stars/ }).click()
+  await expect(page).toHaveURL(/#\/video\/401\?t=8s$/)
+  await expect.poll(() => player(page).evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThanOrEqual(7.95)
+  expect(await original.evaluate(element => element.isConnected)).toBe(true)
+  await expect(player(page)).toHaveCount(1)
+  expect(await page.evaluate(() => JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)]))).not.toContain('Bring out the stars')
+})
+
+test('a signed-in watch can open channel details and settings, browse with a dock and return on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await open(page, '#/live/studio', true)
+  await expect(page.getByTitle('Bits balance')).toBeVisible()
+  const original = (await player(page).elementHandle())!
+  const draft = page.getByLabel('Message', { exact: true })
+  await draft.fill('still drawing')
+  await tab(page, 'Channel').click()
+  await expect(page.locator('.room-profile')).toContainText('A studio by the water')
+  await tab(page, 'Chat').click()
+  await expect(draft).toHaveValue('still drawing')
+  for (const [width, height] of [[390, 844], [320, 580], [375, 667], [430, 932], [768, 1024]] as const) {
+    await page.setViewportSize({ width, height })
+    await expect(button(page, 'Chat')).toBeInViewport({ ratio: 1 })
+    await expect(button(page, 'Chat settings')).toBeInViewport({ ratio: 1 })
+    const layout = await page.evaluate(() => {
+      const composer = document.querySelector('.chat [aria-label="Chat settings"]')!.getBoundingClientRect()
+      const nav = document.querySelector('.phone-nav')!.getBoundingClientRect()
+      const chat = document.querySelector('.watch .chat')!.getBoundingClientRect()
+      const controls = document.querySelector('.control-row')!.getBoundingClientRect()
+      const picture = document.querySelector('video.main-video')!.getBoundingClientRect()
+      return {
+        below: controls.top + .5 >= picture.bottom && chat.top >= controls.bottom - .5,
+        reachable: composer.bottom <= (nav.height ? nav.top : innerHeight) + .5,
+        fits: document.documentElement.scrollWidth <= innerWidth,
+      }
+    })
+    expect(layout, width + 'x' + height).toEqual({ below: true, reachable: true, fits: true })
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  const nav = page.getByRole('navigation', { name: 'Tally', exact: true })
+  await nav.getByText('Library').click()
+  const dock = page.getByRole('complementary', { name: 'Mini player' })
+  await expect(dock).toHaveCSS('height', '80px')
+  await dock.getByRole('button', { name: 'Pause', exact: true }).click()
+  await expect(player(page)).toHaveJSProperty('paused', true)
+  await nav.getByText('Watch').click()
+  await expect(tab(page, 'Chat')).toBeVisible()
+  expect(await original.evaluate(element => element.isConnected)).toBe(true)
+  await expect(player(page)).toHaveJSProperty('paused', true)
+})
+
+test('settings, keyboard shortcuts and a movable desktop mini player share the current watch', async ({ page }) => {
+  await open(page)
+  await expect(player(page)).toHaveJSProperty('paused', false)
+  const original = (await player(page).elementHandle())!
+  const settings = button(page, 'Settings')
+  await settings.click()
+  const sheet = page.getByRole('dialog', { name: 'Settings' })
+  await sheet.getByText('Appearance', { exact: true }).click()
+  await sheet.getByRole('switch', { name: 'Light theme' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await sheet.getByRole('switch', { name: 'Reduce motion' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-reduce', '')
+  await sheet.getByText('Following', { exact: true }).click()
+  await sheet.getByRole('switch', { name: 'Hide viewer counts' }).click()
+  await expect(page.locator('.toolbar .viewers')).toHaveCount(0)
+  await sheet.getByText('Playback', { exact: true }).click()
+  await button(page, 'Keyboard shortcuts').click()
+  await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toContainText('Save this moment')
+  await page.keyboard.press('Escape')
+  await expect(settings).toBeFocused()
+  await page.keyboard.press('t')
+  await expect(page.locator('.watch.theater')).toHaveCount(0)
+  await page.locator('.player').press('t')
+  await expect(page.locator('.watch.theater')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.locator('.player').press('i')
+  const dock = page.getByRole('complementary', { name: 'Mini player' })
+  const before = (await dock.boundingBox())!
+  await button(page, 'Swap sides').click()
+  expect((await dock.boundingBox())!.x).toBeLessThan(before.x)
+  await button(page, 'Return to channel').click()
+  expect(await original.evaluate(element => element.isConnected)).toBe(true)
+})
+
+test('active account data and personal saves do not survive sign-out', async ({ page }) => {
+  await open(page, '#/channel/studio/clips', true)
+  await expect(button(page, 'Unfollow')).toBeEnabled()
+  await button(page, 'Save for later').click()
+  await page.getByRole('link', { name: 'Library', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Library sections' }).getByText('Clips').click()
+  await expect(page.getByText('One last detail', { exact: true })).toBeVisible()
+  await button(page, 'User menu').click()
+  await button(page, 'Log Out').click()
+  await expect(page.getByText('No saved clips')).toBeVisible()
+  expect(await page.evaluate(() => Reflect.get(window, 'accountChanges') ?? [])).toEqual([])
+})
+
+test('the composer stays reachable when the phone keyboard shrinks only the visual viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await open(page, '#/live/studio', true)
+  const draft = page.getByLabel('Message', { exact: true })
+  await draft.fill('Before the keyboard opens')
+  const resize = async (height: number) => page.evaluate(height => {
+    const viewport = window.visualViewport!
+    Object.defineProperty(viewport, 'height', { configurable: true, value: height })
+    viewport.dispatchEvent(new Event('resize'))
+  }, height)
+  await resize(482)
+  await expect(page.locator('.phone-nav')).toBeHidden()
+  await expect.poll(async () => {
+    const box = (await button(page, 'Chat').boundingBox())!
+    const input = (await draft.boundingBox())!
+    return input.y >= 51 && box.y + box.height <= 482
+  }, { timeout: 1500 }).toBe(true)
+  await resize(844)
+  await expect(draft).toHaveValue('Before the keyboard opens')
+  await expect(page.locator('.phone-nav')).toBeVisible()
+  await expect(button(page, 'Chat')).toBeInViewport({ ratio: 1 })
+})
+
+test('Playback settings use the actual stream levels and reduced motion suspends ambient rendering', async ({ page }) => {
+  await open(page)
+  await expect(player(page)).toHaveJSProperty('paused', false)
+  const image = (await player(page).elementHandle())!
+  const sheet = page.getByRole('dialog', { name: 'Settings' })
+  await button(page, 'Settings').click()
+  await sheet.getByRole('button', { name: /Picture quality/ }).click()
+  const quality = page.getByRole('dialog', { name: 'Quality' })
+  await expect(quality.getByRole('button', { name: '216p', exact: true })).toBeVisible()
+  await expect(quality.getByRole('button', { name: '720p', exact: true })).toHaveCount(0)
+  await quality.getByRole('button', { name: 'Auto', exact: true }).click()
+  await button(page, 'Settings').click()
+  await sheet.getByRole('switch', { name: 'Full-page ambient mode' }).click()
+  await expect(page.locator('.ambient-layer[data-lit]')).toHaveCount(1)
+  await sheet.getByText('Appearance', { exact: true }).click()
+  await sheet.getByRole('switch', { name: 'Reduce motion' }).click()
+  await expect(page.locator('.ambient-layer')).toHaveCount(0)
+  await sheet.getByRole('switch', { name: 'Reduce motion' }).click()
+  await expect(page.locator('.ambient-layer[data-lit]')).toHaveCount(1)
+  expect(await image.evaluate(node => node.isConnected)).toBe(true)
+})
+
+test('a reminder becomes unread again at the scheduled time and opens the channel', async ({ page }) => {
+  await page.clock.install()
+  await open(page, '#/channel/studio/schedule')
+  await button(page, 'Remind me').click()
+  const bell = button(page, 'My notifications')
+  await bell.click()
+  await expect(page.getByRole('dialog', { name: 'Notifications' })).toContainText('Night skies')
+  await page.keyboard.press('Escape')
+  await expect(bell).not.toHaveAttribute('data-unread', 'true')
+  await page.clock.fastForward(7201000)
+  await expect(bell).toHaveAttribute('data-unread', 'true')
+  await bell.click()
+  await expect(page.getByRole('link', { name: /Night skies/ })).toHaveAttribute('href', '#/live/studio')
+})

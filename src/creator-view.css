@@ -1,0 +1,74 @@
+.creator-page .tab-strip, .saved-library .tab-strip { margin-bottom: 21px }
+.creator-banner {
+  display: flex; position: relative; overflow: hidden; height: clamp(165px, 15.5vw, 300px); border-radius: 15px;
+  align-items: flex-end; justify-content: flex-end; padding: 20px; background: var(--well);
+}
+.creator-banner img, .creator-banner::after { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover }
+.creator-banner::after { content: ''; background: linear-gradient(transparent 50%, #09080eab) }
+.creator-banner :is(strong,a), .schedule-item button {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 36px; font-size: 13px; padding: 7px 14px; border-radius: 9px;
+}
+.creator-banner strong, .creator-banner a { z-index: 1; text-decoration: none }
+.creator-banner strong { color: white; background: #101014aa }
+.creator-identity, .creator-filters, .schedule-item, .room-profile-link { display: flex; align-items: center; gap: 12px }
+.creator-identity { margin: 13px 0 28px 19px; gap: 18px }
+.creator-identity > div:first-of-type { min-width: 0; flex: 1 }
+.creator-identity > .avatar { margin-top: -29px; z-index: 1 }
+.creator-identity .channel-actions { justify-content: flex-end }
+.creator-identity h1 { font-size: 26px }
+.creator-identity h1 .verified { font-size: 16px; vertical-align: .03em }
+.creator-identity small, .schedule-item small { display: block; margin-top: 5px; font-size: 13px; color: var(--muted) }
+.creator-identity .channel-notifications { order: -1 }
+.creator-page .channel-about { margin-inline: 0; padding: 0; background: none; white-space: normal }
+.creator-filters { margin-bottom: 16px; flex-wrap: wrap }
+.creator-filters select { font-size: 13px; border-radius: 9px; padding: 7px 10px }
+.creator-schedule { margin-top: 26px }
+.creator-schedule h2 { margin-bottom: 10px }
+.schedule-item { padding-block: 14px; border-bottom: 1px solid var(--line); font-size: 14px }
+.schedule-item > :is(span,a) { flex: 1; overflow-wrap: anywhere }
+.schedule-item b { font-weight: 580 }
+.schedule-item button { flex: none }
+.schedule-item button[aria-pressed=true] { color: var(--accent) }
+.sheet-body .schedule-item { margin-inline: 10px }
+.room-profile { padding: 16px; overflow-wrap: anywhere }
+.room-profile-link { color: var(--text); margin-bottom: 18px }
+.room-profile-link strong { font-size: 17px; letter-spacing: -.03em; flex: 1; min-width: 0 }
+.room-profile-link svg { flex: none }
+.room-profile :is(.channel-about h2, .creator-schedule h2, .creator-panel h3) { font-size: 14px }
+.room-profile .channel-about { margin: 0; padding: 0 }
+.room-profile .creator-summary { padding: 0; background: none; font-size: 13px }
+.room-profile .creator-panels { margin-block: 16px 0 }
+.room-profile .schedule-item { flex-wrap: wrap; gap: 8px }
+.room-profile .schedule-item > span { flex-basis: 75% }
+.room-profile .schedule-item button { margin-left: 30px }
+.room-profile > .room-link { margin-top: 12px }
+.saved-library .library-empty { display: grid; justify-items: center; gap: 14px; margin: 72px auto }
+.library-empty > svg { color: var(--muted) }
+.library-empty a { border-radius: 8px; padding: 9px 18px }
+.saved-library .saved-moments { margin-top: 16px }
+.saved-library .saved-moments .marker-art { width: min(95px, 28%) }
+.saved-library .saved-moments .marker-action { font-size: 14px }
+.watch > article > .creator-shelf { padding: 1px 24px 28px }
+.watch > article > .creator-shelf h2 { font-size: 19px; letter-spacing: -.035em; font-weight: 620 }
+.watch .creator-shelf .media-grid { --card: 205px }
+@container (max-width: 740px) {
+  .creator-identity { margin: 12px 0 20px 7px; gap: 9px }
+  .creator-identity > .avatar { width: 52px !important; height: 52px !important; margin-top: -22px }
+  .creator-identity h1 { font-size: 18px }
+  .creator-identity small { font-size: 11px }
+  .creator-identity .channel-actions { gap: 4px }
+  .creator-identity .support-options { display: none }
+  .creator-identity .channel-actions .follow { width: auto; padding-inline: 8px; font-size: 12px }
+  .creator-page .creator-banner { height: 146px }
+  .creator-banner { padding: 12px }
+  .creator-page .tab-strip, .saved-library .tab-strip { gap: clamp(10px, 4cqw, 18px) }
+  .watch > article > .creator-shelf { padding: 0 12px 20px; order: 3 }
+  .schedule-item { gap: 8px }
+  .schedule-item button { font-size: 12px; padding-inline: 10px }
+}
+@container (max-width: 350px) {
+  .creator-identity .channel-actions .follow span, .creator-page .schedule-item > svg { display: none }
+  .creator-page .tab-strip, .saved-library .tab-strip { gap: 10px }
+  .creator-page .tab-strip > a, .saved-library .tab-strip > a { font-size: 12px }
+  .creator-identity { margin-left: 0 }
+}

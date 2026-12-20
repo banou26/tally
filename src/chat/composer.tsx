@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes, ComponentChildren, Ref } from 'preact'
-import { Clock3, Smile, UserRoundPen, X } from 'lucide-preact'
+import { Clock3, Search, Smile, UserRound, X } from 'lucide-preact'
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { Avatar } from '../ui'
 import type { Row } from './history'
@@ -12,20 +12,34 @@ import { chatCommands, selectChatCommand, type ChatSelection } from './commands'
 import { virtualGridRange } from './virtual-grid'
 import { revealChat } from './chat-panel'
 
-const EmotePicker = ({ emotes, select, close, loading }: {
+const EmotePicker = ({ emotes, select, close, loading, recent }: {
+  recent: readonly string[]
   emotes: EmoteMap, select: (code: string) => void, close: () => void, loading: boolean,
 }) => {
   const field = useRef<HTMLInputElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => field.current?.focus({ preventScroll: true }), [])
+  useLayoutEffect(() => {
+    // Opening the quick drawer alone should not summon a phone keyboard.
+    const first = matchMedia('(pointer: coarse)').matches
+      ? scroller.current?.querySelector<HTMLButtonElement>('button') : field.current
+    first?.focus({ preventScroll: true })
+  }, [])
+  const [library, setLibrary] = useState(false)
   const [query, setQuery] = useState('')
   const [provider, setProvider] = useState('')
   const [scrollTop, setScrollTop] = useState(0)
   const [box, setBox] = useState({ width: 280, height: 210 })
   const search = query.trim().toLowerCase()
   const providers = useMemo(() => [...new Set([...emotes.values()].map(item => item.provider))], [emotes])
-  const matches = useMemo(() => [...emotes.values()].filter(emote =>
-    (!provider || provider === emote.provider) && emote.code.toLowerCase().includes(search)), [emotes, provider, search])
+  const compact = !library && !search && !provider
+  const matches = useMemo(() => {
+    if (compact) {
+      const priority = new Set(recent)
+      return [...recent.flatMap(code => emotes.get(code) ?? []), ...[...emotes.values()].filter(item => !priority.has(item.code))]
+    }
+    return [...emotes.values()].filter(emote =>
+      (!provider || provider === emote.provider) && emote.code.toLowerCase().includes(search))
+  }, [emotes, provider, search, recent, compact])
 
   useLayoutEffect(() => {
     const node = scroller.current
@@ -40,24 +54,27 @@ const EmotePicker = ({ emotes, select, close, loading }: {
     const observer = new ResizeObserver(measure)
     observer.observe(node)
     return () => observer.disconnect()
-  }, [search, provider])
+  }, [search, provider, compact])
 
-  const range = virtualGridRange({ width: box.width, height: box.height, scrollTop, total: matches.length })
+  const range = virtualGridRange({ width: box.width, height: box.height, scrollTop, total: matches.length,
+    cellSize: compact ? Math.max(32, Math.floor((box.width - 23) / 6)) : 36 })
   // Returning to the same offset within a frame can coalesce away the scroll event on the old grid.
-  const resultsKey = provider + ':' + search
+  const resultsKey = Number(compact) + ':' + provider + ':' + search
 
-  return <div class="emote-picker" role="group" aria-label="Emotes">
+  return <div class={'emote-picker' + (compact ? ' quick-emotes' : '')} role="group" aria-label="Emotes">
     <div>
-      <input ref={field} type="search" aria-label="Search emotes" placeholder="Search emotes" value={query}
+      <input ref={field} type="search" aria-label="Search emotes" placeholder={compact ? 'Quick emotes' : 'Search emotes'} value={query}
         onInput={event => setQuery(event.currentTarget.value)}
         onKeyDown={event => {
           if (event.key !== 'Enter' || event.isComposing || !matches[0]) return
           event.preventDefault()
           select(matches[0].code)
         }} />
+      {compact && <button type="button" class="chat-icon" aria-label="All emotes" title="All emotes"
+        onClick={() => { setLibrary(true); field.current?.focus({ preventScroll: true }) }}><Search size={16} /></button>}
       <button type="button" class="chat-icon" aria-label="Close emotes" onClick={close}><X size={18} /></button>
     </div>
-    {providers.length > 1 && <div class="emote-providers">{['', ...providers].map(name =>
+    {!compact && providers.length > 1 && <div class="emote-providers">{['', ...providers].map(name =>
       <button key={name} type="button" aria-pressed={provider === name} onClick={() => {
         setProvider(name)
         field.current?.focus()
@@ -85,6 +102,7 @@ type Options = {
   account?: ChatAccount, viewer?: ChatViewer, ensure: (refresh?: boolean) => Promise<ChatViewer>,
   accepted?: string, slow?: number, reply?: Row, replying: boolean, cancelReply: () => void,
   open: (selection: ChatSelection, trigger: HTMLElement) => void,
+  review?: (trigger: HTMLInputElement, send: () => void) => void
 }
 
 /** Agree again when a channel's rules or the signed-in viewer change. */
@@ -92,7 +110,7 @@ export const rulesKey = (viewer: ChatViewer) => JSON.stringify([viewer.id, viewe
 
 /** A failed or superseded submission leaves the current draft in this composer. */
 export const Composer = ({ emotes, emoteRevision, rows, open, onSearch, signIn, ready, tools, insert, avatar, modesId,
-  account, viewer, ensure, accepted, reply, replying, cancelReply, slow }: Options) => {
+  account, viewer, ensure, accepted, reply, replying, cancelReply, slow, review }: Options) => {
   const [draft, setDraft] = useState('')
   const [choosing, setChoosing] = useState(false)
   const listId = useId()
@@ -121,6 +139,7 @@ export const Composer = ({ emotes, emoteRevision, rows, open, onSearch, signIn, 
   const [lastSent, setLastSent] = useState(0)
   const [cooldown, setCooldown] = useState(0)
   const history = useRef<string[]>([])
+  const recent = useRef<string[]>([])
   const browsing = useRef<{ index: number, original: string } | undefined>(undefined)
   const busy = useRef(false)
   const target = useRef(reply)
@@ -137,6 +156,7 @@ export const Composer = ({ emotes, emoteRevision, rows, open, onSearch, signIn, 
 
   useLayoutEffect(() => {
     history.current = []
+    recent.current = []
     browsing.current = undefined
     setLastSent(0)
     if (signIn) {
@@ -202,6 +222,7 @@ export const Composer = ({ emotes, emoteRevision, rows, open, onSearch, signIn, 
   }
 
   const select = (code: string) => {
+    if (!code.startsWith('@')) recent.current = [code, ...recent.current.filter(item => item !== code)].slice(0, 12)
     const field = input.current!
     const start = field.selectionStart ?? draft.length
     const before = /\S$/.test(draft.slice(0, start)) ? ' ' : ''
@@ -246,7 +267,7 @@ export const Composer = ({ emotes, emoteRevision, rows, open, onSearch, signIn, 
     return true
   }
 
-  const submit = async () => {
+  const submit = async (confirmed = false) => {
     const field = input.current
     if (!field || busy.current || !valid || locked || field.value !== draft) return
     const message = draft.trim()
@@ -285,6 +306,12 @@ export const Composer = ({ emotes, emoteRevision, rows, open, onSearch, signIn, 
       return open(selection, field)
     }
     if (!account || !ready || cooldown || (replying && !reply)) return
+    if (review && !confirmed) {
+      const version = revision.current
+      return review(field, () => {
+        if (field.isConnected && revision.current === version && target.current?.id === reply?.id) void submit(true)
+      })
+    }
     const token = ++revision.current
     const unchanged = () => field.isConnected && field.value === draft && token === revision.current
     const current = () => unchanged() && target.current?.id === reply?.id
@@ -333,7 +360,7 @@ export const Composer = ({ emotes, emoteRevision, rows, open, onSearch, signIn, 
       <button type="button" class="chat-icon" aria-label="Cancel reply" onClick={cancelReply}><X size={16} /></button>
     </div>}
     {feedback && <div class="compose-feedback" role="status">{feedback}</div>}
-    {choosing && <EmotePicker loading={loading} emotes={draftEmotes(picker, rows)} select={select} close={close} />}
+    {choosing && <EmotePicker recent={recent.current} loading={loading} emotes={draftEmotes(picker, rows)} select={select} close={close} />}
     {expanded && <div class="chat-commands" id={listId} role="listbox" aria-label="Chat commands">
       {suggestions.map(([name, description], i) => <button key={name} id={listId + i} role="option"
         type="button" tabIndex={-1} aria-selected={active === i}
@@ -348,7 +375,7 @@ export const Composer = ({ emotes, emoteRevision, rows, open, onSearch, signIn, 
       <div class="draft">
         {!signIn && <button type="button" class="chat-icon" aria-label="Chat identity"
           title="Chat identity" aria-haspopup="dialog" disabled={!!pending} onClick={event => open({ kind: 'identity' }, event.currentTarget)}>
-          {avatar ? <Avatar name="Twitch" src={avatar} size={20} /> : <UserRoundPen size={18} />}
+          {avatar ? <Avatar name="Twitch" src={avatar} size={20} /> : <UserRound size={17} />}
         </button>}
         <input ref={input} aria-label={signIn ? 'Chat draft' : 'Message'} placeholder="Send a message" autoComplete="off" value={draft}
           aria-describedby={modesId} role={expanded ? 'combobox' : undefined}

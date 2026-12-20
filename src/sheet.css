@@ -1,0 +1,67 @@
+dialog.app-sheet {
+  max-width: none; margin: auto; padding: 0; width: min(394px, 100vw - 24px);
+  max-height: calc(100dvh - var(--fkn-inset-top, 0px) - 28px);
+  background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 16px;
+  overflow: hidden; overscroll-behavior: contain; box-shadow: var(--shadow);
+}
+dialog.app-sheet.wide { width: min(492px, 100vw - 30px) }
+dialog.app-sheet[open] { display: flex; flex-direction: column }
+dialog.app-sheet::backdrop { background: #03030888 }
+.sheet-heading {
+  min-height: 60px; flex: none; border-bottom: 1px solid var(--line); padding: 12px 14px 12px 21px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.sheet-heading h2 { font-size: 18px; letter-spacing: -.035em; font-weight: 650; overflow-wrap: anywhere }
+.sheet-heading .icon-button { width: 34px; height: 34px; color: var(--muted); border-radius: 8px }
+.sheet-body { padding: 10px 10px 14px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin }
+.sheet-body .shortcut { padding: 8px 10px }
+.sheet-empty { text-align: center; color: var(--muted); padding-block: 28px }
+.tab-strip {
+  display: flex; align-items: center; min-width: 0; max-width: 100%; gap: 24px;
+  border-bottom: 1px solid var(--line); overflow: auto; scrollbar-width: none;
+}
+.tab-strip > :is(a,button) {
+  padding: 0 1px 12px; border: none; border-bottom: 2px solid transparent; flex: none;
+  border-radius: 0; background: none; font-size: 14px; line-height: 1.5; font-weight: 580; color: var(--muted); white-space: nowrap;
+}
+.tab-strip > :is(a,button):focus-visible { outline-offset: -2px }
+.tab-strip > :is(a,button):hover:not(:disabled) { background: transparent; color: var(--text); text-decoration: none }
+.tab-strip > :is([aria-current=page],[aria-pressed=true]) { border-color: var(--accent); color: var(--accent) }
+.settings-tabs { gap: 16px; margin: 8px 10px 12px }
+.settings-tabs button { font-size: 13px }
+.sheet-link, .option-switch, .sheet-body .chat-size {
+  display: flex; align-items: center; justify-content: flex-start; text-align: start; min-height: 46px;
+  border-radius: 9px; background: transparent; padding: 11px; gap: 11px; width: 100%; font-weight: 540; font-size: 14px; color: var(--text);
+}
+.sheet-link:hover, .option-switch:hover { background: var(--well); text-decoration: none }
+.sheet-link > svg, .option-switch > .switch { flex: none; color: var(--muted) }
+.sheet-link > svg:last-child, .sheet-body .chat-size select { margin-left: auto }
+.sheet-link > span, .option-switch > span:first-child { display: block; flex: 1; min-width: 0; overflow-wrap: anywhere }
+.sheet-link small, .option-switch small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; font-weight: 430 }
+.option-switch .switch { display: block; width: 36px; height: 21px; border-radius: 18px; padding: 3px; background: var(--hover) }
+.option-switch .switch::before { width: 13px; height: 13px; background: var(--text) }
+.option-switch[aria-checked=true] .switch { background: var(--primary); border-color: var(--primary) }
+.option-switch[aria-checked=true] .switch::before { transform: translateX(15px); background: var(--on-primary) }
+.feed-interests { padding: 11px }
+.feed-interests h3 { font-size: 14px; margin-bottom: 10px }
+.feed-interests > div, .quality-preferences { display: flex; gap: 6px; flex-wrap: wrap }
+.quality-preferences { padding: 4px 10px 8px }
+.feed-interests button, .quality-preferences button {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 32px; border: 1px solid var(--line);
+  padding: 5px 11px; font-size: 13px; font-weight: 570; color: var(--muted); background: var(--soft); border-radius: 20px;
+}
+.feed-interests [aria-pressed=true], .quality-preferences [aria-pressed=true] { color: var(--base); background: var(--text) }
+.feed-interests [aria-pressed=true]:hover, .quality-preferences [aria-pressed=true]:hover { background: var(--accent) }
+@media (max-width: 739px) {
+  dialog.app-sheet, dialog.app-sheet.wide {
+    margin: 0; width: 100%; inset: auto 0 0; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom);
+  }
+  .settings-tabs { gap: 11px }
+  .settings-tabs button { font-size: 12px }
+  .tab-strip:not(.settings-tabs) { gap: 13px }
+  .tab-strip:not(.settings-tabs) > :is(a,button) { font-size: 13px }
+}
+@media(max-width: 355px) {
+  .settings-tabs { margin-inline: 0; gap: 9px }
+  .settings-tabs button { font-size: 11px }
+}

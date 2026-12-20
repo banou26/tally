@@ -6,7 +6,7 @@ import type { Preferences } from './preferences'
 
 import {
   AtSign, Badge, BadgeCheck, Bot, Check, CircleAlert, Copy, Crown, Diamond, Ellipsis, Gem, Gift, Info, Coins, Radio,
-  Megaphone, MessageSquareReply, Reply, Search, Shield, Star, Sword, Trash2, UsersRound, Zap,
+  Megaphone, MessageSquareReply, Minus, Plus, Reply, Search, Shield, Star, Sword, Trash2, UsersRound, Zap,
 } from 'lucide-preact'
 import { memo } from 'preact/compat'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
@@ -97,11 +97,17 @@ const linkText = (text: string, viewer?: string) => {
 
 /** Use the same readable text sizes for replay and live chat. */
 export const ChatSize = ({ prefs, change }: { prefs: Preferences, change: (next: Preferences) => void }) =>
-  <label class="chat-size">Chat font size
-    <select value={String(prefs.fontSize)} onChange={event => change({ ...prefs, fontSize: Number(event.currentTarget.value) })}>
+  <div class="chat-size">
+    <span>Message size</span>
+    <button type="button" class="chat-icon" aria-label="Smaller messages" disabled={prefs.fontSize <= 12}
+      onClick={() => change({ ...prefs, fontSize: prefs.fontSize - 1 })}><Minus size={17} /></button>
+    <select aria-label="Chat font size" value={String(prefs.fontSize)}
+      onChange={event => change({ ...prefs, fontSize: Number(event.currentTarget.value) })}>
       {[12, 13, 14, 15, 16, 17, 18, 19, 20].map(n => <option key={n} value={String(n)}>{n}px</option>)}
     </select>
-  </label>
+    <button type="button" class="chat-icon" aria-label="Larger messages" disabled={prefs.fontSize >= 20}
+      onClick={() => change({ ...prefs, fontSize: prefs.fontSize + 1 })}><Plus size={17} /></button>
+  </div>
 
 const MessageText = ({ text, native, emotes, hideEmotes, viewer }: {
   text: string, native: readonly TwitchEmote[], emotes: EmoteMap, hideEmotes: boolean, viewer?: string,
@@ -167,7 +173,8 @@ export const messageActionsKeyDown = (event: KeyboardEvent, reverse = false) => 
   if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
   const log = event.currentTarget as HTMLElement
   const target = event.target as HTMLElement
-  const group = target.closest<HTMLElement>('.message-buttons')
+  const group = target.closest<HTMLElement>('.message-buttons') ??
+    target.closest('.live-time')?.parentElement?.querySelector<HTMLElement>('.message-buttons')
   if (event.repeat && event.key === 'Enter' && (target === log || group)) return event.preventDefault()
   let next: HTMLElement | undefined
   if (target === log && event.key === 'Enter') {
@@ -182,6 +189,8 @@ export const messageActionsKeyDown = (event: KeyboardEvent, reverse = false) => 
   else if (event.key === 'Escape') next = log
   else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
     const buttons = Array.from(group.querySelectorAll('button'))
+    const timestamp = group.closest('.message-actions')?.parentElement?.querySelector<HTMLButtonElement>('.live-time')
+    if (timestamp) buttons.push(timestamp)
     const index = buttons.indexOf(target as HTMLButtonElement)
     next = buttons[(index + (event.key === 'ArrowLeft' ? -1 : 1) + buttons.length) % buttons.length]
   } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
@@ -248,10 +257,10 @@ export const useRowStripes = (rows: readonly Row[], enabled: boolean) => {
 
 /** A reply preview comes from the visible room history. Removed and filtered messages cannot resurface as quotes. */
 export const Message = memo(({
-  row, parent, prefs, emotes, badges, inspect, offset, seek, grouped, tracked, marked, striped, viewer, onMark, onThread, onReply, onDelete, onModerate,
+  row, parent, prefs, emotes, badges, inspect, offset, seek, seekStamp, grouped, tracked, marked, striped, viewer, onMark, onThread, onReply, onDelete, onModerate,
 }: MessageActionsProps & {
   parent?: Row, prefs: Preferences, emotes: EmoteMap, badges?: ChatBadges, inspect: Inspect,
-  offset?: number, seek?: (seconds: number) => void,
+  offset?: number, seek?: (seconds: number) => void, seekStamp?: (sentAt: number) => void,
   grouped?: boolean, tracked?: boolean, marked?: boolean, striped?: boolean, viewer?: string,
   onMark?: (id: string) => void, onThread?: (id: string) => void,
 }) => {
@@ -290,35 +299,35 @@ export const Message = memo(({
   const shared = row.shared && !row.removed && <span class="message-origin" title="Shared chat" role="img" aria-label="Shared chat">
     <Radio size={14} aria-hidden="true" />
   </span>
+  const actions = onMark && !notice && kind !== 'removed' && kind !== 'hidden' && row.text &&
+    /^[a-z0-9_]{1,25}$/.test(row.login) && /^[\w-]{1,128}$/.test(row.id)
+  const label = offset != null ? vodClock(offset).padStart(seekStamp ? 5 : 0, '0')
+    : row.sentAt != null ? clock.format(row.sentAt) : undefined
+  const jump = offset != null && seek ? () => seek(offset)
+    : offset != null && row.sentAt != null && seekStamp && !row.removed ? () => seekStamp(row.sentAt!) : undefined
+  const timestamp = prefs.timestamps && label && (jump
+    ? <button type="button" class={seekStamp ? 'live-time' : 'vod-time'} tabIndex={actions ? -1 : undefined}
+        title={'Jump to ' + label} onClick={jump}>{label}</button>
+    : <time dateTime={row.sentAt == null ? undefined : new Date(row.sentAt).toISOString()}>{label}</time>)
   if (notice) {
     return <div class={classes} data-announcement={announcement} onClick={handleClick}>
       <div class="notice-head">
         {shared}<NoticeIcon kind={notice.kind} />
-        {!row.text && offset === undefined && prefs.timestamps && row.sentAt &&
-          <time dateTime={new Date(row.sentAt).toISOString()}>{clock.format(row.sentAt)}</time>}
+        {!row.text && timestamp}
         <span>{notice.systemMessage || 'Announcement'}</span>
       </div>
       {row.text && <div class="notice-body">
-        {offset === undefined && prefs.timestamps && row.sentAt &&
-          <time dateTime={new Date(row.sentAt).toISOString()}>{clock.format(row.sentAt)}</time>}
+        {timestamp}
         {row.login && <><Author row={row} readable={prefs.readable} badges={badges} hideBadges={prefs.hideBadges} inspect={inspect} />{': '}</>}
-        <span class="chat-text" dir="auto"><MessageText viewer={viewer} text={row.text} native={row.emotes} emotes={emotes} hideEmotes={prefs.hideEmotes} /></span>
+        <span class="chat-text" dir="auto"><MessageText viewer={prefs.mentions ? viewer : undefined} text={row.text} native={row.emotes} emotes={emotes} hideEmotes={prefs.hideEmotes} /></span>
       </div>}
     </div>
   }
 
   return <div class={classes} data-role={role} onClick={handleClick}>
     {replyPreview}
-    {onMark && offset === undefined && kind !== 'removed' && kind !== 'hidden' && row.text &&
-      /^[a-z0-9_]{1,25}$/.test(row.login) && /^[\w-]{1,128}$/.test(row.id) &&
-      <MessageActions row={row} onReply={onReply} onDelete={onDelete} onModerate={onModerate} />}
-    {offset !== undefined && seek && (
-      <button type="button" class="vod-time" title={'Jump to ' + vodClock(offset)} onClick={() => seek(offset)}>
-        {vodClock(offset)}
-      </button>
-    )}
-    {offset === undefined && prefs.timestamps && row.sentAt &&
-      <time dateTime={new Date(row.sentAt).toISOString()}>{clock.format(row.sentAt)}</time>}
+    {actions && <MessageActions row={row} onReply={onReply} onDelete={onDelete} onModerate={onModerate} />}
+    {timestamp}
     {shared}
     {row.reward && !row.removed && <span class="message-origin" title="Channel Points" role="img"
       aria-label={row.reward === 'highlight' ? 'Highlighted message' : 'Channel Points reward'}><Coins size={14} aria-hidden="true" /></span>}
@@ -329,7 +338,7 @@ export const Message = memo(({
     {!row.removed && row.bits && ' '}
     {row.removed && <em>Removed </em>}
     {(!row.removed || prefs.restore) && <span class="chat-text" dir="auto">
-      <MessageText viewer={viewer} text={row.text} native={row.emotes} emotes={emotes} hideEmotes={prefs.hideEmotes} />
+      <MessageText viewer={prefs.mentions ? viewer : undefined} text={row.text} native={row.emotes} emotes={emotes} hideEmotes={prefs.hideEmotes} />
     </span>}
   </div>
 })

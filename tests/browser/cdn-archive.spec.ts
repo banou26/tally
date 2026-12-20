@@ -70,9 +70,9 @@ test('guest plays and downloads a forbidden sub-only VOD via CloudFront with mut
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.paused && v.readyState >= 2 &&
     v.getVideoPlaybackQuality().totalVideoFrames > 2)).toBe(true)
   expect(await page.evaluate(() => Reflect.get(window, 'cdnMediaFetched'))).toContain('0-muted.mp4')
-  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^(Choose recording range|Download)$/ })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Download', exact: true }).click()
+  await page.getByRole('button', { name: /^(Choose recording range|Download)$/ }).click()
   const dialog = page.getByRole('dialog', { name: 'Download video' })
   const quality = dialog.getByLabel('Download quality')
   await expect(quality).toContainText('Source')

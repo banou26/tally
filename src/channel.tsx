@@ -1,8 +1,10 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { ShareAnswer, Social } from '@banou/social'
-import { Download, EllipsisVertical, MessageSquare, RefreshCw, Upload } from 'lucide-preact'
+import { Bookmark, BookmarkCheck, Download, Ellipsis, MessageSquare, RefreshCw, Scissors, Upload, UserRound } from 'lucide-preact'
 import { clock } from './replay'
+import { openFromButton } from './sheet'
+import { collection, useCollection, entryKey, type LibraryEntry } from './collection'
 import type { WatchDetails } from './player/details'
 import type { MediaDetails } from './catalog'
 import type { Target } from './routes'
@@ -44,11 +46,16 @@ type Props = {
   chat?: { shown: boolean, toggle: () => void }
   shareAt?: () => number
   onDownload?: () => void
+  openRange?: () => void
+  entry?: LibraryEntry
   children?: ComponentChildren
 }
 
 /** Both player layouts use the same selection. Never infer live status from a directory thumbnail. */
-export const ChannelInfo = ({ target, details, label, live, coStream, overlay, secondary, closeOverlay, actions, signIn, purchase, chat, shareAt, onDownload, children }: Props) => {
+export const ChannelInfo = ({ target, details, label, live, coStream, overlay, secondary, closeOverlay, actions, signIn, purchase, chat, shareAt, onDownload, openRange, entry, children }: Props) => {
+  const { saved, settings } = useCollection()
+  const bookmarked = entry && saved.some(row => entryKey(row.target) === entryKey(entry.target))
+  const Mark = bookmarked ? BookmarkCheck : Bookmark
   const [shareTime, setShareTime] = useState(0)
   const [socialStatus, setSocialStatus] = useState('')
   const socialRef = useRef<{ ask?: unknown, share?: Social['share'] } | undefined>(undefined)
@@ -77,34 +84,59 @@ export const ChannelInfo = ({ target, details, label, live, coStream, overlay, s
   }
   const login = target?.kind === 'live' ? target.id : details.login
   const name = details.name || label
-  const heading = target?.kind === 'live' ? name : details.title || label
-  const Heading = secondary ? 'strong' : 'h1'
+  const heading = login ? name : details.title || label
+  const hasMediaTitle = !!login && target?.kind !== 'live' && !!details.title && heading !== details.title
+  const Heading = secondary || hasMediaTitle ? 'strong' : 'h1'
+  const Title = hasMediaTitle && !secondary ? 'h1' : 'p'
   const count = details.viewers?.split(' ')[0]
   const info = count && /^\d+$/.test(count) ? Number(count).toLocaleString('en-US') : count
-  const link = overlay && login ? {
-    href: channelHref(login),
+  const link = login ? {
+    href: overlay ? channelHref(login) : '#/channel/' + login,
     onClick: (event: MouseEvent) => {
       if (!event.button && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) closeOverlay()
     },
   } : undefined
-  const avatar = <Avatar name={name} src={details.avatar} size={64} color={details.color} />
+  const prepareShare = () => {
+    setShareTime(shareAt?.() ?? 0)
+    setSocialStatus('')
+  }
+  const sharing = target && <>
+    <CopyLink href={shareLink(target)} label="Copy Tally link" />
+    {target.kind === 'video' && shareAt && shareTime > 0 &&
+      <CopyLink key={shareTime} href={shareLink({ kind: 'video', id: target.id, seconds: shareTime })}
+        label={'Copy link at ' + clock(shareTime)} />}
+    <button type="button" onClick={event => {
+      event.stopPropagation()
+      const shareTarget = target.kind === 'video' && shareAt && shareTime > 0
+        ? { kind: 'video' as const, id: target.id, seconds: shareTime }
+        : target
+      shareSocial(shareLink(shareTarget), target.kind === 'live' ? heading : details.title || label)
+    }}>Share via Social</button>
+    {socialStatus && <p class="menu-status" role="status">{socialStatus}</p>}
+  </>
+  const avatar = <Avatar name={name} src={details.avatar} size={50} color={details.color} />
   return <div class={overlay ? 'channel-info stream-overlay' : 'channel-info toolbar'} style={{ '--channel': details.color }}>
     <div class="identity">
       {overlay && <Logo />}
       <div class="profile-image" data-live={live || undefined}>
         {link ? <a {...link} aria-label={'View ' + name + ' channel'} tabIndex={-1}>{avatar}</a> : avatar}
-        {live && !overlay && <span class="live-label">LIVE</span>}
       </div>
       <div class="channel-copy">
-        <Heading class="channel-heading" aria-label={secondary ? undefined : label} title={heading}>
-          {link && target?.kind === 'live' ? <a {...link}>{heading}</a> : heading}
-          {target?.kind === 'live' && details.verified && <Verified />}
-        </Heading>
-        {target?.kind === 'live' && details.title && <p class="stream-title">{details.title}</p>}
-        {login && target?.kind !== 'live' && <a href={channelHref(login)} onClick={link?.onClick}>{name}</a>}
+        <div class="host-line">
+          <Heading class="channel-heading" aria-label={secondary || hasMediaTitle ? undefined : label} title={heading}>
+            {link ? <a {...link}>{heading}</a> : heading}
+            {details.verified && <Verified />}
+          </Heading>
+          {!overlay && (live && login ? <>
+            {!settings.hideCounts && <StreamAudience login={login} viewers={info ?? ''} game={details.game} title={details.title}
+              startedAt={details.startedAt} coStream={coStream} />}
+            {details.startedAt && <Uptime startedAt={details.startedAt} />}
+          </> : target && target.kind !== 'live' && <small>{target.kind === 'video' ? 'Recording' : 'Clip'}</small>)}
+        </div>
+        {details.title && details.title !== heading && <Title title={details.title} aria-label={Title === 'h1' ? label : undefined} class="stream-title">{details.title}</Title>}
         <div class="stream-tags">
           <GameLink row={{ game: details.game ?? '', gameSlug: details.gameSlug }} />
-          {overlay ? live && info && <span>{info} {info === '1' ? 'viewer' : 'viewers'}</span> : <>
+          {overlay ? live && !settings.hideCounts && info && <span>{info} {info === '1' ? 'viewer' : 'viewers'}</span> : <>
             <Tags tags={details.tags} />
             {target && target.kind !== 'live' && <>
               {details.views && <span>{details.views}</span>}
@@ -122,33 +154,30 @@ export const ChannelInfo = ({ target, details, label, live, coStream, overlay, s
       {children}
       {overlay && live && <span class="live-label">LIVE</span>}
       {!overlay && <div class="statistics">
-        {live && login && <StreamAudience login={login} viewers={info ?? ''} game={details.game} title={details.title}
-          startedAt={details.startedAt} coStream={coStream} />}
-        {live && details.startedAt && <Uptime startedAt={details.startedAt} />}
-        {target && target.kind !== 'live' && onDownload && <button type="button" class="icon-button" aria-label="Download" title="Download" onClick={onDownload}>
+        {openRange && <button type="button" class="icon-button range-action"
+          aria-label={live ? 'Clip a moment' : 'Choose recording range'} title={live ? 'Clip a moment' : 'Choose recording range'}
+          aria-haspopup="dialog" onClick={openFromButton(openRange)}><Scissors size={18} /></button>}
+        {target && target.kind !== 'live' && !openRange && onDownload && <button type="button" class="icon-button" aria-label="Download" title="Download" aria-haspopup="dialog" onClick={openFromButton(onDownload)}>
           <Download size={19} />
         </button>}
-        {target && <Menu name="Share" icon={<Upload size={19} />} onOpen={() => {
-          setShareTime(shareAt?.() ?? 0)
-          setSocialStatus('')
-        }}>
-          <CopyLink href={shareLink(target)} label="Copy Tally link" />
-          {target.kind === 'video' && shareAt && shareTime > 0 &&
-            <CopyLink key={shareTime} href={shareLink({ kind: 'video', id: target.id, seconds: shareTime })}
-              label={'Copy link at ' + clock(shareTime)} />}
-          <button type="button" onClick={event => {
-            event.stopPropagation()
-            const shareTarget = target.kind === 'video' && shareAt && shareTime > 0
-              ? { kind: 'video' as const, id: target.id, seconds: shareTime }
-              : target
-            shareSocial(shareLink(shareTarget), heading || label)
-          }}>Share via Social</button>
-          {socialStatus && <p class="menu-status" role="status">{socialStatus}</p>}
+        {target && <Menu name="Share" className="channel-share" icon={<Upload size={19} />} onOpen={prepareShare}>
+          {sharing}
           {target.kind !== 'live' && login && <a href={channelHref(login)}>View channel</a>}
         </Menu>}
-        {(chat || (login && actions.signed) || (target?.kind === 'live' && onDownload)) && <Menu name="More channel options" icon={<EllipsisVertical size={19} />}>
+        {target && <Menu name="More channel options" icon={<Ellipsis size={19} />} onOpen={prepareShare}>
+          {login && <a href={'#/channel/' + login}><UserRound size={17} />View channel</a>}
+          {entry && <button type="button" onClick={() => collection.toggleSaved(entry)}>
+            <Mark size={17} />{bookmarked ? 'Remove bookmark' : 'Save for later'}
+          </button>}
+          {openRange && <button type="button" class="range-menu-item" aria-haspopup="dialog" onClick={openFromButton(openRange)}>
+            <Scissors size={17} />{live ? 'Clip a moment' : 'Choose recording range'}
+          </button>}
+          {target.kind === 'video' && openRange && onDownload && <button type="button" aria-haspopup="dialog" onClick={openFromButton(onDownload)}>
+            <Download size={17} />Download
+          </button>}
+          <div class="phone-share">{sharing}</div>
           {chat && <button type="button" onClick={chat.toggle}><MessageSquare size={18} />{chat.shown ? 'Hide chat' : 'Show chat'}</button>}
-          {target?.kind === 'live' && onDownload && <button type="button" onClick={onDownload}>
+          {target?.kind === 'live' && onDownload && <button type="button" aria-haspopup="dialog" onClick={openFromButton(onDownload)}>
             <Download size={18} />Download current broadcast
           </button>}
           {login && actions.signed && <button type="button" disabled={actions.busy} onClick={() => actions.run('read')}>

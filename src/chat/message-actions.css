@@ -4,7 +4,7 @@
   display: flex;
   align-items: center;
   height: 20px;
-  margin-inline: 4px -12px;
+  margin-inline: 4px -5px;
   user-select: none;
 }
 .message-actions button {
@@ -23,6 +23,9 @@
 .message-buttons { display: flex; opacity: 0; pointer-events: none }
 .message-buttons:focus-within { opacity: 1; pointer-events: auto }
 @media (hover: hover) {
+  .messages > div:not(.read-mark) { position: relative }
+  .message-actions { position: absolute; inset-inline-end: 7px; top: 4px; margin: 0 }
+  .message-buttons { border-radius: 5px; background: var(--well) }
   .messages > div:hover .message-buttons { opacity: 1; pointer-events: auto }
 }
 @media (hover: none), (any-pointer: coarse) {

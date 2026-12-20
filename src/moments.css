@@ -1,0 +1,35 @@
+.moment-panel { padding: 14px 9px 4px; min-width: 0 }
+.moment-panel h3, .moment-heading h3 { font-size: 14px; font-weight: 620; padding: 8px }
+.moment-heading, .marker-line, .moment-heading button, .marker-action { display: flex; align-items: center }
+.moment-heading { justify-content: space-between; margin-bottom: 7px; gap: 4px }
+.moment-heading button { gap: 6px; padding: 8px 10px; font-weight: 550; border-radius: 8px }
+.moment-heading .more-link { background: transparent; color: var(--accent); gap: 2px; padding: 5px 1px }
+.saved-moments { max-width: 660px }
+.moment-panel .saved-moments { margin-bottom: 10px }
+.saved-moments > p { padding: 4px 8px; color: var(--muted); font-size: 13px }
+.marker-line { gap: 2px; border-bottom: 1px solid var(--line); padding-block: 6px }
+.marker-line .icon-button { color: var(--muted) }
+.marker-action {
+  background: transparent; gap: 10px; font-weight: 520; text-align: start; width: 100%;
+  border-radius: 8px; min-width: 0; padding: 7px; font-size: 13px; color: var(--text);
+}
+.marker-action > span:nth-child(2) { flex: 1; min-width: 0 }
+.marker-action b, .marker-action small { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+.marker-action b { font-weight: 580 }
+.marker-action small { font-variant-numeric: tabular-nums; font-size: 11.5px; color: var(--muted); margin-top: 3px }
+.marker-action > svg { flex: none; color: var(--muted) }
+.marker-art {
+  display: grid; place-items: center; position: relative; aspect-ratio: 16/9; width: min(72px, 28%);
+  border-radius: 6px; overflow: hidden; background: var(--well); color: var(--accent); flex: none;
+}
+.marker-art img { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover }
+.stream-index { padding: 0 24px 12px }
+.stream-index .moment-heading { border-top: 1px solid var(--line); padding-top: 13px }
+.stream-index h2 { font-size: 17px; font-weight: 620; letter-spacing: -.035em }
+.moment-line { display: flex; gap: 12px; overflow: auto; scrollbar-width: thin }
+.moment-line .marker-action { flex: 1 0 175px; max-width: 275px; padding-inline: 0; gap: 9px }
+.moment-line .marker-art { width: 35%; max-width: 88px }
+@container (max-width: 620px) {
+  .stream-index { padding-inline: 12px }
+  .stream-index h2 { font-size: 15px }
+}

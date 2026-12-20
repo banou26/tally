@@ -32,7 +32,7 @@ test('chat tools open near the button or message that launched them', async ({ p
     await button(page, trigger).click()
     const dialog = page.getByRole('dialog', { name: title })
     await insideChat(dialog)
-    await expect(dialog).toHaveAttribute('data-edge', 'bottom')
+    await expect(dialog).toHaveAttribute('data-edge', trigger === 'Chat rules' ? 'top' : 'bottom')
     await page.keyboard.press('Escape')
     await expect(button(page, trigger)).toBeFocused()
   }
@@ -95,7 +95,8 @@ test('a short phone can sign in from chat without scrolling the button away duri
   await expect(page.getByLabel('Message', { exact: true })).toBeVisible()
   await expect(button(page, 'Chat settings')).toBeInViewport({ ratio: 1 })
   expect(await page.evaluate(() => scrollY)).toBe(0)
-  await expect(button(page, 'Share')).toBeAttached()
+  await button(page, 'More channel options').click()
+  await expect(button(page, 'Copy Tally link')).toBeVisible()
 })
 
 test('chat settings fit the first phone screen even with channel actions and a long title', async ({ page }) => {

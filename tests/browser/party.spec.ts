@@ -24,6 +24,11 @@ const rooms = async (leader: Page, guest: Page) => {
           invite: 'k'.repeat(43) + '.https://tally.test/studio',
           on: async listener => { window.receive = listener; return () => delete window.receive },
           send: window.broadcast, leave: async () => {}, closed: new Promise(() => {}),
+          remove: async memberId => {
+            if ('${id}' !== 'host' || memberId === 'host') throw Error('Wrong member')
+            window.removals = (window.removals || 0) + 1
+            window.receive({ type: 'left', id: memberId })
+          },
           members: async () => [member('host'), member('guest')],
         }
         export const create = async () => room
@@ -282,5 +287,93 @@ test('a handoff preserves the recording clock and only the owner can reclaim con
     expect(JSON.stringify(traffic)).not.toMatch(/nauth|recording-signature|cloudfront|ttvnw/)
     await open(page)
     await page.getByText('Leave party').click()
+  } finally { await guest.close() }
+})
+
+test('the roster uses live membership, announces local arrivals and confirms removal only for the owner', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  try {
+    await rooms(page, guest)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', { value: {
+        writeText: async (value: string) => Reflect.set(window, 'copiedInvite', value),
+      } })
+      Reflect.set(window, 'mediaPage', true)
+    })
+    await guest.goto('https://tally.test/')
+    await page.goto('/#/video/123')
+    const badge = page.getByRole('button', { name: 'Open party' })
+    await expect(badge).toHaveCount(0)
+    await open(page)
+    await page.getByText('Start a party').click()
+    const panel = page.getByRole('dialog', { name: 'Watch together' })
+    const roster = panel.getByRole('list', { name: 'Who controls playback?' })
+    await expect(roster.getByRole('listitem')).toHaveCount(2)
+    await expect(roster.getByText('Leading')).toHaveCount(1)
+    expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+    const code = await panel.getByLabel('Invite code').inputValue()
+    await panel.getByRole('button', { name: 'Copy invite' }).click()
+    await expect(panel.getByRole('button', { name: 'Copied' })).toBeVisible()
+    expect(await page.evaluate(() => Reflect.get(window, 'copiedInvite'))).toBe(code)
+    expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(code)
+    await panel.getByLabel('Announce joins').check()
+    await close(page)
+    await page.evaluate(() => Reflect.get(window, 'receive')({ type: 'joined', member: { id: 'friend' } }))
+    await expect(page.getByRole('status').filter({ hasText: 'joined the party' })).toBeVisible()
+    await expect(badge).toContainText('3')
+    await page.locator('.main-video').hover()
+    await badge.click()
+    await expect(roster.getByRole('listitem')).toHaveCount(3)
+    await expect(panel.getByLabel('Announce joins')).toBeChecked()
+    await open(guest)
+    await guest.getByLabel('Invite code').fill(code)
+    await guest.getByText('Join party').click()
+    await expect(guest.getByText('Leave party')).toBeVisible()
+    await expect(guest.getByRole('button', { name: /^Remove / })).toHaveCount(0)
+    await expect(guest.getByText('Pass control')).toHaveCount(0)
+    const remove = roster.getByRole('button', { name: /^Remove / }).first()
+    await remove.click()
+    await roster.getByRole('button', { name: 'Cancel' }).click()
+    expect(await page.evaluate(() => Reflect.get(window, 'removals'))).toBeUndefined()
+    await remove.click()
+    await roster.getByRole('button', { name: 'Remove member' }).click()
+    await expect(roster.getByRole('listitem')).toHaveCount(2)
+    expect(await page.evaluate(() => Reflect.get(window, 'removals'))).toBe(1)
+    await panel.getByText('Leave party').click()
+    await expect(badge).toHaveCount(0)
+  } finally { await guest.close() }
+})
+
+test('Sync playback requests a fresh pause from the leader and keeps each viewer’s own media', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  try {
+    const traffic = await rooms(page, guest)
+    for (const member of [page, guest]) await member.addInitScript(() => Reflect.set(window, 'mediaPage', true))
+    await guest.goto('https://tally.test/')
+    await page.goto('/#/video/123')
+    await expect.poll(() => state(page)).toMatchObject({ paused: false })
+    await page.locator('.main-video').evaluate((node: HTMLVideoElement) => { node.pause(); node.currentTime = 11 })
+    await open(page)
+    await page.getByText('Start a party').click()
+    await open(guest)
+    await guest.getByLabel('Invite code').fill(await page.getByLabel('Invite code').inputValue())
+    await guest.getByText('Join party').click()
+    await expect.poll(() => state(guest)).toMatchObject({ paused: true, time: expect.closeTo(11, 1) })
+    const media = await guest.locator('.main-video').elementHandle()
+    await media!.evaluate((node: HTMLVideoElement) => { node.currentTime = 3 })
+    await expect.poll(() => media!.evaluate((node: HTMLVideoElement) =>
+      !node.seeking && Math.abs(node.currentTime - 3) < .2)).toBe(true)
+    const before = traffic.length
+    await guest.getByRole('button', { name: 'Sync playback' }).click()
+    await expect.poll(() => state(guest)).toMatchObject({ paused: true, time: expect.closeTo(11, 1) })
+    expect(await media!.evaluate(node => node.isConnected)).toBe(true)
+    const clocks = traffic.slice(before).map(({ from, text }) => ({ from, ...JSON.parse(text) }))
+      .filter(line => line.f === 'tally-clock')
+    expect(clocks).toEqual(expect.arrayContaining([
+      expect.objectContaining({ from: 'guest', d: null }),
+      expect.objectContaining({ from: 'host', d: expect.objectContaining({ hash: '#/video/123', paused: true }) }),
+    ]))
+    expect(JSON.stringify(traffic)).not.toMatch(/\.mp4|\.m3u8|cloudfront|ttvnw|media\.test/)
   } finally { await guest.close() }
 })

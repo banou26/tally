@@ -1,0 +1,127 @@
+import type { ComponentChildren } from 'preact'
+import { useState } from 'preact/hooks'
+import { Bell, Bookmark, BookmarkCheck, Clapperboard, Download, EllipsisVertical, Eye, EyeOff, Play, Radio, UserRound, Video, X } from 'lucide-preact'
+import { compactCount, previewURL } from './catalog'
+import { collection, entryKey, useCollection, type LibraryEntry } from './collection'
+import { durationSeconds } from './media'
+import { clock } from './replay'
+import { channelHref, route, shareLink } from './routes'
+import type { Channel } from './twitch'
+import { Avatar, CopyLink, Menu, Verified } from './ui'
+import './discovery-video.css'
+
+const posted = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', numberingSystem: 'latn' })
+const dateLabel = (date?: string) => date && /^\d{4}-\d\d-\d\dT/.test(date) && Number.isFinite(Date.parse(date))
+  ? posted.format(new Date(date)) : date
+
+/** Keep a public channel address in Watch later without asserting it will still be live. */
+export const streamEntry = (row: Channel): LibraryEntry => ({
+  target: { kind: 'live', id: row.login }, title: row.title || row.name,
+  channel: row.login, name: row.name, thumbnail: row.thumbnail.startsWith('blob:') ? previewURL(row.login) : row.thumbnail, avatar: row.avatar,
+  verified: row.verified, game: row.game,
+})
+
+/** A badge needs a current listing. A historical channel alone is not a live signal. */
+export const LiveBadges = ({ row, hideCounts }: { row: Channel, hideCounts: boolean }) =>
+  !row.live ? null : <span class="live-badges">
+    <span class="live-label">LIVE</span>
+    {!!row.viewers && !hideCounts && <span class="audience-count" title={row.viewers}>
+      <Eye size={14} aria-hidden="true" />{compactCount(row.viewers)}
+    </span>}
+  </span>
+
+const isSaved = (saved: LibraryEntry[], entry: LibraryEntry) => saved.some(item => entryKey(item.target) === entryKey(entry.target))
+
+/** The independent thumbnail action must never start playback. */
+export const BookmarkButton = ({ entry, saved, spotlight }: { entry: LibraryEntry, saved: LibraryEntry[], spotlight?: boolean }) => {
+  const checked = isSaved(saved, entry)
+  const Mark = checked ? BookmarkCheck : Bookmark
+  const label = checked ? 'Remove bookmark' : spotlight ? 'Save this stream' : 'Save for later'
+  return <button type="button" class="icon-button media-save" aria-label={label} title={label}
+    aria-pressed={checked} onClick={() => collection.toggleSaved(entry)}><Mark size={spotlight ? 18 : 17} /></button>
+}
+
+type CardProps = {
+  entry: LibraryEntry
+  row?: Channel
+  compact?: boolean
+  remember?: (entry: LibraryEntry) => void
+  onDownload?: (entry: LibraryEntry) => void
+  onRemove?: () => void
+  removeLabel?: string
+  onAlerts?: () => void
+  category?: ComponentChildren
+  tags?: ComponentChildren
+}
+
+/** A shared live, replay or clip card. Public share links omit the viewer's resume position. */
+export const VideoCard = ({ entry, row, compact, remember, onDownload, onRemove, removeLabel, onAlerts, category, tags }: CardProps) => {
+  const { saved, dismissed, settings } = useCollection()
+  const [failed, setFailed] = useState('')
+  const { target, thumbnail, duration, game, channel, avatar, verified, views, date } = entry
+  const start = target.kind === 'video' ? { ...target, seconds: 0 } : target
+  const seconds = target.kind === 'video' ? target.seconds : 0
+  const length = durationSeconds(duration ?? '')
+  const progress = entry.progress ?? (length && seconds ? 100 * seconds / length : 0)
+  const left = seconds > 0 && length > seconds ? clock(length - seconds) + ' left' : undefined
+  const live = target.kind === 'live'
+  const title = entry.title || entry.name || target.id
+  const name = entry.name || channel
+  const publisher = channel && '#/channel/' + channel
+  const targetLink = live ? channelHref(target.id) : route(target)
+  const open = () => remember?.(entry)
+  const checked = isSaved(saved, entry)
+  const Mark = checked ? BookmarkCheck : Bookmark
+  const Icon = live ? Radio : target.kind === 'clip' ? Clapperboard : Video
+  const play = live ? 'Watch' : seconds ? 'Resume' : target.kind === 'clip' ? 'Play clip' : 'Play'
+  const label = live ? [name, entry.title !== name && entry.title, game].filter(Boolean).join(' · ') : title
+  const canDismiss = !!seconds && !dismissed.includes(entryKey(target))
+  const byline = name && <>
+    {!compact && <Avatar name={name} src={avatar} size={33} />}
+    <span>{name}{verified && <Verified />}</span>
+  </>
+  const detail = [left, dateLabel(date), !settings.hideCounts && views].filter(Boolean).join(' · ')
+  return <article class={'media-card ' + (row ? 'stream-card' : 'following-video') + (compact ? ' resume-card' : '')}>
+    <div class="media-art">
+      <a class="tile" href={targetLink} onClick={open}>
+        <span class="preview">
+          {thumbnail && thumbnail !== failed
+            ? <img alt="" loading="lazy" referrerPolicy="no-referrer" src={thumbnail} onError={() => setFailed(thumbnail)} />
+            : <Icon size={28} aria-hidden="true" />}
+          <span class="announce">{play} {label}</span>
+          {row && <LiveBadges row={row} hideCounts={settings.hideCounts} />}
+          {duration && <span class="video-length">{duration}</span>}
+          <span class="card-play"><Play aria-hidden="true" fill="currentColor" size={23} /></span>
+          {progress > 0 && progress <= 100 && <span role="progressbar" aria-label="Watched" aria-valuenow={progress}
+            aria-valuemin={0} aria-valuemax={100} style={{ '--watched': progress + '%' }} />}
+        </span>
+      </a>
+      {!compact && <BookmarkButton entry={entry} saved={saved} />}
+    </div>
+    <div class="card-line">
+      <div class={'card-copy' + (name && !compact ? ' with-avatar' : '')}>
+        <a class="media-title" href={targetLink} onClick={open} title={title}><strong>{title}</strong></a>
+        {byline && (publisher ? <a class="video-owner" href={publisher}>{byline}</a> : <span class="video-owner">{byline}</span>)}
+        {(category || game) && !compact && <div class="card-meta">{category || game}</div>}
+        {compact ? left && <small>{left}</small> : detail && <small>{detail}</small>}
+      </div>
+      <Menu name={row ? 'More about ' + row.name : 'Options for ' + title} icon={<EllipsisVertical size={17} />} className="card-more">
+        <a href={targetLink} onClick={open}><Play size={16} />{live ? row?.live ? 'Watch live' : 'Open stream' : seconds ? 'Resume' : target.kind === 'clip' ? 'Play clip' : 'Play recording'}</a>
+        {!!seconds && <a href={route(start)} onClick={() => remember?.({ ...entry, target: start })}>
+          <Video size={16} />Start from beginning
+        </a>}
+        {publisher && <a href={publisher}><UserRound size={16} />View channel</a>}
+        <button type="button" onClick={() => collection.toggleSaved(entry)}><Mark size={16} />{checked ? 'Remove bookmark' : 'Save for later'}</button>
+        {canDismiss && !onRemove && <button type="button" onClick={() => collection.dismiss(target)}><X size={16} />Remove from Continue watching</button>}
+        {onRemove && <button type="button" onClick={onRemove}><X size={16} />{removeLabel ?? 'Remove'}</button>}
+        {onAlerts && row && <>
+          <button type="button" onClick={() => collection.toggleHidden(row.login)}><EyeOff size={16} />Hide from live picks</button>
+          <button type="button" onClick={onAlerts}><Bell size={16} />Channel alerts</button>
+        </>}
+        {onDownload && <button type="button" onClick={() => onDownload(entry)}><Download size={16} />Download</button>}
+        <CopyLink href={shareLink(start)} label="Copy Tally link" />
+        {tags}
+      </Menu>
+    </div>
+  </article>
+}

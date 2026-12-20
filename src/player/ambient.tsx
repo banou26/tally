@@ -1,3 +1,4 @@
+import { useCollection } from '../collection'
 import { createPortal } from 'preact/compat'
 import { useLayoutEffect, useMemo, useRef } from 'preact/hooks'
 import {
@@ -40,7 +41,9 @@ export const Ambient = ({ video, options }: { video: HTMLVideoElement, options: 
   const layer = useRef<HTMLCanvasElement>(null)
   const anchor = useRef<HTMLDivElement>(null)
   const matte = useRef<HTMLCanvasElement>(null)
-  const { area, fill, spread, enabled } = options
+  const { settings } = useCollection()
+  const { area, fill, spread } = options
+  const enabled = options.enabled && !settings.reduce
   const { glow, bars } = useMemo(() => ambientLayout(options), [area, fill, spread])
   const fullPage = area === 'full-page'
   const target = document.getElementById('app')

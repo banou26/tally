@@ -25,15 +25,18 @@
 #app:has(> .ambient-surface[data-area=full-page] .ambient-layer[data-lit]) {
   --muted: light-dark(#34343e, #e0e0e7);
   --accent: light-dark(#420e9c, #e3d1ff);
-  & :is(.topbar, .channel-rail, aside.chat) { background-color: color-mix(in srgb, var(--panel) 53%, transparent) }
-  & .topbar, & .controls { backdrop-filter: blur(16px) }
-  & .watch article > :is(.toolbar, .library, .recording, .channel-about) {
+  & :is(.topbar, .channel-rail, aside.chat, .phone-nav) { background-color: color-mix(in srgb, var(--panel) 53%, transparent) }
+  & .topbar, & .controls, & .phone-nav { backdrop-filter: blur(18px) }
+  & .phone-nav { background-color: color-mix(in srgb, var(--panel) 84%, transparent) }
+  & .channel-rail .rail-section-head { background-color: transparent }
+  & .channel-rail .rail-section-head:has(.rail-sort) { background-color: color-mix(in srgb, var(--panel) 65%, transparent) }
+  & .watch > article > :is(.toolbar, .library, .recording, .channel-about, .stream-index, .creator-shelf) {
     background-color: color-mix(in srgb, var(--base) 52%, transparent);
   }
-  & .watch article > .channel-about { margin: 0; padding: 18px 20px; border-radius: 0 }
+  & .watch > article > .channel-about:not([aria-hidden=true]) { margin: 0; padding: 18px 20px; border-radius: 0 }
   & .channel-about :is(.creator-summary, .extension-panel-card) { background-color: var(--subtle) }
   @media (max-width: 820px) {
-    & .watch article > .channel-about { padding: 12px }
+    & .watch > article > .channel-about:not([aria-hidden=true]) { padding: 12px }
   }
   & .player .controls { background: #101014b8 }
   & .rail-row[aria-current] { background: var(--subtle) }

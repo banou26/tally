@@ -28,7 +28,7 @@ test('viewer preferences persist across reloads, sync across tabs, and delete wh
   await page.keyboard.press('Escape')
 
   await page.getByRole('button', { name: 'Chat settings' }).click()
-  await page.getByLabel('Show timestamps').check()
+  await page.getByLabel('Show timestamps').uncheck()
   await page.getByLabel('Newest first').check()
   await page.keyboard.press('Escape')
 
@@ -58,9 +58,9 @@ test('viewer preferences persist across reloads, sync across tabs, and delete wh
   await page.keyboard.press('Escape')
 
   await page.getByRole('button', { name: 'Chat settings' }).click()
-  await expect(page.getByLabel('Show timestamps')).toBeChecked()
+  await expect(page.getByLabel('Show timestamps')).not.toBeChecked()
   await expect(page.getByLabel('Newest first')).toBeChecked()
-  await page.getByLabel('Show timestamps').uncheck()
+  await page.getByLabel('Show timestamps').check()
   await page.getByLabel('Newest first').uncheck()
   await page.keyboard.press('Escape')
 

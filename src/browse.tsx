@@ -9,6 +9,8 @@ import { extractHostsFromUrls, parseStartTimeInput, probeArchiveByStream, type A
 import { recordings } from './twitch'
 import { route } from './routes'
 import { Loading } from './loading'
+import { useCollection } from './collection'
+import { BookmarkButton } from './discovery-video'
 import './library.css'
 
 type LibraryProps = {
@@ -42,6 +44,7 @@ const Tile = ({ item, remember }: { item: LibraryCard, remember: () => void }) =
 }
 
 const RecordingList = ({ kind, login, session, expire, remember, select, onDownload, onPlayArchive, onDownloadArchive }: LibraryProps & { kind: Library['kind'] }) => {
+  const { saved } = useCollection()
   const [type, setType] = useState<VideoType>('ARCHIVE')
   const [sort, setSort] = useState<VideoSort>('TIME')
   const [period, setPeriod] = useState<ClipPeriod>('ALL_TIME')
@@ -246,7 +249,10 @@ const RecordingList = ({ kind, login, session, expire, remember, select, onDownl
       : typeof result === 'string' ? <p role="status">{result} <button onClick={() => setAttempt(n => n + 1)}>Retry</button></p>
         : !result.length ? <p role="status">{kind === 'videos' ? 'No broadcasts.' : 'No clips.'}</p> : <>
           <div class="tiles">{result.map(item => <div class="library-card" key={item.target.id}>
-            <Tile item={item} remember={() => remember(item)} />
+            <div class="media-art">
+              <Tile item={item} remember={() => remember(item)} />
+              <BookmarkButton entry={{ ...item, name: login, channel: login }} saved={saved} />
+            </div>
             {kind === 'videos' && <button type="button" onClick={() => select(item)}>
               <MessageSquare size={15} aria-hidden="true" />Watch with live chat
             </button>}

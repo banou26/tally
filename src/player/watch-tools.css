@@ -1,0 +1,97 @@
+.player .watch-actions {
+  position: absolute;
+  z-index: 2;
+  inset: max(16px, var(--fkn-cover-height, 0px) + 3px) 18px auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.player .watch-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 34px;
+  gap: 7px;
+  padding: 0 8px;
+  background: #0c0c15b8;
+  color: #fff;
+  border: 1px solid #ffffff1a;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 550;
+  pointer-events: auto;
+}
+.player .watch-actions :is(.previous-room, .switch-channels) { padding-inline: 11px }
+.player .watch-actions .previous-room { flex-shrink: 1; min-width: 40px; max-width: 38% }
+.player .watch-actions .previous-room span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.player .watch-actions svg { flex: none }
+.player .watch-actions .spacer { flex: 1 }
+.player .watch-actions button:hover { background: #0c0c15e8 }
+.player .watch-actions button:focus-visible { outline-color: #d8c6ff }
+.video-wrap:has(> .show-chat) .player:not(:fullscreen) .watch-actions { right: 54px }
+.left .video-wrap:has(> .show-chat) .player:not(:fullscreen) .watch-actions { left: 54px; right: 12px }
+.player:fullscreen:has(.controls[data-quiet]) .watch-actions:not(:focus-within,:hover) {
+  opacity: 0;
+  & button { pointer-events: none }
+}
+@media (prefers-reduced-motion: no-preference) { .watch-actions { transition: opacity .15s } }
+@container (max-width: 575px) {
+  .player .watch-actions { inset: max(9px, var(--fkn-cover-height, 0px) + 3px) 10px auto; gap: 6px }
+  .player .watch-actions button { min-width: 30px; height: 30px; padding-inline: 5px; font-size: 12px }
+  .player .watch-actions :is(.previous-room, .switch-channels) { padding-inline: 8px }
+}
+@container (max-width: 350px) {
+  .player .watch-actions .switch-channels span { display: none }
+}
+
+@media (min-width: 740px) {
+  dialog.app-sheet:has(.player-menu-sheet) {
+    width: 305px;
+    inset: auto var(--anchor-right) min(var(--anchor-bottom), 45dvh) auto;
+    margin: 0;
+    max-height: calc(100dvh - min(var(--anchor-bottom), 45dvh) - var(--fkn-inset-top, 0px) - 8px);
+  }
+}
+.live-timing { margin: 0; padding: 4px 10px 10px; border-bottom: 1px solid var(--line) }
+.live-timing div { display: flex; justify-content: space-between; gap: 10px; padding-block: 6px }
+.live-timing dt { color: var(--muted) }
+.live-timing dd { font-variant-numeric: tabular-nums }
+.sheet-body:has(.switch-room) h3 { font-size: 12px; font-weight: 600; color: var(--muted); padding: 12px 10px 6px }
+.sheet-body:has(.switch-room) h3:first-child { padding-top: 4px }
+.sheet-body :is(.quality-option, .switch-room) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 10px;
+  width: 100%;
+  background: transparent;
+  font-size: 14px;
+  color: inherit;
+  text-align: left;
+  font-weight: 500;
+  line-height: 1.5;
+  border-radius: 8px;
+}
+.sheet-body :is(.quality-option, .switch-room):hover { background: var(--well); text-decoration: none }
+.sheet-body :is(.quality-option, .switch-room) > span:not(.avatar) { flex: 1; min-width: 0 }
+.sheet-body :is(.quality-option, .switch-room) > small { color: var(--accent); font-weight: 600; font-size: 12px }
+.sheet-body :is(.quality-option, .switch-room) span small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); margin-top: 2px }
+.quality-option svg { width: 18px; color: var(--muted) }
+.sheet-body .switch-room:disabled { background: var(--subtle); opacity: 1 }
+.switch-room b { display: block; font-weight: 600 }
+.switch-room :is(b, span small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.switch-picture { flex: none; width: clamp(80px, 21vw, 108px); aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px }
+.moment-editor { display: grid; gap: 15px; padding: 10px }
+.moment-frame { display: grid; position: relative; place-items: center; overflow: hidden; border-radius: 8px; min-height: 38px; background: #101014 }
+.moment-frame canvas { width: 100%; max-height: 28dvh; object-fit: contain }
+.moment-frame time { position: absolute; right: 7px; bottom: 7px; padding: 3px 6px; color: #fff; background: #000b; font-size: 12px; border-radius: 4px; font-variant-numeric: tabular-nums }
+.moment-editor label { display: grid; gap: 6px; font-size: 13px; font-weight: 550 }
+.moment-editor input { width: 100%; padding: 10px 12px; border-color: transparent; background: var(--well); font-size: 15px }
+.moment-editor button.primary { justify-self: end; display: flex; gap: 8px; align-items: center; padding: 10px 14px }
+@container (max-width: 580px) {
+  .player .watch-actions:has(.party-badge) :is(.previous-room, .switch-channels) span { display: none }
+  .player .watch-actions .party-title { display: none }
+}

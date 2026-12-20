@@ -25,6 +25,9 @@ const loadRooms: RoomsLoader = async () => {
   }
 }
 
+// The player owns the current clock. The party outlives that player when the viewer changes channels.
+const clocks = new WeakMap<Party, () => boolean>()
+
 /** Each viewer resolves their own public media. Live windows must share a publisher clock. */
 export const syncPlayback = (party: Party, hash: string, video: HTMLVideoElement, program?: ProgramClock) => {
   const target = fromRoute(hash)
@@ -34,21 +37,24 @@ export const syncPlayback = (party: Party, hash: string, video: HTMLVideoElement
     let link: PlaybackLink | undefined
     let localRate: number | undefined
     let leaderRate: number | undefined
+    let exactUntil = 0
     const stop = () => {
       link?.dispose()
       link = undefined
+      exactUntil = 0
       if (localRate !== undefined) video.playbackRate = localRate
       localRate = undefined
       leaderRate = undefined
     }
     const report = () => {
-      if (!link || !party.isLeader() || video.seeking) return
+      if (!link || !party.isLeader() || video.seeking) return false
       const time = program ? program.broadcast(video.currentTime) : video.currentTime
-      if (time !== undefined) send({ hash, paused: video.paused, time, rate: program ? 1 : video.playbackRate, at: Date.now() })
+      return time !== undefined && send({ hash, paused: video.paused, time, rate: program ? 1 : video.playbackRate, at: Date.now() })
     }
     const connect = () => {
       // A handoff keeps the shared speed, but drops any temporary drift correction.
       link?.dispose()
+      exactUntil = 0
       if (party.isLeader() && leaderRate !== undefined) video.playbackRate = leaderRate
       leaderRate = undefined
       link = linkMedia(video)
@@ -72,12 +78,21 @@ export const syncPlayback = (party: Party, hash: string, video: HTMLVideoElement
       if (time === undefined) return
       localRate ??= video.playbackRate
       leaderRate = value.rate
-      link.follow({ ...value, time, at: program ? now : at })
+      link.follow({ ...value, time, at: program ? now : at }, now < exactUntil)
+      exactUntil = 0
     }, { ...fresh, leaderOnly: true })
-    return stop
+    const sync = () => {
+      if (!link || video.seeking || video.ended) return false
+      if (party.isLeader()) return report()
+      exactUntil = Date.now() + 5000
+      return send(null)
+    }
+    return { stop, sync }
   }))
+  clocks.set(party, clock.api.sync)
   return () => {
-    clock.api()
+    if (clocks.get(party) === clock.api.sync) clocks.delete(party)
+    clock.api.stop()
     clock.dispose()
   }
 }
@@ -103,7 +118,7 @@ export const watchParty = (follow: (hash: string) => void, rooms: RoomsLoader = 
       announce()
     }
   }))
-  return { party, select }
+  return { party, select, sync: () => clocks.get(party)?.() ?? false }
 }
 
 /** Optional public Twitch metadata and playback position enriching Social live activity. */

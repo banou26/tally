@@ -49,8 +49,8 @@ const open = async (page, path) => {
   await expect.poll(async () => await prompt.isVisible() || await app.locator('header').isVisible(),
     { timeout: 20_000 }).toBe(true)
   if (await prompt.isVisible()) await page.getByRole('button', { name: 'Allow all', exact: true }).click()
-  await expect(app.locator('header')).toHaveCSS('display', 'grid', { timeout: 20_000 })
-  await expect(app.locator('header')).toHaveCSS('color', 'rgb(239, 239, 241)')
+  await expect(app.locator('header')).toHaveCSS('display', 'flex', { timeout: 20_000 })
+  await expect(app.locator('header')).toHaveCSS('color', 'rgb(247, 247, 249)')
   if (!path.includes('/')) return app
   const [kind, id] = path.split('/')
   const input = app.getByLabel('Channel or Twitch link')

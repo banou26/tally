@@ -1,18 +1,26 @@
-import { ArrowDown, ArrowLeftFromLine, ArrowRightFromLine, ArrowUp, Pin, Settings, UsersRound } from 'lucide-preact'
+import { ArrowDown, ArrowUp, History, Pin, Radio, Search, Settings, UsersRound } from 'lucide-preact'
+import { channelHref } from '../routes'
+import { clock } from '../replay'
+import type { StreamControls } from '../player/engine'
+import { ReadingSettings, RoomSearch, RoomShell, RoomTools, useRequestedSettings, type Room } from './room'
+import { useChatScroll } from './scroll'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Preferences } from './preferences'
-import { toggleUserInList } from './filters'
+import { matchesSearch, toggleUserInList } from './filters'
 import { classify, isTracked } from './preferences'
 import type { EmoteMap } from './emotes'
 import { loadEmotes } from './emotes'
 import { ChatPanel } from './chat-panel'
-import { ChatSize, Message, RecentChatters, useRowStripes, ViewerCard, type ChatBadges } from './messages'
+import { Message, RecentChatters, useRowStripes, ViewerCard, type ChatBadges } from './messages'
 import { mergeVodComments, visibleVodComments, vodComments, type VodComment } from './vod-chat'
 import './chat.css'
 
 type Props = {
   videoId: string
   ownerId?: string
+  login?: string
+  room?: Room
+  stream?: StreamControls
   initialOffset?: number
   video?: HTMLVideoElement
   prefs: Preferences
@@ -31,24 +39,26 @@ const labels = {
   autoTheater: 'Start in theater mode',
 } as const
 
-type Panel = { trigger: HTMLButtonElement } & ({ kind: 'settings' | 'chatters' } | { kind: 'viewer', login: string })
+type Panel = { trigger: HTMLButtonElement } & ({ kind: 'settings' | 'chatters' | 'tools' } | { kind: 'viewer', login: string })
 
 /** Synchronized chat replay alongside recorded broadcasts using public GQL comment offsets. */
-export const VodChat = ({ videoId, ownerId, initialOffset = 0, video, prefs, change, hide, badges }: Props) => {
+export const VodChat = ({ videoId, ownerId, login, room, initialOffset = 0, video, prefs, change, hide, badges }: Props) => {
   const startAt = Math.max(0, Math.floor(video?.currentTime || initialOffset || 0))
   const [comments, setComments] = useState<VodComment[]>([])
   const stripes = useRowStripes(comments, prefs.stripes)
   const [emotes, setEmotes] = useState<EmoteMap>(() => new Map())
   const [seconds, setSeconds] = useState(() => video?.currentTime || initialOffset || 0)
-  const [follow, setFollow] = useState(true)
+  const [held, setHeld] = useState<number>()
+  const { feed, follow, jump, setHovering, onScroll } = useChatScroll(prefs.reverse, prefs.pauseHover, held != null)
+  const [query, setQuery] = useState<string>()
+  const searchButton = useRef<HTMLButtonElement>(null)
   const [panel, setPanel] = useState<Panel>()
+  const settingsButton = useRequestedSettings(room?.settingsRequest, trigger => setPanel({ kind: 'settings', trigger }))
   const [fetchAt, setFetchAt] = useState<number | undefined>(() => startAt)
   const [attempt, setAttempt] = useState(0)
   const [unavailable, setUnavailable] = useState(false)
   const [exhausted, setExhausted] = useState(false)
 
-  const feed = useRef<HTMLDivElement>(null)
-  const feedSize = useRef({ width: 0, height: 0 })
   const span = useRef({ start: startAt, next: startAt })
   const timeRef = useRef(seconds)
   timeRef.current = seconds
@@ -122,23 +132,18 @@ export const VodChat = ({ videoId, ownerId, initialOffset = 0, video, prefs, cha
     }
   }, [videoId, fetchAt, attempt])
 
-  useLayoutEffect(() => {
-    if (!follow || !feed.current) return
-    feed.current.scrollTop = prefs.reverse ? 0 : feed.current.scrollHeight
-  }, [comments, seconds, follow, prefs.reverse])
-
-  useLayoutEffect(() => {
-    const list = feed.current
-    if (!list) return
-    const resize = new ResizeObserver(() => {
-      feedSize.current = { width: list.clientWidth, height: list.clientHeight }
-      if (follow) list.scrollTop = prefs.reverse ? 0 : list.scrollHeight
-    })
-    resize.observe(list)
-    return () => resize.disconnect()
-  }, [follow, prefs.reverse])
-
-  const shown = visibleVodComments(comments, seconds).filter(row => classify(row, prefs) !== 'hidden')
+  const at = held == null ? seconds : Math.min(seconds, held)
+  const shown = visibleVodComments(comments, at).filter(row => classify(row, prefs) !== 'hidden')
+  const filtered = query?.trim() ? shown.filter(row => matchesSearch(row, query)) : shown
+  const find = (value: string) => {
+    room?.select('chat')
+    setPanel(undefined)
+    setQuery(value)
+  }
+  const resume = () => {
+    setHeld(undefined)
+    jump()
+  }
   const viewer = panel?.kind === 'viewer' ? shown.findLast(row => row.login === panel.login) : undefined
   useLayoutEffect(() => {
     if (panel?.kind === 'viewer' && !viewer) setPanel(undefined)
@@ -157,27 +162,29 @@ export const VodChat = ({ videoId, ownerId, initialOffset = 0, video, prefs, cha
   const toggle = (kind: 'settings' | 'chatters', trigger: HTMLButtonElement) =>
     setPanel(panel?.kind === kind ? undefined : { kind, trigger })
 
-  return <aside class="chat" aria-label="Chat replay">
-    <div class="chat-surface">
-      <div class="chat-head">
-        {hide && <button type="button" class="chat-icon" title="Hide chat" aria-label="Hide chat" onClick={hide}>
-          {prefs.left ? <ArrowLeftFromLine size={18} /> : <ArrowRightFromLine size={18} />}
-        </button>}
-        <strong>Chat replay</strong>
-        <button type="button" class="chat-icon" title="Recent chatters" aria-label="Recent chatters" aria-haspopup="dialog"
-          aria-expanded={panel?.kind === 'chatters'} onClick={event => toggle('chatters', event.currentTarget)}>
-          <UsersRound size={19} />
-        </button>
-      </div>
-      {panel && <ChatPanel panel={panel} dismiss={() => setPanel(undefined)}>
+  return <RoomShell room={room} replay heading="Chat replay" left={prefs.left} hide={hide}
+    toolsOpen={panel?.kind === 'tools'} tools={trigger => setPanel(panel?.kind === 'tools' ? undefined : { kind: 'tools', trigger })}
+    panel={panel && <ChatPanel panel={panel} dismiss={() => setPanel(undefined)}>
+        {panel.kind === 'tools' && <RoomTools paused={held != null} find={() => find('')}
+          pause={() => {
+            room?.select('chat')
+            setPanel(undefined)
+            if (held == null) setHeld(seconds)
+            else resume()
+            panel.trigger.focus({ preventScroll: true })
+          }}
+          people={() => toggle('chatters', panel.trigger)} settings={() => toggle('settings', panel.trigger)} />}
         {panel.kind === 'chatters' && <RecentChatters rows={shown} readable={prefs.readable} badges={badges}
           inspect={login => setPanel({ kind: 'viewer', login, trigger: panel.trigger })} />}
         {viewer && <ViewerCard row={viewer} readable={prefs.readable} badges={badges}
-          history={shown.filter(row => row.login === viewer.login)}
+          history={shown.filter(row => row.login === viewer.login)} onFilter={() => find('from:' + viewer.login)}
           tracked={isTracked(viewer.login, prefs)}
           onToggleTrack={() => change({ ...prefs, trackedUsers: toggleUserInList(prefs.trackedUsers, viewer.login) })} />}
         {panel.kind === 'settings' && <div class="chat-options">
-          <ChatSize prefs={prefs} change={change} />
+          <ReadingSettings prefs={prefs} change={change} replay />
+          <button class="room-link" type="button" onClick={() => toggle('chatters', panel.trigger)}>
+            <UsersRound size={17} />People in chat
+          </button>
           {(Object.keys(labels) as (keyof typeof labels)[]).map(key =>
             <label class="toggle" key={key}><input type="checkbox" checked={prefs[key]}
               onChange={event => change({ ...prefs, [key]: event.currentTarget.checked })} />{labels[key]}</label>)}
@@ -187,37 +194,48 @@ export const VodChat = ({ videoId, ownerId, initialOffset = 0, video, prefs, cha
               onInput={event => change({ ...prefs, [key]: event.currentTarget.value })} />
           </label>)}
         </div>}
-      </ChatPanel>}
-      <div class="chat-body">
-        {pinned && <div class="pin"><Pin size={16} aria-label="Pinned" /><Message row={pinned} prefs={prefs} emotes={emotes} badges={badges}
+      </ChatPanel>}>
+        {query != null ? <RoomSearch query={query} change={setQuery} count={filtered.length}
+          close={() => setQuery(undefined)} trigger={searchButton} /> :
+          <div class="replay-clock">
+            <History size={16} />Chat replay<span>{clock(at)}</span>
+            <button type="button" class="chat-icon" title="Recent chatters" aria-label="Recent chatters" aria-haspopup="dialog"
+              aria-expanded={panel?.kind === 'chatters'} onClick={event => toggle('chatters', event.currentTarget)}>
+              <UsersRound size={17} />
+            </button>
+          </div>}
+        {pinned && query == null && <div class="pin"><Pin size={16} aria-label="Pinned" /><Message row={pinned} prefs={prefs} emotes={emotes} badges={badges}
           inspect={inspect} offset={pinned.offsetSeconds} seek={video ? jumpTo : undefined} /></div>}
         <div class="chat-feed">
           <div class="messages" ref={feed} role="log" tabIndex={0} style={{ fontSize: prefs.fontSize }}
-            aria-label="Replay messages" onScroll={event => {
-              const el = event.currentTarget
-              if (follow && (el.clientWidth !== feedSize.current.width || el.clientHeight !== feedSize.current.height)) return
-              setFollow(prefs.reverse ? el.scrollTop < 30 : el.scrollHeight - el.scrollTop - el.clientHeight < 30)
-            }}>
-            {(prefs.reverse ? shown.toReversed() : shown).map(row =>
+            aria-label="Replay messages" onScroll={onScroll}
+            onPointerEnter={event => { if (event.pointerType === 'mouse') setHovering(true) }}
+            onPointerLeave={() => setHovering(false)}>
+            {(prefs.reverse ? filtered.toReversed() : filtered).map(row =>
               <Message key={row.id} row={row} prefs={prefs} emotes={emotes} badges={badges} striped={stripes?.get(row.id)}
                 inspect={inspect} tracked={isTracked(row.login, prefs)} offset={row.offsetSeconds} seek={video ? jumpTo : undefined} />)}
           </div>
-          {!follow && <button class={'jump-chat' + (prefs.reverse ? ' top' : '')} onClick={() => setFollow(true)}>
-            {prefs.reverse ? <ArrowUp size={16} /> : <ArrowDown size={16} />} Resume scroll
-          </button>}
+          {!filtered.length && query?.trim() && <p class="chat-empty">No matching messages</p>}
+          {(!follow || held != null) && <div class={'jump-group' + (prefs.reverse ? ' top' : '')}>
+            <button type="button" class="jump-chat" onClick={resume}>
+              {prefs.reverse ? <ArrowUp size={16} /> : <ArrowDown size={16} />}
+              {held == null ? 'Resume scroll' : 'Resume chat'}
+            </button>
+          </div>}
         </div>
         {unavailable && <p role="status">Chat replay unavailable. <button onClick={() => {
           setAttempt(n => n + 1)
           setFetchAt(span.current.next)
         }}>Retry chat replay</button></p>}
         {!unavailable && exhausted && !shown.length && <p role="status">No recorded chat at this point.</p>}
-        <div class="chat-actions">
-          <button type="button" class="chat-icon" title="Chat settings" aria-label="Chat settings" aria-haspopup="dialog"
+        <div class="chat-actions replay-actions">
+          {login && <a href={channelHref(login)}><Radio size={17} />Visit live room</a>}
+          <button type="button" ref={searchButton} class="chat-icon" title="Search replay" aria-label="Search replay"
+            aria-expanded={query != null} onClick={() => setQuery(query == null ? '' : undefined)}><Search size={17} /></button>
+          <button ref={settingsButton} type="button" class="chat-icon" title="Chat settings" aria-label="Chat settings" aria-haspopup="dialog"
             aria-expanded={panel?.kind === 'settings'} onClick={event => toggle('settings', event.currentTarget)}>
             <Settings size={19} />
           </button>
         </div>
-      </div>
-    </div>
-  </aside>
+  </RoomShell>
 }

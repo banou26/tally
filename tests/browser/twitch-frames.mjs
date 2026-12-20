@@ -75,6 +75,7 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
   const extPanel = iframe.title.startsWith('Twitch extension:')
   let extGrant = false
   const storyFrame = iframe.title === 'Stories viewer'
+  let storyChecks = 0
   const purchaseFrame = iframe.title === 'Twitch subscriptions' || iframe.title === 'Purchase Bits'
   const leavingFrame = iframe.title === 'Twitch sign-out'
   if (leavingFrame) window.signOutAttachments = (window.signOutAttachments ?? 0) + 1
@@ -354,6 +355,14 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
     },
     url: () => storyFrame ? 'https://www.twitch.tv/directory/following?no-mobile-redirect=true' : current,
     currentUrl: async () => {
+      if (storyFrame && window.storyClicks) {
+        storyChecks++
+        window.storyChecks = storyChecks
+        if (window.storyCase === 'item' && storyChecks > 1) return 'https://www.twitch.tv/fixturelake/stories/story-123'
+        if (window.storyCase === 'timeout' && storyChecks === 2) throw Object.assign(Error('Replacing slide'), { name: 'TimeoutError' })
+        if (window.storyCase === 'leave' && storyChecks > 1) return 'https://www.twitch.tv/fixturelake'
+        if (window.storyCase === 'external' && storyChecks > 1) return 'https://example.test/fixturelake/stories'
+      }
       if (storyFrame && window.storyCase === 'legacy') {
         throw Object.assign(Error('Unsupported'), { name: 'ExtensionOperationUnsupportedError', operation: 'currentUrl' })
       }

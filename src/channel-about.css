@@ -21,6 +21,9 @@
 .channel-about input { max-width: 100% }
 .about-marker { height: 1px }
 .channel-about[aria-hidden=true] .about-marker { margin-top: 85px }
+/* When an empty profile resolves, keep the same space at the page end. Otherwise scroll clamping
+   can move Recent broadcasts between pointerdown and pointerup. */
+.watch > article > .library:last-child { padding-bottom: 124px }
 .creator-panels { margin: 28px auto; columns: 320px; column-gap: 20px; text-align: center }
 .creator-panel {
   display: inline-block; width: 100%; max-width: 320px; text-align: left; vertical-align: top;

@@ -1,109 +1,84 @@
-.following .directory-tabs { position: relative; margin-bottom: 20px }
-.quick-follows { position: relative }
-.quick-follows > div {
-  display: flex;
-  gap: 12px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  padding: 34px 10px 12px;
-  scroll-padding: 10px;
-  scroll-snap-type: x proximity;
-}
-.quick-follows .icon-button {
-  position: absolute; top: 51px; width: 32px; height: 32px; border-radius: 50%;
-  background: var(--button); box-shadow: 0 1px 6px #0008;
-}
-.quick-follows .icon-button:hover:not(:disabled) { background: var(--rail) }
-.quick-follows .prev { left: 0 }
-.quick-follows .next { right: 0 }
-.quick-follows a {
-  color: var(--text);
-  text-align: center;
-  flex: 0 0 100px;
-  min-width: 0;
-  scroll-snap-align: start;
-}
-.quick-follows a:hover { color: var(--accent); text-decoration: none }
-.quick-follows .avatar { outline: 3px solid var(--accent); outline-offset: 3px }
-.quick-follows a:hover .avatar { outline-color: var(--primary) }
-.quick-follows strong, .person strong {
-  display: block; margin-top: 12px; font-weight: 600;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.quick-follows strong { font-size: 13px }
-.following-videos, .following-people {
+.following .directory-tabs { position: relative }
+.following .customize { color: var(--muted); background: transparent; padding-inline: 9px }
+.front-pair {
   display: grid;
-  grid-template-columns: repeat(auto-fill,minmax(min(266px, 100%),1fr));
-  gap: 24px 10px;
+  grid-template-columns: minmax(0, 1.85fr) minmax(298px, 1fr);
+  gap: clamp(22px, 2.2vw, 38px);
+  margin: 4px 0 30px;
+  align-items: stretch;
 }
-.following-video { min-width: 0; position: relative; container-type: inline-size }
-.following-video:has(.flyout) { z-index: 3 }
-.following-video .video-length { top: 8px; bottom: auto }
-.following-video .video-date {
-  position: absolute; bottom: 8px; right: 8px; max-width: 48%;
-  padding: 0 5px; font-size: 13px; line-height: 19.6px; background: #000b; color: white;
-  border-radius: 3px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+.front-pair.solo { display: block }
+.resume-panel, .resume-list { display: flex; flex-direction: column; gap: 12px; min-width: 0 }
+.resume-list { flex: 1 }
+.front-pair:not(.solo) .resume-panel:has(.resume-card:nth-child(3)) { justify-content: space-between }
+@media (width >= 820px) {
+  .front-pair:not(.solo) .resume-list { display: contents }
 }
-.following-video [role=progressbar] {
-  position: absolute; bottom: 0; inset-inline: 0;
-  height: 6px;
-  background: linear-gradient(to right, #9147ff var(--watched), #53535fba var(--watched));
+.resume-panel .section-heading { margin: 0 }
+.resume-panel h2 { font-size: 18px }
+.front-pair.solo .resume-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); gap: 18px 25px }
+.story-shelf .more-link, .story-picture { color: var(--accent); background: transparent; padding: 4px }
+.story-picture { border-radius: 50%; border: 2px solid var(--accent) }
+.following-people { max-width: 1050px }
+.following-people .filter-field { max-width: 420px }
+.following-people small { color: var(--muted); font-size: 12px; line-height: 1.5 }
+.following-people .directory-controls { margin-bottom: 12px }
+.person-card, .person { display: flex; align-items: center }
+.person-card { gap: 7px; border-bottom: 1px solid var(--line); padding: 10px 0; color: var(--muted) }
+.person { flex: 1; min-width: 0; color: var(--text); text-align: left; gap: 13px; line-height: 1.23 }
+.person > span:last-child { min-width: 0 }
+.person :is(strong,small) { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+.person strong { font-weight: 660 }
+.person:hover { color: var(--accent); text-decoration: none }
+.person-count { font-size: 13px; margin-right: 18px; white-space: nowrap }
+.person-card .icon-button { width: 34px; height: 35px; border-radius: 8px }
+.person-card button[aria-pressed=true] { color: var(--accent) }
+.person-card .person-links .icon-button { width: 24px }
+.manage-notice {
+  position: fixed; z-index: 13; bottom: calc(var(--bottom) + 22px); left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 24px); width: max-content;
+  padding: 9px 10px 9px 18px; color: var(--text); background: var(--panel); border: 1px solid var(--line);
+  box-shadow: var(--shadow); border-radius: 12px; overflow-wrap: anywhere;
 }
-.following-video .card-line { padding-left: 48px }
-.following-video .card-more { position: absolute; top: calc(56.25cqw + 4px); right: -4px }
-.video-owner {
-  display: block; position: relative; color: var(--muted);
-  padding-left: 48px; margin-block: 2px; line-height: 1.4; min-height: 20px;
-}
-.video-owner .avatar { position: absolute; left: 0; top: -21.6px }
-.video-owner span:last-child { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-a.video-owner:hover { color: var(--accent); text-decoration: none }
-.following-people { gap: 16px 20px }
-.people-toolbar {
-  margin-bottom: 16px;
-  display: flex; justify-content: space-between; gap: 8px; align-items: center; flex-wrap: wrap;
-}
-.people-toolbar label { position: relative; width: min(268px, 100%) }
-.people-toolbar svg { position: absolute; top: 7px; left: 8px; color: var(--muted); pointer-events: none }
-.people-toolbar input { width: 100%; height: 32px; padding-left: 30px; background: transparent; border-color: var(--muted) }
-.following .people-toolbar h2 { margin: 0; font-size: 14px; font-weight: 600 }
-.person-card {
-  width: 100%; min-width: 0; position: relative; aspect-ratio: 16/9;
-  min-height: 142px; border-radius: 6px; background: var(--panel);
-}
-.person {
-  display: grid; justify-items: center; align-content: center;
-  position: absolute; inset: 0; padding: 10px 12px 42px; color: inherit;
-}
-.person strong { max-width: 100%; margin-top: 4px }
-.person:hover { color: var(--accent); text-decoration: none; background: var(--subtle) }
-.person-links {
-  display: flex; align-items: center; gap: 6px; position: absolute; bottom: 8px; inset-inline: 8px;
-  pointer-events: none;
-}
-.person-links button, .person-links input {
-  display: flex; align-items: center; gap: 4px; margin-left: auto; color: var(--text);
-  background: var(--button); padding: 7px 8px; border-radius: 20px; pointer-events: auto;
-  white-space: nowrap; font-size: 12px;
-}
-.following-empty {
-  display: flex; flex-direction: column; align-items: center;
-  gap: 13px; text-align: center; padding: 46px 12px;
-}
+.confirm-unfollow { display: flex; justify-content: flex-end; gap: 10px; padding: 10px }
+.confirm-unfollow button { min-height: 36px; border-radius: 9px }
+.confirm-unfollow button:last-child { color: var(--live); background: color-mix(in srgb, var(--live) 10%, transparent) }
+.alert-levels button[aria-pressed=true] { color: var(--accent) }
+.following-empty { display: flex; flex-direction: column; align-items: center; gap: 13px; text-align: center; padding: 46px 12px }
 .following-empty > svg { color: var(--muted) }
-.following-empty a { padding: 7px 16px; border-radius: 24px }
-@container (max-width: 560px) {
-  .quick-follows > div { gap: 5px; padding: 10px 2px; scroll-padding: 2px }
-  .quick-follows .icon-button { top: 18px }
-  .quick-follows a { flex-basis: 78px }
-  .quick-follows .avatar { width: 48px !important; height: 48px !important }
-  .following-people { grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%),1fr)); gap: 10px }
-  .person-card { aspect-ratio: auto }
-  .person-links button { padding-inline: 5px }
-  .following .directory-tabs { gap: 16px }
+.following-empty a { padding: 9px 14px; border-radius: 9px }
+.following .loading-person {
+  aspect-ratio: auto; min-height: 63px; grid-template-columns: 50px auto; justify-items: start;
+  align-items: center; padding: 8px 0; background: transparent; border-bottom: 1px solid var(--line);
 }
-@container (max-width: 430px) {
-  .following .directory-tabs { justify-content: space-between; gap: 6px; padding: 0 }
-  .following .directory-tabs a { font-size: clamp(12px, 3.9cqw, 16px); padding: 0; height: 36px }
+.following .loading-person .loading-avatar { width: 42px; height: 42px }
+.following-videos:not(.media-grid, .resume-list) { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(245px, 100%), 1fr)); gap: 26px 19px }
+@media (width < 1140px) {
+  .front-pair { grid-template-columns: minmax(0, 1.45fr) minmax(242px, 1fr); gap: 17px }
+  .resume-panel, .resume-list { gap: 9px }
 }
-@media (hover: none) { .quick-follows .icon-button { display: none } }
+@media (width < 820px) {
+  .front-pair { grid-template-columns: minmax(0, 1fr); gap: 21px }
+  .resume-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px }
+}
+@media (width < 740px) {
+  .following .customize span, .person-count { display: none }
+  .front-pair { margin-bottom: 18px }
+  .resume-panel, .resume-list { display: flex; gap: 11px }
+  .resume-panel h2 { font-size: 17px }
+  .content:has(> .watch.mini) .manage-notice { bottom: calc(var(--bottom) + 100px) }
+  .person, .person-card { gap: 3px }
+  .person { gap: 9px }
+  .person .avatar { width: 32px !important; height: 32px !important }
+  .person :is(strong,small) { white-space: normal; overflow-wrap: anywhere }
+  .person-card .icon-button { width: 30px }
+  .person-card .person-links .icon-button { width: 20px }
+}
+@media (width < 420px) {
+  .following .directory-tabs { gap: 13px }
+}
+@media (width < 355px) {
+  .person-card .icon-button { width: 26px }
+  .person .avatar { display: none }
+  .person-card .person-links .icon-button { width: 18px }
+}

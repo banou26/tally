@@ -128,7 +128,7 @@
   border-radius: 3px;
 }
 .library .tile > :is(strong, span) { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
-.library-card button {
+.library-card > button {
   display: inline-flex;
   align-items: center;
   gap: 6px;

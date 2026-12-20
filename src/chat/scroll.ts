@@ -21,11 +21,11 @@ const readingPosition = (list: HTMLElement): Anchor[] => {
 }
 
 /** Follow the live end or preserve a visible row while edits, moderation and new messages continue. */
-export const useChatScroll = (reverse: boolean, pauseHover: boolean) => {
+export const useChatScroll = (reverse: boolean, pauseHover: boolean, paused = false) => {
   const feed = useRef<HTMLDivElement>(null)
   const [follow, setFollow] = useState(true)
   const [hovering, setHovering] = useState(false)
-  const held = !follow || (pauseHover && hovering)
+  const held = paused || !follow || (pauseHover && hovering)
   const anchors = useRef<Anchor[]>([])
   const position = useRef({ top: 0, width: 0, height: 0 })
   const jump = () => {
@@ -71,7 +71,7 @@ export const useChatScroll = (reverse: boolean, pauseHover: boolean) => {
     if (list.scrollTop === last.top || list.clientWidth !== last.width || list.clientHeight !== last.height) return
     last.top = list.scrollTop
     const atEnd = reverse ? list.scrollTop < 30 : list.scrollHeight - list.scrollTop - list.clientHeight < 30
-    anchors.current = !atEnd || (pauseHover && hovering) ? readingPosition(list) : []
+    anchors.current = paused || !atEnd || (pauseHover && hovering) ? readingPosition(list) : []
     setFollow(atEnd)
   }
   return { feed, follow, jump, setHovering, onScroll }

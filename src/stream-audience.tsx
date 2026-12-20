@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks'
-import { ChevronDown, RadioTower, UserRound } from 'lucide-preact'
+import { ChevronDown, Eye, RadioTower } from 'lucide-preact'
 import { compactCount } from './catalog'
 import type { CoStream } from './co-stream'
 import { channelHref } from './routes'
@@ -33,7 +33,7 @@ export const StreamAudience = ({ login, viewers, game, title, startedAt, coStrea
 
   if (!coStream || coStream.login !== login || expires === expired || coStream.expires <= Date.now() ||
     (startedAt && Date.parse(startedAt) !== coStream.start)) {
-    return viewers ? <span class="viewers" title="Viewers"><UserRound size={17} />{viewers}</span> : null
+    return viewers ? <span class="viewers" title="Viewers"><Eye size={15} />{compactCount(viewers.replaceAll(',', ''))}</span> : null
   }
   const total = coStream.total.toLocaleString('en-US')
   const more = coStream.count - coStream.guests.length

@@ -17,7 +17,7 @@ export const StoryButton = ({ hint, expanded, open }: {
   const status = hint?.unread == null ? '' : hint.unread ? 'New stories' : 'No new stories. Check back later.'
   return <>
     <button type="button" class="rail-stories" aria-label="Open stories" aria-haspopup="dialog"
-      aria-describedby={y != null ? 'story-hint' : undefined} data-unread={hint?.unread || undefined}
+      data-hint={!!hint || undefined} aria-describedby={y != null ? 'story-hint' : undefined} data-unread={hint?.unread || undefined}
       onPointerEnter={e => { if (e.pointerType === 'mouse') describe(e.currentTarget) }}
       onPointerLeave={() => setY(undefined)} onFocus={e => describe(e.currentTarget)} onBlur={() => setY(undefined)}
       onKeyDown={e => { if (e.key === 'Escape') setY(undefined) }} onClick={event => {
@@ -50,9 +50,9 @@ export const StoryViewer = ({ session, close }: { session: Session, close: () =>
 
   useLayoutEffect(() => {
     const panel = dialog.current!
-    const trigger = document.activeElement?.matches('.rail-stories')
+    const trigger = document.activeElement?.matches('.rail-stories, .story-shelf button')
       ? document.activeElement : document.querySelector('.profile-menu > button')
-    const root = document.querySelectorAll<HTMLElement>('#app > .topbar, #app > .layout')
+    const root = document.querySelectorAll<HTMLElement>('#app > .topbar, #app > .layout, #app > .phone-nav')
     const hide = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { event.preventDefault(); end.current() }
     }
@@ -103,9 +103,14 @@ export const StoryViewer = ({ session, close }: { session: Session, close: () =>
       setState('open')
       iframe.focus({ preventScroll: true })
     }
-    void frameTask(signal, () => openStories(session, iframe, signal, ready, () => {
-      if (!signal.aborted) end.current()
-    })).then(fail, error => fail(error?.name === 'PermissionDeniedError' ? 'denied' : 'unavailable'))
+    const close = () => { if (!signal.aborted) end.current() }
+    const suspend = () => {
+      iframe.inert = true
+      setState('loading')
+    }
+    void frameTask(signal, () => openStories(session, iframe, signal, ready, close, suspend))
+      .then(result => result === 'closed' ? close() : fail(result),
+        error => fail(error?.name === 'PermissionDeniedError' ? 'denied' : 'unavailable'))
     return cleanup
   }, [session, attempt])
 

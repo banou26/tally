@@ -1,49 +1,54 @@
 .channel-info, .identity, .channel-actions, .channel-actions > button, .statistics, .viewers, .stream-tags, .channel-tools {
   display: flex; gap: 8px; align-items: center;
 }
-.watch article { container-type: inline-size }
-.channel-info { padding: 17px 20px 12px; align-items: flex-start; justify-content: space-between; gap: 15px }
-.identity { min-width: 0; gap: 15px; align-items: flex-start }
+.watch > article { container-type: inline-size }
+.channel-info { padding: 20px 24px; align-items: flex-start; justify-content: space-between; gap: 14px }
+.identity { min-width: 0; gap: 14px; align-items: flex-start }
 .channel-copy { min-width: 0; overflow-wrap: anywhere }
-.channel-copy .channel-heading { display: block; margin: 0; font-size: 18px; line-height: 24px; font-weight: 700; letter-spacing: -.25px }
-.stream-title { font-weight: 600; line-height: 21px; margin-block: 2px; font-size: 14px }
-.profile-image { position: relative; flex: none; margin: 3px }
-.profile-image[data-live] .avatar { outline: 2px solid var(--channel, var(--primary)); outline-offset: 2px }
-.profile-image .live-label { position: absolute; bottom: -8px; left: 50%; transform: translateX(-50%); box-shadow: 0 0 0 2px var(--base) }
-.stream-tags { flex-wrap: wrap; margin-top: 4px; font-size: 13px; gap: 6px 10px }
-.channel-tools { flex-direction: column; align-items: flex-end; flex: none; gap: 6px }
-.channel-actions > button, .channel-notifications > button.icon-button, .follow-status { align-items: center; justify-content: center; border-radius: 24px; min-height: 32px; padding: 6px 12px; font-size: 13px; font-weight: 650; white-space: nowrap }
-.channel-actions > button { gap: 6px }
-.channel-actions .follow[aria-label="Unfollow"], .stream-overlay .channel-actions .follow, .follow-status {
-  display: flex; width: 48px; height: 32px; padding: 0;
+.channel-copy .channel-heading { display: block; margin: 0; font-size: 19px; line-height: 24px; font-weight: 670; letter-spacing: -.04em }
+.channel-heading a { color: inherit }
+.channel-heading .verified { width: 16px; height: 16px; vertical-align: -1px }
+.host-line { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 11px }
+.host-line > :is(time,small) { color: var(--muted); font-size: 12px; font-weight: 480; font-variant-numeric: tabular-nums }
+.stream-title { font-weight: 550; line-height: 21px; margin-block: 4px; font-size: 15px }
+.profile-image { position: relative; flex: none }
+.profile-image a { display: block; border-radius: 50% }
+.stream-tags { flex-wrap: wrap; margin-top: 8px; font-size: 13px; gap: 5px 9px }
+.channel-tools { flex: none; gap: 7px }
+.channel-actions { position: relative; gap: 6px }
+.channel-actions > button, .channel-actions > .menu-anchor > button.icon-button, .follow-status {
+  display: inline-flex; align-items: center; justify-content: center; height: 36px; width: auto; gap: 6px;
+  border-radius: 9px; padding: 6px 13px; font-size: 13px; font-weight: 600; white-space: nowrap;
 }
-.stream-overlay .channel-actions :is(.gift, .subscribe) {
-  display: flex; width: 38px; height: 32px; padding: 0;
+.channel-tools .channel-actions > button, .channel-actions .channel-notifications > button.icon-button, .follow-status {
+  width: 35px; padding: 0;
 }
-.channel-actions > button svg { flex: none }
-.channel-actions .subscribe.subscribed { background: color-mix(in srgb, var(--accent) 20%, var(--button)); color: var(--text) }
-.channel-actions .subscribe.subscribed svg { color: var(--accent) }
-.channel-actions { position: relative; flex-wrap: wrap }
-.bits-total {
-  display: flex; align-items: center; gap: 5px; padding: 4px 8px; min-height: 30px; border-radius: 24px;
-  background: transparent; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums;
+.channel-actions > button svg, .channel-actions .menu-anchor > button svg { flex: none }
+.channel-actions .support-options > button.icon-button { background: var(--primary); color: var(--on-primary) }
+.channel-actions .support-options > button.icon-button:is(:hover,[aria-expanded=true]) { background: var(--primary-hover) }
+.channel-tools .follow[aria-label="Unfollow"] { color: var(--accent) }
+.channel-actions .support-options.subscribed > button.icon-button {
+  background: color-mix(in srgb, var(--accent) 20%, var(--button)); color: var(--text)
 }
-.bits-total svg { color: var(--accent) }
-.channel-notifications > button.icon-button { display: flex; gap: 6px; width: 68px; background: var(--button) }
-.channel-notifications .flyout { width: 200px; text-shadow: none }
+.channel-actions .support-options.subscribed > button.icon-button svg { color: var(--accent) }
+.support-options .flyout small { color: var(--muted); margin-left: auto }
+.channel-actions .flyout { text-shadow: none }
+.channel-notifications > button.icon-button > svg + svg { display: none }
+.channel-notifications .flyout { width: 200px }
 .channel-notifications .flyout button { font-size: 14px; min-height: 38px }
 .channel-notifications .flyout button[aria-pressed=true] svg:last-child { margin-left: auto }
 .channel-notifications .flyout > span { display: block; padding: 8px }
 .channel-error { color: var(--muted); font-size: 12px; max-width: 120px }
-.channel-actions .follow[aria-label="Unfollow"]:hover:not(:disabled) { color: #ff8280 }
+.channel-actions .follow[aria-label="Unfollow"]:hover:not(:disabled) { color: var(--live) }
 .channel-actions button:disabled { cursor: progress }
 @media (prefers-reduced-motion: no-preference) {
   .follow-status svg { animation: buffer-spin .85s linear infinite }
 }
-.statistics { gap: 6px; font-size: 13px; font-variant-numeric: tabular-nums; min-height: 30px }
-.statistics time { margin-inline: 4px }
-.viewers { color: #ff8280; font-weight: 650; gap: 4px }
-:root[data-theme="light"] .viewers { color: #b9090c }
+.statistics { gap: 5px; font-size: 13px; font-variant-numeric: tabular-nums; min-height: 30px }
+.statistics > .icon-button, .statistics .menu-anchor > button { width: 35px; height: 35px; border-radius: 8px }
+.statistics .flyout .range-menu-item, .statistics .phone-share { display: none }
+.viewers { color: var(--live); font-size: 12px; font-weight: 580; gap: 4px }
+.viewers > svg { width: 15px; height: 15px }
 .unfollow-dialog { color: var(--text); text-align: center; width: min(340px, 94vw); padding: 24px }
 .unfollow-dialog h2 { font-size: 18px; overflow-wrap: anywhere }
 .unfollow-dialog form > div { display: flex; gap: 8px; justify-content: center; margin-top: 12px }
@@ -54,7 +59,7 @@
   z-index: 2;
   background: linear-gradient(#000c, #0006 65%, transparent);
   color: #fff;
-  padding: 20px 40px 42px 20px;
+  padding: max(58px, var(--fkn-cover-height, 0px) + 43px) 22px 36px 20px;
   pointer-events: none;
   text-shadow: 0 1px 2px #0009;
 }
@@ -72,11 +77,12 @@
 .stream-overlay .stream-tags a { color: #fff }
 .stream-overlay .channel-notifications > button.icon-button, .stream-overlay .channel-actions > button:not(.primary) { background: #49494fde; color: white }
 .stream-overlay .channel-actions > button:not(.primary):hover { background: #606067 }
-.stream-overlay .channel-actions .subscribe.subscribed { background: color-mix(in srgb, var(--primary) 72%, #202026); color: #fff }
-.stream-overlay .channel-actions .subscribe.subscribed svg { color: #fff }
+.stream-overlay .channel-actions .support-options > button.icon-button { width: 36px; padding: 0 }
+.stream-overlay .brand b { display: none }
+.stream-overlay .flyout { color: var(--text) }
 .stream-overlay .unfollow-dialog { text-shadow: none }
 /* Keep keyboard access and dialog focus return available while the picture is clear. */
-.player:has(.controls[data-quiet]) .stream-overlay:not(:focus-within):not(:has(dialog[open])) {
+.player:fullscreen:has(.controls[data-quiet]) .stream-overlay:not(:focus-within):not(:has(dialog[open])) {
   opacity: 0;
   & > * { pointer-events: none }
 }
@@ -85,51 +91,71 @@
 .left.hide-chat:has(.show-chat) .stream-overlay { padding-left: 55px }
 .theater .exit-theater { position: absolute; top: 10px; right: 10px; z-index: 4; color: #fff; background: #0009 }
 .theater.hide-chat:not(.left) .exit-theater { right: 48px }
-.theater .video-wrap:has(.controls) .exit-theater { display: none }
 .theater .video-wrap:not(:has(.controls)) .stream-overlay { padding-right: 54px }
-.theater .stream-overlay { padding-top: max(15px, var(--fkn-cover-height, 0px) + 3px) }
+.player:not(:has(.controls)) .stream-overlay { padding-top: max(15px, var(--fkn-cover-height, 0px) + 3px) }
 .channel-about { margin: 18px 20px; padding: 20px; background: var(--panel); border-radius: 5px; overflow-wrap: anywhere; white-space: pre-line; line-height: 1.6 }
 .channel-about h2 { font-size: 18px; margin-bottom: 10px }
 .recording .tabs { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-bottom: 16px }
 .recording { padding: 0 20px 12px }
 .recording p { margin-bottom: 8px; overflow-wrap: anywhere }
-@container (max-width: 890px) {
-  .channel-actions > button { padding-inline: 9px }
-  .stream-overlay { padding: 15px 15px 32px }
+@container (max-width: 825px) {
+  .channel-info.toolbar { padding: 14px 16px; gap: 10px }
+  .identity { gap: 10px }
+  .profile-image .avatar { width: 43px !important; height: 43px !important }
+  .channel-copy .channel-heading { font-size: 17px; line-height: 21px }
+  .stream-title { font-size: 14px; line-height: 19px }
+  .channel-tools, .channel-actions, .statistics { gap: 4px }
+  .channel-actions .support-options > button.icon-button { padding-inline: 9px }
+  .host-line { gap: 3px 7px }
+  .channel-about { padding: 14px; margin-inline: 12px }
+  .stream-overlay { padding-inline: 14px }
 }
 @container (max-width: 680px) {
-  .channel-info { padding: 12px 14px; gap: 10px }
-  .channel-info.toolbar { display: block }
-  .toolbar .channel-tools { flex-direction: row; align-items: center; justify-content: space-between; margin-top: 12px }
-  .profile-image .avatar { width: 45px !important; height: 45px !important }
-  .channel-copy .channel-heading { font-size: 16px; line-height: 20px }
-  .stream-title { font-size: 13px; line-height: 18px }
-  .stream-overlay .channel-actions > button span, .stream-overlay .channel-notifications > button svg:last-child { display: none }
-  .channel-tools, .channel-actions { gap: 5px }
-  .toolbar .channel-notifications .flyout { left: -36px; right: auto }
-  .bits-total { display: none }
-  .channel-about { padding: 14px; margin-inline: 12px }
-}
-@container (max-width: 575px) {
-  .theater .video-wrap:has(.controls) .exit-theater { display: grid }
-  .theater .stream-overlay { padding-right: 52px }
-  .theater.hide-chat:not(.left) .stream-overlay { padding-right: 91px }
-}
-@container (max-width: 510px) {
+  .channel-info.toolbar { padding: 11px 12px; gap: 6px; align-items: center; min-height: 58px }
+  .channel-info .channel-actions > button, .channel-info .channel-actions > .menu-anchor > button.icon-button, .follow-status,
+  .statistics > .icon-button, .statistics .menu-anchor > button { width: 31px; height: 31px; padding: 0 }
+  .channel-actions .support-options > button span, .toolbar .host-line > time, .toolbar .stream-tags { display: none }
+  .channel-info .channel-actions > button svg, .channel-info .channel-actions > .menu-anchor > button svg { width: 16px }
+  .channel-info .channel-tools { gap: 3px }
+  .toolbar .identity { min-width: 0; align-items: center; gap: 9px }
+  .profile-image .avatar { width: 36px !important; height: 36px !important }
+  .toolbar .channel-copy .channel-heading { font-size: 14px; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+  .toolbar .channel-heading .verified { width: 13px; height: 13px }
+  .toolbar .host-line { flex-wrap: nowrap; min-width: 0 }
+  .toolbar .host-line > :is(.viewers, small) { flex: none; font-size: 11px }
+  .toolbar .stream-title { font-size: 12px; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 2px 0 0 }
+  .channel-error { max-width: 70px; font-size: 10px }
+  .stream-overlay { padding: max(44px, var(--fkn-cover-height, 0px) + 40px) 10px 12px }
   .stream-overlay .brand { width: 26px; height: 30px }
-  .stream-overlay .identity { gap: 5px }
-  .channel-actions > button span, .channel-notifications > button svg:last-child, .stream-overlay .live-label { display: none }
-  .channel-actions .follow[aria-label="Unfollow"], .channel-notifications > button.icon-button, .channel-actions > button { padding: 5px; width: 32px; height: 30px; min-height: 0 }
-  .identity { gap: 8px }
-  .stream-overlay .profile-image { display: none }
+  .stream-overlay .identity { gap: 7px }
+  .stream-overlay .live-label { display: none }
+  .toolbar .statistics > .range-action { display: none }
+  .toolbar .statistics .flyout .range-menu-item { display: flex }
+  .toolbar .statistics .flyout { max-width: min(235px, 100vw - 16px) }
+  .channel-tools:has(> .primary) { flex-wrap: wrap; justify-content: flex-end; max-width: 50% }
+  .channel-tools > .primary { font-size: 11px; padding-inline: 6px }
+}
+@container (max-width: 490px) {
+  .toolbar .statistics .channel-share, .stream-overlay .profile-image { display: none }
+  .toolbar .statistics .phone-share { display: block }
+  .toolbar .statistics .phone-share button {
+    display: flex; align-items: center; gap: 10px; background: transparent; color: inherit; font-weight: 400;
+    min-height: 36px; padding: 7px; width: 100%;
+  }
+  .toolbar .statistics .phone-share input { width: 100% }
+  .toolbar .statistics .phone-share button:hover { background: var(--hover) }
+  .toolbar .host-line .viewers:not(.stream-audience) > svg { width: 13px }
+  .toolbar .stream-audience > button.icon-button { padding: 0; height: 18px; font-size: 11px; gap: 2px }
+  .toolbar .stream-audience > button.icon-button svg { width: 12px }
   .stream-overlay .channel-copy h1 { font-size: 14px }
   .stream-overlay .stream-title, .stream-overlay .stream-tags { font-size: 12px; line-height: 16px }
-  .toolbar .channel-tools { flex-wrap: wrap }
-  .toolbar .statistics .flyout { max-width: min(219px, 78vw) }
 }
 @container (max-width: 370px) {
-  .stream-overlay .stream-title, .stream-overlay .stream-tags { display: none }
-  .stream-overlay .identity { max-width: 36cqw }
+  .channel-info.toolbar { padding-inline: 7px }
+  .toolbar .identity { gap: 6px }
+  .toolbar .profile-image .avatar { width: 30px !important; height: 30px !important }
+  .toolbar .host-line > :is(small,.viewers:not(.stream-audience)), .stream-overlay .stream-title, .stream-overlay .stream-tags { display: none }
+  .stream-overlay .identity { max-width: 40cqw }
   .channel-tools .statistics { gap: 2px }
   .stream-overlay .channel-copy h1 { text-overflow: ellipsis; white-space: nowrap; overflow: hidden }
 }

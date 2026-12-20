@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { ArrowLeft, CircleDashed, Clapperboard, Diamond, EllipsisVertical, Heart, House, Keyboard, LayoutGrid, LogOut, Minimize2, Moon, Radio, Search, ShieldCheck, UserRound, Users, Video, X } from 'lucide-preact'
+import { ArrowLeft, Bell, CircleDashed, CirclePlay, Clapperboard, Compass, Diamond, Heart, House, Keyboard, Library, LogOut, Minimize2, Moon, Radio, Search, Settings, ShieldCheck, UserRound, Users, Video, X } from 'lucide-preact'
 import type { Channel } from './twitch'
 import type { Category } from './catalog'
 import type { View } from './directory'
@@ -8,7 +8,15 @@ import { categoryLink, searchLink } from './directory'
 import { chatDestination, openChatWindow, route, targetOf } from './routes'
 import { Avatar, Logo, Menu } from './ui'
 
+import type { AppPanel } from './settings'
+import { openFromButton } from './sheet'
+import { useCollection } from './collection'
+
 type Props = {
+  searchTick: number
+  show: (page: AppPanel) => void
+  library: boolean
+  followed: Channel[]
   view?: View
   connected: boolean
   loading: boolean
@@ -28,13 +36,15 @@ type Props = {
 }
 
 /** Search visible cards locally as the viewer types. Only a submitted public term gets a results page. */
-const SearchBox = ({ known, games, open, view }: Pick<Props, 'known' | 'games' | 'open' | 'view'>) => {
+const SearchBox = ({ known, games, open, view, searchTick }: Pick<Props, 'known' | 'games' | 'open' | 'view' | 'searchTick'>) => {
   const trigger = useRef<HTMLButtonElement>(null)
   const field = useRef<HTMLInputElement>(null)
   const entered = view?.kind === 'search' ? view.query : ''
   const [value, setValue] = useState(entered)
   const [focus, setFocus] = useState(false)
   const [active, setActive] = useState(-1)
+  const { saved, history } = useCollection()
+  const typed = [...history, ...saved].filter(row => row.target.kind !== 'live')
   const term = value.trim()
   const chat = term.includes('/') && chatDestination(term)
   const searchable = !!term && term.length <= 100 && !/[:/?&=]/.test(term)
@@ -43,7 +53,9 @@ const SearchBox = ({ known, games, open, view }: Pick<Props, 'known' | 'games' |
     .filter(row => row.login.includes(query) || row.name.toLowerCase().includes(query)).slice(0, 6) : []
   const categories = searchable && !term.startsWith('@') ?
     games.filter(game => game.name.toLowerCase().includes(query)).slice(0, 3) : []
-  const choices = [...rows.map(row => route({ kind: 'live', id: row.login })), ...categories.map(game => categoryLink(game.slug))]
+  const videos = searchable ? [...new Map(typed.filter(row => row.title.toLowerCase().includes(query))
+    .map(row => [row.target.id, row])).values()].slice(0, 3) : []
+  const choices = [...rows.map(row => route({ kind: 'live', id: row.login })), ...categories.map(game => categoryLink(game.slug)), ...videos.map(item => route(item.target))]
   if (searchable) choices.push(searchLink(term))
   const close = (back = false) => {
     setFocus(false)
@@ -67,6 +79,9 @@ const SearchBox = ({ known, games, open, view }: Pick<Props, 'known' | 'games' |
     setActive(-1)
     setFocus(false)
   }, [entered])
+  useLayoutEffect(() => {
+    if (searchTick) setFocus(true)
+  }, [searchTick])
   useLayoutEffect(() => {
     if (!focus || document.activeElement === field.current) return
     field.current?.focus({ preventScroll: true })
@@ -95,7 +110,7 @@ const SearchBox = ({ known, games, open, view }: Pick<Props, 'known' | 'games' |
       onClick={() => setFocus(true)}><Search size={20} strokeWidth={2.4} /></button>
     <button class="cancel-search icon-button" type="button" aria-label="Cancel search" onClick={() => close(true)}><ArrowLeft size={21} /></button>
     <div class="search-box">
-      <input ref={field} name="channel" role="combobox" aria-label="Channel or Twitch link" placeholder="Search"
+      <input ref={field} name="channel" role="combobox" aria-label="Channel or Twitch link" placeholder="Search channels, games, videos"
         aria-autocomplete="list" aria-expanded={expanded} aria-controls={expanded ? 'suggestions' : undefined}
         aria-activedescendant={expanded && active >= 0 ? 'suggestion-' + active : undefined}
         autoCapitalize="off" spellcheck={false} autoComplete="off" value={value}
@@ -109,6 +124,7 @@ const SearchBox = ({ known, games, open, view }: Pick<Props, 'known' | 'games' |
           const count = choices.length
           setActive(i => event.key === 'ArrowDown' ? (i + 1) % count : (i <= 0 ? count - 1 : i - 1))
         }} />
+      {!value && !focus && <kbd>/</kbd>}
       {value && <button class="clear-search icon-button" aria-label="Clear search" type="button"
         onMouseDown={e => e.preventDefault()} onClick={() => { setValue(''); field.current?.focus(); setActive(-1) }}><X size={16} /></button>}
     </div>
@@ -118,47 +134,66 @@ const SearchBox = ({ known, games, open, view }: Pick<Props, 'known' | 'games' |
       {choices.map((path, index) => {
         const row = rows[index]
         const game = categories[index - rows.length]
+        const video = videos[index - rows.length - categories.length]
         return <button key={path} id={'suggestion-' + index} type="button" role="option" aria-selected={active === index}
           tabIndex={-1} onMouseDown={e => e.preventDefault()} onClick={() => select(index)}>
           {row ? <><Avatar name={row.name} src={row.avatar} size={30} /><strong>{row.name}</strong>
             {row.live && <span class="live-dot">Live</span>}</> : game ?
             <><img alt="" width="24" height="32" referrerPolicy="no-referrer" src={game.cover} /><strong>{game.name}</strong><small>Category</small></>
-            : <><Search size={18} /><span>Search for “{term}”</span></>}
+            : video ? <><Video size={18} /><strong>{video.title}</strong><small>{video.target.kind === 'clip' ? 'Clip' : 'Recording'}</small></>
+              : <><Search size={18} /><span>Search for “{term}”</span></>}
         </button>
       })}
     </div>}
   </form>
 }
 
-const commands = [
-  ['/', 'Search'], ['Space or K', 'Play or pause'], ['←, →, J, or L', 'Seek 10 seconds'], ['0 to 9', 'Jump to percent in video'],
-  ['↑ or ↓', 'Adjust volume'], ['M', 'Mute'], ['C', 'Captions'], ['I', 'Mini player'], ['Alt + T', 'Theater mode'], ['F', 'Fullscreen'], ['Esc', 'Exit theater'],
-]
+/** Keep the current watch destination available while browsing on a phone. */
+export const PhoneNav = ({ view, library, watch, watching }: {
+  view?: View, library: boolean, watch?: string, watching: boolean
+}) => <nav class="phone-nav" aria-label="Tally">
+  <a href="#/following" aria-current={view?.kind === 'following' ? 'page' : undefined}><Heart size={19} />Following</a>
+  <a href="#/directory" aria-current={view && ['browse', 'live', 'game', 'search', 'home'].includes(view.kind) ? 'page' : undefined}>
+    <Compass size={19} />Browse</a>
+  <a href={watch ?? '#/directory/all'} aria-current={watching ? 'page' : undefined}><CirclePlay size={20} />Watch</a>
+  <a href="#/library" aria-current={library ? 'page' : undefined}><Library size={19} />Library</a>
+</nav>
 
-export const Header = ({ view, known, games, connected, loading, avatar, logOut, leaving, openStories, openBits, open, children, light, toggleTheme, keepPlaying, togglePlaying }: Props) => {
-  const keys = useRef<HTMLDialogElement>(null)
+/** Stable top-level navigation shared by watch, discovery and saved items. */
+export const Header = ({ view, known, games, connected, loading, avatar, logOut, leaving, openStories, openBits, open, children,
+  light, toggleTheme, keepPlaying, togglePlaying, searchTick, show, library, followed }: Props) => {
   const browse = view && ['browse', 'live', 'game'].includes(view.kind)
+  const { reminders } = useCollection()
+  const [seen, setSeen] = useState('')
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const refresh = () => setNow(Date.now())
+    const next = Math.min(...reminders.map(item => item.starts).filter(time => time > now))
+    const timer = Number.isFinite(next) ? window.setTimeout(refresh, Math.min(2147483647, Math.max(0, next - Date.now()))) : undefined
+    document.addEventListener('visibilitychange', refresh)
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', refresh) }
+  }, [reminders, now])
+  const notifications = [...followed.filter(row => row.live).map(row => row.login),
+    ...reminders.map(row => row.key + (row.starts <= now ? '/due' : ''))].sort().join(',')
+  const showNotifications = () => { setSeen(notifications); show('Notifications') }
   return <header class="topbar">
     <div class="navigation"><Logo />
       {connected && <a class="nav-link following-link" aria-label="Following" aria-current={view?.kind === 'following' ? 'page' : undefined}
-        href="#/following"><Heart size={20} /><span>Following</span></a>}
-      <a class="nav-link browse-link" href="#/directory" aria-label="Browse" aria-current={browse ? 'page' : undefined}>
-        <LayoutGrid size={20} /><span>Browse</span>
-      </a>
-      <Menu name="More" align="left" icon={<EllipsisVertical size={21} strokeWidth={3} />}>
-        <a href="#/"><House size={18} />Home</a>
-        <a href="#/directory"><LayoutGrid size={18} />Categories</a>
-        <a href="#/directory/all"><Radio size={18} />Live Channels</a>
-        <hr />
-        <button onClick={() => keys.current?.showModal()}><Keyboard size={18} />Keyboard shortcuts</button>
-      </Menu>
+        href="#/following">Following</a>}
+      <a class="nav-link browse-link" href="#/directory" aria-current={browse ? 'page' : undefined}>Browse</a>
+      <a class="nav-link" href="#/library" aria-current={library ? 'page' : undefined}>Library</a>
     </div>
-    <SearchBox view={view} known={known} games={games} open={open} />
+    <SearchBox view={view} known={known} games={games} open={open} searchTick={searchTick} />
     <nav aria-label="Your account">
       {children}
+      <button type="button" class="icon-button notices" title="Notifications" aria-label="My notifications"
+        data-unread={notifications && seen !== notifications || undefined} aria-haspopup="dialog" onClick={openFromButton(showNotifications)}><Bell size={19} /></button>
+      <button type="button" class="icon-button settings-trigger" title="Settings" aria-label="Settings" aria-haspopup="dialog" onClick={openFromButton(() => show('Playback'))}>
+        <Settings size={19} />
+      </button>
       <span class="announce" role="status">{leaving && 'Logging out…'}</span>
       <Menu name="User menu" className="profile-menu" icon={connected && avatar && !leaving ?
-        <Avatar name="Twitch" src={avatar} size={30} /> : connected && (loading || leaving) ?
+        <Avatar name="Twitch" src={avatar} size={32} /> : connected && (loading || leaving) ?
           <span class="shimmer loading-avatar" aria-hidden="true" /> : <UserRound size={20} />}>
         {connected && <>
           <button type="button" onClick={openStories}><CircleDashed size={18} />Open stories</button>
@@ -168,18 +203,16 @@ export const Header = ({ view, known, games, connected, loading, avatar, logOut,
           <button type="button" onClick={openBits}><Diamond size={18} />Get Bits</button>
           <hr />
         </>}
+        <button type="button" class="fallback-notices" aria-haspopup="dialog" onClick={openFromButton(showNotifications)}><Bell size={18} />My notifications</button>
         <button aria-pressed={!light} onClick={toggleTheme}><Moon size={18} />Dark Theme<span class="switch" /></button>
         <button aria-pressed={keepPlaying} onClick={togglePlaying}><Minimize2 size={18} />Keep playing in Browse<span class="switch" /></button>
-        <button onClick={() => keys.current?.showModal()}><Keyboard size={18} />Keyboard shortcuts</button>
+        <button aria-haspopup="dialog" onClick={openFromButton(() => show('Keyboard shortcuts'))}><Keyboard size={18} />Keyboard shortcuts</button>
         <a href="#/privacy" aria-label="Privacy"><ShieldCheck size={18} />Privacy</a>
+        <a href="#/"><House size={18} />Home</a>
+        <a href="#/directory/all"><Radio size={18} />Live Channels</a>
+        <button type="button" aria-haspopup="dialog" onClick={openFromButton(() => show('Playback'))}><Settings size={18} />Settings</button>
         {connected && <><hr /><button disabled={leaving} onClick={logOut}><LogOut size={18} />Log Out</button></>}
       </Menu>
     </nav>
-    <dialog ref={keys} aria-label="Keyboard shortcuts">
-      <form method="dialog"><div class="dialog-heading"><h2>Keyboard shortcuts</h2>
-        <button class="icon-button" aria-label="Close"><X size={19} /></button></div>
-        {commands.map(([key, label]) => <div class="shortcut" key={key}>{label}<kbd>{key}</kbd></div>)}
-      </form>
-    </dialog>
   </header>
 }

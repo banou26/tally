@@ -4,7 +4,8 @@ import type { Preferences } from '../chat/preferences'
 import { PLAYBACK_RATES } from '../preferences'
 import { usePlayer } from '@banou/media-player'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { ChevronLeft, ChevronRight, Maximize, Minimize, Minimize2, Music, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
+import { ArrowRightLeft, Bookmark, Captions, ChevronDown, ChevronLeft, ChevronRight, CornerUpLeft, FastForward, Maximize, Minimize, Minimize2, Music, Pause, PictureInPicture2, Play, Radio, RectangleHorizontal, RotateCcw, Scissors, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
+import { openFromButton } from '../sheet'
 import { clock, replayTargets, seekWindow } from '../replay'
 import { SLEEP_PRESETS, formatSleepRemaining, sleepLabel } from './sleep-timer'
 import type { VodStoryboard } from './storyboard'
@@ -12,6 +13,9 @@ import { storyboardFrameAt } from './storyboard'
 import { VideoStats } from './video-stats'
 import { AmbientSettings, type AmbientOptions } from './ambient'
 import { IdentifyMusic, useAutomaticMusic } from './identify-music'
+import { LiveTiming, QualityMenu, SaveMoment, SwitchChannels, qualityLabel, type WatchTools } from './watch-tools'
+
+export type { WatchTools } from './watch-tools'
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(n, hi))
 
@@ -64,6 +68,7 @@ const choices = {
 type Options = Pick<Preferences, keyof typeof choices | 'theater' | 'liveDuringBreaks'>
 /** Playback preferences owned by the current app tab. */
 export type PlayerSettings = {
+  watchTools?: WatchTools
   prefs: Options
   change: (patch: Partial<Options>) => void
   ambient: AmbientOptions
@@ -79,6 +84,7 @@ export type PlayerSettings = {
 }
 
 type Props = PlayerSettings & {
+  title?: string
   video: HTMLVideoElement
   picture?: HTMLVideoElement
   stream: StreamControls
@@ -90,7 +96,7 @@ type Props = PlayerSettings & {
 
 /** Keep the main watch page independent of playback events. All clock and control state stays here. */
 export const Controls = ({ video, picture, stream, audio, prefs, change, ambient, onAmbient, minimize, restore, hasPreview, allowAutomaticMusic,
-  storyboard, onLowLatency, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
+  storyboard, title, watchTools, onLowLatency, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
   const mini = useRef(minimize)
   mini.current = restore ?? minimize
   const player = usePlayer()
@@ -101,6 +107,10 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
   const [state, setState] = useState(() => snapshot(video, stream, audio))
   const [options, setOptions] = useState<'main' | 'advanced'>()
   const [musicOpen, setMusicOpen] = useState(false)
+  const [tool, setTool] = useState<'switch' | 'quality' | 'moment' | 'timing'>()
+  const closeTool = () => setTool(undefined)
+  const bookmark = useRef<HTMLButtonElement>(null)
+  const switcher = useRef<HTMLButtonElement>(null)
   const automatic = useAutomaticMusic(video, audio, stream, allowAutomaticMusic)
   const [stats, setStats] = useState(false)
   const backToAdvanced = useRef(false)
@@ -172,9 +182,25 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
     setBezel({ kind, id: ++bezelSeq.current })
     bezelTimer.current = window.setTimeout(() => setBezel(undefined), 450)
   }
+  const markerAt = (position: number, start: number, end: number, width: number) => {
+    const x = width * (position - start) / (end - start)
+    let nearest
+    let limit = 5
+    for (const mark of markers) {
+      const left = clamp(width * (mark.position - start) / (end - start), 10, width - 10)
+      const distance = Math.abs(x - left)
+      if (distance <= limit) {
+        nearest = mark
+        limit = distance
+      }
+    }
+    return nearest
+  }
   const pointerTime = (x: number) => {
     const { left, width, start, end } = drag.current!
-    return start + clamp((x - left) / width, 0, 1) * (end - start)
+    const time = start + clamp((x - left) / width, 0, 1) * (end - start)
+    if (time === start || time === end) return time
+    return markerAt(time, start, end, width)?.position ?? time
   }
   const finishDrag = (id: number, value?: number) => {
     if (drag.current?.id !== id) return
@@ -194,6 +220,23 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
   }
   const mute = () => audio.toggle(video)
   const fullscreen = () => { void player.toggleFullscreen().catch(() => {}) }
+  const pip = () => {
+    const floating = document.pictureInPictureElement
+    if (floating && video.parentElement?.contains(floating)) void document.exitPictureInPicture().catch(() => {})
+    else void (picture ?? video).requestPictureInPicture().catch(() => {})
+  }
+  const fromSettings = (open?: () => void) => {
+    button.current?.focus({ preventScroll: true })
+    setOptions(undefined)
+    open?.()
+  }
+  const toggleCaptions = () => {
+    const captions = captionOptions(video)
+    if (!captions?.names.length) return false
+    captions.choose(captions.selected >= 0 ? -1 : 0)
+    refreshTracks()
+    return true
+  }
   const seek = (value: number) => {
     const range = seekWindow(video, stream.live, stream.window())
     if (range && Number.isFinite(value)) void player.seek(clamp(value, range.start, range.end))
@@ -242,7 +285,7 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
         (e.target as Element).closest?.('button,input,select,textarea,a,[contenteditable=true],[role=log],dialog,.chat') ||
         document.querySelector('dialog[open], .player-settings, .music-panel, .chat-panel, .emote-picker, .flyout')) return
       const lower = e.key.toLowerCase()
-      if (e.repeat && ['k', ' ', 'f', 'i', 'm', 'c'].includes(lower)) return
+      if (e.repeat && ['k', ' ', 'f', 'i', 'm', 'c', 's', 'b'].includes(lower)) return
       // Directory scrolling stays with the page unless the viewer focuses the mini player.
       if (surface.closest('.mini') && !surface.contains(e.target as Node) && lower !== 'i') return
       switch (lower) {
@@ -263,15 +306,23 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
           break
         }
         case 'f': fullscreen(); break
-        case 'c': {
-          const captions = captionOptions(video)
-          if (!captions || !captions.names.length) return
-          captions.choose(captions.selected >= 0 ? -1 : 0)
-          refreshTracks()
+        case 'c':
+          if (!toggleCaptions()) return
           break
-        }
+        case 'b':
+          if (!bookmark.current) return
+          bookmark.current.click()
+          break
+        case 's':
+          if (!switcher.current) return
+          switcher.current.click()
+          break
         case 'j': case 'arrowleft': rewind(); break
-        case 'l': case 'arrowright': seek(video.currentTime + 10); break
+        case 'l':
+          if (stream.live) goLive()
+          else seek(video.currentTime + 10)
+          break
+        case 'arrowright': seek(video.currentTime + 10); break
         case 'arrowup': audio.step(video, 1); break
         case 'arrowdown': audio.step(video, -1); break
         default:
@@ -303,6 +354,7 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
     if (restore) {
       setOptions(undefined)
       setMusicOpen(false)
+      closeTool()
       return
     }
     if (!options) return
@@ -344,15 +396,22 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
   const icon = paused ? <Play fill="currentColor" /> : <Pause fill="currentColor" />
   const label = paused ? 'Play' : 'Pause'
   const { start, end } = drag.current ?? state
+  const markers = end > start && !restore ? watchTools?.markers?.filter(mark =>
+    mark.position >= start && mark.position <= end && (!stream.live || !state.behind || mark.position <= state.pos)) ?? [] : []
+  const quality = tracks.find(track => track.label === 'Quality')
+  const captions = tracks.find(track => track.label === 'Captions')
+  const previous = stream.live ? watchTools?.previous : undefined
   const pos = clamp(preview ?? state.pos, start, end)
   const played = preview === undefined || end <= start ? state.played : 100 * (pos - start) / (end - start)
-  const time = stream.live ? end - pos >= 1 ? '-' + clock(end - pos) : 'Live'
+  const delay = end - (preview ?? state.pos)
+  const time = stream.live ? delay >= 1 ? '-' + clock(delay) : 'Live'
     : clock(pos - start) + ' / ' + clock(end - start)
   const tip = preview === undefined ? hover : played / 100
-  const hoverLabel = tip === undefined ? ''
-    : stream.live ? (1 - tip) * (end - start) < 1 ? 'Live' : '-' + clock((1 - tip) * (end - start)) : clock(tip * (end - start))
+  const marker = tip !== undefined && markers.length ? markerAt(start + tip * (end - start), start, end, video.parentElement!.clientWidth) : undefined
+  const instant = marker?.position ?? start + (tip ?? 0) * (end - start)
+  const hoverLabel = stream.live ? end - instant < 1 ? 'Live' : '-' + clock(end - instant) : clock(instant - start)
   const frame = !stream.live && tip !== undefined && end > start && storyboard
-    ? storyboardFrameAt(storyboard, tip * (end - start)) : undefined
+    ? storyboardFrameAt(storyboard, instant - start) : undefined
   const scale = frame ? Math.min(1, 176 / frame.width) : 0
   const thumbWidth = frame ? frame.width * scale : 0
   const thumbHeight = frame ? frame.height * scale : 0
@@ -365,6 +424,39 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
           bezel.kind === 'muted' ? <VolumeX /> : <Volume2 />}
     </span>}
     {paused && <button class="center-play" onClick={toggle} aria-label="Resume playback"><Play fill="currentColor" /></button>}
+    {!restore && <div class="watch-actions">
+      {watchTools?.switchTo && previous && <button class="previous-room" type="button"
+        aria-label={'Back to ' + previous.name} title={'Back to ' + previous.name} onClick={() => watchTools.switchTo?.(previous.login)}>
+        <CornerUpLeft size={16} /><span>{previous.name}</span>
+      </button>}
+      {watchTools?.switchTo && watchTools.login && !stream.live && <button class="previous-room" type="button"
+        title="Watch live" onClick={() => watchTools.switchTo?.(watchTools.login!)}>
+        <Radio size={16} /><span>Watch live</span>
+      </button>}
+      {watchTools?.badge}
+      <span class="spacer" />
+      {watchTools?.switchTo && stream.live && <button ref={switcher} class="switch-channels" type="button"
+        title="Switch channels (S)" aria-label="Switch channels" aria-haspopup="dialog" onClick={openFromButton(() => setTool('switch'))}>
+        <ArrowRightLeft size={17} /><span>Switch</span>
+      </button>}
+      {watchTools?.saveMoment && !picture && <button ref={bookmark} class="save-moment" type="button"
+        title="Save this moment (B)" aria-label="Save this moment" aria-haspopup="dialog" onClick={openFromButton(() => setTool('moment'))}>
+        <Bookmark size={18} />
+      </button>}
+      {prefs.theater && !full && <button class="leave-theater" type="button" title="Exit theater" aria-label="Exit theater"
+        onClick={() => change({ theater: false })}><Minimize2 size={19} /></button>}
+    </div>}
+    {!restore && tool === 'switch' && watchTools?.switchTo &&
+      <SwitchChannels video={video} stream={stream} tools={watchTools} close={closeTool} delayed={state.behind} />}
+    {!restore && tool === 'moment' && watchTools?.saveMoment &&
+      <SaveMoment video={video} stream={stream} save={watchTools.saveMoment} title={title} close={closeTool} />}
+    {!restore && tool === 'quality' && quality &&
+      <QualityMenu track={quality} anchor={video.parentElement!} close={closeTool}
+        choose={index => { quality.choose(index); refreshTracks() }} />}
+    {!restore && tool === 'timing' && stream.live &&
+      <LiveTiming anchor={video.parentElement!} close={closeTool} start={start} end={end} pos={state.pos}
+        target={stream.metrics?.().targetLatency} goLive={state.live !== undefined ? goLive : undefined}
+        rewind={state.back !== undefined ? () => seek(Math.max(start + .1, video.currentTime - 30)) : undefined} />}
     {stats && !restore && <VideoStats video={video} stream={stream} close={() => {
       setStats(false)
       button.current?.focus({ preventScroll: true })
@@ -389,6 +481,9 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
             setState(snapshot(video, stream, audio))
           }} />
         </label>}
+        {stream.live && <button type="button" onClick={() => fromSettings(() => setTool('timing'))}>
+          <Radio size={16} />Live timing
+        </button>}
         {stream.live && hasPreview && <label>Live during breaks
           <input type="checkbox" checked={prefs.liveDuringBreaks}
             onChange={event => change({ liveDuringBreaks: event.currentTarget.checked })} />
@@ -410,6 +505,27 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
           setOptions(undefined)
           button.current?.focus({ preventScroll: true })
         }} /></label>
+        {watchTools?.openRange && <button type="button" onClick={() => fromSettings(watchTools.openRange)}>
+          <Scissors size={16} />{stream.live ? 'Clip a moment' : 'Choose a range'}
+        </button>}
+        <button type="button" class="compact-action music-action-link" onClick={() => {
+          setOptions(undefined)
+          setMusicOpen(true)
+        }}><Music size={16} />Identify music</button>
+        {document.pictureInPictureEnabled && <button type="button" class="compact-action pip-action" onClick={() => {
+          setOptions(undefined)
+          pip()
+        }}><PictureInPicture2 size={16} />Picture in picture</button>}
+        {minimize && !full && <button type="button" class="compact-action mini-action" onClick={minimize}>
+          <Minimize2 size={16} />Open mini player
+        </button>}
+        {!full && <button type="button" class="compact-action theater-action" onClick={() => {
+          change({ theater: !prefs.theater })
+          setOptions(undefined)
+        }}><RectangleHorizontal size={16} />Theater mode</button>}
+        {watchTools?.openSettings && !full && <button type="button" onClick={() => fromSettings(watchTools.openSettings)}>
+          <Settings size={16} />All settings
+        </button>}
       </> : <>
         {tracks.map(track => <label key={track.label}>{track.label}
           <select aria-label={track.label} value={track.selected} onChange={event => {
@@ -440,7 +556,7 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
         </button>
       </>}
     </div>}
-    <div class="controls" data-quiet={!controlsVisible && !options && !musicOpen && !paused && preview === undefined || undefined}>
+    <div class="controls" data-quiet={!controlsVisible && !options && !musicOpen && !tool && !paused && preview === undefined || undefined}>
       <div class="control-row">
         <button aria-label={label} title={label} onClick={toggle}>{icon}</button>
         <button aria-label="Rewind up to 10 seconds" title="Rewind up to 10 seconds" disabled={state.back === undefined} onClick={rewind}>
@@ -453,11 +569,21 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
           <input type="range" aria-label="Volume" min="0" max="1" step="0.01" value={silent ? 0 : state.volume}
             onInput={event => audio.set(video, event.currentTarget.valueAsNumber)} />
         </div>
-        {stream.live && preview === undefined ? <button class="edge" data-live={!state.behind || undefined} disabled={state.live === undefined}
-          onClick={goLive} aria-label={state.behind ? 'Go live' : 'Live'}>
-          {state.behind ? time + ' · Go live' : 'LIVE'}
-        </button> : <span class="playtime">{time}</span>}
+        {stream.live && preview === undefined ? <button class="edge" data-live={!state.behind || undefined}
+          disabled={state.behind ? state.live === undefined : !!restore}
+          title={state.behind ? 'Go live (L)' : 'Live delay and buffer'} aria-haspopup={!state.behind ? 'dialog' : undefined}
+          onClick={state.behind ? goLive : openFromButton(() => setTool('timing'))} aria-label={state.behind ? 'Go live' : 'Live'}>
+          {state.behind ? <><b>{time}</b><FastForward fill="currentColor" /><span>Go live</span></> : 'LIVE'}
+        </button> : <span class="playtime">{stream.live ? time : <>
+          {clock(pos - start)}<span> / {clock(end - start)}</span>
+        </>}</span>}
         <span class="spacer" />
+        {!restore && (quality ? <button type="button" class="direct-quality" title="Quality" aria-haspopup="dialog"
+          aria-description={qualityLabel(quality)} aria-expanded={tool === 'quality'} onClick={openFromButton(() => setTool('quality'))}>
+          <span class="quality-name">Quality</span><span aria-hidden="true">{qualityLabel(quality)}</span><ChevronDown />
+        </button> : video.videoHeight > 0 && <span class="single-quality">{video.videoHeight}p</span>)}
+        {!restore && captions && <button type="button" class="toggle-captions" title="Captions (C)" aria-label="Toggle captions"
+          aria-pressed={captions.selected >= 0} onClick={toggleCaptions}><Captions /></button>}
         {!restore && <button ref={musicButton} type="button" class="identify-music" aria-label="Identify music"
           title={automatic.song || (automatic.service ? 'Automatic recognition on' : 'Identify music')}
           aria-expanded={musicOpen} onClick={() => { setOptions(undefined); setMusicOpen(open => !open) }}>
@@ -468,11 +594,7 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
           aria-expanded={!!options} onClick={() => { setMusicOpen(false); setOptions(options ? undefined : 'main') }}><Settings /></button>}
         {minimize && !full && <button class="mini-mode" title="Mini player (I)" aria-label="Mini player" onClick={minimize}><Minimize2 /></button>}
         {document.pictureInPictureEnabled && !restore && <button class="pip" title="Picture in picture" aria-label="Picture in picture"
-          onClick={() => {
-            const floating = document.pictureInPictureElement
-            if (floating && video.parentElement?.contains(floating)) void document.exitPictureInPicture().catch(() => {})
-            else void (picture ?? video).requestPictureInPicture().catch(() => {})
-          }}><PictureInPicture2 /></button>}
+          onClick={pip}><PictureInPicture2 /></button>}
         {!restore && !full && <button class="theater-toggle" aria-label="Theater mode" title="Theater mode (Alt + T)" aria-pressed={prefs.theater}
           onClick={() => change({ theater: !prefs.theater })}><RectangleHorizontal /></button>}
         {document.fullscreenEnabled && <button aria-label={full ? 'Exit fullscreen' : 'Fullscreen'} onClick={fullscreen}>
@@ -489,9 +611,10 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
             }}
             onError={() => setBrokenSprite(frame.url)} />
         </div>
-        <span class="seek-preview-time">{hoverLabel}</span>
+        <span class="seek-preview-time">{marker && <b>{marker.name} · </b>}{hoverLabel}</span>
       </div> : <span aria-hidden="true" class="hover-time"
-        style={{ left: 'clamp(50px, ' + tip * 100 + '%, 100% - 50px)' }}>{hoverLabel}</span>)}
+        style={{ left: marker ? 'clamp(38%, ' + tip * 100 + '%, 62%)' : 'clamp(50px, ' + tip * 100 + '%, 100% - 50px)' }}>
+        {marker && <b>{marker.name} · </b>}{hoverLabel}</span>)}
       <input type="range" aria-label="Playback position" aria-valuetext={time} min={start} max={end} step="0.1"
         disabled={end <= start} value={pos}
         data-seeking={preview !== undefined ? 'drag' : keyboardSeek ? 'keyboard' : undefined}
@@ -528,7 +651,10 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
         }}
         onPointerCancel={event => finishDrag(event.pointerId)}
         onLostPointerCapture={event => finishDrag(event.pointerId)} />
-      <span class="seek-track" aria-hidden="true" style={{ '--played': played + '%', '--loaded': state.loaded + '%' }} />
+      <span class="seek-track" aria-hidden="true" style={{ '--played': played + '%', '--loaded': state.loaded + '%' }}>
+        {markers.map((mark, index) => <i key={index} title={mark.name}
+          style={{ left: 'clamp(10px, ' + 100 * (mark.position - start) / (end - start) + '%, 100% - 10px)' }} />)}
+      </span>
     </div>
   </>
 }

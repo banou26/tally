@@ -27,12 +27,13 @@ test('a direct channel visit gets a followed heart and muted bell without first 
   await expect(button(page, 'Unfollow')).toBeEnabled({ timeout: 2400 })
   await expect(button(page, 'Follow')).toHaveCount(0)
   await expect(bell(page)).toHaveAccessibleName('Notifications: Off')
-  await expect(compact(page)).toHaveCSS('width', '50px')
+  await expect(compact(page)).toHaveCSS('width', '68px')
   await expect(compact(page).locator('[href="#/live/lake"]')).toHaveCount(1)
   await expect(page.locator('iframe.catalog-source')).toHaveCount(0)
   await expect(page.locator('a[href*="twitch.tv"], .action-dialog')).toHaveCount(0)
   expect(await log(page)).toEqual([])
   await page.keyboard.press('Alt+t')
+  await page.getByRole('button', { name: 'Channel details' }).click()
   await expect(page.locator('.stream-overlay')).toBeVisible()
   await expect(bell(page)).toHaveAccessibleName('Notifications: Off')
   await page.keyboard.press('Escape')
@@ -258,10 +259,11 @@ test('a reconnecting account does not flash an unfollowed state before it is che
   expect(await log(page)).toEqual([])
 })
 
-test('the channel toolbar offers in-place chat and account controls and a numeric Bits label', async ({ page }) => {
+test('the toolbar keeps account actions in reach and leaves one Bits balance in chat', async ({ page }) => {
   const video = await open(page)
   const bar = page.locator('.toolbar')
-  await expect(bar.getByText('2.6K Bits')).toBeVisible({ timeout: 1500 })
+  await expect(page.getByTitle('Bits balance')).toHaveText('2.6K', { timeout: 2400 })
+  await expect(bar).not.toContainText('2.6K Bits')
   const more = bar.getByRole('button', { name: 'More channel options' })
   await more.click()
   await bar.getByRole('button', { name: 'Hide chat' }).click()

@@ -86,7 +86,7 @@ test('VOD pages load rich metadata, sync chat replay with seeks, and jump on tim
   await expect(info).toContainText('Watercolor Afternoon')
   await expect(info).toContainText('12.4K views')
   await expect(info).toContainText('Art')
-  await expect(info.getByRole('link', { name: 'Studio' })).toHaveAttribute('href', '#/live/studio')
+  await expect(info.getByRole('link', { name: 'Studio', exact: true })).toHaveAttribute('href', '#/channel/studio')
 
   const video = page.locator('.player video')
   await expect(video).toHaveJSProperty('paused', false)
@@ -149,7 +149,7 @@ test('clip pages display curator and broadcaster metadata', async ({ page }) => 
   await expect(info).toContainText('Perfect brush line')
   await expect(info).toContainText('540 views')
   await expect(info).toContainText('Clipped by PaletteFan')
-  await expect(info.getByRole('link', { name: 'Studio' })).toHaveAttribute('href', '#/live/studio')
+  await expect(info.getByRole('link', { name: 'Studio', exact: true })).toHaveAttribute('href', '#/channel/studio')
 })
 
 test('offline channels render their offline banner and auto-open recent broadcasts', async ({ page }) => {

@@ -1,0 +1,316 @@
+import { expect, test, type Page } from '@playwright/test'
+import { image, live, pages, side, video } from '../fixtures/following'
+import { serve } from './fixture'
+
+const item = (login: string, name: string, viewers: string, tag: string, slug: string, game: string) =>
+  live(login, name + ' on location', name, login === 'studio').replaceAll('Painting', tag)
+    .replace('1.8K viewers', viewers + ' viewers').replace('/category/art', '/category/' + slug).replace('>Art<', '>' + game + '<')
+const rooms = [
+  item('studio', 'Studio', '1.8K', 'English', 'art', 'Art'),
+  item('bluehour', 'Bluehour', '472', 'Japanese', 'music', 'Music'),
+  item('craft', 'Craft', '145', 'English', 'makers-and-crafting', 'Makers & Crafting'),
+  item('wood', 'Wood', '11', 'Japanese', 'art', 'Art'),
+  item('creek', 'Creek', '5.5K', 'French', 'travel-and-outdoors', 'Travel & Outdoors'),
+]
+const list = '/directory/following'
+const overview = '<div><header><h3 data-a-target="live-channels-header">Live channels</h3></header>' + rooms.join('') + '</div>' +
+  video(100, '50') + video(101, '35') + video(102, '72') + video(103, '')
+const mockImages = (page: Page) => page.route('https://static-cdn.jtvnw.net/**', route => route.fulfill({
+  contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#494458"/></svg>',
+}))
+const connected = async (page: Page, tab = '') => {
+  await serve(page, 'dist')
+  await mockImages(page)
+  await page.addInitScript(({ content, rail, avatar }) => {
+    Object.assign(window, { fixtureReturning: true, fixturePages: content, fixtureRail: rail, fixtureAvatar: avatar,
+      fixtureFollows: { studio: 'off', bluehour: 'always' }, mediaPage: true, channelPage: true })
+    if (window === window.top) sessionStorage.setItem('tally.reconnect', '1')
+  }, { content: { ...pages, [list]: overview, [list + '/live']: rooms.join('') }, rail: side, avatar: image('me') })
+  await page.goto('/#/following' + tab)
+  await expect(page.getByRole('navigation', { name: 'Following views' })).toBeVisible()
+}
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const changes = (page: Page) => page.evaluate(() => Reflect.get(window, 'accountChanges') ?? [])
+const persisted = (page: Page) => page.evaluate(() => JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)]))
+
+test('Following puts actionable resume entries beside a manual, deduplicated spotlight', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await connected(page)
+  const spotlight = page.locator('.featured')
+  const cards = page.locator('main .streams .tile')
+  const resumes = page.locator('.resume-card')
+  await expect(resumes).toHaveCount(3)
+  await expect(resumes.first()).toContainText('0:10 left')
+  await expect(resumes.first().locator('.tile')).toHaveAttribute('href', '#/video/100?t=10s')
+  await expect(resumes.first()).toBeInViewport({ ratio: 1 })
+  await expect(spotlight.locator('.cover')).toHaveAttribute('href', '#/live/studio')
+  await expect(cards).toHaveCount(4)
+  await expect(cards.first()).toHaveAttribute('href', '#/live/bluehour')
+  await button(page, 'Next live pick').click()
+  await expect(spotlight.locator('.cover')).toHaveAttribute('href', '#/live/bluehour')
+  await expect(page.locator('main .streams [href="#/live/bluehour"]')).toHaveCount(0)
+  await expect(cards.first()).toHaveAttribute('href', '#/live/studio')
+  await button(page, 'Save this stream').click()
+  await expect(spotlight.getByRole('button', { name: 'Remove bookmark' })).toHaveAttribute('aria-pressed', 'true')
+  await button(page, 'Previous live pick').press('Enter')
+  await page.keyboard.press('ArrowRight')
+  await expect(spotlight.locator('.cover')).toHaveAttribute('href', '#/live/bluehour')
+  await button(page, 'Options for Cloud study 100').click()
+  await button(page, 'Remove from Continue watching').click()
+  await expect(resumes).toHaveCount(2)
+  await expect(page.locator('.recording-shelf')).toContainText('Cloud study 103')
+  await button(page, 'Customize').click()
+  const sheet = page.getByRole('dialog', { name: 'Customize Following' })
+  await sheet.getByRole('switch', { name: 'Continue watching' }).click()
+  await sheet.getByRole('switch', { name: 'Hide viewer counts' }).click()
+  await sheet.getByRole('button', { name: 'Outdoors' }).click()
+  await page.keyboard.press('Escape')
+  await expect(button(page, 'Customize')).toBeFocused()
+  await expect(resumes).toHaveCount(0)
+  await expect(page.locator('main .audience-count')).toHaveCount(0)
+  await expect(page.locator('main .genres')).not.toContainText('Outdoors')
+  await button(page, 'Customize').click()
+  await sheet.getByRole('button', { name: 'Outdoors' }).click()
+  await sheet.getByRole('switch', { name: 'Continue watching' }).click()
+  await sheet.getByRole('button', { name: 'Close' }).click()
+  await expect(page.locator('main .genres')).toContainText('Outdoors')
+  await expect(resumes).toHaveCount(2)
+  await expect(resumes.first()).toContainText('Cloud study 101')
+  expect(await changes(page)).toEqual([])
+  await expect(page.locator('video')).toHaveCount(0)
+  expect(await persisted(page)).not.toMatch(/bluehour|studio|Cloud study|100/)
+})
+
+test('phone layouts preserve filters and reading position when switching between list and grid', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await connected(page)
+  const first = page.locator('.resume-card').first()
+  await expect(first).toBeInViewport({ ratio: 1 })
+  await page.evaluate(() => document.fonts.ready.then(() => true))
+  const box = (await first.boundingBox())!
+  expect(box.y).toBeLessThan(465)
+  expect(box.y).toBeGreaterThan(420)
+  const nav = page.getByRole('navigation', { name: 'Following views' })
+  await nav.getByRole('link', { name: 'Live', exact: true }).click()
+  const cards = page.locator('main .stream-card')
+  await expect(cards).toHaveCount(5)
+  await page.getByLabel('Sort by').selectOption('low')
+  await expect(cards.first()).toContainText('Wood')
+  await page.evaluate(() => window.scrollTo(0, 55))
+  await button(page, 'List view').click()
+  await expect(page.locator('.as-list .stream-card')).toHaveCount(5)
+  expect(await page.evaluate(() => window.scrollY)).toBe(55)
+  await button(page, 'Language').click()
+  await page.getByRole('checkbox', { name: 'Japanese', exact: true }).check()
+  await page.keyboard.press('Escape')
+  await expect(cards).toHaveCount(2)
+  await button(page, 'Creative').click()
+  await expect(cards).toHaveCount(1)
+  await expect(cards.first().locator('.video-owner')).toHaveAttribute('href', '#/channel/wood')
+  await cards.first().getByRole('button', { name: 'Save for later' }).click()
+  await button(page, 'Grid view').click()
+  await expect(page.getByLabel('Sort by')).toHaveValue('low')
+  await expect(cards.first().getByRole('button', { name: 'Remove bookmark' })).toBeVisible()
+  await expect(cards).toHaveCount(1)
+  for (const width of [280, 320, 390, 570, 760, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 844 })
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  }
+  await expect(page.locator('video')).toHaveCount(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'twitchVisits').length)).toBe(3)
+})
+
+test('channel order and visibility affect the feed and rail without changing relationships', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await connected(page, '/channels')
+  const people = page.locator('.person')
+  const nav = page.getByRole('navigation', { name: 'Following views' })
+  await expect(people).toHaveCount(2)
+  await button(page, 'Pin Studio').click()
+  await button(page, 'Pin bluehour').click()
+  await button(page, 'Move bluehour up').click()
+  await expect(people.first()).toHaveAttribute('href', '#/channel/bluehour')
+  const rail = page.getByRole('navigation', { name: 'Channels', exact: true })
+  await expect(rail.locator('.rail-row').first()).toHaveAttribute('href', '#/live/bluehour')
+  await nav.getByRole('link', { name: 'Live', exact: true }).click()
+  await expect(page.locator('.streams .tile').first()).toHaveAttribute('href', '#/live/bluehour')
+  await page.getByRole('link', { name: 'Manage', exact: true }).click()
+  await button(page, 'Hide bluehour').click()
+  await expect(people).toHaveCount(2)
+  await expect(rail.locator('a[href="#/live/bluehour"]')).toHaveCount(0)
+  await nav.getByRole('link', { name: 'Live', exact: true }).click()
+  await expect(page.locator('main .stream-card')).toHaveCount(4)
+  await expect(page.locator('main .tile[href="#/live/bluehour"]')).toHaveCount(0)
+  await nav.getByRole('link', { name: 'Channels', exact: true }).click()
+  await page.getByLabel('Filter followed channels').fill('blue')
+  await button(page, 'Show bluehour').click()
+  await expect(button(page, 'Hide bluehour')).toBeVisible()
+  expect(await changes(page)).toEqual([])
+  expect(await page.evaluate(() => Reflect.get(window, 'accountVisits'))).toBeUndefined()
+  expect(await persisted(page)).not.toMatch(/studio|bluehour/)
+})
+
+test('Manage reads the requested bell and confirms only deliberate notification and unfollow actions', async ({ page }) => {
+  await connected(page, '/channels')
+  const studio = page.locator('.person-card').filter({ hasText: 'Studio' })
+  await studio.getByRole('button', { name: 'Alerts for Studio' }).click()
+  const alerts = page.getByRole('dialog', { name: 'Alerts for Studio' })
+  await expect(alerts.getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true')
+  expect(await changes(page)).toEqual([])
+  await alerts.getByRole('button', { name: 'Go Live Only' }).click()
+  await expect(studio.getByRole('button', { name: 'Alerts for Studio' })).toHaveAttribute('title', 'Go Live Only')
+  expect(await changes(page)).toEqual(['studio live'])
+  await button(page, 'Unfollow Studio').click()
+  const confirm = page.getByRole('dialog', { name: 'Unfollow Studio?' })
+  await confirm.getByRole('button', { name: 'Cancel' }).click()
+  expect(await changes(page)).toEqual(['studio live'])
+  await button(page, 'Unfollow Studio').click()
+  await confirm.getByRole('button', { name: 'Unfollow', exact: true }).click()
+  await expect(studio).toHaveCount(0)
+  await expect(page.locator('.person-card')).toHaveCount(1)
+  expect(await changes(page)).toEqual(['studio live', 'unfollow studio'])
+  await page.evaluate(() => Reflect.set(window, 'denyAccountRead', true))
+  await button(page, 'Alerts for bluehour').click()
+  await expect(page.locator('main')).toContainText('Twitch access declined.')
+  await expect(page.locator('.person-card, .catalog-source')).toHaveCount(0)
+  expect(await changes(page)).toEqual(['studio live', 'unfollow studio'])
+})
+
+
+const category = (displayName: string, slug: string, tag: string, viewersCount: number) => ({
+  slug, displayName, boxArtURL: 'https://static-cdn.jtvnw.net/box/' + slug + '.jpg',
+  viewersCount, tags: [{ localizedName: tag }],
+})
+const art = category('Art', 'art', 'Creative', 14800)
+const music = category('Music', 'music', 'Music', 62100)
+const makers = category('Makers & Crafting', 'makers-and-crafting', 'Creative', 212)
+const games = { edges: [music, makers, art, category('Football', 'football', 'Sports', 1000)].map(node => ({ node })) }
+const stream = (login: string, viewersCount: number, language = 'EN') => ({ node: {
+  type: 'live', broadcaster: { login, displayName: login, profileImageURL: image(login) },
+  viewersCount, language, game: art, title: 'Summer at the lake',
+} })
+const publicDirectory = async (page: Page, start: string, signed = false) => {
+  await serve(page, 'dist')
+  await mockImages(page)
+  await page.addInitScript(account => {
+    Reflect.set(window, 'catalogPage', true)
+    if (account) {
+      Object.assign(window, { fixtureReturning: true, fixturePages: {
+        '/search': '<div data-test-selector="search-result-live-channel__name"><a href="/privatefixture">Private fixture</a></div>',
+      } })
+      if (window === window.top) sessionStorage.setItem('tally.reconnect', '1')
+    }
+  }, signed)
+  const calls: { name: string, variables: Record<string, unknown> }[] = []
+  await page.route('https://gql.twitch.tv/gql', route => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
+    const request = route.request()
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    expect(request.headers().cookie).toBeUndefined()
+    expect(request.headers().authorization).toBeUndefined()
+    const { query, variables } = JSON.parse(request.postData()!)
+    const name = /query (\w+)/.exec(query)?.[1] ?? ''
+    calls.push({ name, variables })
+    const channel = stream('lakeradio', 3840).node
+    const recording = { id: '500', title: 'A replay of the lake', lengthSeconds: 180, viewCount: 21,
+      game: art, publishedAt: '2026-08-01T10:00:00Z', resourceRestriction: null }
+    const fixtures: Record<string, object> = {
+      TallyHome: { games, streams: { edges: [stream('large', 6200)] } },
+      TallyCategory: { games, game: { ...art, streams: { edges: [stream('studio', 3000), stream('haru', 350, 'JA')] } } },
+      TallyGameLanguages: { game: { ...art, streams: { edges: [stream('haru', 350, 'JA'), stream('new', 1600)] } } },
+      TallySmallRooms: { streams: { edges: [
+        stream('quiet', 0), stream('quiet', 0), stream('near', 2499), stream('large', 2500),
+        stream('fourth', 4), stream('fifth', 38), stream('sixth', 21, 'JA'),
+        { node: { ...stream('omitted', 27).node, isMature: true } }, { node: { ...stream('missing', 43).node, game: null } },
+      ] } },
+      TallySearch: { searchFor: { channels: { edges: [{ item: { ...channel.broadcaster, stream: channel } }] }, games: { edges: [{ item: art }] } } },
+      TallyBroadcasts: { user: { login: 'lakeradio', videos: { edges: [
+        { node: recording }, { node: { ...recording, id: '501', resourceRestriction: { type: 'UNAVAILABLE' } } },
+        { node: { ...recording, id: '502', isMature: true } },
+      ] } } },
+    }
+    return route.fulfill({ headers, json: { data: fixtures[name] ?? {} } })
+  })
+  await page.goto(start)
+  return calls
+}
+
+test('Browse filters and orders categories, keeps local interests, and gives smaller rooms a dedicated route', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const calls = await publicDirectory(page, '/#/directory')
+  const topics = page.locator('main a.category')
+  await expect(topics).toHaveCount(4)
+  await page.getByLabel('Sort by').selectOption('name')
+  await expect(topics.first()).toContainText('Art')
+  await page.getByLabel('Filter categories').fill('craft')
+  await expect(topics).toHaveCount(1)
+  await page.getByLabel('Filter categories').fill('')
+  await button(page, 'Creative').click()
+  await expect(topics).toHaveCount(2)
+  await topics.first().click()
+  await button(page, 'Follow category').click()
+  await expect(button(page, 'Following')).toHaveAttribute('aria-pressed', 'true')
+  await expect(topics.first()).toContainText('Makers & Crafting')
+  await button(page, 'Language').click()
+  await page.getByRole('checkbox', { name: 'Japanese', exact: true }).check()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.streams .tile')).toHaveCount(1)
+  await expect(page.locator('.streams .tile')).toHaveAttribute('href', '#/live/haru')
+  await button(page, 'Language').click()
+  await page.getByRole('checkbox', { name: 'All languages' }).check()
+  await page.keyboard.press('Escape')
+  await page.locator('main .back-link').click()
+  await expect(topics.first()).toContainText('Art')
+  await expect(topics.first().getByLabel('Following category')).toBeVisible()
+  await expect(page.locator('.streams .tile')).toHaveCount(4)
+  await page.getByRole('link', { name: 'See more', exact: true }).click()
+  await expect(page).toHaveURL(/#\/directory\/small$/)
+  await expect(page.locator('.streams .tile')).toHaveCount(5)
+  await expect(page.locator('.streams .tile').first()).toHaveAttribute('href', '#/live/quiet')
+  await expect(page.locator('main')).not.toContainText(/omitted|large|missing/)
+  await button(page, 'Language').click()
+  await page.getByRole('checkbox', { name: 'Japanese', exact: true }).check()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.streams .tile')).toHaveAttribute('href', '#/live/sixth')
+  expect(calls.some(call => call.name === 'TallySmallRooms')).toBe(true)
+  expect(await persisted(page)).not.toContain('art')
+  expect(await changes(page)).toEqual([])
+})
+
+test('search separates public replays, live cards and creator destinations without searching on each edit', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const calls = await publicDirectory(page, '/#/search?term=Lake')
+  const media = page.locator('main .following-video .tile')
+  await expect(media).toHaveCount(1)
+  await expect(media).toHaveAttribute('href', '#/video/500')
+  await expect(page.locator('main .streams .tile')).toHaveCount(1)
+  await expect(page.locator('main .channel-match')).toHaveAttribute('href', '#/channel/lakeradio')
+  await expect(page.locator('main .category')).toHaveCount(1)
+  await button(page, 'Videos').click()
+  await expect(page.locator('main .channel-match, main .streams .tile, main .category')).toHaveCount(0)
+  await button(page, 'Save for later').click()
+  await expect(page.locator('video')).toHaveCount(0)
+  await button(page, 'Live').click()
+  await expect(media).toHaveCount(0)
+  await expect(page.locator('main .streams .tile')).toHaveAttribute('href', '#/live/lakeradio')
+  await button(page, 'Edit search').click()
+  const search = page.getByRole('combobox')
+  await expect(search).toBeFocused()
+  await expect(search).toHaveValue('Lake')
+  await search.fill('A replay')
+  await expect(page.getByRole('option', { name: /A replay of the lake/ })).toBeVisible()
+  await search.press('Escape')
+  expect(calls).toEqual([{ name: 'TallySearch', variables: { query: 'Lake' } }, { name: 'TallyBroadcasts', variables: { login: 'lakeradio' } }])
+  expect(await persisted(page)).not.toMatch(/lakeradio|Lake|500/)
+})
+
+test('connected search never supplies an attached channel or follow list to public recording lookups', async ({ page }) => {
+  const calls = await publicDirectory(page, '/#/search?term=Lake', true)
+  await expect(page.locator('main .channel-match')).toHaveAttribute('href', '#/channel/privatefixture')
+  await expect(page.locator('main .streams .tile')).toHaveAttribute('href', '#/live/privatefixture')
+  await expect(page.locator('main .audience-count')).toHaveCount(0)
+  await expect(page.locator('main .following-video')).toHaveCount(1)
+  expect(calls.map(call => call.variables)).toEqual([{ query: 'Lake' }, { login: 'lakeradio' }])
+  expect(JSON.stringify(calls)).not.toContain('privatefixture')
+  await expect(page.locator('video')).toHaveCount(0)
+})

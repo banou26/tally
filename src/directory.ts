@@ -8,13 +8,14 @@ import { channels, followingTabs } from './twitch'
 import { accountRail, appendFollowing, followingPage, type AccountRail, type FollowingPage } from './following'
 
 /** Navigation outside the media player. A private media link can never be a search route. */
-export type View = { kind: 'home' | 'browse' | 'live' } | { kind: 'following', tab: FollowingTab } |
+export type View = { kind: 'home' | 'browse' } | { kind: 'live', small?: boolean } | { kind: 'following', tab: FollowingTab } |
   { kind: 'search', query: string } | { kind: 'game', slug: string } | { kind: 'clips', tab: 'created' | 'channel' }
 
 export const viewOf = (hash: string): View | undefined => {
   if (!hash || hash === '#/') return { kind: 'home' }
   if (hash === '#/directory') return { kind: 'browse' }
   if (hash === '#/directory/all') return { kind: 'live' }
+  if (hash === '#/directory/small') return { kind: 'live', small: true }
   if (hash === '#/clips/created') return { kind: 'clips', tab: 'created' }
   if (hash === '#/clips/channel') return { kind: 'clips', tab: 'channel' }
   if (hash === '#/following') return { kind: 'following', tab: 'overview' }
@@ -36,6 +37,12 @@ export const viewOf = (hash: string): View | undefined => {
 
 export const categoryLink = (slug: string) => '#/directory/game/' + encodeURIComponent(slug)
 export const searchLink = (query: string) => '#/search?' + new URLSearchParams({ term: query.trim() })
+
+/** Read only the viewer's own continuation shelf, on demand from Library. */
+export const readResume = async (session: Session, signal: AbortSignal) => {
+  const page = await followingPage(session, 'videos', signal)
+  return page.videos.filter(item => item.continueWatching && item.target.seconds > 0)
+}
 
 /** Prefer the attached page's selection, filling in public fields without changing its order. */
 export const enrich = (rows: Channel[], extra: Channel[]) => {
@@ -105,6 +112,11 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
     else setPage(undefined)
 
     const load = async () => {
+      if (view.kind === 'live' && view.small) {
+        // This public shelf owns its audience-sorted read. Keep the Browse matches on screen.
+        show({ data: home ?? empty })
+        return
+      }
       if (view.kind === 'following') {
         if (!session) return
         const next = await followingPage(session, view.tab, signal, prior?.next)
@@ -152,7 +164,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
     return () => controller.abort()
   }, [key, session, request, restoring])
   const base = present?.data ?? (!session && ['home', 'browse', 'live'].includes(view?.kind ?? '') ? home : undefined)
-  const filter = (view?.kind === 'game' || view?.kind === 'live') && languages.length && !present?.denied ? languages : undefined
+  const filter = (view?.kind === 'game' || (view?.kind === 'live' && !view.small)) && languages.length && !present?.denied ? languages : undefined
   const selected = filter && shelf?.key === key && shelf?.languages === filter ? shelf : undefined
   useEffect(() => {
     if (!key || !filter) return
@@ -173,7 +185,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
   // The first read supplies both the sidebar and local suggestions. Keep known rows on later reads.
   const loadingLists = restoring || (pending && !data && !lists && (!!session || (!home && view?.kind !== 'following')))
   const guest = home?.shortcuts?.length ? home.shortcuts : loadingLists ? [] : shortcuts
-  const rail = session ? { live: lists?.live, following: lists?.following } : { live: home?.channels }
+  const rail = session ? { live: lists?.live, following: lists?.following, members: lists?.members } : { live: home?.channels }
   const following = present?.following
   const members = [...lists?.following ?? [], ...lists?.members ?? []]
   // Hydrate account avatar, stories and sidebar follows without requiring a channel follow state.

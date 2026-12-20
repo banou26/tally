@@ -8,6 +8,9 @@ import { coStreamFields, readCoStream, type CoStream } from './co-stream'
 export type Category = { name: string, slug: string, cover: string, viewers: string, tags: string[] }
 export type Catalog = {
   channels: Channel[], games: Category[], shortcuts: Channel[]
+  /** Only the anonymous search response may supply logins for public recording shelves. */
+  publicMatches?: Channel[]
+  related?: Category[]
   badges?: ReadonlyMap<string, { url: string, title: string }>
   profile?: Channel
   offline?: boolean
@@ -30,6 +33,8 @@ export type MediaDetails = {
   date?: string
   duration?: number
   curator?: string
+  thumbnail?: string
+  chapters?: Chapter[]
   storyboardUrl?: string
   badges?: ReadonlyMap<string, { url: string, title: string }>
 }
@@ -68,6 +73,7 @@ const views = {
   }`,
   game: `query TallyCategory($slug: String!) {
     game(slug: $slug) { ${cover} streams(first: 30) { ${live} } }
+    games(first: 30) { edges { node { ${cover} } } }
   }`,
   search: `query TallySearch($query: String!) {
     searchFor(userQuery: $query, platform: "web") {
@@ -187,8 +193,11 @@ export const parseCatalog = (data: Directory): Catalog => {
     : (data.searchFor?.games ?? data.games)?.edges?.flatMap(row => category(row?.node ?? row?.item)) ?? []
   games.push(...[data.art, data.music, data.makers, data.dj].flatMap(category))
   const badges = badgeMap(data.badges, data.user?.broadcastBadges)
+  const channels = [...new Map((users ?? rows ?? []).map(c => [c.login, c])).values()]
   return {
-    channels: [...new Map((users ?? rows ?? []).map(c => [c.login, c])).values()],
+    channels,
+    publicMatches: users ? channels : undefined,
+    related: data.game ? data.games?.edges?.flatMap(row => category(row?.node)) : undefined,
     games: [...new Map(games.map(g => [g.slug, g])).values()],
     shortcuts: data.users?.flatMap(u => channel(u)) ?? [],
     // A verified channel keeps its identity when the broadcast isn't eligible for a listing.
@@ -272,6 +281,17 @@ export const publicQuery = async <T>(query: string, variables: Record<string, un
   const { data } = JSON.parse(new TextDecoder().decode(bytes))
   if (!data) throw Error('Directory unavailable.')
   return data
+}
+
+/** A separate public shelf for Browse. The popular stream list can have no small rooms at all. */
+export const smallerRooms = async (languages: string[], signal: AbortSignal) => {
+  const filter = languages.length ? ', languages: $languages' : ''
+  const query = `query TallySmallRooms${filter ? '($languages: [Language!]!)' : ''} {
+    streams(first: 24, options: { sort: VIEWER_COUNT_ASC${filter} }) { ${live} }
+  }`
+  const data = await publicQuery<Directory>(query, filter ? { languages } : {}, signal)
+  if (!Array.isArray(data.streams?.edges)) throw Error('Directory unavailable.')
+  return parseCatalog(data).channels
 }
 
 /** Public stream listings accept a language enum at the root and strings on a game. */
@@ -384,11 +404,31 @@ const storyboardAddress = (value: unknown) => {
   return url.href
 }
 
+/** A published chapter or category transition, measured on the recording timeline. */
+export type Chapter = { label: string, time: number }
+type ChapterMarker = { description?: string, positionMilliseconds?: number, details?: { game?: Game } }
+
+const chaptersOf = (edges?: Rows<ChapterMarker>['edges'], duration?: number) => {
+  if (!Array.isArray(edges)) return
+  const chapters = new Map<number, Chapter>()
+  for (const row of edges.slice(0, 300)) {
+    const point = row?.node
+    const at = point?.positionMilliseconds
+    const game = point?.details?.game
+    const label = string(point?.description) || string(game?.displayName)
+    if (at == null || !Number.isSafeInteger(at) || at < 0 || (duration && at >= duration * 1000) ||
+      !label || !eligible(game) || chapters.has(at)) continue
+    chapters.set(at, { label, time: at / 1000 })
+  }
+  if (chapters.size) return [...chapters.values()].sort((a, b) => a.time - b.time)
+}
+
 /** Parse public VOD metadata, creator identity, and channel/global badge artwork. */
 export const parseVideoDetails = (data: {
   video?: {
     id?: string, title?: string, lengthSeconds?: number, viewCount?: number, publishedAt?: string,
     seekPreviewsURL?: unknown, game?: Game, owner?: Broadcaster,
+    previewThumbnailURL?: string, moments?: Rows<ChapterMarker>,
   }
   badges?: Badge[]
 }): MediaDetails | undefined => {
@@ -407,6 +447,8 @@ export const parseVideoDetails = (data: {
     duration: typeof video.lengthSeconds === 'number' && Number.isFinite(video.lengthSeconds) && video.lengthSeconds > 0
       ? video.lengthSeconds : undefined,
     storyboardUrl: storyboardAddress(video.seekPreviewsURL),
+    thumbnail: image(video.previewThumbnailURL) || undefined,
+    chapters: chaptersOf(video.moments?.edges, video.lengthSeconds),
     badges: badgeMap(globalBadges, video.owner?.broadcastBadges),
   }
 }
@@ -418,6 +460,10 @@ export const videoDetails = async (id: string, cancel: AbortSignal): Promise<Med
   const query = `query TallyVideo($id: ID!, $global: Boolean!) {
     video(id: $id) {
       id title lengthSeconds viewCount publishedAt seekPreviewsURL
+      previewThumbnailURL(width: 640, height: 360)
+      moments(momentRequestType: VIDEO_CHAPTER_MARKERS) {
+        edges { node { description positionMilliseconds details { ... on GameChangeMomentDetails { game { displayName slug } } } } }
+      }
       game { name displayName slug }
       owner { ${profile} id broadcastBadges { ${badgeFields} } }
     }
@@ -430,7 +476,7 @@ export const videoDetails = async (id: string, cancel: AbortSignal): Promise<Med
 /** Parse public clip metadata including view count, category, broadcaster, and curator. */
 export const parseClipDetails = (data: {
   clip?: {
-    slug?: string, title?: string, viewCount?: number, createdAt?: string, durationSeconds?: number,
+    slug?: string, title?: string, viewCount?: number, createdAt?: string, durationSeconds?: number, thumbnailURL?: string,
     game?: Game, broadcaster?: Broadcaster, curator?: { login?: string, displayName?: string },
   }
 }): MediaDetails | undefined => {
@@ -449,6 +495,7 @@ export const parseClipDetails = (data: {
     duration: typeof clip.durationSeconds === 'number' && Number.isFinite(clip.durationSeconds) && clip.durationSeconds > 0
       ? clip.durationSeconds : undefined,
     curator: curator || undefined,
+    thumbnail: image(clip.thumbnailURL) || undefined,
   }
 }
 
@@ -531,7 +578,7 @@ export const clipDetails = async (slug: string, cancel: AbortSignal): Promise<Me
   if (!/^[\w-]{1,128}$/.test(slug)) return
   const query = `query TallyClip($slug: ID!) {
     clip(slug: $slug) {
-      slug title viewCount createdAt durationSeconds
+      slug title viewCount createdAt durationSeconds thumbnailURL(width: 640, height: 360)
       game { name displayName slug }
       broadcaster { ${profile} id }
       curator { login displayName }

@@ -38,11 +38,11 @@ const sendChat = (socket, phone, activity) => {
         ['3', 'subgift', 'OwlInks gifted a sub to PocketMap'],
       ]) send(`@id=event${id};msg-id=${kind};tmi-sent-ts=${Date.UTC(2026, 0, 1, 19, 40 + Number(id))};system-msg=${message.replaceAll(' ', '\\s')} :tmi.twitch.tv USERNOTICE #tallystudio`)
     }
-    const count = phone ? 12 : activity ? 14 : 25
+    const count = phone ? 8 : activity ? 10 : 23
     lines.slice(-count).forEach((line, i) => {
       const [name, color] = people[[0, 2, 3, 1, 5, 3, 0, 4, 2, 1, 3][i % 11]]
       const badges = name === 'PinePress' ? 'moderator/1' : name === 'OwlInks' ? 'vip/1' : ''
-      send(`@id=m${i};badges=${badges};color=${color};display-name=${name} :${name}!x@y PRIVMSG #tallystudio :${line}`)
+      send(`@id=m${i};tmi-sent-ts=${Date.UTC(2026, 0, 1, 19, 47, i * 2)};badges=${badges};color=${color};display-name=${name} :${name}!x@y PRIVMSG #tallystudio :${line}`)
     })
   })
 }
@@ -52,9 +52,9 @@ const directory = async (page, logo) => {
   const image = 'https://static-cdn.jtvnw.net/studio.svg'
   const studio = {
     login: 'tallystudio', displayName: 'TallyStudio', profileImageURL: image, primaryColorHex: 'a970ff',
-    description: 'Painting quiet places in the mountains. Bring a sketchbook and draw along.',
+    roles: { isPartner: true }, description: 'Painting quiet places in the mountains. Bring a sketchbook and draw along.',
     stream: {
-      type: 'live', title: 'Painting the last light at Pine Lake', game: { displayName: 'Art', slug: 'art' },
+      type: 'live', viewersCount: 4300, title: 'Painting the last light at Pine Lake', game: { displayName: 'Art', slug: 'art' },
       freeformTags: [{ name: 'English' }, { name: 'Painting' }, { name: 'Landscape' }],
     },
   }

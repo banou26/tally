@@ -1,17 +1,15 @@
 import type { ComponentChildren } from 'preact'
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, EllipsisVertical, Play, Radio, Video } from 'lucide-preact'
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Heart, Play, Radio } from 'lucide-preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { compactCount, previewURL, shortcuts } from './catalog'
-import type { Category } from './catalog'
+import { compactCount, previewURL, shortcuts, type Category } from './catalog'
 import type { Channel } from './twitch'
-import { channelHref, shareLink } from './routes'
+import { channelHref } from './routes'
 import { categoryLink, searchLink } from './directory'
-import { Avatar, CopyLink, Menu, Verified } from './ui'
+import { useCollection } from './collection'
+import { Avatar, Verified } from './ui'
 import { LivePreview } from './player/preview'
+import { BookmarkButton, LiveBadges, streamEntry, VideoCard } from './discovery-video'
 import './featured.css'
-
-const link = (row: Channel) => channelHref(row.login)
-const count = (n: string) => compactCount(n) + (n === '1 viewer' ? ' viewer' : ' viewers')
 
 /** If the catalog is down, the thumbnail CDN can still confirm that a familiar channel is live. */
 export const usePreviewFallback = (enabled: boolean) => {
@@ -43,46 +41,15 @@ export const usePreviewFallback = (enabled: boolean) => {
   return rows.filter(row => images[row.login]).map(row => ({ ...row, live: true, thumbnail: images[row.login]! }))
 }
 
+/** Search links for visible, already validated card tags. */
 export const Tags = ({ tags }: { tags?: string[] }) => !tags?.length ? null : <div class="tags">
   {tags.map(tag => <a key={tag} href={searchLink(tag)}>{tag}</a>)}
 </div>
 
+/** Plain text when the provider supplied no category slug. */
 export const GameLink = ({ row }: { row: Pick<Channel, 'game' | 'gameSlug'> }) =>
   !row.game ? null : row.gameSlug ? <a class="game-link" href={categoryLink(row.gameSlug)}>{row.game}</a> : <span>{row.game}</span>
 
-const Cover = ({ row, eager = false }: { row: Channel, eager?: boolean }) => {
-  const [failed, setFailed] = useState('')
-  return <>
-    {row.thumbnail && row.thumbnail !== failed ?
-      <img alt="" loading={eager ? 'eager' : 'lazy'} referrerPolicy="no-referrer" src={row.thumbnail} onError={() => setFailed(row.thumbnail)} />
-      : <Radio size={32} />}
-    {row.live && <span class="live-label">LIVE</span>}
-  </>
-}
-
-const Card = ({ row }: { row: Channel }) => {
-  const path = link(row)
-  return <div class="stream-card" style={{ '--tint': row.color }}>
-    <a href={path} class="tile" aria-label={[row.name, row.title, row.game, row.viewers].filter(Boolean).join(' · ')}>
-      <div class="preview">
-        <Cover row={row} />
-        {row.viewers && <span class="view-count" title={row.viewers}>{count(row.viewers)}</span>}
-      </div>
-      <div class="card-line">
-        <Avatar name={row.name} src={row.avatar} />
-        <div class="card-copy">
-          <strong title={row.title || row.name}>{row.title || row.name}</strong>
-          <span>{row.title ? row.name : row.login}{row.verified && <Verified />}</span>
-        </div>
-      </div>
-    </a>
-    <div class="card-meta"><GameLink row={row} /><Tags tags={row.tags?.slice(0, 3)} /></div>
-    <Menu className="card-more" name={'More about ' + row.name} icon={<EllipsisVertical size={18} />}>
-      <a href={path}><Video size={16} />View channel</a>
-      <CopyLink href={shareLink({ kind: 'live', id: row.login })} label="Copy Tally link" />
-    </Menu>
-  </div>
-}
 
 const Expand = ({ open, toggle }: { open: boolean, toggle: () => void }) => <div class="expand-row">
   <button type="button" aria-expanded={open} onClick={toggle}>{open ? 'Show less' : 'Show more'}
@@ -90,105 +57,121 @@ const Expand = ({ open, toggle }: { open: boolean, toggle: () => void }) => <div
   </button>
 </div>
 
-/** Size cards and their placeholders together, including when the sidebar changes width. */
+/** Size the first row and placeholders from the same grid as the rendered cards. */
 export const useColumns = (kind: 'games' | 'streams' | 'shelf') => {
-  const games = kind === 'games'
   const ref = useRef<HTMLDivElement>(null)
-  const [columns, setColumns] = useState(games ? 7 : 4)
+  const [columns, setColumns] = useState(kind === 'games' ? 6 : 4)
   useLayoutEffect(() => {
+    const node = ref.current!
     const update = () => {
-      const width = ref.current!.clientWidth + 10
-      if (!games) setColumns(Math.min(kind === 'shelf' ? 6 : 7, Math.max(1, Math.floor(width / 273))))
-      else if (width < 660) setColumns(Math.min(4, Math.max(2, Math.floor(width / 110))))
-      else setColumns(Math.min(12, Math.floor(width / 165)))
+      const style = getComputedStyle(node)
+      const width = parseFloat(style.getPropertyValue(kind === 'games' ? '--category' : '--card'))
+      const gap = parseFloat(style.columnGap)
+      if (width > 0 && gap >= 0) setColumns(Math.max(1, Math.floor((node.clientWidth + gap) / (width + gap))))
     }
     update()
     const observer = new ResizeObserver(update)
-    observer.observe(ref.current!)
+    observer.observe(node)
     return () => observer.disconnect()
   }, [kind])
   return { ref, columns, limit: kind === 'shelf' && columns === 1 ? 3 : columns }
 }
 
-/** A shelf is one responsive row initially, with extra channels available on request. */
-export const Channels = ({ rows, heading, shelf = false }: { rows: Channel[], heading?: ComponentChildren, shelf?: boolean }) => {
+/** A shelf is one responsive row initially. Room cards and the spotlight never own a player together. */
+export const Channels = ({ rows, heading, shelf = false, asList = false, onAlerts }: {
+  rows: Channel[], heading?: ComponentChildren, shelf?: boolean, asList?: boolean, onAlerts?: (channel: Channel) => void,
+}) => {
   const [open, setOpen] = useState(false)
-  const { ref, columns, limit } = useColumns(shelf ? 'shelf' : 'streams')
+  const { settings } = useCollection()
+  const { ref, limit } = useColumns(shelf ? 'shelf' : 'streams')
   return <section class="channel-section">
     {heading && <h2>{heading}</h2>}
-    <div ref={ref} class="tiles streams" style={{ '--cols': columns }}>
-      {(shelf && !open ? rows.slice(0, limit) : rows).map(row => <Card row={row} key={row.login} />)}
+    <div ref={ref} class={'tiles streams media-grid' + (asList ? ' as-list' : '') + (settings.compact ? ' dense' : '')}>
+      {(shelf && !open ? rows.slice(0, limit) : rows).map(row =>
+        <VideoCard row={row} key={row.login} entry={streamEntry(row)}
+          onAlerts={onAlerts && (() => onAlerts(row))} category={row.game && <GameLink row={row} />}
+          tags={<Tags tags={row.tags?.slice(0, 3)} />} />)}
     </div>
     {shelf && rows.length > limit && <Expand open={open} toggle={() => setOpen(!open)} />}
   </section>
 }
 
+/** A heart denotes this tab's selected category, independent of a creator follow. */
 export const Categories = ({ games, shelf = false }: { games: Category[], shelf?: boolean }) => {
   const [open, setOpen] = useState(false)
+  const { categories, settings } = useCollection()
   const { ref, columns } = useColumns('games')
   return <section class="category-section">
-    {shelf && <h2><a href="#/directory">Categories</a> we think you’ll like</h2>}
-    <div class="games" ref={ref} style={{ '--games': columns }}>{(shelf && !open ? games.slice(0, columns) : games).map(g =>
+    {shelf && <h2><a href="#/directory">Categories</a></h2>}
+    <div class="games" ref={ref}>{(shelf && !open ? games.slice(0, columns) : games).map(g =>
       <a key={g.slug} href={categoryLink(g.slug)} class="category">
-        <div class="box-art"><img alt="" loading="lazy" referrerPolicy="no-referrer" src={g.cover} /></div>
-        <strong title={g.name}>{g.name}</strong>
-        {g.viewers && <span title={g.viewers}>{count(g.viewers)}</span>}
-        {!!g.tags.length && <div class="tags">{g.tags.slice(0, 2).map(tag => <span key={tag}>{tag}</span>)}</div>}
+        <div class="box-art">
+          <img alt="" loading="lazy" referrerPolicy="no-referrer" src={g.cover} />
+          {categories.some(item => item.slug === g.slug) && <Heart size={15} fill="currentColor" role="img" aria-label="Following category" />}
+          <strong title={[g.name, ...g.tags].join(' · ')}>{g.name}</strong>
+        </div>
+        {g.viewers && !settings.hideCounts && <span title={g.viewers}>{compactCount(g.viewers)} watching</span>}
       </a>)}</div>
     {shelf && games.length > columns && <Expand open={open} toggle={() => setOpen(!open)} />}
   </section>
 }
 
-/** Select by login so a late thumbnail or directory refresh does not move a viewer's choice. */
-export const Featured = ({ rows, preview }: { rows: Channel[], preview: boolean }) => {
+/** Match the hero and the grid by login across refreshes, arrow presses and late thumbnails. */
+export const useSpotlight = (rows: Channel[]) => {
   const [selected, setSelected] = useState<string>()
-  const touch = useRef<number | undefined>(undefined)
   const index = Math.max(0, rows.findIndex(row => row.login === selected))
   const current = rows[index]
+  const shift = (by: number) => setSelected(rows[(index + by + rows.length) % rows.length]?.login)
+  return { current, shift, multiple: rows.length > 1 }
+}
+
+/** The home preview stays opt-in on touch. Manual navigation never advances a timed carousel. */
+export const Featured = ({ current, shift, multiple, preview = false, home = false }:
+  ReturnType<typeof useSpotlight> & { preview?: boolean, home?: boolean }) => {
+  const touch = useRef<number | undefined>(undefined)
+  const [failed, setFailed] = useState('')
+  const { settings, saved } = useCollection()
   if (!current) return null
-  const at = (by: number) => rows[(index + by + rows.length) % rows.length]!
-  const shift = (by: number) => setSelected(at(by).login)
+  const href = channelHref(current.login)
+  const label = home ? 'channel' : 'live pick'
   return <section class="featured" aria-label="Featured channels" aria-roledescription="carousel"
-    onKeyDown={e => {
-      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
-      e.preventDefault()
-      shift(e.key === 'ArrowRight' ? 1 : -1)
+    onKeyDown={event => {
+      if (!multiple || (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft')) return
+      event.preventDefault()
+      shift(event.key === 'ArrowRight' ? 1 : -1)
+    }}
+    onTouchStart={event => { touch.current = event.touches[0]?.clientX }}
+    onTouchEnd={event => {
+      const dx = (event.changedTouches[0]?.clientX ?? 0) - (touch.current ?? 0)
+      if (multiple && touch.current !== undefined && Math.abs(dx) > 54) shift(dx < 0 ? 1 : -1)
+      touch.current = undefined
     }}>
-    <button class="icon-button" aria-label="Previous channel" disabled={rows.length < 2} onClick={() => shift(-1)}><ChevronLeft /></button>
-    <div class="stage" onTouchStart={e => { touch.current = e.touches[0]?.clientX }}
-      onTouchEnd={e => {
-        const dx = (e.changedTouches[0]?.clientX ?? 0) - (touch.current ?? 0)
-        if (touch.current !== undefined && Math.abs(dx) > 54) shift(dx < 0 ? 1 : -1)
-        touch.current = undefined
-      }}>
-      {[-2, -1, 1, 2].filter(by => Math.abs(by) <= Math.floor(rows.length / 2)).map(by => (
-        <button type="button" class={'wing wing' + by} key={by} tabIndex={-1} aria-hidden="true" onClick={() => shift(by)}>
-          <Cover row={at(by)} eager />
-        </button>
-      ))}
-      <div class="feature-box">
-        <div class="featured-media">
-          <a href={link(current)} class="feature cover" aria-label={'Watch ' + current.name}>
-            <Cover row={current} eager />
-            <Play fill="currentColor" strokeWidth={0} size={40} />
-          </a>
-          {preview && current.live && current.viewers && <LivePreview key={current.login} login={current.login} />}
-        </div>
-        <div class="caption" aria-live="polite">
-          <div class="feature-channel">
-            <a class="avatar-link" href={link(current)} tabIndex={-1} aria-hidden="true"><Avatar name={current.name} src={current.avatar} size={50} /></a>
-            <div>
-              <a href={link(current)} class="featured-name">{current.name}{current.verified && <Verified />}</a>
-              <GameLink row={current} />
-              {current.viewers && <span>{count(current.viewers)}</span>}
-            </div>
-          </div>
-          <Tags tags={current.tags?.slice(0, 3)} />
-          {current.title && <p>{current.title}</p>}
-          {current.description && <p class="intro">{current.description}</p>}
-        </div>
+    <div class="featured-media">
+      <a href={href} class="feature cover preview tile" aria-label={'Watch ' + current.name}>
+        {current.thumbnail && current.thumbnail !== failed ?
+          <img alt="" referrerPolicy="no-referrer" src={current.thumbnail} onError={() => setFailed(current.thumbnail)} />
+          : <Radio size={32} />}
+      </a>
+      {preview && settings.autopreview && !settings.reduce && current.live && current.viewers && <LivePreview key={current.login} login={current.login} />}
+    </div>
+    <LiveBadges row={current} hideCounts={settings.hideCounts} />
+    <div class="feature-caption" aria-live="polite">
+      <div class="feature-by">
+        <a href={'#/channel/' + current.login} class="featured-name">
+          <Avatar name={current.name} src={current.avatar} size={30} />
+          <span>{current.name}{current.verified && <Verified />}</span>
+        </a>
+        {current.game && <><span>·</span><GameLink row={current} /></>}
+      </div>
+      <h2 title={current.title}>{current.title || current.name}</h2>
+      <div class="feature-actions">
+        <a class="watch-live" href={href}><Play size={17} fill="currentColor" />{current.live ? 'Watch live' : 'Open channel'}</a>
+        <BookmarkButton entry={streamEntry(current)} saved={saved} spotlight />
       </div>
     </div>
-    <button class="icon-button" aria-label="Next channel" disabled={rows.length < 2} onClick={() => shift(1)}><ChevronRight /></button>
+    {multiple && <div class="feature-nav">
+      <button type="button" class="icon-button" aria-label={'Previous ' + label} onClick={() => shift(-1)}><ChevronLeft size={19} /></button>
+      <button type="button" class="icon-button" aria-label={'Next ' + label} onClick={() => shift(1)}><ChevronRight size={19} /></button>
+    </div>}
   </section>
 }

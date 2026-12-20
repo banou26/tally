@@ -1,6 +1,6 @@
 import type { Frame } from '@fkn/lib'
 import { lacksCurrentUrl, type Session } from './auth'
-import { attribute, avatar, site } from './card-fields'
+import { attribute, avatar, isFatalFrameError, site } from './card-fields'
 import { delay } from './delay'
 import { channelPath, desktopTwitch } from './routes'
 
@@ -35,7 +35,12 @@ const viewer = [
 
 const visible = async (frame: Frame, selector: string) => {
   const parts = frame.locator(selector)
-  return await parts.count({ timeout: 1200 }) > 0 && parts.first().isVisible({ timeout: 1200 })
+  const count = Math.min(8, await parts.count({ timeout: 1200 }))
+  // A previous slide can stay mounted, hidden, before the new visible one.
+  for (let i = 0; i < count; i++) {
+    if (await parts.nth(i).isVisible({ timeout: 1200 })) return true
+  }
+  return false
 }
 const atFollowing = async (frame: Frame, signal: AbortSignal, viewing = false) => {
   let address: string
@@ -52,17 +57,17 @@ const atFollowing = async (frame: Frame, signal: AbortSignal, viewing = false) =
     address = frame.url()
   }
   const url = URL.parse(address)
-  if (url?.origin !== site) return false
+  if (url?.origin !== site || url.username || url.password) return false
   const path = url.pathname.replace(/\/$/, '')
   if (path === following) return true
   if (!viewing) return false
-  const channel = /^(\/[^/]+)\/stories$/i.exec(path)?.[1]
+  const channel = /^(\/[^/]+)\/stories(?:\/[\w-]+)?$/i.exec(path)?.[1]
   return /^\/stories(?:\/[\w-]+){0,2}$/i.test(path) || !!(channel && channelPath(channel))
 }
 
 /** Only a viewer's explicit request opens Stories. The native viewer owns ordering, media and read state. */
 export const openStories = async (session: Session, iframe: HTMLIFrameElement, signal: AbortSignal,
-  ready: () => void, close: () => void) => {
+  ready: () => void, close: () => void, suspend: () => void) => {
   signal.throwIfAborted()
   const frame = await session.attach(iframe, close)
   signal.throwIfAborted()
@@ -97,17 +102,29 @@ export const openStories = async (session: Session, iframe: HTMLIFrameElement, s
   let shown = false
   let misses = 0
   while (!signal.aborted) {
-    if (!await atFollowing(frame, signal, true)) return 'unavailable'
-    const open = await visible(frame, viewer)
+    let open = false
+    try {
+      if (!await atFollowing(frame, signal, true)) return shown ? 'closed' : 'unavailable'
+      open = await visible(frame, viewer)
+    } catch (error) {
+      signal.throwIfAborted()
+      if (isFatalFrameError(error)) {
+        if (shown) return 'closed'
+        throw error
+      }
+      // Switching stories can replace the document between count() and isVisible().
+      // Cover it during the handoff. Only a fresh match can make it interactive again.
+    }
     signal.throwIfAborted()
     if (open) {
+      if (!shown || misses) ready()
+      shown = true
       misses = 0
-      if (!shown) { shown = true; ready() }
-    } else if (shown || ++misses >= 24) {
-      if (shown) close()
-      return 'unavailable'
+    } else {
+      if (shown && !misses) suspend()
+      if (++misses >= (shown ? 7 : 24)) return shown ? 'closed' : 'unavailable'
     }
-    await delay(shown ? 650 : 200, signal)
+    await delay(open ? 650 : 200, signal)
   }
-  return 'unavailable'
+  return 'closed'
 }

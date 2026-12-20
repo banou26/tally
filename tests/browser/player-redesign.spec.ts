@@ -1,0 +1,268 @@
+import { expect, test, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { coBroadcast } from '../fixtures/co-stream'
+import { serve } from './fixture'
+
+const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
+const main = (page: Page) => page.locator('video.main-video')
+const position = (page: Page) => main(page).evaluate((video: HTMLVideoElement) => video.currentTime)
+const player = (page: Page) => page.getByRole('region', { name: 'Tally player' })
+const button = (page: Page, name: string) => player(page).getByRole('button', { name, exact: true })
+const setTime = async (page: Page, time: number) => {
+  // Live range inputs are stepped from a fractional media origin, so a whole second can be off-step.
+  await main(page).evaluate((video: HTMLVideoElement, value) => { video.currentTime = value }, time)
+  await expect.poll(() => main(page).evaluate((video: HTMLVideoElement) =>
+    !video.seeking && video.readyState >= 2 ? video.currentTime : -1)).toBeCloseTo(time, 1)
+}
+const pauseAt = async (page: Page, time: number) => {
+  await button(page, 'Pause').click()
+  await expect(main(page)).toHaveJSProperty('paused', true)
+  await setTime(page, time)
+}
+const openLive = async (page: Page) => {
+  await serve(page, 'dist')
+  await page.addInitScript(() => Object.assign(window, { catalogPage: true, channelPage: true, liveQualities: true }))
+  await page.route('https://gql.twitch.tv/gql', request => {
+    if (request.request().method() === 'OPTIONS') return request.fulfill({ headers, status: 204 })
+    const { variables, query } = request.request().postDataJSON()
+    return request.fulfill({ headers, json: { data: query.includes('query TallyChannel')
+      ? { user: coBroadcast(variables.login) } : {} } })
+  })
+  const playlist = readFileSync('tests/fixtures/media/tiles.m3u8', 'utf8')
+  await page.route('**/fixture/tiles.m3u8', request => {
+    const offset = page.url().endsWith('/painter0') ? 4 : 0
+    const body = playlist.replace('#EXTINF:', '#EXT-X-PROGRAM-DATE-TIME:2026-01-01T12:00:0' + offset + '.000Z\n#EXTINF:')
+    return request.fulfill({ body })
+  })
+  await page.goto('/#/live/studio')
+  await expect.poll(() => position(page)).toBeGreaterThan(14)
+}
+
+test('the transport keeps the live delay and actual quality choices below the picture at every width', async ({ page }) => {
+  await openLive(page)
+  await button(page, 'Live').click()
+  const timing = page.getByRole('dialog', { name: 'Live timing' })
+  await expect(timing).toContainText('Rewind available')
+  await expect(timing).toContainText('Behind live')
+  await page.keyboard.press('Escape')
+  await expect(timing).toHaveCount(0)
+  await pauseAt(page, 8)
+  const original = await main(page).elementHandle()
+  const quality = button(page, 'Quality')
+  const edge = button(page, 'Go live')
+  await expect(edge).toContainText(/-0:\d\d/)
+  const slider = player(page).getByLabel('Playback position')
+  const bounds = await slider.evaluate((input: HTMLInputElement) => ({
+    start: Number(input.min), end: Number(input.max), step: Number(input.step),
+  }))
+  const box = (await slider.boundingBox())!
+  await page.mouse.click(box.x + box.width * .3, box.y + box.height / 2)
+  const near = bounds.start + (bounds.end - bounds.start) * .3
+  const read = () => slider.evaluate((input: HTMLInputElement) => input.valueAsNumber)
+  await expect.poll(() => position(page)).toBeCloseTo(near, 0)
+  await expect.poll(read).toBeCloseTo(near, 0)
+  const before = await read()
+  await slider.press('ArrowRight')
+  await expect.poll(() => position(page)).toBeCloseTo(before + bounds.step, 2)
+  await expect(slider).toBeFocused()
+  await expect(main(page)).toHaveJSProperty('paused', true)
+  for (const width of [1440, 821, 740, 575, 390, 320, 280]) {
+    await page.setViewportSize({ width, height: 824 })
+    await expect(quality).toBeInViewport({ ratio: 1 })
+    await expect(edge).toBeInViewport({ ratio: 1 })
+    const fits = await player(page).evaluate(node => {
+      const bar = node.querySelector('.control-row')!
+      const frame = node.getBoundingClientRect()
+      const picture = node.querySelector('video.main-video')!.getBoundingClientRect()
+      return bar.getBoundingClientRect().top >= picture.bottom - .1 &&
+        [...bar.querySelectorAll('button')].every(button => {
+          const rect = button.getBoundingClientRect()
+          return !rect.width || (rect.left >= frame.left && rect.right <= frame.right)
+        })
+    })
+    expect(fits, 'Transport at ' + width).toBe(true)
+  }
+  await quality.click()
+  const menu = page.getByRole('dialog', { name: 'Quality' })
+  await expect(menu).toBeInViewport({ ratio: 1 })
+  await expect(menu.getByRole('button', { name: 'Auto' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(menu.getByRole('button', { name: '720p' })).toHaveCount(0)
+  await menu.getByRole('button', { name: '216p' }).click()
+  await expect(quality).toContainText('216p')
+  await expect(quality).toBeFocused()
+  await quality.click()
+  await menu.getByRole('button', { name: 'Auto' }).click()
+  await edge.click()
+  await expect.poll(() => position(page)).toBeGreaterThan(15)
+  await expect(main(page)).toHaveJSProperty('paused', false)
+  expect(await original?.evaluate(video => video.isConnected)).toBe(true)
+})
+
+test('a named moment freezes at the original time and stays hidden while the picture is earlier', async ({ page }) => {
+  await openLive(page)
+  await pauseAt(page, 12)
+  await player(page).press('b')
+  const dialog = page.getByRole('dialog', { name: 'Save a moment' })
+  await expect(dialog.locator('time')).toHaveText('0:12')
+  await dialog.getByLabel('Moment name').fill('The cabin lights up')
+  await setTime(page, 8)
+  await dialog.getByRole('button', { name: 'Save moment' }).click()
+  const dot = player(page).locator('.seek-track i[title="The cabin lights up"]')
+  await expect(dot).toHaveCount(0)
+  await setTime(page, 14)
+  await expect(dot).toBeVisible()
+  const spot = (await dot.boundingBox())!
+  await page.mouse.click(spot.x + spot.width / 2, spot.y + spot.height / 2)
+  await expect.poll(() => position(page)).toBeCloseTo(12, 1)
+  expect(await page.evaluate(() => Object.values(localStorage).join())).not.toContain('The cabin lights up')
+})
+
+test('switching co-streams maps the shared frame once, with a single player and an immediate return', async ({ page }) => {
+  await openLive(page)
+  await pauseAt(page, 12)
+  const previous = await main(page).elementHandle()
+  await player(page).press('s')
+  const dialog = page.getByRole('dialog', { name: 'Switch channels' })
+  await dialog.getByRole('switch', { name: 'Keep the same delay' }).click()
+  await dialog.getByRole('button', { name: 'Switch to Painter0' }).click()
+  await expect(page).toHaveURL(/#\/live\/painter0$/)
+  await expect.poll(() => position(page)).toBeGreaterThanOrEqual(7.9)
+  await expect.poll(() => position(page)).toBeLessThan(11)
+  await expect(main(page)).toHaveCount(1)
+  expect(await previous!.evaluate((video: HTMLVideoElement) => !video.isConnected && video.paused)).toBe(true)
+  await player(page).getByRole('button', { name: /^Back to Studio$/i }).click()
+  await expect(page).toHaveURL(/#\/live\/studio$/)
+  await expect.poll(() => position(page)).toBeGreaterThan(14)
+  expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['studio', 'painter0', 'studio'])
+})
+
+test('live ranges use the retained window with no file or publish action', async ({ page }) => {
+  await openLive(page)
+  await pauseAt(page, 8)
+  await button(page, 'Player settings').click()
+  await button(page, 'Advanced').click()
+  await button(page, 'Clip a moment').click()
+  const dialog = page.getByRole('dialog', { name: 'Clip a moment' })
+  const slider = dialog.getByLabel('Start of selection')
+  await expect(slider).toBeVisible()
+  const [min, max] = await slider.evaluate((input: HTMLInputElement) => [Number(input.min), Number(input.max)] as const)
+  expect(min).toBeLessThan(max)
+  await expect(dialog.getByRole('button', { name: /download|publish/i })).toHaveCount(0)
+  await dialog.getByLabel('End time').fill(String(max + 1))
+  await expect(dialog.getByRole('button', { name: 'Save selection' })).toBeDisabled()
+  await dialog.getByRole('button', { name: 'Full buffer' }).click()
+  await expect(dialog.getByRole('button', { name: 'Save selection' })).toBeEnabled()
+  await dialog.getByRole('button', { name: 'Save selection' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'downloadedSegments') ?? [])).toEqual([])
+})
+
+const recording = async (page: Page, direct = false) => {
+  await serve(page, 'dist', false, 'tests/fixtures/media/rolling')
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      catalogPage: true,
+      mediaPage: true,
+      storyboardSpec: [{ quality: 'high', width: 220, height: 124, cols: 5, rows: 10, interval: 2, count: 48, images: ['321-high-0.jpg'] }],
+    })
+  })
+  const cdn = 'https://d2nvs31859zcd8.cloudfront.net/storyboards/'
+  await page.route(cdn + '321-high-0.jpg', route => route.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="1240"/>',
+  }))
+  await page.route('https://gql.twitch.tv/gql', request => {
+    if (request.request().method() === 'OPTIONS') return request.fulfill({ headers, status: 204 })
+    const { query } = request.request().postDataJSON()
+    const video = {
+      id: '321', title: 'Morning Sketch', lengthSeconds: 96, seekPreviewsURL: cdn + '321-info.json',
+      game: { displayName: 'Art', slug: 'art' }, owner: { id: '1', login: 'studio', displayName: 'Studio', roles: {} },
+    }
+    return request.fulfill({ headers, json: { data: query.includes('query TallyVideo(') ? { video, badges: [] } : {} } })
+  })
+  await page.goto('/#/video/321')
+  await expect.poll(() => position(page)).toBeGreaterThan(.2)
+  await pauseAt(page, 42)
+  await page.evaluate(() => {
+    const master = [
+      '#EXTM3U',
+      '#EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1920x1080,VIDEO="chunked"',
+      'https://d3vd9lfkzbru3h.cloudfront.net/demo/chunked/index-dvr.m3u8',
+      '#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720,VIDEO="720p"',
+      'https://d3vd9lfkzbru3h.cloudfront.net/demo/720p/index-dvr.m3u8',
+      '#EXT-X-STREAM-INF:RESOLUTION=640x360,VIDEO="360p"',
+      'https://d3vd9lfkzbru3h.cloudfront.net/demo/360p/index-dvr.m3u8',
+    ].join('\n')
+    const playlist = ['#EXTM3U', '#EXT-X-TARGETDURATION:4', ...Array.from({ length: 24 }, (_, i) => '#EXTINF:4,\n' + i + '.ts')].join('\n')
+    Object.assign(window, { downloadFixture: { master, playlist }, downloadedSegments: [] })
+  })
+  if (direct) await page.getByRole('button', { name: /^(Download|Choose recording range)$/ }).click()
+  else {
+    await button(page, 'Player settings').click()
+    await button(page, 'Advanced').click()
+    await button(page, 'Choose a range').click()
+  }
+  return page.getByRole('dialog', { name: 'Download video' })
+}
+
+test('filmstrip, presets, nudges and bitrate estimates agree, with no file transfer on save', async ({ page }) => {
+  const dialog = await recording(page)
+  await expect(dialog.locator('.range-strip img')).toHaveCount(7)
+  expect(await dialog.locator('.range-strip img').evaluateAll(images =>
+    new Set(images.map(image => (image as HTMLImageElement).style.transform)).size)).toBe(7)
+  const start = dialog.getByLabel('Start time')
+  const end = dialog.getByLabel('End time')
+  await expect(start).toHaveValue('0:12')
+  await expect(end).toHaveValue('0:42')
+  await dialog.getByRole('button', { name: '1 min', exact: true }).click()
+  await expect(end).toHaveValue('1:12')
+  await dialog.getByRole('button', { name: 'Add one second to end' }).click()
+  await expect(end).toHaveValue('1:13')
+  await expect(dialog.getByLabel('End of selection')).toHaveValue('73')
+  await expect(dialog).toContainText('1:01 · About 45.8 MB')
+  await expect(dialog).toContainText('File from 0:12 to 1:16')
+  const quality = dialog.getByLabel('Download quality')
+  await quality.selectOption('2')
+  await expect(dialog).toContainText('Size unknown')
+  await quality.selectOption('1')
+  await expect(dialog).toContainText('1:01 · About 22.9 MB')
+  for (const width of [390, 320, 280]) {
+    await page.setViewportSize({ width, height: 670 })
+    expect(await dialog.locator('.sheet-body').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
+  }
+  await dialog.getByRole('button', { name: 'Save selection' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(player(page).locator('.seek-track i[title="0:12 to 1:13"]')).toHaveCount(1)
+  expect(await page.evaluate(() => Reflect.get(window, 'downloadedSegments'))).toEqual([])
+})
+
+test('a failed rendition keeps the previous download quality and estimate', async ({ page }) => {
+  const dialog = await recording(page, true)
+  const quality = dialog.getByLabel('Download quality')
+  await expect(quality).toBeEnabled()
+  await page.evaluate(() => { Reflect.get(window, 'downloadFixture').playlist = '#EXTM3U' })
+  await quality.selectOption('1')
+  await expect(dialog.getByRole('alert')).toContainText('Couldn’t load quality playlist.')
+  await expect(quality).toHaveValue('0', { timeout: 1500 })
+  await expect(dialog).toContainText('0:30 · About 22.9 MB')
+})
+
+test('Preview stops the original decoder at the cut', async ({ page }) => {
+  const dialog = await recording(page)
+  const original = await main(page).elementHandle()
+  await dialog.getByLabel('Start of selection').fill('26')
+  await expect(dialog.getByLabel('Start time')).toHaveValue('0:26')
+  await dialog.getByLabel('End time').fill('0:44')
+  await dialog.getByRole('button', { name: 'Set start to playhead' }).click()
+  await expect(dialog.getByLabel('Start time')).toHaveValue('0:42')
+  await expect(dialog).toContainText('0:02 · About 2.9 MB')
+  await dialog.getByLabel('End time').fill('0:41')
+  await expect(dialog.getByRole('button', { name: 'Download', exact: true })).toBeDisabled()
+  await dialog.getByLabel('End time').fill('0:44')
+  await dialog.getByRole('button', { name: 'Preview' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect.poll(() => position(page)).toBeGreaterThanOrEqual(43.9)
+  await expect(main(page)).toHaveJSProperty('paused', true)
+  expect(await position(page)).toBeLessThan(44.8)
+  expect(await original?.evaluate(video => video.isConnected)).toBe(true)
+  expect(await page.evaluate(() => Reflect.get(window, 'downloadedSegments'))).toEqual([])
+})

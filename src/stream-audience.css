@@ -2,7 +2,7 @@
   display: inline-flex; width: auto; gap: 5px; padding-inline: 4px; font-weight: 650;
 }
 .stream-audience .flyout {
-  padding: 10px; width: min(460px, 100cqw - 210px); font-size: 14px; font-weight: 500; overflow-wrap: anywhere;
+  padding: 10px; width: min(420px, 100cqw - 24px); font-size: 14px; font-weight: 500; overflow-wrap: anywhere;
   scroll-padding-block: 6px;
 }
 .stream-audience .flyout p + p { margin-top: 4px }
@@ -14,8 +14,3 @@
 .stream-audience .broadcaster-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .stream-audience .live-dot { margin-left: auto; flex: none }
 .stream-audience .flyout > strong { display: block; padding: 18px 8px 4px }
-@container (max-width: 680px) {
-  .toolbar .statistics:has(.stream-audience) { position: relative; margin-left: auto }
-  .toolbar .stream-audience { position: static }
-  .toolbar .statistics .stream-audience .flyout { width: min(460px, 100cqw - 28px); max-width: none }
-}

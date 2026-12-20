@@ -1,13 +1,20 @@
-import { Download, X } from 'lucide-preact'
+import type { ComponentChildren } from 'preact'
+import { Download, Scissors } from 'lucide-preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { liveStreamArchiveSeed } from './catalog'
 import { publicRecordingsPage } from './library'
 import { extractHostsFromUrls, probeArchiveByStream, type CdnArchive } from './player/cdn-archive'
 import {
-  downloadClipFile, downloadExtension, downloadVodRange, formatBytes, formatTimestamp, loadCdnDownloadOptions,
-  loadDownloadOptions, parseTimestamp, safeFilename, selectSegments,
+  downloadClipFile, downloadExtension, downloadVodRange, formatBytes, loadCdnDownloadOptions,
+  loadDownloadOptions, safeFilename, selectSegments,
   type DownloadOptions, type DownloadProgress, type MediaPlaylist, type WritableSink,
 } from './player/download'
+import type { StreamControls } from './player/engine'
+import type { VodStoryboard } from './player/storyboard'
+import { bufferedWindow, rangeAt, rangeBytes, rangeDraft, readRange, recordingBounds, type RangeDraft } from './player/range'
+import { RangeEditor, SelectionActions, type RangeActions } from './player/range-editor'
+import { clock } from './replay'
+import { Sheet } from './sheet'
 import type { Target } from './routes'
 import './download-dialog.css'
 
@@ -31,53 +38,85 @@ const triggerBlobSave = (blob: Blob, filename: string) => {
 
 const loadFetch = async () => (await import('./platform')).default.fetch
 
+type RangeProps = RangeActions & {
+  title?: string
+  close: () => void
+}
+
+const RangePanel = ({ heading, label, title, close, busy, children }: {
+  heading: string, label: string, title?: string, close: () => void, busy?: boolean, children: ComponentChildren,
+}) => <Sheet title={heading} label={label} close={close} busy={busy} wide>
+  <div class="download-panel">
+    {title && <strong class="download-name">{title}</strong>}
+    {children}
+  </div>
+</Sheet>
+
+/** Trim a private moment from this player's live buffer. A live timestamp never identifies a download. */
+export const LiveRangeDialog = ({ video, stream, title, close, initialRange, saveSelection, onPreview }: RangeProps & {
+  video: HTMLVideoElement
+  stream: StreamControls
+}) => {
+  const [bounds, setBounds] = useState(() => bufferedWindow(video, stream))
+  const [draft, setDraft] = useState<RangeDraft | undefined>(() => initialRange && rangeDraft(initialRange))
+  useEffect(() => {
+    const refresh = () => {
+      const next = bufferedWindow(video, stream)
+      setBounds(old => old?.start === next?.start && old?.end === next?.end ? old : next)
+      if (next) setDraft(old => old ?? rangeDraft(rangeAt(next, video.currentTime)))
+    }
+    refresh()
+    const stop = stream.onChange?.(refresh)
+    video.addEventListener('timeupdate', refresh)
+    return () => {
+      stop?.()
+      video.removeEventListener('timeupdate', refresh)
+    }
+  }, [video, stream])
+  const { cut, error } = bounds && draft ? readRange(draft, bounds) : {}
+  const accept = (start: number, end: number, action: () => void) => {
+    const current = bufferedWindow(video, stream)
+    if (!current || start < current.start || end > current.end) return setBounds(current)
+    close()
+    action()
+  }
+  return <RangePanel label="Clip a moment" heading="Clip a moment" title={title} close={close}>
+    {bounds && draft ? <>
+      <RangeEditor live bounds={bounds} draft={draft} cut={cut} change={setDraft} playhead={() => video.currentTime} />
+      {error && <p class="download-error" role="alert">{error}</p>}
+      {cut && <div class="download-summary"><strong><Scissors size={17} />{clock(cut.end - cut.start)}</strong></div>}
+      <SelectionActions cut={cut}
+        onPreview={onPreview && ((start, end) => accept(start, end, () => onPreview(start, end)))}
+        saveSelection={saveSelection && ((name, start, end) => accept(start, end, () => saveSelection(name, start, end)))} />
+    </> : <p role="status">No rewind available yet.</p>}
+  </RangePanel>
+}
+
 /** Download VODs, highlights, clips, resolved CDN archives, or a live channel's latest recording. */
-export const DownloadDialog = ({ target, archive, title, currentTime, close }: {
+export const DownloadDialog = ({ target, archive, title, currentTime, video, storyboard, close, initialRange, saveSelection, onPreview }: RangeProps & {
   target: Target
   archive?: CdnArchive
-  title?: string
   currentTime?: () => number
-  close: () => void
+  video?: HTMLVideoElement
+  storyboard?: VodStoryboard
 }) => {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const sheet = useRef<HTMLDivElement>(null)
   const activeRun = useRef<AbortController | undefined>(undefined)
   const [resolved, setResolved] = useState<{ target: Exclude<Target, { kind: 'live' }>, title: string }>()
   const [options, setOptions] = useState<DownloadOptions>()
   const [playlist, setPlaylist] = useState<MediaPlaylist>()
   const [qualityIndex, setQualityIndex] = useState(0)
-  const [startText, setStartText] = useState('00:00:00')
-  const [endText, setEndText] = useState('00:00:00')
+  const [draft, setDraft] = useState<RangeDraft>({ start: '', end: '' })
   const [phase, setPhase] = useState<'loading' | 'ready' | 'switching' | 'downloading' | 'done' | 'error'>('loading')
   const [error, setError] = useState('')
   const [progress, setProgress] = useState<DownloadProgress>()
   const [savedLabel, setSavedLabel] = useState('')
-  const endRef = useRef(close)
-  endRef.current = close
-
-  useLayoutEffect(() => {
-    const panel = dialog.current!
-    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const root = document.querySelectorAll<HTMLElement>('#app > .topbar, #app > .layout')
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        activeRun.current?.abort()
-        endRef.current()
-      }
-    }
-    panel.show()
-    sheet.current?.focus({ preventScroll: true })
-    root.forEach(node => { node.inert = true })
-    document.addEventListener('keydown', onKey)
-    return () => {
-      activeRun.current?.abort()
-      document.removeEventListener('keydown', onKey)
-      root.forEach(node => { node.inert = false })
-      panel.close()
-      if (trigger?.isConnected) trigger.focus({ preventScroll: true })
-    }
-  }, [])
+  const playhead = currentTime ?? (video && (() => video.currentTime))
+  const initialize = (media: MediaPlaylist) => {
+    setPlaylist(media)
+    const bounds = recordingBounds(media.totalDuration)
+    setDraft(rangeDraft(initialRange ?? rangeAt(bounds, video ? playhead?.() : undefined)))
+  }
+  useLayoutEffect(() => () => activeRun.current?.abort(), [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -98,11 +137,7 @@ export const DownloadDialog = ({ target, archive, title, currentTime, close }: {
         if (signal.aborted) return
         setResolved({ target: chosenTarget, title: title || chosenTarget.id })
         setOptions(loaded)
-        if (loaded.kind === 'video') {
-          setPlaylist(loaded.initialPlaylist)
-          setStartText('00:00:00')
-          setEndText(formatTimestamp(loaded.initialPlaylist.totalDuration))
-        }
+        if (loaded.kind === 'video') initialize(loaded.initialPlaylist)
         setPhase('ready')
         return
       }
@@ -146,11 +181,7 @@ export const DownloadDialog = ({ target, archive, title, currentTime, close }: {
       if (signal.aborted) return
       setResolved({ target: chosenTarget, title: chosenTitle })
       setOptions(loaded)
-      if (loaded.kind === 'video') {
-        setPlaylist(loaded.initialPlaylist)
-        setStartText('00:00:00')
-        setEndText(formatTimestamp(loaded.initialPlaylist.totalDuration))
-      }
+      if (loaded.kind === 'video') initialize(loaded.initialPlaylist)
       setPhase('ready')
     }
     void run().catch(err => {
@@ -162,8 +193,7 @@ export const DownloadDialog = ({ target, archive, title, currentTime, close }: {
   }, [target.kind, target.id])
 
   const changeQuality = async (index: number) => {
-    setQualityIndex(index)
-    if (options?.kind !== 'video') return
+    if (options?.kind !== 'video') return setQualityIndex(index)
     const variant = options.variants[index]
     if (!variant) return
     const controller = new AbortController()
@@ -174,6 +204,8 @@ export const DownloadDialog = ({ target, archive, title, currentTime, close }: {
     try {
       const next = await options.loadPlaylist(variant, controller.signal)
       if (controller.signal.aborted) return
+      setQualityIndex(index)
+      if (isFullRange) setDraft(rangeDraft(recordingBounds(next.totalDuration)))
       setPlaylist(next)
       setPhase('ready')
     } catch {
@@ -184,25 +216,17 @@ export const DownloadDialog = ({ target, archive, title, currentTime, close }: {
     }
   }
 
-  const parsedStart = parseTimestamp(startText)
-  const parsedEnd = parseTimestamp(endText)
-  const totalDuration = playlist?.totalDuration ?? 0
+  const bounds = recordingBounds(playlist?.totalDuration ?? 0)
+  const { cut, error: rangeError } = playlist ? readRange(draft, bounds) : {}
   const selectedVariant = options?.kind === 'video' ? options.variants[qualityIndex] : undefined
   const selectedClip = options?.kind === 'clip' ? options.qualities[qualityIndex] : undefined
-  const rangeError = options?.kind === 'video' && playlist
-    ? parsedStart === undefined || parsedEnd === undefined ? 'Use HH:MM:SS or MM:SS timestamps.'
-      : parsedStart >= parsedEnd ? 'Start time must be before end time.'
-        : parsedStart >= totalDuration ? 'Start time exceeds video length.'
-          : ''
-    : ''
-  const selection = options?.kind === 'video' && playlist && !rangeError && parsedStart !== undefined && parsedEnd !== undefined
-    ? selectSegments(playlist, parsedStart, parsedEnd) : undefined
-  const estimatedBytes = selectedVariant && selection
-    ? selection.duration * (selectedVariant.bandwidth / 8) : undefined
-  const isFullRange = !!playlist && parsedStart === 0 && parsedEnd !== undefined && Math.abs(parsedEnd - Math.floor(totalDuration)) <= 1
+  const selection = playlist && cut ? selectSegments(playlist, cut.start, cut.end) : undefined
+  const estimatedBytes = selection && rangeBytes(selection.duration, selectedVariant?.bandwidth)
+  const isFullRange = cut?.start === 0 && cut.end === bounds.end
+  const locked = phase === 'downloading' || phase === 'switching'
 
   const startDownload = async () => {
-    if (!options || !resolved || (options.kind === 'video' && (!playlist || rangeError || !selection))) return
+    if (locked || !options || !resolved || (options.kind === 'video' && (!playlist || !selection?.segments.length))) return
     const ext = options.kind === 'clip' ? 'mp4' : downloadExtension(playlist!.format, selectedVariant?.audioOnly)
     const filename = safeFilename(
       resolved.title,
@@ -238,7 +262,7 @@ export const DownloadDialog = ({ target, archive, title, currentTime, close }: {
           url: selectedClip!.url, request: options.request, filename, signal: controller.signal, writable, onProgress: setProgress,
         })
         : await downloadVodRange({
-          playlist: playlist!, startSec: parsedStart!, endSec: parsedEnd!, request: options.request,
+          playlist: playlist!, startSec: cut!.start, endSec: cut!.end, request: options.request,
           filename, signal: controller.signal, writable, onProgress: setProgress, audioOnly: selectedVariant?.audioOnly,
         })
       if (result.blob) triggerBlobSave(result.blob, result.filename)
@@ -264,89 +288,67 @@ export const DownloadDialog = ({ target, archive, title, currentTime, close }: {
 
   const pct = progress && progress.total > 0 ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : 0
 
-  return <dialog ref={dialog} class="download-dialog" aria-label="Download video" aria-modal="true"
-    onClick={event => {
-      if (event.target === event.currentTarget && phase !== 'downloading') endRef.current()
-    }}>
-    <div class="download-panel" ref={sheet} tabIndex={-1}>
-      <div class="download-title">
-        <strong>{resolved?.target.kind === 'clip' || target.kind === 'clip' ? 'Download clip' : 'Download VOD'}</strong>
-        <button type="button" class="icon-button" aria-label="Close" onClick={() => {
-          activeRun.current?.abort()
-          endRef.current()
-        }}><X size={20} /></button>
-      </div>
-      {(resolved?.title || title) && <p class="download-name">{resolved?.title || title}</p>}
-      {phase === 'loading' && <p class="download-status" role="status">Loading available qualities…</p>}
-      {phase === 'error' && <div class="download-status">
-        <p role="alert">{error}</p>
-        <button type="button" onClick={() => endRef.current()}>Close</button>
-      </div>}
-      {options && phase !== 'loading' && phase !== 'error' && phase !== 'done' && <>
-        <label class="download-field">Quality
-          <select aria-label="Download quality" value={qualityIndex} disabled={phase === 'downloading' || phase === 'switching'}
-            onChange={event => void changeQuality(Number(event.currentTarget.value))}>
-            {options.kind === 'clip'
-              ? options.qualities.map((q, i) => <option key={q.url} value={i}>{q.label}</option>)
-              : options.variants.map((v, i) => <option key={v.id} value={i}>
-                {v.label}{v.bandwidth ? ' · ' + Math.round(v.bandwidth / 1000) + ' kbps' : ''}
-              </option>)}
-          </select>
-        </label>
-        {options.kind === 'video' && playlist && <>
-          <div class="download-range">
-            <label class="download-field">Start
-              <div class="download-time-row">
-                <input type="text" aria-label="Start time" value={startText} disabled={phase === 'downloading'}
-                  onInput={event => setStartText(event.currentTarget.value)} />
-                {currentTime && <button type="button" disabled={phase === 'downloading'}
-                  onClick={() => setStartText(formatTimestamp(currentTime()))}>Current</button>}
-              </div>
-            </label>
-            <label class="download-field">End
-              <div class="download-time-row">
-                <input type="text" aria-label="End time" value={endText} disabled={phase === 'downloading'}
-                  onInput={event => setEndText(event.currentTarget.value)} />
-                {currentTime && <button type="button" disabled={phase === 'downloading'}
-                  onClick={() => setEndText(formatTimestamp(currentTime()))}>Current</button>}
-              </div>
-            </label>
-          </div>
-          <div class="download-summary">
-            <span>{selection
-              ? formatTimestamp(selection.duration) + ' · ' + selection.segments.length + (selection.segments.length === 1 ? ' segment' : ' segments') +
-                (estimatedBytes ? ' · ~' + formatBytes(estimatedBytes) : '') + ' · .' + downloadExtension(playlist.format, selectedVariant?.audioOnly)
-              : 'Full length ' + formatTimestamp(totalDuration)}</span>
-            <button type="button" disabled={phase === 'downloading'} onClick={() => {
-              setStartText('00:00:00')
-              setEndText(formatTimestamp(totalDuration))
-            }}>Full VOD</button>
-          </div>
-        </>}
-        {(rangeError || error) && <p class="download-error" role="alert">{rangeError || error}</p>}
-        {phase === 'downloading' && progress && <div class="download-progress">
-          <progress max={100} value={pct} aria-label="Download progress" />
-          <span role="status">
-            {options.kind === 'video' ? progress.done + '/' + progress.total + ' segments · ' : ''}
-            {formatBytes(progress.bytes)}
-            {progress.bytesPerSec > 0 ? ' · ' + formatBytes(progress.bytesPerSec) + '/s' : ''}
-          </span>
-        </div>}
-        <div class="download-actions">
-          {phase === 'downloading'
-            ? <button type="button" onClick={cancel}>Cancel</button>
-            : <button type="button" class="primary" disabled={phase === 'switching' || !!rangeError} onClick={() => void startDownload()}>
-              <Download size={16} />Download
-            </button>}
-        </div>
+  const clip = resolved?.target.kind === 'clip' || target.kind === 'clip'
+  return <RangePanel label="Download video" heading={clip ? 'Download clip' : 'Choose a range'}
+    title={resolved?.title || title} close={close} busy={phase === 'downloading'}>
+    {phase === 'loading' && <p class="download-status" role="status">Loading available qualities…</p>}
+    {phase === 'error' && <div class="download-status">
+      <p role="alert">{error}</p>
+      <button type="button" onClick={close}>Close</button>
+    </div>}
+    {options && phase !== 'loading' && phase !== 'error' && phase !== 'done' && <>
+      {options.kind === 'video' && playlist && <>
+        <small class="download-length">Recording · {clock(bounds.end)}</small>
+        <RangeEditor bounds={bounds} draft={draft} cut={cut} change={setDraft} playhead={playhead}
+          storyboard={storyboard} disabled={locked} />
       </>}
-      {phase === 'done' && <div class="download-status">
-        <p role="status">Saved {savedLabel}</p>
-        <div class="download-actions">
-          <button type="button" onClick={() => setPhase('ready')}>Download another</button>
-          <button type="button" class="primary" onClick={() => endRef.current()}>Close</button>
+      {(rangeError || error) && <p class="download-error" role="alert">{rangeError || error}</p>}
+      <label class="download-field download-quality">Quality
+        <select aria-label="Download quality" value={qualityIndex} disabled={locked}
+          onChange={event => void changeQuality(Number(event.currentTarget.value))}>
+          {options.kind === 'clip'
+            ? options.qualities.map((q, i) => <option key={q.url} value={i}>{q.label}</option>)
+            : options.variants.map((v, i) => <option key={v.id} value={i}>
+              {v.label}{v.bandwidth > 0 && Number.isFinite(v.bandwidth) ? ' · ' + Math.round(v.bandwidth / 1000) + ' kbps' : ''}
+            </option>)}
+        </select>
+      </label>
+      {phase === 'switching' ? <p role="status">Loading quality…</p> : cut && selection && playlist && <>
+        <div class="download-summary" role="status">
+          <strong><Scissors size={17} />{clock(cut.end - cut.start)} · {estimatedBytes
+            ? 'About ' + formatBytes(estimatedBytes) : 'Size unknown (no bitrate)'}</strong>
+          <small>{selection.segments.length} {selection.segments.length === 1 ? 'segment' : 'segments'}
+            {' · .' + downloadExtension(playlist.format, selectedVariant?.audioOnly)}
+            {(Math.abs(cut.start - selection.start) > .01 || Math.abs(cut.end - selection.end) > .01) &&
+              ' · File from ' + clock(selection.start) + ' to ' + clock(selection.end)}</small>
         </div>
+        {!locked && <SelectionActions cut={cut}
+          onPreview={onPreview && ((start, end) => { close(); onPreview(start, end) })}
+          saveSelection={saveSelection && ((name, start, end) => { close(); saveSelection(name, start, end) })} />}
+      </>}
+      {phase === 'downloading' && progress && <div class="download-progress">
+        <progress max={100} value={pct} aria-label="Download progress" />
+        <span role="status">
+          {options.kind === 'video' ? progress.done + '/' + progress.total + ' segments · ' : ''}
+          {formatBytes(progress.bytes)}
+          {progress.bytesPerSec > 0 ? ' · ' + formatBytes(progress.bytesPerSec) + '/s' : ''}
+        </span>
       </div>}
-    </div>
-  </dialog>
+      <div class="download-actions">
+        {phase === 'downloading'
+          ? <button type="button" onClick={cancel}>Cancel</button>
+          : <button type="button" class={saveSelection && !clip ? '' : 'primary'}
+            disabled={locked || !!rangeError} onClick={() => void startDownload()}>
+            <Download size={16} />Download
+          </button>}
+      </div>
+    </>}
+    {phase === 'done' && <div class="download-status">
+      <p role="status">Saved {savedLabel}</p>
+      <div class="download-actions">
+        <button type="button" onClick={() => setPhase('ready')}>Download another</button>
+        <button type="button" class="primary" onClick={close}>Close</button>
+      </div>
+    </div>}
+  </RangePanel>
 }

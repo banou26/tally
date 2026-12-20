@@ -56,8 +56,8 @@ const emptyList = {
 }
 const channelName = 'p[data-a-target="preview-card-channel-link"], a[data-a-target="preview-card-channel-link"]:not(:has(h4))'
 const gameName = '[data-a-target="preview-card-game-link"]'
-const liveResult = '[data-test-selector="search-result-live-channel__name"] a[href]'
-const offlineResult = '[data-test-selector="search-result-offline-channel__name"] a[href]'
+const liveResult = 'search-result-live-channel__name'
+const offlineResult = 'search-result-offline-channel__name'
 
 /** Fixed destinations keep navigation in Twitch's web client, which performs its own account requests. */
 export const address = (view: DirectoryView) => {
@@ -77,7 +77,7 @@ export const address = (view: DirectoryView) => {
 }
 
 const cardSelector = (view: Listing | Library) => {
-  if (view.kind === 'search') return 'main :is(' + liveResult + ', ' + offlineResult + ')'
+  if (view.kind === 'search') return `main :is([data-test-selector="${liveResult}"],[data-test-selector="${offlineResult}"]):has(a[href])`
   if (view.kind === 'videos') return 'main [data-a-target^="video-tower-card-"] article'
   // The preview link carries the duration and its image alt carries the title, even without a card wrapper.
   if (view.kind === 'clips') return 'main ' + clipLink + ':has(img)'
@@ -92,14 +92,16 @@ const tags = async (card: Card) => {
 }
 
 const readCard = async (card: Card, view: Listing | Library): Promise<Channel | Recording | undefined> => {
-  const anchor = view.kind === 'search' || view.kind === 'clips' ? card : card.locator(preview).first()
+  const anchor = view.kind === 'search' ? card.locator('a[href]').first() : view.kind === 'clips' ? card : card.locator(preview).first()
   const destination = target(await anchor.getAttribute('href', readOptions))
   if (!destination) return
   if (view.kind === 'search') {
     if (destination.kind !== 'live') return
-    const { name, verified } = await channelLabel(anchor, undefined, 60)
+    const [{ name, verified }, marker] = await Promise.all([
+      channelLabel(anchor, undefined, 60), card.getAttribute('data-test-selector', readOptions),
+    ])
     return {
-      login: destination.id, name: name || destination.id, thumbnail: '', live: false, game: '', title: '', viewers: '',
+      login: destination.id, name: name || destination.id, thumbnail: '', live: marker === liveResult, game: '', title: '', viewers: '',
       ...(verified && { verified: true }),
     }
   }

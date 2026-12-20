@@ -9,9 +9,10 @@ export const revealChat = (node: HTMLElement) => {
   if (chat && getComputedStyle(chat.parentElement!).position === 'static') chat.scrollIntoView({ block: 'nearest' })
 }
 
-type Panel = { kind: ChatSelection['kind'] | 'settings', trigger: HTMLElement }
+type Panel = { kind: ChatSelection['kind'] | 'settings' | 'tools' | 'away' | 'send', trigger: HTMLElement }
 
 const titles: Record<Panel['kind'], string> = {
+  tools: 'Room tools', away: 'While you were away', send: 'Send to live chat?',
   settings: 'Chat settings', people: 'People in chat', chatters: 'Recent chatters', viewer: 'Viewer card', identity: 'Chat identity',
   rules: 'Chat rules', delete: 'Delete message', help: 'Chat commands', rewards: 'Channel Points',
   moderation: 'Moderation', cheer: 'Cheer', moderators: 'Moderators', vips: 'VIPs',
@@ -53,7 +54,8 @@ export const ChatPanel = ({ panel, dismiss, children }: { panel: Panel, dismiss:
     document.addEventListener('focusin', outside)
     // Losing a role can remove the focused confirmation button while its panel is still open.
     document.addEventListener('keydown', escape)
-    const focus = root.querySelector<HTMLInputElement>('input[type=search]') ?? root
+    const focus = root.querySelector<HTMLInputElement>('input[type=search]') ??
+      root.querySelector<HTMLButtonElement>('.chat-panel-head button') ?? root
     focus.focus({ preventScroll: true })
     return () => {
       document.removeEventListener('pointerdown', outside)
@@ -66,7 +68,9 @@ export const ChatPanel = ({ panel, dismiss, children }: { panel: Panel, dismiss:
       <strong>{title}</strong>
       <button class="chat-icon" aria-label="Close" title="Close" onClick={close}><X size={18} /></button>
     </div>
-    {children}
-    {panel.kind === 'settings' && <button class="chat-done" onClick={close}>Done</button>}
+    {panel.kind === 'settings' ? <div class="chat-preferences">
+      {children}
+      <button type="button" class="chat-done" onClick={close}>Done</button>
+    </div> : children}
   </div>
 }
