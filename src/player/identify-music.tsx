@@ -43,7 +43,7 @@ const linksOf = (song: Recording) => {
 export const IdentifyMusic = ({ open, close, trigger, output, video }: Props) => {
   const panel = useRef<HTMLDivElement>(null)
   const active = useRef<AbortController | undefined>(undefined)
-  const [provider, setProvider] = useState<Selection>('shazam')
+  const [provider, setProvider] = useState<Selection>('all')
   const [phase, setPhase] = useState<'listening' | 'searching'>()
   const [result, setResult] = useState<Result>()
   const [copiedUrl, setCopiedUrl] = useState<string>()
@@ -165,8 +165,8 @@ export const IdentifyMusic = ({ open, close, trigger, output, video }: Props) =>
           setProvider(event.currentTarget.value as Selection)
           setResult(undefined)
         }}>
-        <option value="shazam">Shazam</option>
         <option value="all">All services</option>
+        <option value="shazam">Shazam</option>
         <option value="google">Google</option>
         <option value="audd">AudD</option>
       </select>
