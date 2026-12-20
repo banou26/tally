@@ -56,3 +56,20 @@ it('clears old titles without sending another sample inside the 90 second cooldo
   expect(next(first, 200_000)).toBe('clear')
   expect(next(first, 270_000)).toBe('search')
 })
+
+it('distinguishes a subtle sustained change from ordinary variation within one song', () => {
+  const { decide } = musicChanges()
+  const chord = (mix: number) => Float32Array.of(1 - mix, mix)
+  expect(decide(chord(0), 0)).toBe('search')
+  for (let i = 1; i <= 12; i++) expect(decide(chord(0.02), i * 12_000)).toBe('keep')
+  expect(decide(chord(0.35), 156_000)).toBe('keep')
+  expect(decide(chord(0.02), 168_000)).toBe('keep')
+  expect(decide(chord(0.35), 180_000)).toBe('keep')
+  expect(decide(chord(0.36), 192_000)).toBe('search')
+
+  const varying = musicChanges()
+  varying.decide(chord(0), 0)
+  for (let i = 1; i <= 12; i++) expect(varying.decide(chord(i % 2 * 0.36), i * 12_000)).toBe('keep')
+  expect(varying.decide(chord(0.5), 156_000)).toBe('keep')
+  expect(varying.decide(chord(0.5), 168_000)).toBe('keep')
+})

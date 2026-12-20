@@ -96,11 +96,14 @@ const distance = (a: Float32Array, b: Float32Array) => {
 /** Require a sustained change or two quiet windows. The cooldown survives silence, seeking and pauses. */
 export const musicChanges = () => {
   let playing: Float32Array | undefined
+  let previous: Float32Array | undefined
   let candidate: Float32Array | undefined
   let quiet = 0
   let nextLookup = 0
+  let variation = 0.4
   const reset = () => {
     playing = undefined
+    previous = undefined
     candidate = undefined
     quiet = 0
   }
@@ -112,13 +115,18 @@ export const musicChanges = () => {
       return 'clear'
     }
     quiet = 0
-    if (playing) {
-      if (distance(playing, profile) < 0.4) {
+    if (playing && previous) {
+      // Compare the new window with the smoothed song, but estimate ordinary
+      // variation between consecutive windows so alternating phrases count.
+      const difference = distance(playing, profile)
+      if (difference < Math.max(0.28, Math.min(0.4, variation * 1.5))) {
         candidate = undefined
+        variation = Math.max(variation * 0.92, distance(previous, profile))
+        previous = profile
         for (let i = 0; i < playing.length; i++) playing[i] = playing[i]! * 0.75 + profile[i]! * 0.25
         return 'keep'
       }
-      if (!candidate || distance(candidate, profile) > 0.35) {
+      if (!candidate || distance(candidate, profile) > Math.min(0.35, difference * 0.9)) {
         candidate = profile
         return 'keep'
       }
@@ -127,6 +135,8 @@ export const musicChanges = () => {
     if (now < nextLookup) return 'clear'
     nextLookup = now + 90_000
     playing = profile.slice()
+    previous = profile
+    variation = 0.4
     return 'search'
   }
   return { decide, reset }
