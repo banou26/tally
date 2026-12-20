@@ -41,6 +41,7 @@ test('the Twitch document checks the exact recording and returns only approved r
   const { read, fetch, query, mutate, close, goto, permissions, evaluate } = setup()
   const master = await read()
   expect(master).toBe('#EXTM3U\n' + lines + address + '\n')
+  if (typeof master !== 'string') throw Error('Expected an approved recording.')
   expect(permissions.mock.calls.map(([ask]) => ask[0].category)).toEqual(['storage', 'evaluation'])
   expect(goto).toHaveBeenCalledWith('https://www.twitch.tv/directory/following/channels?no-mobile-redirect=true', expect.anything())
   expect(query).toHaveBeenCalledWith(expect.objectContaining({ variables: { vodID: '123' }, fetchPolicy: 'no-cache' }))
@@ -79,13 +80,42 @@ test('a different video, missing viewer, partial response or denied grant cannot
   expect(close).toHaveBeenCalledTimes(5)
 })
 
-test('a second refusal or an invalid playlist leaves the recording stopped', async () => {
+test('only a refused playlist with matching channel subscription limits explains a subscriber restriction', async () => {
+  const { read, fetch, query, evaluate, close } = setup()
+  const limits = ['160p30', '360p30', '480p30', '720p60', 'audio_only', 'chunked']
+  const decision = (user: number, video: number, restricted: unknown, status = 403) => {
+    const value = JSON.stringify({ user_id: user, vod_id: video, chansub: { restricted_bitrates: restricted } })
+    query.mockResolvedValueOnce({ data: { ...access, videoPlaybackAccessToken: { ...access.videoPlaybackAccessToken, value } } })
+    fetch.mockResolvedValueOnce(new Response(null, { status }))
+    return read()
+  }
+  expect(await decision(42, 123, limits)).toEqual({ denied: 'subscription' })
+  expect(await evaluate.mock.results[0]!.value).toEqual({ denied: 'subscription' })
+  expect(await decision(42, 123, ['chunked'])).toEqual({ denied: 'account' })
+  expect(await decision(42, 123, [])).toEqual({ denied: 'account' })
+  expect(await decision(42, 123, 'audio_only,chunked')).toEqual({ denied: 'account' })
+  expect(await decision(99, 123, limits)).toEqual({ denied: 'account' })
+  expect(await decision(42, 456, limits)).toEqual({ denied: 'account' })
+  expect(await decision(42, 123, limits, 503)).toBeUndefined()
+  expect(close).toHaveBeenCalledTimes(7)
+})
+
+test('a refusal without subscription data never claims a subscription will help', async () => {
   const { read, fetch } = setup()
-  for (const bad of [new Response(null, { status: 403 }), new Response('other'), new Response('#EXTM3U\n' + 'a'.repeat(131072))]) {
+  fetch.mockResolvedValueOnce(new Response(null, { status: 403 }))
+  expect(await read()).toEqual({ denied: 'account' })
+  for (const bad of [new Response('other'), new Response('#EXTM3U\n' + 'a'.repeat(131072))]) {
     fetch.mockResolvedValueOnce(bad)
     expect(await read()).toBeUndefined()
   }
   expect(fetch).toHaveBeenCalledTimes(3)
+})
+
+test('an approved playlist still plays its available qualities despite other limits', async () => {
+  const { read, query } = setup()
+  const value = JSON.stringify({ user_id: 42, vod_id: 123, chansub: { restricted_bitrates: ['chunked', '720p60', 'audio_only'] } })
+  query.mockResolvedValueOnce({ data: { ...access, videoPlaybackAccessToken: { ...access.videoPlaybackAccessToken, value } } })
+  expect(await read()).toBe('#EXTM3U\n' + lines + address + '\n')
 })
 
 test('strips unrelated tags and refuses reflected credentials or a change of account page', async () => {

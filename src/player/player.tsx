@@ -77,6 +77,7 @@ export const Player = ({ target, party, audio, subscriber, recordingSession, sig
   const [seekBadge, setSeekBadge] = useState<{ delta: number, side: 'left' | 'right' }>()
   const [phase, setPhase] = useState<PlayerPhase>('resolving')
   const [restricted, setRestricted] = useState(false)
+  const [refusal, setRefusal] = useState<'subscription' | 'account' | 'unknown'>()
   const [choosing, setChoosing] = useState(false)
   const [invalid, setInvalid] = useState(false)
   const live = target.kind === 'live'
@@ -112,6 +113,7 @@ export const Player = ({ target, party, audio, subscriber, recordingSession, sig
     const { signal } = controller
     setPoster(undefined)
     setRestricted(false)
+    setRefusal(undefined)
     setPhase('resolving')
     void load().then(async send => {
       signal.throwIfAborted()
@@ -316,12 +318,20 @@ export const Player = ({ target, party, audio, subscriber, recordingSession, sig
       setPhase('failed')
     }
     recordingSession.signal.addEventListener('abort', stop, { once: true })
+    setRefusal(undefined)
     setPhase('resolving')
-    void viewerRecording(recordingSession, target.id, signal).then(recordingMaster => {
+    void viewerRecording(recordingSession, target.id, signal).then(result => {
       if (signal.aborted) return
-      if (!recordingMaster) return setPhase('failed')
-      return play({ type: 'hls', url: recordingRoot + target.id + '.m3u8', recordingMaster }, undefined, controller)
-    }).catch(() => { if (!signal.aborted) setPhase('failed') })
+      if (typeof result !== 'string') {
+        setRefusal(result?.denied ?? 'unknown')
+        return setPhase('failed')
+      }
+      return play({ type: 'hls', url: recordingRoot + target.id + '.m3u8', recordingMaster: result }, undefined, controller)
+    }).catch(() => {
+      if (signal.aborted) return
+      setRefusal('unknown')
+      setPhase('failed')
+    })
     return () => {
       recordingSession.signal.removeEventListener('abort', stop)
       stop()
@@ -343,7 +353,9 @@ export const Player = ({ target, party, audio, subscriber, recordingSession, sig
     return true
   }
 
-  const message = restricted && recordingSession ? 'Couldn’t confirm access to this video.'
+  const message = restricted && recordingSession && refusal === 'subscription' ? 'This recording requires a channel subscription.'
+    : restricted && recordingSession && refusal === 'account' ? 'Twitch declined playback for this account.'
+    : restricted && recordingSession && refusal === 'unknown' ? 'Couldn’t confirm access to this video.'
     : phase === 'ended' ? 'Stream ended' : phase === 'offline' ? 'Channel is offline'
     : phase === 'stalled' ? 'Stream stopped updating' : live ? 'Stream unavailable'
       : phase === 'unavailable' ? 'No direct video available' : 'Couldn’t load video'

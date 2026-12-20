@@ -62,6 +62,29 @@ for (const flag of ['recordingAllowed', 'denyEvaluation']) {
   })
 }
 
+test('a confirmed subscription restriction stops cleanly and Retry plays when access changes', async ({ page }) => {
+  await open(page, { recordingStatus: 403, recordingSubOnly: true }, '1')
+  await expect(page.getByText('This recording requires a channel subscription.')).toBeVisible()
+  await expect(video(page)).toHaveJSProperty('paused', true)
+  await expect(button(page, 'Download')).toHaveCount(0)
+  await expect(page.getByTitle('Twitch account', { exact: true })).toHaveCount(0)
+  await page.evaluate(() => Reflect.set(window, 'recordingSubOnly', false))
+  await button(page, 'Retry').click()
+  await playing(page)
+  expect(await checks(page)).toHaveLength(2)
+  expect(await video(page).evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThanOrEqual(4)
+  await expect(page.locator('.player-message')).toHaveCount(0)
+})
+
+test('a refused account playlist alone is not a subscription diagnosis', async ({ page }) => {
+  await open(page, { recordingStatus: 403, recordingDenied: true }, 'cloud')
+  await expect(page.getByText('Twitch declined playback for this account.')).toBeVisible()
+  await expect(video(page)).toHaveJSProperty('paused', true)
+  await expect(page.locator('.player-message')).not.toContainText('subscription')
+  await expect(button(page, 'Retry')).toBeVisible()
+  expect(await checks(page)).toHaveLength(1)
+})
+
 test('a late recording approval cannot play after changing the selection', async ({ page }) => {
   await open(page, { recordingStatus: 403, holdRecording: true }, '1')
   await expect.poll(() => checks(page)).toHaveLength(1)

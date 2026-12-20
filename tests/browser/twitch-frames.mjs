@@ -104,6 +104,8 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
           window.recordingChecks ??= []
           window.recordingChecks.push({ id: variables.vodID, cookies })
           if (window.holdRecording) await new Promise(resolve => { window.releaseRecording = resolve })
+          if (window.recordingSubOnly) return { denied: 'subscription' }
+          if (window.recordingDenied) return { denied: 'account' }
           if (!window.recordingAllowed) return
           return '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=98000,RESOLUTION=192x108\nhttps://d2nvs31859zcd8.cloudfront.net/viewer/tiles.m3u8\n'
         }

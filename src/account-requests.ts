@@ -40,8 +40,8 @@ const inDirectory = async ({ document: operation, variables, write, recording, h
         : await client.query({ query: operation, variables, fetchPolicy: 'no-cache', errorPolicy: 'all' })
       if ((write || recording) && result.errors?.length) return
       if (recording) {
-        // Like live subscriber playback, redeem the grant here. Never return a
-        // playback credential, the account response or a second player to Tally.
+        // Redeem the grant here. Only approved variants or a refusal category
+        // may leave the directory, never a credential or the account response.
         const data = result.data as {
           currentUser?: { id?: string }, video?: { id?: string },
           videoPlaybackAccessToken?: { authorization?: { isForbidden?: boolean }, signature?: string, value?: string }
@@ -53,6 +53,21 @@ const inDirectory = async ({ document: operation, variables, write, recording, h
         const url = new URL('https://usher.ttvnw.net/vod/' + recording + '.m3u8')
         url.search = new URLSearchParams({ allow_source: 'true', nauth: grant.value, nauthsig: grant.signature }).toString()
         const response = await fetch(url, { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(8000) })
+        if (response.status === 403 && connected()) {
+          void response.body?.cancel().catch(() => {})
+          // Twitch can allow the initial lookup and still withhold every rendition.
+          // A partial quality limit or a bare 403 cannot tell us a subscription is needed.
+          try {
+            const access = JSON.parse(grant.value)
+            const limits = access?.chansub?.restricted_bitrates
+            if (String(access?.vod_id) === recording && String(access?.user_id) === data.currentUser?.id &&
+              Array.isArray(limits) && limits.includes('chunked') && limits.includes('audio_only') &&
+              limits.some(item => typeof item === 'string' && /^\d+p\d*$/.test(item))) {
+              return { denied: 'subscription' }
+            }
+          } catch { /* Opaque grants carry no readable reason. */ }
+          return { denied: 'account' }
+        }
         if (response.status !== 200 || Number(response.headers.get('content-length')) > 131072) return
         const reader = response.body?.getReader()
         if (!reader) return
@@ -192,12 +207,14 @@ export const viewerRecording = async (session: Session, id: string, signal: Abor
       ' currentUser { id } video(id: $vodID) { id }' +
       ' videoPlaybackAccessToken(id: $vodID, params: { platform: "web", playerBackend: "mediaplayer", playerType: "site" }) {' +
       ' authorization { isForbidden } signature value } }', { noLocation: true })
-    const master = await read(frame => frame.evaluate(inDirectory, {
+    const result = await read(frame => frame.evaluate(inDirectory, {
       document, variables: { vodID: id }, recording: id, hosts: origins['Recording playback'], write: false,
     }))
     signal.throwIfAborted()
     session.signal.throwIfAborted()
-    if (typeof master === 'string' && master.startsWith('#EXTM3U\n#EXT-X-STREAM-INF:') && master.length <= 131072) return master
+    if (typeof result === 'string' && result.startsWith('#EXTM3U\n#EXT-X-STREAM-INF:') && result.length <= 131072) return result
+    if (result && typeof result === 'object' && 'denied' in result &&
+      (result.denied === 'account' || result.denied === 'subscription')) return { denied: result.denied } as const
   } finally {
     close.abort()
   }
