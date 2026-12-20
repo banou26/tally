@@ -55,7 +55,7 @@ export const VodChat = ({ videoId, ownerId, initialOffset = 0, video, prefs, cha
 
   useEffect(() => {
     const controller = new AbortController()
-    void loadEmotes(ownerId, controller.signal, setEmotes)
+    void loadEmotes(ownerId, controller.signal, setEmotes).catch(() => {})
     return () => controller.abort()
   }, [ownerId])
 

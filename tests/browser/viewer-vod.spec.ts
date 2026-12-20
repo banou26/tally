@@ -91,3 +91,26 @@ test('a Twitch-style recording path starts a public recording without an account
   expect(await checks(page)).toEqual([])
   expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['123'])
 })
+
+test('leaving a recording cancels a pending replay emote lookup without an unhandled rejection', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.name))
+  await page.addInitScript(() => {
+    const send = window.fetch
+    window.fetch = (url, init) => {
+      if (String(url) !== 'https://api.betterttv.net/3/cached/emotes/global') return send(url, init)
+      Reflect.set(window, 'emotesPending', true)
+      return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => {
+        Reflect.set(window, 'emotesStopped', true)
+        reject(init.signal?.reason)
+      }, { once: true }))
+    }
+  })
+  await open(page, {})
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'emotesPending'))).toBe(true)
+  await page.evaluate(() => { location.hash = '#/directory' })
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'emotesStopped'))).toBe(true)
+  await expect(page.getByRole('heading', { name: 'Browse', exact: true })).toBeVisible()
+  await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+  expect(errors).toEqual([])
+})
