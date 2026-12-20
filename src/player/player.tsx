@@ -435,7 +435,7 @@ export const Player = ({ target, party, audio, subscriber, recordingSession, sig
         return current instanceof HTMLVideoElement ? current : undefined
       }} />}
     {phase === 'active' && stream && <Controls video={element.current!} stream={stream} audio={audio}
-      picture={picture} hasPreview={live && !!source?.preview}
+      picture={picture} hasPreview={live && !!source?.preview} allowAutomaticMusic={!!share && !restore && !storiesOpen}
       storyboard={storyboardUrl && storyboard?.url === storyboardUrl ? storyboard.board : undefined}
       minimize={share ? minimize : undefined} restore={restore}
       onLowLatency={onLowLatency} onPlaybackRate={onPlaybackRate} keepPlaying={keepPlaying} onKeepPlaying={onKeepPlaying}

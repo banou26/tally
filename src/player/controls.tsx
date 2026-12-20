@@ -10,7 +10,7 @@ import type { VodStoryboard } from './storyboard'
 import { storyboardFrameAt } from './storyboard'
 import { VideoStats } from './video-stats'
 import { AmbientSettings, type AmbientOptions } from './ambient'
-import { IdentifyMusic } from './identify-music'
+import { IdentifyMusic, useAutomaticMusic } from './identify-music'
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(n, hi))
 
@@ -83,11 +83,12 @@ type Props = PlayerSettings & {
   stream: StreamControls
   audio: PlayerAudio
   hasPreview: boolean
+  allowAutomaticMusic: boolean
   storyboard?: VodStoryboard
 }
 
 /** Keep the main watch page independent of playback events. All clock and control state stays here. */
-export const Controls = ({ video, picture, stream, audio, prefs, change, ambient, onAmbient, minimize, restore, hasPreview,
+export const Controls = ({ video, picture, stream, audio, prefs, change, ambient, onAmbient, minimize, restore, hasPreview, allowAutomaticMusic,
   storyboard, onLowLatency, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
   const mini = useRef(minimize)
   mini.current = restore ?? minimize
@@ -95,6 +96,7 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
   const [full, setFull] = useState(false)
   const [options, setOptions] = useState<'main' | 'advanced'>()
   const [musicOpen, setMusicOpen] = useState(false)
+  const automatic = useAutomaticMusic(video, audio, stream, allowAutomaticMusic)
   const [stats, setStats] = useState(false)
   const backToAdvanced = useRef(false)
   const back = () => { backToAdvanced.current = true; setOptions('main') }
@@ -385,7 +387,7 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
       button.current?.focus({ preventScroll: true })
     }} />}
     {(options || musicOpen) && !restore && <div class="settings-backdrop" aria-hidden="true" />}
-    {musicOpen && !restore && <IdentifyMusic open={musicOpen} close={() => setMusicOpen(false)}
+    {musicOpen && !restore && <IdentifyMusic open={musicOpen} close={() => setMusicOpen(false)} automatic={automatic}
       trigger={musicButton} video={video} output={() => {
         const current = audio.output(video)
         return current instanceof HTMLVideoElement ? current : undefined
@@ -473,8 +475,12 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
           {state.behind ? time + ' · Go live' : 'LIVE'}
         </button> : <span class="playtime">{time}</span>}
         <span class="spacer" />
-        {!restore && <button ref={musicButton} type="button" class="identify-music" aria-label="Identify music" title="Identify music"
-          aria-expanded={musicOpen} onClick={() => { setOptions(undefined); setMusicOpen(open => !open) }}><Music /></button>}
+        {!restore && <button ref={musicButton} type="button" class="identify-music" aria-label="Identify music"
+          title={automatic.song || (automatic.service ? 'Automatic recognition on' : 'Identify music')}
+          aria-expanded={musicOpen} onClick={() => { setOptions(undefined); setMusicOpen(open => !open) }}>
+          <Music />
+          {automatic.service && <span class="now-playing" role="status">{automatic.song || 'Auto'}</span>}
+        </button>}
         {!restore && <button ref={button} aria-label="Player settings" title="Player settings"
           aria-expanded={!!options} onClick={() => { setMusicOpen(false); setOptions(options ? undefined : 'main') }}><Settings /></button>}
         {minimize && !full && <button class="mini-mode" title="Mini player (I)" aria-label="Mini player" onClick={minimize}><Minimize2 /></button>}

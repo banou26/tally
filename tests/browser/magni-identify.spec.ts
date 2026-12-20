@@ -123,6 +123,104 @@ test('a viewer can still choose Shazam alone before capturing audio', async ({ p
   expect(calls).toHaveLength(4)
 })
 
+test('phone viewers can see Listen, the disclosure and the automatic option together', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await openChannel(page)
+  await button(page, 'Identify music').click()
+  const panel = page.getByRole('group', { name: 'Identify music' })
+  for (const [width, height] of [[390, 844], [320, 568]] as const) {
+    await page.setViewportSize({ width, height })
+    await expect(panel.getByText(/Shazam \(fingerprint\)/)).toBeInViewport({ ratio: 1 })
+    await expect(button(page, 'Listen')).toBeInViewport({ ratio: 1 })
+    await expect(panel.getByRole('checkbox')).toBeInViewport({ ratio: 1 })
+  }
+  expect(await page.evaluate(() => Reflect.get(window, 'magniCalls'))).toEqual([])
+})
+
+test('automatic identification waits for music, keeps its title in the bar, and stops on request', async ({ page }) => {
+  test.setTimeout(40_000)
+  const video = await openChannel(page)
+  const music = button(page, 'Identify music')
+  await music.click()
+  const panel = page.getByRole('group', { name: 'Identify music' })
+  const auto = panel.getByRole('checkbox', { name: 'Auto-identify songs in this video' })
+  await expect(auto).not.toBeChecked()
+  await expect(panel.getByLabel('Recognition service')).toHaveValue('all')
+  await video.evaluate(async node => {
+    // The first window is the fixture's single tone. Feed a real audio track
+    // with several sustained pitches to the next MediaRecorder.
+    const player = node as HTMLVideoElement & { captureStream: () => MediaStream }
+    const capture = player.captureStream.bind(player)
+    const context = new AudioContext()
+    const sink = context.createMediaStreamDestination()
+    const gain = context.createGain()
+    gain.gain.value = 0.12
+    gain.connect(sink)
+    for (const frequency of [220, 329.63, 440, 554.37, 659.25]) {
+      const source = context.createOscillator()
+      source.frequency.value = frequency
+      source.connect(gain)
+      source.start()
+    }
+    await context.resume()
+    const windows: MediaStreamTrack[][] = []
+    Reflect.set(window, 'musicWindows', windows)
+    Reflect.set(window, 'closeMusic', () => context.close())
+    player.captureStream = () => {
+      const stream = windows.length ? sink.stream.clone() : capture()
+      windows.push(stream.getTracks())
+      return stream
+    }
+  })
+  const calls = () => page.evaluate(() => Reflect.get(window, 'magniCalls') as { kind: string }[])
+  expect(await calls()).toEqual([])
+  await auto.check()
+  await expect(panel.getByLabel('Recognition service')).toBeDisabled()
+  await button(page, 'Close identify music').click()
+  await expect(page.locator('.now-playing')).toHaveText('Auto')
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'musicWindows').length), { timeout: 16_000 }).toBe(2)
+  expect(await calls()).toEqual([])
+  await expect(page.locator('.now-playing')).toHaveText('Echoes · Dawn', { timeout: 13_000 })
+  await expect(music).toHaveAttribute('title', 'Echoes · Dawn')
+  expect((await calls()).map(call => call.kind)).toEqual(['connect', 'install', 'connect', 'identifyAll'])
+  await page.locator('.player').hover()
+  await music.click()
+  await expect(auto).toBeChecked()
+  await expect(panel.getByText('Echoes', { exact: true })).toBeVisible()
+  await auto.uncheck()
+  await expect(page.locator('.now-playing')).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'musicWindows') as MediaStreamTrack[][])
+    .flat().every(track => track.readyState === 'ended'))).toBe(true)
+  await page.evaluate(() => Reflect.get(window, 'closeMusic')())
+})
+
+test('automatic listening stays off while muted and cancels immediately when switching channels', async ({ page }) => {
+  const video = await openChannel(page, 'dist', true)
+  await video.evaluate(node => {
+    const player = node as HTMLVideoElement & { captureStream: () => MediaStream }
+    const capture = player.captureStream.bind(player)
+    player.captureStream = () => {
+      const stream = capture()
+      Reflect.set(window, 'autoTracks', stream.getTracks())
+      return stream
+    }
+  })
+  await button(page, 'Identify music').click()
+  await page.getByLabel('Auto-identify songs in this video').check()
+  await button(page, 'Close identify music').click()
+  await expect(page.locator('.now-playing')).toHaveText('Auto')
+  expect(await page.evaluate(() => Reflect.has(window, 'autoTracks'))).toBe(false)
+  await button(page, 'Unmute').click()
+  await expect.poll(() => page.evaluate(() => Reflect.has(window, 'autoTracks'))).toBe(true)
+  await page.evaluate(() => { location.hash = '#/live/studio' })
+  await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'autoTracks') as MediaStreamTrack[])
+    .every(track => track.readyState === 'ended'))).toBe(true)
+  await expect(page.locator('.now-playing')).toHaveCount(0)
+  await button(page, 'Identify music').click()
+  await expect(page.getByLabel('Auto-identify songs in this video')).not.toBeChecked()
+  expect(await page.evaluate(() => Reflect.get(window, 'magniCalls'))).toEqual([])
+})
+
 test('handles muted playback, declined install, cancel cleanup and channel switches cleanly', async ({ page }) => {
   await openChannel(page, 'build', true)
   await button(page, 'Identify music').click()

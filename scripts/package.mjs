@@ -44,6 +44,7 @@ await import('./${entry}')
   }
   writeFileSync('dist/app.webmanifest', JSON.stringify(web, null, 2) + '\n')
   copyFileSync('public/inter-license.txt', 'dist/inter-license.txt')
+  copyFileSync('public/fft-license.txt', 'dist/fft-license.txt')
   copyFileSync('README.md', 'dist/README.md')
   copyFileSync('LICENSE', 'dist/LICENSE')
   mkdirSync('dist/store', { recursive: true })
@@ -66,7 +67,7 @@ for (const file of files) {
     continue
   }
   if (!/\.(?:css|js|html|json|svg|woff2)$/.test(file) &&
-    file !== 'inter-license.txt' && file !== 'app.webmanifest' &&
+    file !== 'inter-license.txt' && file !== 'fft-license.txt' && file !== 'app.webmanifest' &&
     file !== 'README.md' && file !== 'LICENSE' && !images.includes(file)) {
     throw Error('Unexpected package file ' + file)
   }

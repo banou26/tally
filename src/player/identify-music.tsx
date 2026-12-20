@@ -1,6 +1,8 @@
 import type { RefObject } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { X } from 'lucide-preact'
+import type { PlayerAudio } from './audio'
+import type { StreamControls } from './engine'
 import {
   identifyPlayback, messages, names, report, sources,
   type Recording, type Result, type Selection,
@@ -12,6 +14,7 @@ type Props = {
   trigger: RefObject<HTMLButtonElement | null>
   output: () => HTMLVideoElement | undefined
   video: HTMLVideoElement
+  automatic: ReturnType<typeof useAutomaticMusic>
 }
 
 const disclosures: Record<Selection, string> = {
@@ -19,6 +22,33 @@ const disclosures: Record<Selection, string> = {
   all: 'Sends an 8-second sample to Shazam (fingerprint), Google and AudD (audio clip) through Magni.',
   google: 'Sends an 8-second audio clip to Google Sound Search through Magni.',
   audd: 'Sends an 8-second audio clip to AudD through Magni.',
+}
+
+/** Scope the choice to this public player, independent of the popover's lifetime. */
+export const useAutomaticMusic = (video: HTMLVideoElement, audio: PlayerAudio, stream: StreamControls, allowed: boolean) => {
+  const [service, setService] = useState<Selection>()
+  const [result, setResult] = useState<Result>()
+  const change = (next?: Selection) => {
+    setService(next)
+    setResult(undefined)
+  }
+  useLayoutEffect(() => {
+    if (!service) return
+    if (!allowed) return change()
+    const controller = new AbortController()
+    const report = (answer?: Result) => {
+      if (controller.signal.aborted) return
+      if (answer?.status === 'error' || answer?.status === 'cancelled') setService(undefined)
+      setResult(answer)
+    }
+    const eligible = () => audio.output(video) === video && stream.broadcast?.kind !== 'break'
+    void import('./automatic-music').then(({ watchMusic }) => {
+      watchMusic(video, service, eligible, controller.signal, report)
+    }).catch(() => report({ status: 'error', reason: 'unsupported' }))
+    return () => controller.abort()
+  }, [video, audio, stream, service, allowed])
+  const song = result?.status === 'match' ? result.track.title + ' · ' + result.track.artist : undefined
+  return { service, result, song, change: allowed ? change : undefined }
 }
 
 const linksOf = (song: Recording) => {
@@ -40,12 +70,13 @@ const linksOf = (song: Recording) => {
 }
 
 /** In-player music identification through the opt-in Magni FKN plugin (`magni@1`). */
-export const IdentifyMusic = ({ open, close, trigger, output, video }: Props) => {
+export const IdentifyMusic = ({ open, close, trigger, output, video, automatic }: Props) => {
   const panel = useRef<HTMLDivElement>(null)
   const active = useRef<AbortController | undefined>(undefined)
-  const [provider, setProvider] = useState<Selection>('all')
+  const [provider, setProvider] = useState<Selection>(automatic.service ?? 'all')
   const [phase, setPhase] = useState<'listening' | 'searching'>()
-  const [result, setResult] = useState<Result>()
+  const [manual, setResult] = useState<Result>()
+  const result = automatic.result ?? manual
   const [copiedUrl, setCopiedUrl] = useState<string>()
   const [fallbackUrl, setFallbackUrl] = useState<string>()
 
@@ -92,6 +123,8 @@ export const IdentifyMusic = ({ open, close, trigger, output, video }: Props) =>
   if (!open) return null
 
   const listen = async () => {
+    if (automatic.service) return
+    automatic.change?.()
     if (active.current) {
       stop()
       return
@@ -160,8 +193,9 @@ export const IdentifyMusic = ({ open, close, trigger, output, video }: Props) =>
       }}><X size={16} /></button>
     </div>
     <label class="music-service">Recognition service
-      <select aria-label="Recognition service" value={provider} disabled={!!phase}
+      <select aria-label="Recognition service" value={provider} disabled={!!phase || !!automatic.service}
         onChange={event => {
+          automatic.change?.()
           setProvider(event.currentTarget.value as Selection)
           setResult(undefined)
         }}>
@@ -171,10 +205,22 @@ export const IdentifyMusic = ({ open, close, trigger, output, video }: Props) =>
         <option value="audd">AudD</option>
       </select>
     </label>
-    <p class="music-note">{disclosures[provider]}</p>
-    <button type="button" class={phase ? 'music-action' : 'music-action primary'} onClick={() => void listen()}>
+    <p class="music-note" id="music-disclosure">{disclosures[provider]}</p>
+    {automatic.change && <label class="music-automatic">
+      <input type="checkbox" aria-describedby="music-disclosure auto-disclosure" checked={!!automatic.service} disabled={!!phase} onChange={event => {
+        setResult(undefined)
+        setCopiedUrl(undefined)
+        setFallbackUrl(undefined)
+        automatic.change?.(event.currentTarget.checked ? provider : undefined)
+      }} />
+      Auto-identify songs in this video
+    </label>}
+    {automatic.change && <p class="music-note" id="auto-disclosure">Auto checks locally and sends likely songs at most once every 90 seconds.</p>}
+    {automatic.service && !result && <p class="music-status" role="status">Waiting for music…</p>}
+    {automatic.result?.status === 'cancelled' && <p class="music-status" role="status">Automatic recognition stopped.</p>}
+    {!automatic.service && <button type="button" class={phase ? 'music-action' : 'music-action primary'} onClick={() => void listen()}>
       {phase ? 'Cancel' : result && result.status !== 'cancelled' ? 'Listen again' : 'Listen'}
-    </button>
+    </button>}
     {phase && <p class="music-status" role="status" aria-live="polite">
       {phase === 'listening' ? 'Listening…' : 'Searching…'}
     </p>}
