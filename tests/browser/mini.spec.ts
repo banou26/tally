@@ -129,3 +129,28 @@ test('opening Browse carries the playing channel, but a pause or a disabled pref
   await browse.click()
   await expect(surface).toHaveCount(0)
 })
+
+test('the restored player accepts the first theater shortcut as soon as the room returns', async ({ page }) => {
+  const surface = await prepare(page)
+  await surface.press('i')
+  const restore = page.getByRole('button', { name: 'Return to channel' })
+  await expect(restore).toBeVisible()
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      const player = document.querySelector<HTMLElement>('.watch:not(.mini) .player')
+      if (!player || !document.querySelector('.watch .chat')) return
+      observer.disconnect()
+      player.focus()
+      const key = new KeyboardEvent('keydown', { code: 'KeyT', key: 't', bubbles: true, cancelable: true })
+      player.dispatchEvent(key)
+      Reflect.set(window, 'theaterKeyHandled', key.defaultPrevented)
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+  })
+  await restore.click()
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'theaterKeyHandled')), { timeout: 1800 }).toBe(true)
+  await expect(page.locator('.watch.theater')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.watch.theater')).toHaveCount(0)
+  expect(await lookups(page)).toEqual(['twitchdev'])
+})

@@ -425,7 +425,7 @@ const App = () => {
       return () => window.scrollTo(0, 0)
     }
   }, [prefs.theater, playerKey])
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!selected || compact) return
     const key = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || document.activeElement?.closest('dialog') ||
