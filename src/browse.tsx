@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { Clapperboard, Download, MessageSquare, Video } from 'lucide-preact'
+import { Download, MessageSquare, Search, Video, Clapperboard } from 'lucide-preact'
+import { liveStreamArchiveSeed } from './catalog'
 import type { Session } from './auth'
 import type { Library, Recording } from './twitch'
 import type { ClipPeriod, LibraryCard, VideoSort, VideoType } from './library'
 import { publicRecordingsPage } from './library'
+import { extractHostsFromUrls, parseStartTimeInput, probeArchiveByStream, type ArchiveProbeProgress, type CdnArchive } from './player/cdn-archive'
 import { recordings } from './twitch'
 import { route } from './routes'
 import { Loading } from './loading'
@@ -13,7 +15,11 @@ type LibraryProps = {
   session?: Session, login: string, autoOpen?: boolean, expire: () => void,
   select: (recording: Recording) => void, remember: (recording: Recording) => void,
   onDownload?: (recording: Recording, title?: string) => void,
+  onPlayArchive?: (archive: CdnArchive, title: string) => void,
+  onDownloadArchive?: (archive: CdnArchive, title: string) => void,
 }
+
+const loadFetch = async () => (await import('./platform')).default.fetch
 
 const published = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', numberingSystem: 'latn' })
 
@@ -35,7 +41,7 @@ const Tile = ({ item, remember }: { item: LibraryCard, remember: () => void }) =
   </a>
 }
 
-const RecordingList = ({ kind, login, session, expire, remember, select, onDownload }: LibraryProps & { kind: Library['kind'] }) => {
+const RecordingList = ({ kind, login, session, expire, remember, select, onDownload, onPlayArchive, onDownloadArchive }: LibraryProps & { kind: Library['kind'] }) => {
   const [type, setType] = useState<VideoType>('ARCHIVE')
   const [sort, setSort] = useState<VideoSort>('TIME')
   const [period, setPeriod] = useState<ClipPeriod>('ALL_TIME')
@@ -45,14 +51,92 @@ const RecordingList = ({ kind, login, session, expire, remember, select, onDownl
   const [loadingMore, setLoadingMore] = useState(false)
   const [moreError, setMoreError] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const [lookupOpen, setLookupOpen] = useState(false)
+  const [streamIdInput, setStreamIdInput] = useState('')
+  const [startInput, setStartInput] = useState('')
+  const [lookupState, setLookupState] = useState<'idle' | 'searching' | 'found' | 'not-found' | 'error'>('idle')
+  const [lookupError, setLookupError] = useState('')
+  const [lookupProgress, setLookupProgress] = useState<ArchiveProbeProgress>()
+  const [foundArchive, setFoundArchive] = useState<{ archive: CdnArchive, title: string }>()
+  const lookupAbort = useRef<AbortController | undefined>(undefined)
+
+  const cancelLookup = () => {
+    lookupAbort.current?.abort()
+    lookupAbort.current = undefined
+    setLookupState('idle')
+    setLookupProgress(undefined)
+  }
+
+  useEffect(() => () => { lookupAbort.current?.abort() }, [])
 
   const changeFilter = (update: () => void) => {
+    cancelLookup()
     setResult(undefined)
     setHasMore(false)
     setLoadingMore(false)
     setMoreError(false)
     setLimit(48)
     update()
+  }
+
+  const submitLookup = async (event: Event) => {
+    event.preventDefault()
+    const id = streamIdInput.trim()
+    const startSeconds = parseStartTimeInput(startInput)
+    if (!/^\d{1,24}$/.test(id)) {
+      setLookupError('Enter a numeric stream ID.')
+      setLookupState('error')
+      return
+    }
+    if (!startSeconds) {
+      setLookupError('Enter a UTC date or Unix timestamp.')
+      setLookupState('error')
+      return
+    }
+    lookupAbort.current?.abort()
+    const controller = new AbortController()
+    lookupAbort.current = controller
+    const { signal } = controller
+    setLookupError('')
+    setFoundArchive(undefined)
+    setLookupProgress(undefined)
+    setLookupState('searching')
+    try {
+      const cardHosts = Array.isArray(result) ? extractHostsFromUrls(result.map(item => item.thumbnail)) : []
+      let priorityHosts = cardHosts
+      if (!priorityHosts.length) {
+        const seed = await liveStreamArchiveSeed(login, signal).catch(() => {
+          signal.throwIfAborted()
+          return undefined
+        })
+        if (seed?.previewUrls.length) priorityHosts = extractHostsFromUrls(seed.previewUrls)
+      }
+      const send = await loadFetch()
+      const archive = await probeArchiveByStream({
+        login,
+        streamId: id,
+        startSeconds,
+        send,
+        signal,
+        priorityHosts,
+        windowBack: 60,
+        windowForward: 60,
+        onProgress: setLookupProgress,
+      })
+      if (signal.aborted) return
+      if (!archive) {
+        setLookupState('not-found')
+        return
+      }
+      setFoundArchive({ archive, title: `${login} ${id}` })
+      setLookupState('found')
+    } catch {
+      if (signal.aborted) return
+      setLookupError('Lookup failed.')
+      setLookupState('error')
+    } finally {
+      if (lookupAbort.current === controller) lookupAbort.current = undefined
+    }
   }
 
   useEffect(() => {
@@ -92,8 +176,8 @@ const RecordingList = ({ kind, login, session, expire, remember, select, onDownl
   }, [kind, login, session, attempt, type, sort, period, limit])
 
   return <>
-    {!session && <div class="library-filters">
-      {kind === 'videos' ? <>
+    {(!session || (kind === 'videos' && (onPlayArchive || onDownloadArchive))) && <div class="library-filters">
+      {!session && (kind === 'videos' ? <>
         <label>Type
           <select aria-label="Video type" value={type} onChange={e => {
             const value = e.currentTarget.value as VideoType
@@ -123,7 +207,40 @@ const RecordingList = ({ kind, login, session, expire, remember, select, onDownl
           <option value="LAST_WEEK">Last 7 days</option>
           <option value="LAST_DAY">Last 24 hours</option>
         </select>
-      </label>}
+      </label>)}
+      {kind === 'videos' && (onPlayArchive || onDownloadArchive) && <button type="button" aria-pressed={lookupOpen} onClick={() => {
+        if (lookupOpen) cancelLookup()
+        setLookupOpen(open => !open)
+      }}><Search size={14} aria-hidden="true" />Find unlisted</button>}
+    </div>}
+    {kind === 'videos' && lookupOpen && <div class="unlisted-lookup">
+      <form class="unlisted-form" onSubmit={event => void submitLookup(event)}>
+        <label>Stream ID
+          <input type="text" aria-label="Stream ID" value={streamIdInput} placeholder="Stream ID"
+            autoComplete="off" inputMode="numeric" disabled={lookupState === 'searching'}
+            onInput={event => setStreamIdInput(event.currentTarget.value)} />
+        </label>
+        <label>Start time (UTC)
+          <input type="text" aria-label="Start time (UTC)" value={startInput} placeholder="YYYY-MM-DD HH:MM:SS or Unix"
+            autoComplete="off" disabled={lookupState === 'searching'}
+            onInput={event => setStartInput(event.currentTarget.value)} />
+        </label>
+        {lookupState === 'searching'
+          ? <button type="button" onClick={cancelLookup}>Cancel</button>
+          : <button type="submit" class="primary">Find</button>}
+      </form>
+      {lookupState === 'searching' && <p role="status">Checking{lookupProgress ? ` ${lookupProgress.checked}/${lookupProgress.total}` : '…'}</p>}
+      {lookupState === 'not-found' && <p role="status">Archive not found.</p>}
+      {lookupState === 'error' && lookupError && <p role="alert">{lookupError}</p>}
+      {lookupState === 'found' && foundArchive && <div class="unlisted-result">
+        <span>Found {foundArchive.archive.qualities.map(q => q.label).join(', ')}</span>
+        <div class="unlisted-actions">
+          {onPlayArchive && <button type="button" class="primary" onClick={() => onPlayArchive(foundArchive.archive, foundArchive.title)}>Watch</button>}
+          {onDownloadArchive && <button type="button" onClick={() => onDownloadArchive(foundArchive.archive, foundArchive.title)}>
+            <Download size={14} aria-hidden="true" />Download
+          </button>}
+        </div>
+      </div>}
     </div>}
     {!result ? <Loading kind="library" label="Loading videos" />
       : typeof result === 'string' ? <p role="status">{result} <button onClick={() => setAttempt(n => n + 1)}>Retry</button></p>

@@ -503,6 +503,36 @@ const media = async (address, init) => {
     '#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=95000,RESOLUTION=192x108', 'tiles.m3u8',
     '#EXT-X-STREAM-INF:BANDWIDTH=210000,RESOLUTION=384x216', 'second.m3u8',
   ].join('\n'))
+  if (window.cdnArchiveFixture && hostname.endsWith('.cloudfront.net')) {
+    const cfg = window.cdnArchiveFixture
+    const qualities = cfg.qualities ?? ['chunked', '720p60', 'audio_only']
+    const match = /^\/(.+?)\/([^/]+)\/((?:index-dvr|highlight-\d+)\.m3u8|init-0\.mp4|\d+(?:-(?:un)?muted)?\.mp4)$/.exec(pathname)
+    if (match && hostname === cfg.host && match[1] === cfg.folder && qualities.includes(match[2])) {
+      const file = match[3]
+      if (file.endsWith('.m3u8')) {
+        if (init.method === 'HEAD') return new Response(null, { status: 200 })
+        const body = new TextEncoder().encode(cfg.playlist)
+        return new Response(body, {
+          status: 200,
+          headers: { 'Content-Type': 'application/vnd.apple.mpegurl', 'Content-Length': String(body.byteLength) },
+        })
+      }
+      if (file.includes('-unmuted.')) return new Response(null, { status: 403 })
+      window.cdnMediaFetched ??= []
+      window.cdnMediaFetched.push(file)
+      const local = await fetch('/fixture/tiles.mp4', init)
+      const all = new Uint8Array(await local.arrayBuffer())
+      if (file === 'init-0.mp4') return new Response(all.slice(0, 821), { headers: { 'Content-Type': 'video/mp4' } })
+      const ranges = [
+        [821, 2519], [2519, 3540], [3540, 4561], [4561, 5582],
+        [5582, 6603], [6603, 7624], [7624, 8645], [8645, 9666],
+      ]
+      const index = Number.parseInt(file, 10) || 0
+      const [start, end] = ranges[index % ranges.length]
+      return new Response(all.slice(start, end), { headers: { 'Content-Type': 'video/mp4' } })
+    }
+    return new Response(null, { status: 403 })
+  }
   if (window.downloadFixture?.playlist && hostname === 'd3vd9lfkzbru3h.cloudfront.net' && pathname.endsWith('.m3u8')) {
     return new Response(window.downloadFixture.playlist)
   }

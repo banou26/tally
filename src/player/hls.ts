@@ -31,7 +31,8 @@ const settings = (hls: Hls, onQuality?: (height?: number) => void) => {
   const tracks: TrackSetting[] = []
   if (hls.levels.length > 1) {
     const names = hls.levels.map(level => {
-      if (!level.height) return Math.round(level.bitrate / 1000) + ' kbps'
+      if (level.attrs?.VIDEO === 'audio_only') return 'Audio only'
+      if (!level.height) return level.attrs?.VIDEO === 'chunked' ? 'Source' : Math.round(level.bitrate / 1000) + ' kbps'
       return level.height + 'p' + (level.frameRate >= 48 ? Math.round(level.frameRate) : '')
     })
     const current = names[hls.currentLevel]

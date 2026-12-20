@@ -12,6 +12,8 @@ import { ChannelAbout } from './channel-about'
 import { StoryViewer } from './story-viewer'
 import { PurchaseDialog } from './purchase-dialog'
 import { DownloadDialog } from './download-dialog'
+import type { CdnArchive } from './player/cdn-archive'
+import { recordingRoot } from './player/twitch'
 import type { PurchaseIntent } from './purchase'
 import { useChannelActions } from './channel-actions'
 import type { WatchDetails } from './player/details'
@@ -46,7 +48,7 @@ const Privacy = () => <main class="privacy">
   <p>This browser remembers your theme, player, chat and sidebar preferences locally. Tracked chat names and activity stay in this tab and clear on reload.</p>
   <p>This browser remembers whether to check Twitch when you open Tally. Log Out clears that choice and your lists across Tally tabs. After a sign-in with the extension, it also logs you out of Twitch in this browser. After a sign-in without it, it removes Twitch’s cookies from FKN, which signs other fkn.app apps out of Twitch too. That does not tell Twitch and leaves twitch.tv in your browser as it was.</p>
   <p>My clips reads titles, thumbnails and clip links from your Creator Dashboard. Choosing a download uses Twitch’s own control for the selected format. Download links stay in the dashboard.</p>
-  <p>Tally requests public playback data, playlists and video segments through FKN. With your permission, Tally checks live playback options on subscribed channels and uses your signed-in Twitch account for recordings that require access. Playback links stay out of the address bar and room messages.</p>
+  <p>Tally requests public playback data, playlists and video segments through FKN. With your permission, Tally checks live playback options on subscribed channels and uses your signed-in Twitch account for recordings that require access. When Twitch declines a recording playback token, Tally may read public archive playlists and video segments from Twitch’s CloudFront hosts through FKN. Playback links stay out of the address bar and room messages.</p>
   <p>Chat reads public messages over a guest connection. With your permission, Tally uses your Twitch session in the account directory for earlier messages, chat identity, emotes, room permissions, balances and rewards. Twitch receives the messages, actions, votes, predictions and redemptions you confirm. If you turn on automatic bonuses, Tally checks for and claims free Channel Points bonuses while you watch this room. Chat history, drafts, muted names and the automatic bonus choice stay in this tab until you leave the room.</p>
   <p>When you open Tally inside magni.fkn.app, choosing Share 8 seconds sends a short audio clip from the current player to Magni for one song search. Identify music starts with All services selected. When you choose Listen, Magni sends an 8-second fingerprint to Shazam and audio clips to Google and AudD. You can select a single service first.</p>
   <p>Auto-identify is off by default. Turning it on checks this player’s audio locally and sends likely songs to your selected services through Magni, at most once every 90 seconds. A sample can include speech or other sounds. Muting, pausing or hiding the tab suspends these checks. Changing videos stops them. Tally does not use your microphone or save samples or song history.</p>
@@ -138,7 +140,7 @@ const App = () => {
   const { session, controls, restoring, prompt, chatSignIn, disconnect, reSignIn, logOut, leaving } = useAccount(() => setArchiveLabel(undefined))
   const [stories, setStories] = useState<typeof session>()
   const [purchase, setPurchase] = useState<{ owner: typeof session, intent: PurchaseIntent }>()
-  const [download, setDownload] = useState<{ target: Target, title?: string }>()
+  const [download, setDownload] = useState<{ target: Target, archive?: CdnArchive, title?: string }>()
   const openStories = () => setStories(session)
   const openPurchase = (intent: PurchaseIntent) => {
     if (session) setPurchase({ owner: session, intent })
@@ -262,6 +264,24 @@ const App = () => {
   useLayoutEffect(() => {
     if (playerKey) setPrefs(old => old.theater === old.autoTheater ? old : { ...old, theater: old.autoTheater })
   }, [playerKey])
+  const openArchive = (archive: CdnArchive) => {
+    leavePublicRoute()
+    selectedRoute.current = ''
+    setHash('')
+    setMini(undefined)
+    setRecording(undefined)
+    setDirect(old => ({
+      kind: 'direct',
+      source: {
+        type: 'hls',
+        url: recordingRoot + 'archive.m3u8',
+        recordingMaster: archive.playbackMaster,
+        cdnArchive: true,
+      },
+      sequence: (old?.sequence ?? 0) + 1,
+    }))
+    setError('')
+  }
   const open = (input: string) => {
     const next = targetOf(input)
     if (next) select(route(next))
@@ -360,7 +380,8 @@ const App = () => {
       directory.clearStoryHint()
     }} />}
     {payment}
-    {download && <DownloadDialog key={download.target.kind + '/' + download.target.id} target={download.target} title={download.title}
+    {download && <DownloadDialog key={download.archive ? 'archive/' + download.archive.location.folder : download.target.kind + '/' + download.target.id}
+      target={download.target} archive={download.archive} title={download.title}
       currentTime={download.target.kind === 'video' && selected?.kind === 'video' && selected.id === download.target.id && playerVideo
         ? () => Number.isFinite(playerVideo.currentTime) ? Math.floor(playerVideo.currentTime) : 0 : undefined}
       close={() => setDownload(undefined)} />}
@@ -431,6 +452,8 @@ const App = () => {
               {channel && <Broadcasts key={channel + (session ? '/account' : '')} select={setRecording} remember={setArchiveLabel}
                 session={session} expire={disconnect} login={channel}
                 onDownload={(item, title) => setDownload({ target: item.target, title })}
+                onPlayArchive={openArchive}
+                onDownloadArchive={(archive, title) => setDownload({ target: { kind: 'video', id: 'archive', seconds: 0 }, archive, title })}
                 autoOpen={playback.phase === 'offline' && !session && !!current?.offline} />}
               {channel && <ChannelAbout login={channel} name={details.name || channel}
                 description={details.description} verified={details.verified} session={session} />}

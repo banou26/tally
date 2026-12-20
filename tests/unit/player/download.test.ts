@@ -1,9 +1,11 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  downloadClipFile, downloadVodRange, formatBytes, formatTimestamp, loadDownloadOptions,
+  downloadClipFile, downloadExtension, downloadVodRange, formatBytes, formatTimestamp, loadDownloadOptions,
   MAX_BLOB_BYTES, parseMasterPlaylist, parseMediaPlaylist, parseTimestamp, safeFilename, selectSegments,
   type RequestFn, type WritableSink,
 } from '../../../src/player/download'
+
+afterEach(() => vi.unstubAllGlobals())
 import { MediaError } from '../../../src/player/request'
 import { clipQualities } from '../../../src/player/twitch'
 
@@ -143,20 +145,81 @@ describe('downloadVodRange, downloadClipFile and authorization boundaries', () =
     expect(res.blob?.size).toBe(4)
   })
 
-  it('refuses subscriber-only or forbidden VODs without fetching any media playlists (APP-889)', async () => {
-    const fetchSpy = vi.fn(async (url: string) => {
+  it('falls back to CloudFront archive on forbidden token or usher 403 and reports not found when absent', async () => {
+    const folder = 'c19e8c475d45749581d5_cr_vanilla_316937014131_1797584650'
+    const base = `https://d3vd9lfkzbru3h.cloudfront.net/${folder}`
+    const mediaPlaylist = '#EXTM3U\n#EXT-X-MAP:URI="init-0.mp4"\n#EXTINF:2,\n0-unmuted.mp4\n#EXTINF:2,\n1.mp4\n'
+    const makeFetch = (mode: 'forbidden' | 'usher-403') => vi.fn(async (url: string, init?: RequestInit) => {
       if (url.includes('www.twitch.tv/videos/999')) {
         return new Response('<script>var endpoint="https://gql.twitch.tv/gql",clientId="' + 'a'.repeat(30) + '", query=\'query PlaybackAccessToken_Template($x:ID!){streamPlaybackAccessToken(x:$x){value}}\'</script>')
       }
       if (url === 'https://gql.twitch.tv/gql') {
+        const body = JSON.parse(String(init?.body ?? '{}'))
+        if (body.query?.includes('TallyVideoArchive')) {
+          return Response.json({
+            data: {
+              video: {
+                id: '999',
+                broadcastType: 'ARCHIVE',
+                animatedPreviewURL: `${base}/storyboards/999-strip-0.jpg`,
+              },
+            },
+          })
+        }
         return Response.json({
-          data: { videoPlaybackAccessToken: { authorization: { isForbidden: true }, signature: '', value: '' } },
+          data: {
+            videoPlaybackAccessToken: mode === 'forbidden'
+              ? { authorization: { isForbidden: true }, signature: '', value: '' }
+              : { authorization: { isForbidden: false }, signature: 'sig', value: 'tok' },
+          },
         })
       }
-      throw Error('Unexpected media fetch: ' + url)
+      if (url.startsWith('https://usher.ttvnw.net/vod/999.m3u8')) {
+        return new Response(null, { status: 403 })
+      }
+      if (url === `${base}/chunked/index-dvr.m3u8`) {
+        return new Response(mediaPlaylist, { headers: { 'Content-Type': 'application/vnd.apple.mpegurl' } })
+      }
+      if (url === `${base}/audio_only/index-dvr.m3u8`) {
+        return init?.method === 'HEAD' ? new Response(null, { status: 200 }) : new Response(mediaPlaylist)
+      }
+      if (url === `${base}/chunked/init-0.mp4`) return new Response('INIT|')
+      if (url === `${base}/chunked/0-muted.mp4`) return new Response('MUTED0|')
+      if (url === `${base}/chunked/1.mp4`) return new Response('SEG1')
+      return new Response(null, { status: 403 })
     })
-    await expect(loadDownloadOptions({ kind: 'video', id: '999', seconds: 0 }, fetchSpy, new AbortController().signal))
-      .rejects.toThrow()
-    expect(fetchSpy.mock.calls.map(([url]) => new URL(url).hostname)).toEqual(['www.twitch.tv', 'gql.twitch.tv'])
+
+    for (const mode of ['forbidden', 'usher-403'] as const) {
+      const fetchSpy = makeFetch(mode)
+      vi.stubGlobal('fetch', fetchSpy)
+      const opts = await loadDownloadOptions({ kind: 'video', id: '999', seconds: 0 }, fetchSpy, new AbortController().signal)
+      expect(opts.kind).toBe('video')
+      if (opts.kind !== 'video') throw Error('Expected video download options')
+      expect(opts.variants.map(v => v.id)).toEqual(['chunked', 'audio_only'])
+      expect(opts.initialPlaylist.format).toBe('mp4')
+      expect(opts.initialPlaylist.initUrl).toBe(`${base}/chunked/init-0.mp4`)
+      expect(opts.initialPlaylist.segments[0]!.url).toBe(`${base}/chunked/0-muted.mp4`)
+      const res = await downloadVodRange({
+        playlist: opts.initialPlaylist, startSec: 0, endSec: 4, request: opts.request,
+        filename: 'vod.mp4', signal: new AbortController().signal,
+      })
+      expect(await res.blob?.text()).toBe('INIT|MUTED0|SEG1')
+      expect(downloadExtension('mp4', true)).toBe('m4a')
+      expect(downloadExtension('ts', true)).toBe('aac')
+      expect(downloadExtension('mp4', false)).toBe('mp4')
+      expect(downloadExtension('ts', false)).toBe('ts')
+    }
+
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ data: { video: null } })))
+    const missingFetch = vi.fn(async (url: string) => {
+      if (url.includes('www.twitch.tv/videos/888')) {
+        return new Response('<script>var endpoint="https://gql.twitch.tv/gql",clientId="' + 'a'.repeat(30) + '", query=\'query PlaybackAccessToken_Template($x:ID!){streamPlaybackAccessToken(x:$x){value}}\'</script>')
+      }
+      return Response.json({
+        data: { videoPlaybackAccessToken: { authorization: { isForbidden: true }, signature: '', value: '' } },
+      })
+    })
+    await expect(loadDownloadOptions({ kind: 'video', id: '888', seconds: 0 }, missingFetch, new AbortController().signal))
+      .rejects.toThrow('Recording not found.')
   })
 })

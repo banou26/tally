@@ -23,6 +23,7 @@ import { MagniShare } from './magni'
 import { Controls, type PlayerSettings } from './controls'
 import { Ambient } from './ambient'
 import { BreakPreview, type VideoGestures } from './break-preview'
+import { resolveCdnArchive, type ArchiveLocation } from './cdn-archive'
 import { subscriberPlaylist } from './subscriber'
 import { recordingRoot, RecordingRestricted } from './twitch'
 import './player.css'
@@ -68,6 +69,7 @@ export const Player = ({ target, party, audio, subscriber, recordingSession, sig
   const active = useRef<AbortController | undefined>(undefined)
   const [source, setSource] = useState<Source>()
   const published = useRef<Source | undefined>(undefined)
+  const archiveHintRef = useRef<{ hint?: ArchiveLocation, clientId?: string }>({})
   const [poster, setPoster] = useState<string>()
   const [stream, setStream] = useState<StreamControls>()
   const [picture, setPicture] = useState<HTMLVideoElement>()
@@ -114,11 +116,13 @@ export const Player = ({ target, party, audio, subscriber, recordingSession, sig
     setPoster(undefined)
     setRestricted(false)
     setRefusal(undefined)
+    archiveHintRef.current = {}
     setPhase('resolving')
     void load().then(async send => {
       signal.throwIfAborted()
       const item = await watchSource(target, send, signal, info => { if (!signal.aborted) details(info) })
       if (signal.aborted) return
+      archiveHintRef.current = { hint: item.archiveHint, clientId: item.clientId }
       published.current = item.source
       if (item.source && (live || retry || item.autoplay)) return play(item.source, stalledAt)
       setSource(item.source)
@@ -129,6 +133,9 @@ export const Player = ({ target, party, audio, subscriber, recordingSession, sig
       }
     }).catch(error => {
       if (signal.aborted) return
+      if (error instanceof RecordingRestricted) {
+        archiveHintRef.current = { hint: error.archiveHint, clientId: error.clientId }
+      }
       setRestricted(error instanceof RecordingRestricted)
       setPhase('failed')
     })
@@ -262,14 +269,14 @@ export const Player = ({ target, party, audio, subscriber, recordingSession, sig
     appliedPosition.current = position
     setPhase('loading')
     setPoster(undefined)
-    setSource(media.recordingMaster ? undefined : media)
+    setSource(media.recordingMaster && !media.cdnArchive ? undefined : media)
     const finish = (reason?: PlaybackFailure | 'ended') => {
       if (signal.aborted) return
       controller.abort()
       video.removeAttribute('src')
       video.load()
       setStream(undefined)
-      if (reason === 'recording-denied' && target.kind === 'video' && media === published.current) {
+      if (reason === 'recording-denied' && target.kind === 'video' && media === published.current && !media.cdnArchive) {
         published.current = undefined
         setSource(undefined)
         setRestricted(true)
@@ -299,10 +306,10 @@ export const Player = ({ target, party, audio, subscriber, recordingSession, sig
     } catch { finish() }
   }
 
-  // Restoration can finish after the public request. Only denied recordings use
-  // this path. Losing the account must release the decoder as well as the lookup.
+  // Restoration can finish after the public request. Check the viewer session first
+  // when signed in, and fall back to the public CloudFront archive when usher refuses.
   useLayoutEffect(() => {
-    if (!restricted || !recordingSession || recordingSession.signal.aborted || target.kind !== 'video') return
+    if (!restricted || restoring || target.kind !== 'video') return
     const controller = new AbortController()
     const { signal } = controller
     active.current?.abort()
@@ -317,26 +324,55 @@ export const Player = ({ target, party, audio, subscriber, recordingSession, sig
       setStream(undefined)
       setPhase('failed')
     }
-    recordingSession.signal.addEventListener('abort', stop, { once: true })
+    const tryCdnFallback = async () => {
+      const send = await load()
+      const archive = await resolveCdnArchive(target.id, send, signal, archiveHintRef.current.hint, archiveHintRef.current.clientId)
+      if (signal.aborted || !archive) return false
+      const cdnSource: Source = {
+        type: 'hls',
+        url: recordingRoot + target.id + '.m3u8',
+        recordingMaster: archive.playbackMaster,
+        cdnArchive: true,
+      }
+      published.current = cdnSource
+      void play(cdnSource)
+      setRestricted(false)
+      return true
+    }
+    if (recordingSession && !recordingSession.signal.aborted) {
+      recordingSession.signal.addEventListener('abort', stop, { once: true })
+      setRefusal(undefined)
+      setPhase('resolving')
+      void viewerRecording(recordingSession, target.id, signal).then(async result => {
+        if (signal.aborted) return
+        if (typeof result === 'string') {
+          return play({ type: 'hls', url: recordingRoot + target.id + '.m3u8', recordingMaster: result }, undefined, controller)
+        }
+        const played = await tryCdnFallback().catch(() => false)
+        if (signal.aborted || played) return
+        setRefusal(result?.denied ?? 'unknown')
+        setPhase('failed')
+      }).catch(async () => {
+        if (signal.aborted) return
+        const played = await tryCdnFallback().catch(() => false)
+        if (signal.aborted || played) return
+        setRefusal('unknown')
+        setPhase('failed')
+      })
+      return () => {
+        recordingSession.signal.removeEventListener('abort', stop)
+        stop()
+      }
+    }
     setRefusal(undefined)
     setPhase('resolving')
-    void viewerRecording(recordingSession, target.id, signal).then(result => {
-      if (signal.aborted) return
-      if (typeof result !== 'string') {
-        setRefusal(result?.denied ?? 'unknown')
-        return setPhase('failed')
-      }
-      return play({ type: 'hls', url: recordingRoot + target.id + '.m3u8', recordingMaster: result }, undefined, controller)
+    void tryCdnFallback().then(played => {
+      if (!signal.aborted && !played) setPhase('failed')
     }).catch(() => {
-      if (signal.aborted) return
-      setRefusal('unknown')
-      setPhase('failed')
+      if (!signal.aborted) setPhase('failed')
     })
-    return () => {
-      recordingSession.signal.removeEventListener('abort', stop)
-      stop()
-    }
-  }, [restricted, recordingSession])
+    return stop
+  }, [restricted, recordingSession, restoring])
 
   const touchSeek = (side: 'left' | 'right') => {
     const video = element.current

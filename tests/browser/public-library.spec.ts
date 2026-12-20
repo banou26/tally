@@ -41,20 +41,23 @@ const open = async (page: Page, list: (name: string) => unknown) => {
   return { calls, shelf: page.locator('.library') }
 }
 
-test('guest shelves open on demand, keep the player mounted and only link public media', async ({ page }) => {
-  const hidden = { ...video, id: '123', title: 'Members', resourceRestriction: { type: 'SUB_ONLY' } }
-  const { calls, shelf } = await open(page, name => name === 'TallyBroadcasts' ? { videos: rows([video, hidden]) } : { clips: rows([clip]) })
+test('guest shelves open on demand, keep the player mounted and list subscriber-only archives', async ({ page }) => {
+  const subOnly = { ...video, id: '123', title: 'Members', resourceRestriction: { type: 'SUB_ONLY' } }
+  const blocked = { ...video, id: '124', title: 'Blocked', resourceRestriction: { type: 'GEO_BLOCKED' } }
+  const { calls, shelf } = await open(page, name => name === 'TallyBroadcasts' ? { videos: rows([video, subOnly, blocked]) } : { clips: rows([clip]) })
   const player = await page.locator('.player video').elementHandle()
   const chat = await page.getByRole('log').elementHandle()
   expect(calls).toEqual([])
   await shelf.getByRole('button', { name: 'Recent broadcasts' }).click()
-  await expect(shelf.locator('.tile')).toHaveCount(1)
-  await expect(shelf.locator('.tile')).toHaveAttribute('href', '#/video/321')
+  await expect(shelf.locator('.tile')).toHaveCount(2)
+  await expect(shelf.locator('.tile').nth(0)).toHaveAttribute('href', '#/video/321')
+  await expect(shelf.locator('.tile').nth(1)).toHaveAttribute('href', '#/video/123')
   await expect(shelf).toContainText('5:20')
   await expect(shelf).toContainText('1.2K views')
-  await expect(shelf).not.toContainText('Members')
+  await expect(shelf).toContainText('Members')
+  await expect(shelf).not.toContainText('Blocked')
   expect(await player?.evaluate(v => v.isConnected)).toBe(true)
-  await shelf.getByText('Watch with live chat').click()
+  await shelf.getByText('Watch with live chat').first().click()
   await expect(page.getByText('Return to live')).toBeVisible()
   await page.getByText('Last 30 seconds').click()
   await expectTallyLink(page, 'video/321?t=290s')

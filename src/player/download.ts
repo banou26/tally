@@ -1,8 +1,9 @@
 import { delay } from '../delay'
 import type { Target } from '../routes'
+import { resolveCdnArchive, rewriteMutedPlaylist, type ArchiveLocation, type CdnArchive } from './cdn-archive'
 import { MediaError, mediaLength, readBytes, type MediaFetch } from './request'
 import { sourceRequest, watchSource } from './source'
-import type { ClipQuality } from './twitch'
+import { recordingRoot, RecordingRestricted, type ClipQuality } from './twitch'
 
 /** Safety ceiling for in-memory Blob fallback when streaming disk writes are unavailable. */
 export const MAX_BLOB_BYTES = 1.5 * 1024 * 1024 * 1024
@@ -162,9 +163,13 @@ export const parseMasterPlaylist = (text: string, baseUrl: string): DownloadVari
   })
 }
 
+/** Choose the output extension for a download format and video/audio selection. */
+export const downloadExtension = (format: 'mp4' | 'ts', audioOnly = false): 'mp4' | 'ts' | 'm4a' | 'aac' =>
+  audioOnly ? (format === 'mp4' ? 'm4a' : 'aac') : format
+
 /** Parse an HLS VOD media playlist, supporting both MPEG-TS and fMP4 (#EXT-X-MAP) playlists. */
 export const parseMediaPlaylist = (text: string, baseUrl: string): MediaPlaylist => {
-  const lines = text.split(/\r?\n/)
+  const lines = rewriteMutedPlaylist(text).split(/\r?\n/)
   let initUrl: string | undefined
   const segments: MediaSegment[] = []
   let elapsed = 0
@@ -210,7 +215,7 @@ export const selectSegments = (playlist: MediaPlaylist, startSec: number, endSec
 export const safeFilename = (
   title: string,
   id: string,
-  ext: 'mp4' | 'ts',
+  ext: 'mp4' | 'ts' | 'm4a' | 'aac',
   range?: { start: number, end: number, full: boolean },
 ) => {
   const cleaned = title
@@ -244,15 +249,193 @@ const fetchWithRetry = async (request: RequestFn, url: string, signal: AbortSign
   throw lastError
 }
 
-/** Load authorized download options for a VOD or clip. Refuses unauthorized subscriber-only items. */
+const concatBytes = (parts: Uint8Array<ArrayBuffer>[]): Uint8Array<ArrayBuffer> => {
+  if (!parts.length) return new Uint8Array(0)
+  if (parts.length === 1) return parts[0]!
+  const total = parts.reduce((sum, part) => sum + part.byteLength, 0)
+  const out = new Uint8Array(total)
+  let offset = 0
+  for (const part of parts) {
+    out.set(part, offset)
+    offset += part.byteLength
+  }
+  return out
+}
+
+/**
+ * Stateful MPEG-TS to ADTS AAC extractor that carries PAT/PMT discovery, packet alignment,
+ * and PES payload framing across consecutive TS segments.
+ */
+export const createTsAdtsExtractor = () => {
+  let remainder = new Uint8Array(0)
+  let synced = false
+  let pmtPid: number | undefined
+  let audioPid: number | undefined
+  let pesRemaining: number | undefined
+
+  const parsePat = (section: Uint8Array) => {
+    if (section.length < 12 || section[0] !== 0x00) return
+    const secLen = ((section[1]! & 0x0f) << 8) | section[2]!
+    const end = Math.min(section.length, 3 + secLen - 4)
+    for (let i = 8; i + 3 < end; i += 4) {
+      const program = (section[i]! << 8) | section[i + 1]!
+      if (program !== 0) {
+        pmtPid = ((section[i + 2]! & 0x1f) << 8) | section[i + 3]!
+        return
+      }
+    }
+  }
+
+  const parsePmt = (section: Uint8Array) => {
+    if (section.length < 16 || section[0] !== 0x02) return
+    const secLen = ((section[1]! & 0x0f) << 8) | section[2]!
+    const end = Math.min(section.length, 3 + secLen - 4)
+    const infoLen = ((section[10]! & 0x0f) << 8) | section[11]!
+    for (let i = 12 + infoLen; i + 4 < end;) {
+      const streamType = section[i]!
+      const pid = ((section[i + 1]! & 0x1f) << 8) | section[i + 2]!
+      const esInfoLen = ((section[i + 3]! & 0x0f) << 8) | section[i + 4]!
+      if (streamType === 0x0f) {
+        audioPid = pid
+        return
+      }
+      i += 5 + esInfoLen
+    }
+  }
+
+  const push = (chunk: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> => {
+    if (!chunk.byteLength) return new Uint8Array(0)
+    if (!synced && chunk[0] !== 0x47) return chunk
+    synced = true
+    const data = remainder.byteLength ? concatBytes([remainder, chunk]) : chunk
+    const out: Uint8Array<ArrayBuffer>[] = []
+    let pos = 0
+    while (pos + 188 <= data.byteLength) {
+      if (data[pos] !== 0x47) {
+        pos++
+        continue
+      }
+      const pusi = (data[pos + 1]! & 0x40) !== 0
+      const pid = ((data[pos + 1]! & 0x1f) << 8) | data[pos + 2]!
+      const afc = (data[pos + 3]! >> 4) & 3
+      let payload = pos + 4
+      if (afc === 2 || afc === 3) payload += 1 + data[payload]!
+      const end = pos + 188
+      pos = end
+      if ((afc !== 1 && afc !== 3) || payload >= end) continue
+
+      if (pid === 0 && pusi) {
+        const start = payload + 1 + data[payload]!
+        if (start < end) parsePat(data.subarray(start, end))
+        continue
+      }
+      if (pmtPid !== undefined && pid === pmtPid && pusi) {
+        const start = payload + 1 + data[payload]!
+        if (start < end) parsePmt(data.subarray(start, end))
+        continue
+      }
+
+      if (audioPid === undefined && pusi && payload + 9 <= end &&
+        data[payload] === 0 && data[payload + 1] === 0 && data[payload + 2] === 1 &&
+        data[payload + 3]! >= 0xc0 && data[payload + 3]! <= 0xdf) {
+        const esStart = payload + 9 + data[payload + 8]!
+        if (esStart + 2 <= end && data[esStart] === 0xff && (data[esStart + 1]! & 0xf0) === 0xf0) {
+          audioPid = pid
+        }
+      }
+      if (audioPid === undefined || pid !== audioPid) continue
+
+      let esStart = payload
+      if (pusi) {
+        if (payload + 9 > end || data[payload] !== 0 || data[payload + 1] !== 0 || data[payload + 2] !== 1) continue
+        const streamId = data[payload + 3]!
+        if (streamId < 0xc0 || streamId > 0xdf) {
+          pesRemaining = 0
+          continue
+        }
+        const pesLen = (data[payload + 4]! << 8) | data[payload + 5]!
+        const hdrLen = data[payload + 8]!
+        esStart = payload + 9 + hdrLen
+        pesRemaining = pesLen > 0 ? Math.max(0, pesLen - (3 + hdrLen)) : undefined
+      }
+      if (esStart >= end || pesRemaining === 0) continue
+      const available = end - esStart
+      const take = pesRemaining === undefined ? available : Math.min(available, pesRemaining)
+      if (take > 0) out.push(data.slice(esStart, esStart + take))
+      if (pesRemaining !== undefined) pesRemaining -= take
+    }
+    remainder = pos < data.byteLength ? data.slice(pos) : new Uint8Array(0)
+    return concatBytes(out)
+  }
+
+  return { push }
+}
+
+/** Extract raw ADTS AAC bytes from one or more MPEG-TS audio segments. */
+export const extractAdtsFromTs = (bytes: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> =>
+  createTsAdtsExtractor().push(bytes)
+
+/** Build DownloadOptions directly from a resolved CloudFront archive. */
+export const loadCdnDownloadOptions = async (
+  archive: CdnArchive,
+  send: MediaFetch,
+  signal: AbortSignal,
+  vodId = 'archive',
+): Promise<DownloadOptions> => {
+  const request = sourceRequest(send, {
+    type: 'hls',
+    url: recordingRoot + vodId + '.m3u8',
+    recordingMaster: archive.master,
+    cdnArchive: true,
+  })
+  const variants: DownloadVariant[] = archive.qualities.map(q => ({
+    id: q.id,
+    label: q.label,
+    ...(q.width && { width: q.width }),
+    ...(q.height && { height: q.height }),
+    ...(q.fps && { fps: q.fps }),
+    bandwidth: q.bandwidth,
+    audioOnly: q.audioOnly,
+    url: q.url,
+  }))
+  if (!variants.length) throw Error('No downloadable qualities available.')
+  const cache = new Map<string, MediaPlaylist>()
+  const loadPlaylist = async (variant: DownloadVariant, sig: AbortSignal): Promise<MediaPlaylist> => {
+    const cached = cache.get(variant.url)
+    if (cached) return cached
+    const raw = await fetchWithRetry(request, variant.url, sig, 16 * 1024 * 1024)
+    const parsed = parseMediaPlaylist(new TextDecoder().decode(raw), variant.url)
+    if (!parsed.segments.length) throw Error('Empty recording playlist.')
+    cache.set(variant.url, parsed)
+    return parsed
+  }
+  const initialPlaylist = await loadPlaylist(variants[0]!, signal)
+  return { kind: 'video', request, variants, initialPlaylist, loadPlaylist }
+}
+
+/** Load download options for a VOD or clip, falling back to the CloudFront archive when usher refuses. */
 export const loadDownloadOptions = async (
   target: Exclude<Target, { kind: 'live' }>,
   send: MediaFetch,
   signal: AbortSignal,
 ): Promise<DownloadOptions> => {
-  const item = await watchSource(target, send, signal)
+  const fallback = async (hint?: ArchiveLocation, clientId?: string) => {
+    if (target.kind !== 'video') throw Error('Download unavailable.')
+    const archive = await resolveCdnArchive(target.id, send, signal, hint, clientId)
+    if (!archive) throw Error('Recording not found.')
+    return loadCdnDownloadOptions(archive, send, signal, target.id)
+  }
+  let item: Awaited<ReturnType<typeof watchSource>>
+  try {
+    item = await watchSource(target, send, signal)
+  } catch (error) {
+    if (target.kind === 'video' && error instanceof RecordingRestricted) {
+      return fallback(error.archiveHint, error.clientId)
+    }
+    throw error
+  }
   signal.throwIfAborted()
-  if (!item.source) throw Error('Download unavailable.')
+  if (!item.source) return fallback(item.archiveHint, item.clientId)
   const request = sourceRequest(send, item.source)
   if (target.kind === 'clip') {
     const qualities = item.source.qualities?.length
@@ -260,7 +443,15 @@ export const loadDownloadOptions = async (
       : [{ label: 'Source', height: 0, url: item.source.url }]
     return { kind: 'clip', request, format: 'mp4', qualities }
   }
-  const masterBytes = await fetchWithRetry(request, item.source.url, signal, 256 * 1024)
+  let masterBytes: Uint8Array<ArrayBuffer>
+  try {
+    masterBytes = await fetchWithRetry(request, item.source.url, signal, 256 * 1024)
+  } catch (error) {
+    if (error instanceof MediaError && (error.status === 401 || error.status === 403)) {
+      return fallback(item.archiveHint, item.clientId)
+    }
+    throw error
+  }
   const masterText = new TextDecoder().decode(masterBytes)
   const variants = parseMasterPlaylist(masterText, item.source.url)
   if (!variants.length) throw Error('No downloadable qualities available.')
@@ -280,7 +471,7 @@ export const loadDownloadOptions = async (
 
 /** Download the selected VOD segment range concurrently and commit bytes strictly in order. */
 export const downloadVodRange = async ({
-  playlist, startSec, endSec, request, filename, signal, writable, onProgress, concurrency = 4,
+  playlist, startSec, endSec, request, filename, signal, writable, onProgress, concurrency = 4, audioOnly = false,
 }: {
   playlist: MediaPlaylist
   startSec: number
@@ -291,6 +482,7 @@ export const downloadVodRange = async ({
   writable?: WritableSink
   onProgress?: (progress: DownloadProgress) => void
   concurrency?: number
+  audioOnly?: boolean
 }): Promise<{ blob?: Blob, bytes: number, filename: string }> => {
   const { segments } = selectSegments(playlist, startSec, endSec)
   if (!segments.length) throw Error('Select a valid time range.')
@@ -299,13 +491,17 @@ export const downloadVodRange = async ({
   let bytes = 0
   let done = 0
   const chunks: Uint8Array<ArrayBuffer>[] = []
-  const commit = async (chunk: Uint8Array<ArrayBuffer>) => {
+  const extractor = audioOnly && playlist.format === 'ts' ? createTsAdtsExtractor() : undefined
+  const commit = async (chunk: Uint8Array<ArrayBuffer>, extract = false) => {
     signal.throwIfAborted()
-    bytes += chunk.byteLength
-    if (writable) await writable.write(chunk)
-    else {
-      if (bytes > MAX_BLOB_BYTES) throw Error('Selection exceeds 1.5 GB in-browser limit. Shorten the range or pick a lower quality.')
-      chunks.push(chunk)
+    const payload = extract && extractor ? extractor.push(chunk) : chunk
+    if (payload.byteLength) {
+      bytes += payload.byteLength
+      if (writable) await writable.write(payload)
+      else {
+        if (bytes > MAX_BLOB_BYTES) throw Error('Selection exceeds 1.5 GB in-browser limit. Shorten the range or pick a lower quality.')
+        chunks.push(payload)
+      }
     }
     done++
     const elapsedSec = Math.max(0.1, (Date.now() - startedAt) / 1000)
@@ -333,7 +529,7 @@ export const downloadVodRange = async ({
           const index = nextCommit++
           const next = ready.get(index)!
           ready.delete(index)
-          await commit(next)
+          await commit(next, true)
         }
       } finally {
         committing = false
@@ -365,7 +561,9 @@ export const downloadVodRange = async ({
       await writable.close()
       return { bytes, filename }
     }
-    return { blob: new Blob(chunks, { type: playlist.format === 'mp4' ? 'video/mp4' : 'video/mp2t' }), bytes, filename }
+    const ext = downloadExtension(playlist.format, audioOnly)
+    const mime = ext === 'mp4' ? 'video/mp4' : ext === 'm4a' ? 'audio/mp4' : ext === 'aac' ? 'audio/aac' : 'video/mp2t'
+    return { blob: new Blob(chunks, { type: mime }), bytes, filename }
   } catch (error) {
     run.abort()
     if (writable?.abort) await writable.abort().catch(() => {})

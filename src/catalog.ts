@@ -452,6 +452,79 @@ export const parseClipDetails = (data: {
   }
 }
 
+/** Seed the public GQL web client ID already parsed from a Twitch document. */
+export const seedPublicClient = (id: string) => {
+  if (/^[a-z0-9]{30}$/.test(id)) publicClient = id
+}
+
+/** Public archive preview fields used to derive a VOD's CloudFront folder without probing. */
+export type VideoArchiveInfo = {
+  id: string
+  broadcastType?: string
+  animatedPreviewURL?: string
+  seekPreviewsURL?: string
+  previewThumbnailURL?: string
+}
+
+/** Fetch public archive preview URLs for a VOD ID over the direct GQL endpoint. */
+export const videoArchiveInfo = async (
+  id: string,
+  cancel: AbortSignal,
+  clientId?: string,
+): Promise<VideoArchiveInfo | undefined> => {
+  cancel.throwIfAborted()
+  if (!/^\d{1,24}$/.test(id)) return
+  if (clientId) seedPublicClient(clientId)
+  const query = `query TallyVideoArchive($id: ID!) {
+    video(id: $id) {
+      id broadcastType animatedPreviewURL seekPreviewsURL previewThumbnailURL(width: 480, height: 270)
+    }
+  }`
+  const data = await publicQuery<{ video?: VideoArchiveInfo | null }>(query, { id }, cancel)
+  const video = data.video
+  if (!video || typeof video.id !== 'string' || !/^\d{1,24}$/.test(video.id)) return
+  return video
+}
+
+/** Public live stream ID, start time, and recent archive preview URLs for CloudFront host priority. */
+export const liveStreamArchiveSeed = async (
+  login: string,
+  cancel: AbortSignal,
+): Promise<{ streamId?: string, startSeconds?: number, previewUrls: string[] }> => {
+  cancel.throwIfAborted()
+  if (!/^[a-z0-9_]{1,25}$/.test(login) || targetOf(login)?.kind !== 'live') throw Error('Invalid channel.')
+  const query = `query TallyLiveArchiveSeed($login: String!) {
+    user(login: $login) {
+      login
+      stream { id createdAt }
+      videos(first: 5, type: ARCHIVE, sort: TIME) {
+        edges { node { animatedPreviewURL seekPreviewsURL previewThumbnailURL(width: 480, height: 270) } }
+      }
+    }
+  }`
+  const data = await publicQuery<{
+    user?: {
+      login?: string
+      stream?: { id?: string, createdAt?: string } | null
+      videos?: { edges?: { node?: { animatedPreviewURL?: string, seekPreviewsURL?: string, previewThumbnailURL?: string } | null }[] }
+    } | null
+  }>(query, { login }, cancel)
+  const user = data.user
+  if (!user || user.login?.toLowerCase() !== login) return { previewUrls: [] }
+  const streamId = typeof user.stream?.id === 'string' && /^\d{1,24}$/.test(user.stream.id) ? user.stream.id : undefined
+  const parsed = typeof user.stream?.createdAt === 'string' ? Date.parse(user.stream.createdAt) : NaN
+  const startSeconds = Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed / 1000) : undefined
+  const previewUrls: string[] = []
+  for (const edge of user.videos?.edges ?? []) {
+    const node = edge?.node
+    if (!node) continue
+    for (const value of [node.animatedPreviewURL, node.seekPreviewsURL, node.previewThumbnailURL]) {
+      if (typeof value === 'string' && value) previewUrls.push(value)
+    }
+  }
+  return { streamId, startSeconds, previewUrls }
+}
+
 /** Public clip metadata including view count, category, broadcaster, and curator. */
 export const clipDetails = async (slug: string, cancel: AbortSignal): Promise<MediaDetails | undefined> => {
   cancel.throwIfAborted()

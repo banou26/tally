@@ -1,9 +1,12 @@
 import { Download, X } from 'lucide-preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { liveStreamArchiveSeed } from './catalog'
 import { publicRecordingsPage } from './library'
+import { extractHostsFromUrls, probeArchiveByStream, type CdnArchive } from './player/cdn-archive'
 import {
-  downloadClipFile, downloadVodRange, formatBytes, formatTimestamp, loadDownloadOptions, parseTimestamp,
-  safeFilename, selectSegments, type DownloadOptions, type DownloadProgress, type MediaPlaylist, type WritableSink,
+  downloadClipFile, downloadExtension, downloadVodRange, formatBytes, formatTimestamp, loadCdnDownloadOptions,
+  loadDownloadOptions, parseTimestamp, safeFilename, selectSegments,
+  type DownloadOptions, type DownloadProgress, type MediaPlaylist, type WritableSink,
 } from './player/download'
 import type { Target } from './routes'
 import './download-dialog.css'
@@ -28,9 +31,10 @@ const triggerBlobSave = (blob: Blob, filename: string) => {
 
 const loadFetch = async () => (await import('./platform')).default.fetch
 
-/** Download authorized public VODs, highlights, clips or a live channel's latest recording. */
-export const DownloadDialog = ({ target, title, currentTime, close }: {
+/** Download VODs, highlights, clips, resolved CDN archives, or a live channel's latest recording. */
+export const DownloadDialog = ({ target, archive, title, currentTime, close }: {
   target: Target
+  archive?: CdnArchive
   title?: string
   currentTime?: () => number
   close: () => void
@@ -85,22 +89,60 @@ export const DownloadDialog = ({ target, title, currentTime, close }: {
     setResolved(undefined)
     setQualityIndex(0)
     const run = async () => {
+      const send = await loadFetch()
+      if (archive) {
+        const chosenTarget: Exclude<Target, { kind: 'live' }> = target.kind === 'live'
+          ? { kind: 'video', id: 'archive', seconds: 0 }
+          : target
+        const loaded = await loadCdnDownloadOptions(archive, send, signal, chosenTarget.id)
+        if (signal.aborted) return
+        setResolved({ target: chosenTarget, title: title || chosenTarget.id })
+        setOptions(loaded)
+        if (loaded.kind === 'video') {
+          setPlaylist(loaded.initialPlaylist)
+          setStartText('00:00:00')
+          setEndText(formatTimestamp(loaded.initialPlaylist.totalDuration))
+        }
+        setPhase('ready')
+        return
+      }
       let chosenTarget: Exclude<Target, { kind: 'live' }>
       let chosenTitle = title || ''
+      let loaded: DownloadOptions
       if (target.kind === 'live') {
         const page = await publicRecordingsPage({ kind: 'videos', login: target.id }, { type: 'ARCHIVE', sort: 'TIME', limit: 48 }, signal)
         const latest = page.items[0]
-        if (!latest || latest.target.kind !== 'video') {
-          throw Error('No public recording available yet.')
+        if (latest && latest.target.kind === 'video') {
+          chosenTarget = latest.target
+          chosenTitle = latest.title || chosenTitle || target.id
+          loaded = await loadDownloadOptions(chosenTarget, send, signal)
+        } else {
+          const seed = await liveStreamArchiveSeed(target.id, signal).catch(() => {
+            signal.throwIfAborted()
+            return undefined
+          })
+          const probed = seed?.streamId && seed.startSeconds
+            ? await probeArchiveByStream({
+              login: target.id,
+              streamId: seed.streamId,
+              startSeconds: seed.startSeconds,
+              send,
+              signal,
+              priorityHosts: extractHostsFromUrls(seed.previewUrls),
+              windowBack: 10,
+              windowForward: 2,
+            })
+            : undefined
+          if (!probed || !seed?.streamId) throw Error('No public recording available yet.')
+          chosenTarget = { kind: 'video', id: seed.streamId, seconds: 0 }
+          chosenTitle = chosenTitle || target.id
+          loaded = await loadCdnDownloadOptions(probed, send, signal, chosenTarget.id)
         }
-        chosenTarget = latest.target
-        chosenTitle = latest.title || chosenTitle || target.id
       } else {
         chosenTarget = target
         chosenTitle = chosenTitle || target.id
+        loaded = await loadDownloadOptions(chosenTarget, send, signal)
       }
-      const send = await loadFetch()
-      const loaded = await loadDownloadOptions(chosenTarget, send, signal)
       if (signal.aborted) return
       setResolved({ target: chosenTarget, title: chosenTitle })
       setOptions(loaded)
@@ -161,7 +203,7 @@ export const DownloadDialog = ({ target, title, currentTime, close }: {
 
   const startDownload = async () => {
     if (!options || !resolved || (options.kind === 'video' && (!playlist || rangeError || !selection))) return
-    const ext = options.kind === 'clip' ? 'mp4' : playlist!.format
+    const ext = options.kind === 'clip' ? 'mp4' : downloadExtension(playlist!.format, selectedVariant?.audioOnly)
     const filename = safeFilename(
       resolved.title,
       resolved.target.id,
@@ -172,10 +214,11 @@ export const DownloadDialog = ({ target, title, currentTime, close }: {
     const picker = (window as SavePickerWindow).showSaveFilePicker
     if (window.top === window && typeof picker === 'function') {
       try {
-        const mime = ext === 'mp4' ? 'video/mp4' : 'video/mp2t'
+        const mime = ext === 'mp4' ? 'video/mp4' : ext === 'm4a' ? 'audio/mp4' : ext === 'aac' ? 'audio/aac' : 'video/mp2t'
+        const desc = ext === 'mp4' ? 'MP4 video' : ext === 'm4a' ? 'M4A audio' : ext === 'aac' ? 'AAC audio' : 'MPEG-TS video'
         const handle = await picker({
           suggestedName: filename,
-          types: [{ description: ext === 'mp4' ? 'MP4 video' : 'MPEG-TS video', accept: { [mime]: ['.' + ext] } }],
+          types: [{ description: desc, accept: { [mime]: ['.' + ext] } }],
         })
         writable = await handle.createWritable()
       } catch (err) {
@@ -196,7 +239,7 @@ export const DownloadDialog = ({ target, title, currentTime, close }: {
         })
         : await downloadVodRange({
           playlist: playlist!, startSec: parsedStart!, endSec: parsedEnd!, request: options.request,
-          filename, signal: controller.signal, writable, onProgress: setProgress,
+          filename, signal: controller.signal, writable, onProgress: setProgress, audioOnly: selectedVariant?.audioOnly,
         })
       if (result.blob) triggerBlobSave(result.blob, result.filename)
       setSavedLabel(result.filename + ' (' + formatBytes(result.bytes) + ')')
@@ -272,7 +315,7 @@ export const DownloadDialog = ({ target, title, currentTime, close }: {
           <div class="download-summary">
             <span>{selection
               ? formatTimestamp(selection.duration) + ' · ' + selection.segments.length + (selection.segments.length === 1 ? ' segment' : ' segments') +
-                (estimatedBytes ? ' · ~' + formatBytes(estimatedBytes) : '') + ' · .' + playlist.format
+                (estimatedBytes ? ' · ~' + formatBytes(estimatedBytes) : '') + ' · .' + downloadExtension(playlist.format, selectedVariant?.audioOnly)
               : 'Full length ' + formatTimestamp(totalDuration)}</span>
             <button type="button" disabled={phase === 'downloading'} onClick={() => {
               setStartText('00:00:00')

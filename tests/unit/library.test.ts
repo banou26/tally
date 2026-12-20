@@ -13,13 +13,16 @@ const load = (kind: 'videos' | 'clips', entries: unknown[]) => {
   return publicRecordings({ login: 'studio', kind }, new AbortController().signal)
 }
 
-it('publishes only public recording IDs, with duration and view count kept separate', async () => {
+it('publishes public and subscriber-only recording IDs while excluding unknown restrictions', async () => {
   const rows = await load('videos', [
-    archive, archive, null, { ...archive, id: '1/2' }, { ...archive, id: '99', resourceRestriction: { type: 'SUB_ONLY' } },
+    archive, archive, null, { ...archive, id: '1/2' },
+    { ...archive, id: '99', resourceRestriction: { type: 'SUB_ONLY' } },
+    { ...archive, id: '100', resourceRestriction: { type: 'SUB_ONLY_LIVE' } },
+    { ...archive, id: '106', resourceRestriction: { type: 'GEO_BLOCKED' } },
     { ...archive, id: '101', resourceRestriction: undefined }, { id: '102' }, { ...archive, id: '103', isMature: true },
     { ...archive, id: '104', title: '18+ Late show' }, { ...archive, id: '105', game: { slug: 'slots' } },
   ])
-  expect(rows).toHaveLength(1)
+  expect(rows.map(row => row.target.id)).toEqual(['424', '99', '100'])
   expect(rows[0]).toMatchObject({
     target: { kind: 'video', id: '424', seconds: 0 }, duration: '2:01:00', title: archive.title,
     thumbnail: preview, game: 'Art', views: '2.2K views',

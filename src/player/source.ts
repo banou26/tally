@@ -3,16 +3,19 @@ import { delay } from '../delay'
 import { desktopTwitch, twitchLink } from '../routes'
 import type { MediaFetch } from './request'
 import { watchDetails, type WatchDetails } from './details'
+import { extractArchiveLocation, isRecordingHost, rewriteMutedPlaylist, type ArchiveLocation } from './cdn-archive'
 import { MediaError, mediaRequest, readBytes } from './request'
-import { currentRead, liveRequest, liveRoot, recordingRoot, twitchSource } from './twitch'
+import { currentRead, liveRequest, liveRoot, recordingRoot, RecordingRestricted, twitchSource } from './twitch'
 import origins from '../origins.json'
 
 /** A media resource to play in this tab. Keep the address out of navigation, parties and logs. */
 export type Source = {
   url: string
   type: 'hls' | 'mp4'
-  /** Only the selected viewer’s authorized VOD variants, kept in memory for this playback. */
+  /** Only the selected viewer’s authorized VOD variants or a resolved CloudFront archive master. */
   recordingMaster?: string
+  /** True when `recordingMaster` points to public CloudFront archive playlists rather than a private grant. */
+  cdnArchive?: boolean
   /** Optional direct clip renditions returned alongside the clip playback grant. */
   qualities?: { label: string, height: number, url: string }[]
   /** Independent access decision for the same channel's simultaneous picture. */
@@ -59,15 +62,27 @@ export const channelSource = (target: Target, origin: string): Source => {
 export const sourceRequest = (send: MediaFetch, source: Source) => {
   const base = new URL(source.url)
   const transport = source.url.startsWith(liveRoot) ? liveRequest(send) : send
-  const read: MediaFetch = (address, options) => {
-    if (address === source.url && source.recordingMaster && address.startsWith(recordingRoot)) {
-      return Promise.resolve(new Response(source.recordingMaster, { headers: { 'Content-Type': 'application/vnd.apple.mpegurl' } }))
+  const read: MediaFetch = async (address, options) => {
+    if (address === source.url && source.recordingMaster && (address.startsWith(recordingRoot) || source.cdnArchive)) {
+      return new Response(source.recordingMaster, { headers: { 'Content-Type': 'application/vnd.apple.mpegurl' } })
     }
-    return transport(address, options)
+    const response = await transport(address, options)
+    const parsed = URL.parse(address)
+    if (response.status === 200 && response.body && options.method !== 'HEAD' &&
+      parsed && parsed.pathname.endsWith('.m3u8') && isRecordingHost(parsed.hostname)) {
+      const bytes = await readBytes(response, options.signal ?? AbortSignal.timeout(30_000), 16 * 1024 * 1024)
+      const rewritten = rewriteMutedPlaylist(new TextDecoder().decode(bytes))
+      return new Response(rewritten, {
+        status: 200,
+        statusText: response.statusText,
+        headers: { 'Content-Type': 'application/vnd.apple.mpegurl' },
+      })
+    }
+    return response
   }
   return mediaRequest(read, url => {
     if (url.origin === base.origin) return true
-    if (source.url.startsWith(recordingRoot) && origins['Recording playback'].includes(url.hostname)) return true
+    if ((source.url.startsWith(recordingRoot) || source.cdnArchive) && origins['Recording playback'].includes(url.hostname)) return true
     // Mux places the master, variants and fragments on three different hosts.
     if (source.type === 'hls' && base.hostname === 'stream.mux.com') {
       return /^(?:manifest|chunk)-[a-z0-9.-]+\.mux\.com$/.test(url.hostname)
@@ -173,11 +188,48 @@ const publishedSource = (page: DocumentFragment, base: string) => {
   return { source: undefined, poster }
 }
 
+const collectThumbnailUrls = (value: unknown, out: string[], depth = 0) => {
+  if (depth > 5 || !value || typeof value !== 'object') return
+  if (Array.isArray(value)) {
+    for (const item of value) collectThumbnailUrls(item, out, depth + 1)
+    return
+  }
+  const item = value as Record<string, unknown>
+  for (const key of ['thumbnailUrl', 'thumbnailURL', 'contentUrl']) {
+    const candidate = item[key]
+    if (typeof candidate === 'string') out.push(candidate)
+    else if (Array.isArray(candidate)) {
+      for (const entry of candidate) {
+        if (typeof entry === 'string') out.push(entry)
+      }
+    }
+  }
+  for (const key of ['@graph', 'mainEntity', 'video']) collectThumbnailUrls(item[key], out, depth + 1)
+}
+
+/** Extract a CloudFront archive location hint from Twitch watch-page meta or JSON-LD tags. */
+export const watchPageArchiveHint = (markup: string, vodId?: string): ArchiveLocation | undefined => {
+  const urls: string[] = []
+  for (const [tag] of markup.matchAll(/<meta\b[^>]*>/gi)) {
+    if (!/\bproperty\s*=\s*["']og:image["']/i.test(tag)) continue
+    const content = /\bcontent\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1]
+    if (content) urls.push(content)
+  }
+  for (const [, script] of markup.matchAll(/<script\b[^>]*\btype\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    try {
+      collectThumbnailUrls(JSON.parse(script ?? ''), urls)
+    } catch {
+      // Ignore malformed structured data blocks.
+    }
+  }
+  return extractArchiveLocation(urls, vodId)
+}
+
 /** Resolve playback and optionally report public details from the same watch document. */
 export const watchSource = async (
   target: Target, send: MediaFetch, signal: AbortSignal, onDetails?: (details: WatchDetails) => void,
 ):
-  Promise<{ source?: Source, poster?: string, autoplay?: boolean }> => {
+  Promise<{ source?: Source, poster?: string, autoplay?: boolean, archiveHint?: ArchiveLocation, clientId?: string }> => {
   const configured = import.meta.env.VITE_TALLY_MEDIA_ORIGIN
   if (configured) return { source: channelSource(target, configured), poster: undefined }
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(12_000)])
@@ -204,6 +256,8 @@ export const watchSource = async (
   const markup = new TextDecoder().decode(data)
   let doc: DocumentFragment | undefined
   if (url === page) {
+    const archiveHint = target.kind === 'video' ? watchPageArchiveHint(markup, target.id) : undefined
+    const clientId = target.kind === 'video' ? /\bclientId\s*=\s*"([a-z0-9]{30})"/.exec(markup)?.[1] : undefined
     const playback = lookup(() => twitchSource(target, markup, send, deadline))
     if (onDetails && !deadline.aborted) {
       try {
@@ -214,8 +268,15 @@ export const watchSource = async (
         // Optional presentation fields must never block an in-flight playback request.
       }
     }
-    const media = await playback
-    if (media) return { source: media, poster: undefined, autoplay: true }
+    try {
+      const media = await playback
+      if (media) return { source: media, poster: undefined, autoplay: true, archiveHint, clientId }
+    } catch (error) {
+      if (error instanceof RecordingRestricted) {
+        throw new RecordingRestricted(error.message, { archiveHint: archiveHint ?? error.archiveHint, clientId: clientId ?? error.clientId })
+      }
+      throw error
+    }
   }
   return publishedSource(doc ?? watchPage(markup), url)
 }

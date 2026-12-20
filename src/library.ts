@@ -46,6 +46,9 @@ const thumbnail = (src?: string) => {
     ? url.href : ''
 }
 
+const isAllowedRestriction = (restriction: Item['resourceRestriction']) =>
+  restriction === null || (typeof restriction?.type === 'string' && /^SUB_ONLY(?:_|$)/.test(restriction.type))
+
 /** Read a single shelf with type, sort or period filters and optional 100-item expansion. */
 export const publicRecordingsPage = async (
   { kind, login }: Library,
@@ -67,7 +70,7 @@ export const publicRecordingsPage = async (
   const cards = new Map<string, LibraryCard>()
   for (const row of rows.slice(0, limit)) {
     const node = row?.node
-    if (!node || node.isMature || !eligible(node.game) || (videos && node.resourceRestriction !== null)) continue
+    if (!node || node.isMature || !eligible(node.game) || (videos && !isAllowedRestriction(node.resourceRestriction))) continue
     const id = videos ? node.id : node.slug
     if (typeof id !== 'string' || !(videos ? /^\d{1,24}$/ : /^[\w-]{1,128}$/).test(id)) continue
     const title = typeof node.title === 'string' ? node.title.trim() : ''
@@ -91,6 +94,6 @@ export const publicRecordingsPage = async (
   }
 }
 
-/** Read a single shelf on demand. An explicit null restriction is required for guest recordings. */
+/** Read a single shelf on demand, including subscriber-only archives that play through CloudFront. */
 export const publicRecordings = async (library: Library, signal: AbortSignal) =>
   (await publicRecordingsPage(library, {}, signal)).items

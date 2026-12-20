@@ -1,3 +1,5 @@
+import { seedPublicClient } from '../catalog'
+import type { ArchiveLocation } from './cdn-archive'
 import type { MediaFetch } from './request'
 import type { Source } from './source'
 import type { Target } from '../routes'
@@ -11,8 +13,16 @@ export const liveRoot = 'https://usher.ttvnw.net/api/channel/hls/'
 /** VOD HLS can use the specific recording distribution as well as Twitch delivery hosts. */
 export const recordingRoot = 'https://usher.ttvnw.net/vod/'
 
-/** Only an explicit refusal can request a recording check from a connected account. */
-export class RecordingRestricted extends Error {}
+/** Only an explicit refusal can request a recording check or CloudFront archive fallback. */
+export class RecordingRestricted extends Error {
+  readonly archiveHint?: ArchiveLocation
+  readonly clientId?: string
+  constructor(message = 'Playback unavailable.', details?: { archiveHint?: ArchiveLocation, clientId?: string }) {
+    super(message)
+    this.archiveHint = details?.archiveHint
+    this.clientId = details?.clientId
+  }
+}
 
 /** Give time-sensitive reads the same FKN cache key within one second. */
 export const currentRead = (init: RequestInit) => {
@@ -76,6 +86,7 @@ export const twitchSource = async (
 ): Promise<Source | undefined> => {
   const request = playbackRequest(markup)
   if (!request) return
+  seedPublicClient(request.client)
   const { kind, id } = target
   const valid = kind === 'live' ? /^[a-z0-9_]{1,25}$/ : kind === 'video' ? /^\d{1,24}$/ : /^[\w-]{1,128}$/
   if (!valid.test(id)) return
@@ -112,7 +123,7 @@ const resolvePlayback = async (
   const playback = kind === 'clip' ? data?.clip?.playbackAccessToken
     : kind === 'video' ? data?.videoPlaybackAccessToken : data?.streamPlaybackAccessToken
   if (!reply?.errors?.length && kind === 'video' && playback?.authorization?.isForbidden === true) {
-    throw new RecordingRestricted('Playback unavailable.')
+    throw new RecordingRestricted('Playback unavailable.', { clientId: request.client })
   }
   if (reply?.errors?.length || playback?.authorization?.isForbidden !== false) throw Error('Playback unavailable.')
   const { value, signature } = playback
