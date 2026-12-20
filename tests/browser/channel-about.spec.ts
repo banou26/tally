@@ -84,6 +84,46 @@ const open = async (page: Page, read: (login: string) => unknown, { framed = fal
   return { about, calls, images }
 }
 
+test('About text stays legible over a bright or dark full-page ambient frame', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 980 })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.addInitScript(() => localStorage.setItem('tally.prefs', JSON.stringify({
+    ambient: { enabled: true, area: 'full-page', fill: 'vivid' },
+  })))
+  const { about } = await open(page, login => ({ login, ...details }))
+  const heading = about.locator('h2')
+  const light = page.locator('.ambient-layer[data-lit]')
+  await expect(light).toBeVisible()
+  await page.locator('.main-video').evaluate((video: HTMLVideoElement) => video.pause())
+  for (const theme of ['dark', 'light']) {
+    await light.evaluate((canvas: HTMLCanvasElement, theme) => {
+      document.documentElement.dataset.theme = theme
+      const ctx = canvas.getContext('2d')!
+      ctx.fillStyle = theme === 'dark' ? 'white' : 'black'
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+    }, theme)
+    const box = (await heading.boundingBox())!
+    const sample = await page.screenshot({ clip: { x: box.x + box.width - 12, y: box.y + 8, width: 4, height: 4 } })
+    const ratio = await heading.evaluate(async (node, png) => {
+      const image = new Image()
+      image.src = 'data:image/png;base64,' + png
+      await image.decode()
+      const ctx = document.createElement('canvas').getContext('2d')!
+      const luminance = () => Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)).reduce((sum, byte, i) => {
+        const c = byte / 255
+        return sum + [0.2126, 0.7152, 0.0722][i]! * (c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)
+      }, 0)
+      ctx.drawImage(image, 0, 0)
+      const background = luminance()
+      ctx.fillStyle = getComputedStyle(node).color
+      ctx.fillRect(0, 0, 1, 1)
+      const text = luminance()
+      return (Math.max(text, background) + .05) / (Math.min(text, background) + .05)
+    }, sample.toString('base64'))
+    expect.soft(ratio, theme).toBeGreaterThanOrEqual(4.5)
+  }
+})
+
 test('scrolling to About loads complete panels, markdown links and extension cards without upfront iframes', async ({ page }) => {
   await page.setViewportSize({ width: 1380, height: 580 })
   const { about, calls, images } = await open(page, login => ({ login, ...details }))
