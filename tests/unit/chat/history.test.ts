@@ -1,9 +1,22 @@
 import { expect, test } from 'vitest'
-import { prependHistory, updateRows } from '../../../src/chat/history'
+import { prependHistory, rowStripes, updateRows } from '../../../src/chat/history'
 import type { Row } from '../../../src/chat/history'
 
 const row = (id: string): Row => ({ id, userId: id, login: id, color: '', displayName: id, first: false,
   text: 'Hello', emotes: [{ id: '42', start: 0, end: 5 }] })
+
+test('stripes stay with retained message IDs as the window grows, shrinks or changes rooms', () => {
+  const stripes = (ids: string, previous?: Map<string, boolean>) => rowStripes([...ids].map(row), previous)
+  const first = stripes('abc')
+  expect([...first.values()]).toEqual([false, true, false])
+  const rollover = stripes('bcd', first)
+  expect([...rollover]).toEqual([['b', true], ['c', false], ['d', true]])
+  expect([...stripes('abcd', rollover).values()]).toEqual([false, true, false, true])
+  expect([...stripes('xyzabc', first).values()]).toEqual([true, false, true, false, true, false])
+  expect([...stripes('ace', first).values()]).toEqual([false, false, true])
+  expect([...stripes('xy', rollover).values()]).toEqual([false, true])
+  expect(stripes('', first).size).toBe(0)
+})
 
 test('single, viewer and full clears honor the opt-in and erase disabled text', () => {
   const rows = [row('1'), row('2')]

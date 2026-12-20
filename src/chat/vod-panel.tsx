@@ -5,7 +5,7 @@ import { toggleUserInList } from './filters'
 import { classify, isTracked } from './preferences'
 import type { EmoteMap } from './emotes'
 import { loadEmotes } from './emotes'
-import { ChatSize, Message, RecentChatters, ViewerCard, type ChatBadges } from './messages'
+import { ChatSize, Message, RecentChatters, useRowStripes, ViewerCard, type ChatBadges } from './messages'
 import { mergeVodComments, visibleVodComments, vodComments, type VodComment } from './vod-chat'
 import './chat.css'
 
@@ -36,6 +36,7 @@ type Panel = { trigger: HTMLButtonElement } & ({ kind: 'settings' | 'chatters' }
 export const VodChat = ({ videoId, ownerId, initialOffset = 0, video, prefs, change, hide, badges }: Props) => {
   const startAt = Math.max(0, Math.floor(video?.currentTime || initialOffset || 0))
   const [comments, setComments] = useState<VodComment[]>([])
+  const stripes = useRowStripes(comments, prefs.stripes)
   const [emotes, setEmotes] = useState<EmoteMap>(() => new Map())
   const [seconds, setSeconds] = useState(() => video?.currentTime || initialOffset || 0)
   const [follow, setFollow] = useState(true)
@@ -231,14 +232,14 @@ export const VodChat = ({ videoId, ownerId, initialOffset = 0, video, prefs, cha
         {pinned && <div class="pin"><Pin size={16} aria-label="Pinned" /><Message row={pinned} prefs={prefs} emotes={emotes} badges={badges}
           inspect={inspect} offset={pinned.offsetSeconds} seek={video ? jumpTo : undefined} /></div>}
         <div class="chat-feed">
-          <div class={'messages' + (prefs.stripes ? ' stripes' : '')} ref={feed} role="log" tabIndex={0} style={{ fontSize: prefs.fontSize }}
+          <div class="messages" ref={feed} role="log" tabIndex={0} style={{ fontSize: prefs.fontSize }}
             aria-label="Replay messages" onScroll={event => {
               const el = event.currentTarget
               if (follow && (el.clientWidth !== feedSize.current.width || el.clientHeight !== feedSize.current.height)) return
               setFollow(prefs.reverse ? el.scrollTop < 30 : el.scrollHeight - el.scrollTop - el.clientHeight < 30)
             }}>
             {(prefs.reverse ? shown.toReversed() : shown).map(row =>
-              <Message key={row.id} row={row} prefs={prefs} emotes={emotes} badges={badges}
+              <Message key={row.id} row={row} prefs={prefs} emotes={emotes} badges={badges} striped={stripes?.get(row.id)}
                 inspect={inspect} tracked={isTracked(row.login, prefs)} offset={row.offsetSeconds} seek={video ? jumpTo : undefined} />)}
           </div>
           {!follow && <button class={'jump-chat' + (prefs.reverse ? ' top' : '')} onClick={() => setFollow(true)}>

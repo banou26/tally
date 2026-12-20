@@ -7,6 +7,7 @@ test('VOD pages load rich metadata, sync chat replay with seeks, and jump on tim
   await serve(page, 'dist')
   const offsetQueries: number[] = []
   await page.addInitScript(() => {
+    localStorage.setItem('tally.prefs', JSON.stringify({ chat: { stripes: true, reverse: true } }))
     Reflect.set(window, 'catalogPage', true)
     Reflect.set(window, 'mediaPage', true)
   })
@@ -96,9 +97,15 @@ test('VOD pages load rich metadata, sync chat replay with seeks, and jump on tim
   await expect(replay.getByAltText('Kappa')).toBeVisible()
   await expect(replay.getByAltText('Studio sub')).toBeVisible()
   expect(offsetQueries[0]).toBe(0)
+  const opening = replay.locator('.normal').filter({ hasText: 'Opening wave' })
+  const initialColor = await opening.evaluate(el => getComputedStyle(el).backgroundColor)
 
   await video.evaluate((v: HTMLVideoElement) => { v.currentTime = 9 })
   await expect(replay).toContainText('Midway brushstroke')
+  const latest = replay.locator('.normal').first()
+  await expect(latest).toContainText('Midway brushstroke')
+  expect(await latest.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe(initialColor)
+  expect(await opening.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(initialColor)
 
   await replay.getByRole('button', { name: '0:01' }).click()
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeLessThan(3)

@@ -22,6 +22,36 @@ const enter = async (page: Page, setup?: () => Promise<void>) => {
   return (line: string) => push(line)
 }
 
+test('alternating chat colors stay with messages through rollover, a read mark and newest first', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('tally.prefs', JSON.stringify({ chat: { stripes: true } }))
+  })
+  const push = await enter(page)
+  const log = page.getByRole('log')
+  const line = (id: number) => '@id=m' + id + ' :river!r@r PRIVMSG #twitchdev :Line ' + id
+  const color = (id: number) => log.getByText('Line ' + id, { exact: true }).evaluate(el =>
+    getComputedStyle(el.closest('.normal')!).backgroundColor)
+  push(Array.from({ length: 300 }, (_, id) => line(id)).join('\r\n'))
+  await expect(log.locator('.normal')).toHaveCount(300)
+  const last = await color(299)
+  const before = await color(298)
+  expect(last).not.toBe(before)
+  push(line(300))
+  await expect(log).toContainText('Line 300')
+  expect(await color(299)).toBe(last)
+  expect(await color(300)).toBe(before)
+  await log.getByText('Line 298', { exact: true }).click()
+  await page.mouse.move(1, 1)
+  await expect(log.getByRole('separator')).toBeVisible()
+  expect(await color(299)).toBe(last)
+  await page.getByRole('button', { name: 'Show newest at top' }).click()
+  await expect(log.locator('.normal').first()).toContainText('Line 300')
+  push(line(301))
+  await expect(log.locator('.normal').first()).toContainText('Line 301')
+  expect(await color(299)).toBe(last)
+  expect(await color(301)).toBe(last)
+})
+
 test('resizing keeps chat on the latest message unless the viewer scrolled up', async ({ page }) => {
   await page.setViewportSize({ width: 1512, height: 900 })
   const push = await enter(page)

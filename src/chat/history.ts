@@ -5,6 +5,20 @@ export type Row = ChatMessage & { removed?: boolean, earlier?: boolean }
 
 export type Moderation = Extract<ChatEvent, { type: 'delete' | 'clear' }>
 
+/** Alternate new arrivals around the first retained row, including older messages loaded above it. */
+export const rowStripes = (rows: readonly Row[], previous?: ReadonlyMap<string, boolean>) => {
+  const colors = new Map<string, boolean>()
+  const anchor = previous ? rows.findIndex(row => previous.has(row.id)) : -1
+  const retained = rows[anchor]
+  let stripe = !!retained && previous?.get(retained.id) !== (anchor % 2 === 1)
+  for (const { id } of rows) {
+    const color = previous?.get(id) ?? stripe
+    colors.set(id, color)
+    stripe = !color
+  }
+  return colors
+}
+
 /** Either copy of a message can identify another room. Keep that fact even when the other has richer content. */
 export const withOrigin = (row: Row, other?: Row): Row => other?.shared && !row.shared ? { ...row, shared: true } : row
 

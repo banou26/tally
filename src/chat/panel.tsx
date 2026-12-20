@@ -31,7 +31,7 @@ import { guestHistory } from './recent'
 import { loadEmotes } from './emotes'
 import { isGroupedContinuation, matchesSearch, searchesMentions, threadMessages, toggleUserInList } from './filters'
 import { classify, isBlocked, isTracked } from './preferences'
-import { ChatSize, Message, messageActionsKeyDown, RecentChatters, ViewerCard, type ChatBadges } from './messages'
+import { ChatSize, Message, messageActionsKeyDown, RecentChatters, useRowStripes, ViewerCard, type ChatBadges } from './messages'
 import { ActivityFeed, addActivity, reconcileActivity, type ActivityItem } from './activity'
 import './chat.css'
 
@@ -199,6 +199,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const latest = useRef(prefs)
   latest.current = prefs
   const [rows, setRows] = useState<Row[]>([])
+  const stripes = useRowStripes(rows, prefs.stripes)
   const moderation = useRef<Moderation[]>([])
   const recordModeration = (event: Moderation) => {
     const changes = moderation.current
@@ -592,7 +593,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
         {pinned && <div class="pin"><Pin size={16} aria-label="Pinned" /><Message key={pinned.id} row={pinned} viewer={self?.login} prefs={prefs} emotes={emotes} badges={badges}
           inspect={inspect} parent={pinned.replyTo ? parents?.get(pinned.replyTo) : undefined} /></div>}
         <div class="chat-feed">
-          <div class={'messages live-log' + (prefs.stripes ? ' stripes' : '')} ref={feed} role="log" tabIndex={0} style={{ fontSize: prefs.fontSize }}
+          <div class="messages live-log" ref={feed} role="log" tabIndex={0} style={{ fontSize: prefs.fontSize }}
             onPointerEnter={event => { if (event.pointerType === 'mouse') setHovering(true) }}
             onPointerLeave={() => setHovering(false)}
             aria-label="Messages" aria-keyshortcuts="Enter" onKeyDown={event => messageActionsKeyDown(event, prefs.reverse)}
@@ -602,7 +603,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
               const marked = row.id === readMarkId
               const node = <Message key={row.id} row={row} viewer={self?.login} prefs={prefs} emotes={emotes} badges={badges}
                 inspect={inspect} parent={row.replyTo ? parents?.get(row.replyTo) : undefined}
-                grouped={grouped} tracked={isTracked(row.login, prefs)} marked={marked}
+                grouped={grouped} tracked={isTracked(row.login, prefs)} marked={marked} striped={stripes?.get(row.id)}
                 onReply={auth ? replyTo : undefined} onDelete={self && canDelete(self, row) ? remove : undefined}
                 onModerate={modView && !row.shared && row.userId && row.userId !== self.id &&
                   row.userId !== self.channelID ? moderate : undefined}

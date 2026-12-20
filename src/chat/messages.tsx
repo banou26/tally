@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import type { EmoteMap } from './emotes'
-import type { Row } from './history'
+import { rowStripes, type Row } from './history'
 import type { ChatBadge, ChatNoticeKind, TwitchEmote } from './irc'
 import type { Preferences } from './preferences'
 
@@ -9,7 +9,7 @@ import {
   Megaphone, MessageSquareReply, Reply, Search, Shield, Star, Sword, Trash2, UsersRound, Zap,
 } from 'lucide-preact'
 import { memo } from 'preact/compat'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { tokenize } from './emotes'
 import { linkOrMention, previewText, primaryRole, splitSpoilers } from './filters'
@@ -238,19 +238,28 @@ const MessageActions = ({ row, onReply, onDelete, onModerate }: MessageActionsPr
   </span>
 }
 
+/** Keep colors only for the current room window, before reversing, filtering or inserting a read marker. */
+export const useRowStripes = (rows: readonly Row[], enabled: boolean) => {
+  const previous = useRef<ReadonlyMap<string, boolean> | undefined>(undefined)
+  const colors = useMemo(() => enabled ? rowStripes(rows, previous.current) : undefined, [rows, enabled])
+  useLayoutEffect(() => { previous.current = colors }, [colors])
+  return colors
+}
+
 /** A reply preview comes from the visible room history. Removed and filtered messages cannot resurface as quotes. */
 export const Message = memo(({
-  row, parent, prefs, emotes, badges, inspect, offset, seek, grouped, tracked, marked, viewer, onMark, onThread, onReply, onDelete, onModerate,
+  row, parent, prefs, emotes, badges, inspect, offset, seek, grouped, tracked, marked, striped, viewer, onMark, onThread, onReply, onDelete, onModerate,
 }: MessageActionsProps & {
   parent?: Row, prefs: Preferences, emotes: EmoteMap, badges?: ChatBadges, inspect: Inspect,
   offset?: number, seek?: (seconds: number) => void,
-  grouped?: boolean, tracked?: boolean, marked?: boolean, viewer?: string,
+  grouped?: boolean, tracked?: boolean, marked?: boolean, striped?: boolean, viewer?: string,
   onMark?: (id: string) => void, onThread?: (id: string) => void,
 }) => {
   const notice = !row.removed ? row.notice : undefined
   const kind = row.removed ? 'removed' : classify(row, prefs)
   const classes = [
     kind,
+    striped && kind === 'normal' && 'striped',
     tracked && !row.removed && 'tracked',
     grouped && !row.removed && !notice && 'grouped',
     row.action && !row.removed && 'chat-action',
