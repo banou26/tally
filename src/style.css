@@ -172,8 +172,12 @@ aside.chat {
 .left .show-chat { left: 9px; right: auto }
 .video-wrap { position: relative }
 #app:has(.watch.theater) .topbar { display: none }
-.watch.theater { --top: var(--fkn-inset-top, 0px); height: calc(100dvh - var(--top)) }
-.watch.theater article, .watch.theater .video-wrap { height: 100% }
+.watch.theater {
+  --top: var(--fkn-inset-top, 0px);
+  --theater-height: calc(100dvh - var(--top));
+  --picture-height: var(--theater-height);
+}
+.watch.theater .video-wrap { height: var(--picture-height) }
 .watch.theater .player { height: 100%; max-height: none; min-height: 0; aspect-ratio: auto }
 .watch.theater .chat { min-height: 0 }
 .watch.mini {
@@ -273,10 +277,13 @@ output { color: var(--accent); font-size: 24px; letter-spacing: 2px }
   .watch:not(.theater) .stream-tags .game-link { max-width: 100% }
   .watch:not(.theater) .channel-info { padding-bottom: 8px }
   .watch:not(.theater) .channel-tools { margin-top: 8px }
-  .watch.theater { flex-direction: column }
-  .watch.theater article { width: 100%; flex: 1 0 auto; height: max(38dvh, 56.25vw) }
-  .watch.theater:not(.hide-chat):has(.chat) article { flex: none }
-  .watch.theater .chat { flex: 1; min-height: 0; width: 100%; position: static; order: 0 }
+  .watch.theater { flex-direction: column; container-type: inline-size }
+  .watch.theater:not(.hide-chat):has(.chat) { --picture-height: max(38dvh, 56.25vw) }
+  .watch.theater article { display: contents; container-type: normal }
+  .watch.theater article > * { width: 100%; order: 2 }
+  .watch.theater article > .video-wrap { order: 0 }
+  .watch.theater article > .channel-about { width: auto; align-self: stretch; margin: 12px }
+  .watch.theater .chat { order: 1; position: static; width: 100%; height: calc(var(--theater-height) - var(--picture-height)) }
 }
 @media (max-width: 350px) {
   .topbar .navigation { gap: 9px }

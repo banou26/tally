@@ -78,6 +78,37 @@ for (const [width, height] of [[1440, 900], [1280, 1480]] as const) {
   })
 }
 
+for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+  test('theater can scroll to channel content without restarting playback at ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await serve(page, 'dist')
+    await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
+    await page.goto('/#/live/twitchdev')
+    const video = page.locator('.main-video')
+    await expect(video).toHaveJSProperty('paused', false)
+    const media = await video.elementHandle()
+    const log = await page.getByRole('log').elementHandle()
+    await page.keyboard.press('Alt+t')
+    await expect(page.locator('.watch.theater')).toBeVisible()
+    const shelf = page.getByRole('button', { name: 'Recent broadcasts', exact: true })
+    await expect(shelf).toBeAttached()
+    await expect(shelf).not.toBeInViewport()
+    await expect(page.getByRole('log')).toBeInViewport()
+    await expect(page.getByRole('button', { name: 'Follow', exact: true })).toHaveCount(1)
+    await page.mouse.move(100, 120)
+    await page.mouse.wheel(0, height)
+    await expect(shelf).toBeInViewport()
+    await expect(page.locator('.watch.theater')).toBeVisible()
+    expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0)
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.watch.theater')).toHaveCount(0)
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(0)
+    expect(await media!.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
+    expect(await log!.evaluate(el => el.isConnected)).toBe(true)
+    expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['twitchdev'])
+  })
+}
+
 for (const mode of ['Theater mode', 'Fullscreen']) {
   test(mode + ' links to the same channel and Tally home from the player', async ({ page }) => {
     await serve(page, 'dist')

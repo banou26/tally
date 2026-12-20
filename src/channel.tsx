@@ -36,6 +36,7 @@ type Props = {
   live: boolean
   coStream?: CoStream
   overlay?: boolean
+  secondary?: boolean
   closeOverlay: () => void
   actions: ReturnType<typeof useChannelActions>
   signIn: () => void
@@ -47,7 +48,7 @@ type Props = {
 }
 
 /** Both player layouts use the same selection. Never infer live status from a directory thumbnail. */
-export const ChannelInfo = ({ target, details, label, live, coStream, overlay, closeOverlay, actions, signIn, purchase, chat, shareAt, onDownload, children }: Props) => {
+export const ChannelInfo = ({ target, details, label, live, coStream, overlay, secondary, closeOverlay, actions, signIn, purchase, chat, shareAt, onDownload, children }: Props) => {
   const [shareTime, setShareTime] = useState(0)
   const [socialStatus, setSocialStatus] = useState('')
   const socialRef = useRef<{ ask?: unknown, share?: Social['share'] } | undefined>(undefined)
@@ -77,6 +78,7 @@ export const ChannelInfo = ({ target, details, label, live, coStream, overlay, c
   const login = target?.kind === 'live' ? target.id : details.login
   const name = details.name || label
   const heading = target?.kind === 'live' ? name : details.title || label
+  const Heading = secondary ? 'h2' : 'h1'
   const count = details.viewers?.split(' ')[0]
   const info = count && /^\d+$/.test(count) ? Number(count).toLocaleString('en-US') : count
   const link = overlay && login ? {
@@ -94,10 +96,10 @@ export const ChannelInfo = ({ target, details, label, live, coStream, overlay, c
         {live && !overlay && <span class="live-label">LIVE</span>}
       </div>
       <div class="channel-copy">
-        <h1 aria-label={label} title={heading}>
+        <Heading aria-label={label} title={heading}>
           {link && target?.kind === 'live' ? <a {...link}>{heading}</a> : heading}
           {target?.kind === 'live' && details.verified && <Verified />}
-        </h1>
+        </Heading>
         {target?.kind === 'live' && details.title && <p class="stream-title">{details.title}</p>}
         {login && target?.kind !== 'live' && <a href={channelHref(login)} onClick={link?.onClick}>{name}</a>}
         <div class="stream-tags">
@@ -115,7 +117,7 @@ export const ChannelInfo = ({ target, details, label, live, coStream, overlay, c
       </div>
     </div>
     <div class="channel-tools">
-      {login && <ChannelActions key={login} login={login} state={actions} signIn={signIn} overlay={!!overlay}
+      {login && !secondary && <ChannelActions key={login} login={login} state={actions} signIn={signIn} overlay={!!overlay}
         subscribable={actions.subscribed ? true : (details.subscribable ?? (details.verified ? true : undefined))} channelName={name} purchase={purchase} />}
       {children}
       {overlay && live && <span class="live-label">LIVE</span>}

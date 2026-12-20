@@ -203,7 +203,8 @@ const App = () => {
         live, thumbnail: '' }, state.following, rail)
     },
   })
-  const channelInfo = selected && <ChannelInfo details={details} label={label} live={live} overlay={prefs.theater || full}
+  const channelInfo = (overlay: boolean) => selected && <ChannelInfo details={details} label={label} live={live}
+    overlay={overlay} secondary={prefs.theater && !overlay}
     closeOverlay={() => {
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
       setPrefs(old => ({ ...old, theater: false }))
@@ -215,7 +216,7 @@ const App = () => {
       playerVideo && Number.isFinite(playerVideo.currentTime) ? Math.floor(playerVideo.currentTime) : 0 : undefined}
     onDownload={publicTarget ? () => setDownload({ target: publicTarget, title: details.title || details.name || label }) : undefined}
     actions={actions} signIn={() => chatSignIn.onClick()} purchase={openPurchase}>
-    {archive && <button class="primary" onClick={returnLive}>Return to live</button>}
+    {archive && (overlay || !prefs.theater) && <button class="primary" onClick={returnLive}>Return to live</button>}
   </ChannelInfo>
   useLayoutEffect(() => {
     const change = () => {
@@ -300,8 +301,11 @@ const App = () => {
     return () => document.removeEventListener('fullscreenchange', changed)
   }, [])
   useLayoutEffect(() => {
-    if (prefs.theater) window.scrollTo(0, 0)
-  }, [prefs.theater])
+    if (prefs.theater) {
+      window.scrollTo(0, 0)
+      return () => window.scrollTo(0, 0)
+    }
+  }, [prefs.theater, playerKey])
   useEffect(() => {
     if (!selected || compact) return
     const key = (event: KeyboardEvent) => {
@@ -407,14 +411,14 @@ const App = () => {
                   <strong>{info?.name || info?.title || mini.id}</strong>
                   <button type="button" class="icon-button" onClick={() => setMini(undefined)}
                     aria-label="Close mini player" title="Close"><X size={20} /></button>
-                </div> : (prefs.theater || full) && channelInfo} />
+                </div> : (prefs.theater || full) && channelInfo(true)} />
               {(channel || vodChat) && !compact && !showChat && <button type="button" class="icon-button show-chat" title="Show chat"
                 aria-label="Show chat" onClick={() => updateShowChat(true)}><PanelRightOpen size={19} /></button>}
               {prefs.theater && <button type="button" class="icon-button exit-theater" title="Exit theater"
                 aria-label="Exit theater" onClick={() => setPrefs(old => ({ ...old, theater: false }))}><X size={20} /></button>}
             </div>
-            {!compact && !prefs.theater && <>
-              {!full && channelInfo}
+            {!compact && <>
+              {!full && channelInfo(false)}
               {recording && <div class="recording">
                 <p>Recording · {recording.title || recording.target.id}</p>
                 <div class="tabs">{[30, 300].map(back => {

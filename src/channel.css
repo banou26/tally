@@ -5,7 +5,7 @@
 .channel-info { padding: 17px 20px 12px; align-items: flex-start; justify-content: space-between; gap: 15px }
 .identity { min-width: 0; gap: 15px; align-items: flex-start }
 .channel-copy { min-width: 0; overflow-wrap: anywhere }
-.channel-copy h1 { margin: 0; font-size: 18px; line-height: 24px; font-weight: 700; letter-spacing: -.25px }
+.channel-copy :is(h1, h2) { margin: 0; font-size: 18px; line-height: 24px; font-weight: 700; letter-spacing: -.25px }
 .stream-title { font-weight: 600; line-height: 21px; margin-block: 2px; font-size: 14px }
 .profile-image { position: relative; flex: none; margin: 3px }
 .profile-image[data-live] .avatar { outline: 2px solid var(--channel, var(--primary)); outline-offset: 2px }
@@ -98,7 +98,7 @@
   .channel-info.toolbar { display: block }
   .toolbar .channel-tools { flex-direction: row; align-items: center; justify-content: space-between; margin-top: 12px }
   .profile-image .avatar { width: 45px !important; height: 45px !important }
-  .channel-copy h1 { font-size: 16px; line-height: 20px }
+  .channel-copy :is(h1, h2) { font-size: 16px; line-height: 20px }
   .stream-title { font-size: 13px; line-height: 18px }
   .stream-overlay .channel-actions > button span, .stream-overlay .channel-notifications > button svg:last-child { display: none }
   .channel-tools, .channel-actions { gap: 5px }
