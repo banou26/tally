@@ -196,7 +196,9 @@ export const ChannelActions = ({ login, state, signIn, overlay, subscribable, ch
   const Icon = level ? symbols[level] : Bell
   const label = followed ? 'Unfollow' : 'Follow'
   const pending = (signed || busy) && !value
-  const subscribed = !!state.subscribed
+  const subscribed = state.subscribed === true
+  const unknown = state.subscribed === undefined && (signed || busy)
+  const subscriptionLabel = subscribed ? 'Subscribed' : unknown ? 'Subscription' : 'Subscribe'
   return <div class="channel-actions" aria-busy={busy}>
     {pending ? busy ? <span class="follow-status" role="status" aria-label="Checking follow status"><LoaderCircle size={18} /></span>
       : <button type="button" class="retry-status" title={message} aria-label="Retry follow status" onClick={() => run('read')}>
@@ -245,15 +247,15 @@ export const ChannelActions = ({ login, state, signIn, overlay, subscribable, ch
         {!overlay && <span>Gift a Sub</span>}
       </button>
       <button type="button" class={'subscribe' + (subscribed ? ' subscribed' : '')}
-        title={subscribed ? 'Manage subscription' : 'Subscribe'}
-        aria-label={subscribed ? 'Subscribed' : 'Subscribe'} aria-haspopup="dialog"
+        title={subscribed ? 'Manage subscription' : unknown ? 'View subscription options' : 'Subscribe'}
+        aria-label={subscriptionLabel} aria-haspopup="dialog"
         disabled={!signed && busy} onClick={event => {
           event.currentTarget.focus({ preventScroll: true })
           if (!signed) return signIn()
-          purchase?.({ kind: 'subscribe', login, name: channelName, ...(subscribed && { subscribed: true }) })
+          purchase?.({ kind: 'subscribe', login, name: channelName, subscribed: state.subscribed ?? 'unknown' })
         }}>
         <Star size={17} fill={subscribed ? 'currentColor' : 'none'} />
-        {!overlay && <span>{subscribed ? 'Subscribed' : 'Subscribe'}</span>}
+        {!overlay && <span>{subscriptionLabel}</span>}
       </button>
     </>}
     {state.bits && !overlay && <button type="button" class="bits-total" title="Get Bits"

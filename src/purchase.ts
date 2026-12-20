@@ -5,7 +5,7 @@ import { delay } from './delay'
 import { desktopTwitch, targetOf } from './routes'
 
 export type PurchaseIntent =
-  | { kind: 'subscribe', login: string, name?: string, subscribed?: boolean }
+  | { kind: 'subscribe', login: string, name?: string, subscribed?: boolean | 'unknown' }
   | { kind: 'gift', login: string, name?: string }
   | { kind: 'bits' }
 
@@ -39,8 +39,12 @@ export const purchaseLink = (intent: PurchaseIntent) => {
 export const purchaseAddress = (intent: PurchaseIntent) => desktopTwitch(purchaseLink(intent))
 
 /** Human-readable heading shown for the in-app Twitch purchase dialog. */
-export const purchaseTitle = (intent: PurchaseIntent) => intent.kind === 'bits' ? 'Get Bits'
-  : (intent.kind === 'gift' ? 'Gift a Sub to ' : intent.subscribed ? 'Subscription for ' : 'Subscribe to ') + (intent.name || intent.login)
+export const purchaseTitle = (intent: PurchaseIntent) => {
+  if (intent.kind === 'bits') return 'Get Bits'
+  const name = intent.name || intent.login
+  if (intent.kind === 'gift') return 'Gift a Sub to ' + name
+  return (intent.subscribed === true || intent.subscribed === 'unknown' ? 'Subscription for ' : 'Subscribe to ') + name
+}
 
 /** Attach a visible Twitch purchase page on the viewer's session without taking extra clicks or permissions. */
 export const openPurchase = async (

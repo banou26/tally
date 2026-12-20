@@ -23,6 +23,7 @@ it('formats purchase dialog titles cleanly with display name fallback', () => {
   expect(purchaseTitle({ kind: 'subscribe', login: 'studio', name: 'Studio' })).toBe('Subscribe to Studio')
   expect(purchaseTitle({ kind: 'subscribe', login: 'studio' })).toBe('Subscribe to studio')
   expect(purchaseTitle({ kind: 'subscribe', login: 'studio', name: 'Studio', subscribed: true })).toBe('Subscription for Studio')
+  expect(purchaseTitle({ kind: 'subscribe', login: 'studio', name: 'Studio', subscribed: 'unknown' })).toBe('Subscription for Studio')
   expect(purchaseTitle({ kind: 'gift', login: 'studio', name: 'Studio' })).toBe('Gift a Sub to Studio')
   expect(purchaseTitle({ kind: 'gift', login: 'studio' })).toBe('Gift a Sub to studio')
   expect(purchaseTitle({ kind: 'bits' })).toBe('Get Bits')

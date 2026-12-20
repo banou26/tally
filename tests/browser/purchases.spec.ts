@@ -220,10 +220,33 @@ test('loading higher tiers alone never implies the viewer is subscribed', async 
   await expect.poll(() => page.evaluate(() => Reflect.has(window, 'finishSubscription'))).toBe(true)
   await expect(page.getByTitle('Bits balance')).toBeVisible()
   await expect(button(page, 'Subscribed')).toHaveCount(0)
+  await expect(button(page, 'Subscribe')).toHaveCount(0)
+  await expect(button(page, 'Subscription')).toBeVisible()
   await page.evaluate(() => Reflect.get(window, 'finishSubscription')())
   await expect(button(page, 'Subscribe')).toBeVisible()
   await expect(page.locator('iframe[title="Channel controls"]')).toHaveCount(0)
   await expect(button(page, 'Subscribed')).toHaveCount(0)
+})
+
+test('a returning subscriber never sees a purchase prompt while Twitch loads', async ({ page }) => {
+  await page.addInitScript(() => Object.assign(window, {
+    fixtureGraphqlSubscriptions: ['studio'], holdSessionCheck: true, holdAccount: true,
+  }))
+  await setup(page)
+  await expect.poll(() => page.evaluate(() => Reflect.has(window, 'finishSessionCheck'))).toBe(true)
+  await expect(button(page, 'Subscription')).toBeDisabled()
+  await expect(button(page, 'Subscribe')).toHaveCount(0)
+  await page.evaluate(() => Reflect.get(window, 'finishSessionCheck')())
+  await expect.poll(() => page.evaluate(() => Reflect.has(window, 'resumeAccount'))).toBe(true)
+  await expect(button(page, 'Subscription')).toBeEnabled()
+  await expect(button(page, 'Subscribe')).toHaveCount(0)
+  await page.evaluate(() => {
+    Reflect.set(window, 'holdAccount', false)
+    Reflect.get(window, 'resumeAccount')()
+  })
+  await expect(button(page, 'Subscribed')).toBeVisible()
+  await expect(button(page, 'Subscription')).toHaveCount(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'purchaseVisits') ?? [])).toEqual([])
 })
 
 const memberReads = (page: Page) => page.evaluate(() =>
@@ -243,7 +266,12 @@ test('late subscription confirmation upgrades live playlist refreshes without re
   expect(await video.evaluate(el => (el as HTMLVideoElement).currentSrc)).toBe(source)
   expect(await video.evaluate(el => el.isConnected && !(el as HTMLVideoElement).paused)).toBe(true)
   expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['studio'])
+  await page.evaluate(() => Reflect.deleteProperty(window, 'finishSubscription'))
   await page.goto('/#/live/affiliate')
+  await expect.poll(() => page.evaluate(() => Reflect.has(window, 'finishSubscription'))).toBe(true)
+  await expect(button(page, 'Subscription')).toBeVisible()
+  await expect(button(page, 'Subscribed')).toHaveCount(0)
+  await page.evaluate(() => Reflect.get(window, 'finishSubscription')())
   await expect(button(page, 'Subscribe')).toBeVisible()
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['studio', 'affiliate'])
   expect(await page.evaluate(() => Reflect.get(window, 'viewerAsks'))).toBe(1)
