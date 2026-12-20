@@ -10,6 +10,17 @@ export const listing = {
   screenshots: ['store/watch.webp', 'store/activity.webp', 'store/phone.webp'],
 }
 
+/** Export Tally’s rendered header mark as a square, standalone SVG for the browser and FKN. */
+export const iconFromHeader = (svg: Element) => {
+  const mark = svg.cloneNode(true) as SVGSVGElement
+  mark.removeAttribute('aria-hidden')
+  mark.setAttribute('width', '512')
+  mark.setAttribute('height', '512')
+  const primary = getComputedStyle(svg).getPropertyValue('--primary').trim()
+  if (!primary) throw Error('Missing header theme color')
+  return new XMLSerializer().serializeToString(mark).replaceAll('var(--primary)', primary) + '\n'
+}
+
 /** Exercise the same file, network and listing rules as FKN for private or registered public packages. */
 export const checkCatalog = (files: ReadonlyMap<string, Uint8Array>, options: { signed?: boolean } = {}) => {
   const json = (path: string) => {

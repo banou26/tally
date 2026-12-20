@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { LISTING_IMAGE_MAX_SIDE } from '@fkn/package-manifest'
 import { existsSync, readFileSync } from 'node:fs'
+import { iconFromHeader } from '../../scripts/catalog'
 import { serve } from './fixture'
 
 test('the FKN app package is discoverable and includes decodable art without loading it at startup', async ({ page }) => {
@@ -46,4 +47,45 @@ test('the FKN app package is discoverable and includes decodable art without loa
   expect(activity).toEqual([3072, 1728])
   expect(phone).toEqual([1536, 3840])
   expect(Math.max(...sizes.flat())).toBeLessThanOrEqual(LISTING_IMAGE_MAX_SIDE)
+})
+
+test('the packaged app icon, banner and cover use the header logo', async ({ page }) => {
+  await serve(page, 'dist')
+  await page.goto('/')
+  const { icons } = JSON.parse(readFileSync('dist/app.webmanifest', 'utf8'))
+  const { fkn } = JSON.parse(readFileSync('dist/package.json', 'utf8'))
+  const logo = await page.getByRole('link', { name: 'Tally home' }).locator('svg').evaluate(iconFromHeader)
+  expect(readFileSync('dist/' + icons[0].src, 'utf8')).toBe(logo)
+  const results = await page.evaluate(async ({ icon, banner, cover }) => {
+    const read = async (src: string, size: number, x = 0, y = 0) => {
+      const image = new Image()
+      image.src = src
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = size
+      const ctx = canvas.getContext('2d')!
+      if (x || y) ctx.drawImage(image, -x, -y)
+      else ctx.drawImage(image, 0, 0, size, size)
+      return ctx.getImageData(0, 0, size, size).data
+    }
+    const compare = async (path: string, size: number, x: number, y: number) => {
+      const expected = await read('/' + icon, size)
+      const actual = await read('/' + path, size, x, y)
+      let compared = 0
+      let matched = 0
+      for (let i = 0; i < expected.length; i += 4) {
+        // The landscape shows through the transparent part of the logo.
+        if (expected[i + 3] !== 255) continue
+        compared++
+        if ([0, 1, 2].every(c => Math.abs(actual[i + c]! - expected[i + c]!) < 35)) matched++
+      }
+      return matched / compared
+    }
+    return {
+      banner: await compare(banner, 222, 1169, 302),
+      cover: await compare(cover, 226, 337, 689),
+    }
+  }, { icon: icons[0].src, banner: fkn.background, cover: fkn.cover })
+  expect(results.banner).toBeGreaterThan(0.9)
+  expect(results.cover).toBeGreaterThan(0.9)
 })

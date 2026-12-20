@@ -1,10 +1,11 @@
-// Rebuild the catalog images from the app, its own icon and a local sample broadcast.
+// Rebuild the favicon and catalog images from the app and a local sample broadcast.
 import { chromium } from '@playwright/test'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { serve } from '../tests/browser/fixture.ts'
+import { iconFromHeader } from './catalog.ts'
 import { dusk } from './dusk.mjs'
 
 const sendChat = (socket, phone, activity) => {
@@ -37,7 +38,8 @@ const sendChat = (socket, phone, activity) => {
         ['3', 'subgift', 'OwlInks gifted a sub to PocketMap'],
       ]) send(`@id=event${id};msg-id=${kind};tmi-sent-ts=${Date.UTC(2026, 0, 1, 19, 40 + Number(id))};system-msg=${message.replaceAll(' ', '\\s')} :tmi.twitch.tv USERNOTICE #tallystudio`)
     }
-    lines.slice(phone ? -12 : -29).forEach((line, i) => {
+    const count = phone ? 12 : activity ? 14 : 25
+    lines.slice(-count).forEach((line, i) => {
       const [name, color] = people[[0, 2, 3, 1, 5, 3, 0, 4, 2, 1, 3][i % 11]]
       const badges = name === 'PinePress' ? 'moderator/1' : name === 'OwlInks' ? 'vip/1' : ''
       send(`@id=m${i};badges=${badges};color=${color};display-name=${name} :${name}!x@y PRIVMSG #tallystudio :${line}`)
@@ -46,7 +48,7 @@ const sendChat = (socket, phone, activity) => {
 }
 
 // Use only local art and invented names. The catalog build should never save a viewer's live directory.
-const directory = async page => {
+const directory = async (page, logo) => {
   const image = 'https://static-cdn.jtvnw.net/studio.svg'
   const studio = {
     login: 'tallystudio', displayName: 'TallyStudio', profileImageURL: image, primaryColorHex: 'a970ff',
@@ -61,7 +63,7 @@ const directory = async page => {
     login: displayName.toLowerCase(), displayName,
     stream: { type: 'live', game: { displayName: ['Art', 'Music', 'Makers & Crafting'][i % 3] } },
   }))
-  await page.route(image, route => route.fulfill({ contentType: 'image/svg+xml', body: readFileSync('src/favicon.svg') }))
+  await page.route(image, route => route.fulfill({ contentType: 'image/svg+xml', body: logo }))
   await page.route('https://gql.twitch.tv/gql', route => route.fulfill({
     headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Client-ID, Content-Type' },
     json: { data: { user: studio, users: [studio, ...users] } },
@@ -82,7 +84,6 @@ const sample = (image, cwd) => {
 
 const image = svg => 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64')
 const scene = image(dusk)
-const icon = image(readFileSync('src/favicon.svg'))
 const font = readFileSync('node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2').toString('base64')
 const styles = `<style>
   @font-face { font-family:Inter; src:url(data:font/woff2;base64,${font}) format("woff2"); font-weight:100 900 }
@@ -96,6 +97,12 @@ const styles = `<style>
 const browser = await chromium.launch({ headless: true, chromiumSandbox: true, args: ['--mute-audio'] })
 const tmp = mkdtempSync(join(tmpdir(), 'tally-art-'))
 try {
+  const home = await browser.newPage({ colorScheme: 'dark', serviceWorkers: 'block' })
+  await serve(home)
+  await home.goto('https://tally.test/#/privacy')
+  const logo = await home.getByRole('link', { name: 'Tally home' }).locator('svg').evaluate(iconFromHeader)
+  await home.close()
+  const icon = image(logo)
   const canvas = await browser.newPage({ viewport: { width: 2560, height: 1440 } })
   const save = async (file, page) => {
     const png = await page.screenshot({ animations: 'disabled' })
@@ -143,7 +150,7 @@ try {
         sessionStorage.setItem('tally.reconnect', '1')
       }
     }, { name, portrait })
-    await directory(page)
+    await directory(page, logo)
     await page.routeWebSocket(/irc-ws\.chat\.twitch\.tv/, socket => sendChat(socket, name === 'phone', name === 'activity'))
     await page.goto('https://tally.test/#/live/tallystudio')
     if (name === 'watch') {
@@ -153,10 +160,6 @@ try {
     await page.getByText('And more of those stars').waitFor()
     await page.getByText('Painting the last light at Pine Lake').waitFor()
     await page.evaluate(() => document.fonts.ready.then(() => true))
-    if (name !== 'activity') await page.waitForFunction(() => {
-      const feed = document.querySelector('.messages')
-      return feed && feed.scrollHeight === feed.clientHeight
-    })
     await page.waitForFunction(() => {
       const video = document.querySelector('.player video')
       return video?.videoWidth === 2560 && video.currentTime > 0 && !video.paused && document.querySelector('.edge')
@@ -166,11 +169,14 @@ try {
       await page.getByRole('button', { name: 'Activity feed' }).click()
       await page.getByRole('region', { name: 'Activity feed' }).getByText('PinePress subscribed for 8 months').waitFor()
     }
+    const overflow = await page.locator('.messages').evaluate(feed => feed.scrollHeight - feed.clientHeight)
+    if (overflow > 0) throw Error(`${name}: sample messages exceed the chat area by ${overflow}px`)
     await page.locator('.player').hover()
     await save(name, page)
     await page.close()
   }
   mkdirSync('store', { recursive: true })
+  writeFileSync('src/favicon.svg', logo)
   for (const name of ['background', 'cover', 'watch', 'phone', 'activity']) {
     writeFileSync('store/' + name + '.webp', readFileSync(join(tmp, name + '.webp')))
   }
