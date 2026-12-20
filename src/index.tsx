@@ -161,6 +161,21 @@ const App = () => {
   const mediaTitle = direct?.source.type === 'hls' ? 'HLS stream' : 'MP4 video'
   const watchClass = compact ? 'watch mini' :
     ['watch', prefs.left && 'left', prefs.theater && 'theater', !showChat && 'hide-chat'].filter(Boolean).join(' ')
+  const watchPage = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const root = watchPage.current
+    if (!root || compact || full || prefs.theater || !showChat) return
+    // The title, channel actions and recording links wrap independently above chat on phones.
+    const intro = [...root.querySelectorAll<HTMLElement>('article > :is(.video-wrap, .toolbar, .recording)')]
+    const measure = () => {
+      const height = intro.reduce((sum, node) => sum + node.getBoundingClientRect().height, 0)
+      root.style.setProperty('--above-chat', Math.ceil(height) + 'px')
+    }
+    const observer = new ResizeObserver(measure)
+    for (const node of intro) observer.observe(node, { box: 'border-box' })
+    measure()
+    return () => observer.disconnect()
+  }, [playerKey, compact, full, prefs.theater, showChat, !!archive])
   const directory = useDirectory(view?.kind === 'clips' ? undefined : view, session, disconnect, restoring)
   const channel = target?.kind === 'live' ? target.id : chatOnly
   const active = playing === playerKey && !!playerKey
@@ -398,7 +413,7 @@ const App = () => {
           <h1>Following</h1>
           <button class="primary" {...chatSignIn}>Sign in to see followed channels</button>
         </main> : view && <Explore key={hash} view={view} directory={directory} connected={!!session} preview={!compact} />}
-        {selected && <div class={watchClass} role={compact ? 'complementary' : 'main'} aria-label={compact ? 'Mini player' : undefined}>
+        {selected && <div ref={watchPage} class={watchClass} role={compact ? 'complementary' : 'main'} aria-label={compact ? 'Mini player' : undefined}>
           <article>
             <div class="video-wrap">
               <Player target={selected} key={playerKey} party={watch.party} audio={audio} storiesOpen={!!stories}

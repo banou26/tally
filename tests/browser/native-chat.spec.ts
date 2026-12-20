@@ -104,6 +104,7 @@ test('losing the moderator role at confirmation removes the privileged controls'
   await button(page, 'Delete message').click()
   await expect(page.getByRole('alert')).toContainText('Action canceled.')
   await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'Delete message' })).toHaveCount(0)
   await expect(button(page, 'Delete message from @river')).toHaveCount(0, { timeout: 1500 })
   await expect(button(page, 'Mod View')).toHaveCount(0)
   await button(page, 'River').click()

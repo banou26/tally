@@ -1,4 +1,4 @@
-import { AMBIENT_SPREAD_MAX, AMBIENT_SPREAD_MIN, type AmbientArea, type AmbientFillMode } from '@banou/media-player/ambient'
+import { coerceAmbientArea, coerceAmbientFillMode, coerceAmbientSpread } from '@banou/media-player/ambient'
 import { ambientDefaults, type AmbientOptions } from './player/ambient-options'
 import { defaults as chatDefaults, type Preferences as ChatPreferences } from './chat/preferences'
 
@@ -28,8 +28,6 @@ export type StoredPreferences = {
   chat: StoredChatPreferences
 }
 
-const areas = new Set<AmbientArea>(['around', 'sides', 'top-bottom', 'full-page'])
-const fills = new Set<AmbientFillMode>(['edge', 'stretch', 'average', 'vivid'])
 const orders = new Set<FollowOrder>(['recommended', 'viewers', 'name'])
 const validRate = (value: unknown): value is number =>
   typeof value === 'number' && (PLAYBACK_RATES as readonly number[]).includes(value)
@@ -63,17 +61,12 @@ const unit = (value: unknown, min: number): number | undefined => {
   return Math.round(value * 100) / 100
 }
 
-const validateAmbient = (raw: unknown): AmbientOptions => {
-  const next = { ...ambientDefaults }
-  if (!plainObject(raw)) return next
-  if (typeof raw.enabled === 'boolean') next.enabled = raw.enabled
-  if (typeof raw.area === 'string' && areas.has(raw.area as AmbientArea)) next.area = raw.area as AmbientArea
-  if (typeof raw.fill === 'string' && fills.has(raw.fill as AmbientFillMode)) next.fill = raw.fill as AmbientFillMode
-  if (typeof raw.spread === 'number' && Number.isFinite(raw.spread)) {
-    next.spread = Math.min(AMBIENT_SPREAD_MAX, Math.max(AMBIENT_SPREAD_MIN, Math.round(raw.spread)))
-  }
-  return next
-}
+const validateAmbient = (raw: unknown): AmbientOptions => plainObject(raw) ? {
+  enabled: raw.enabled === true,
+  area: coerceAmbientArea(raw.area),
+  fill: coerceAmbientFillMode(raw.fill),
+  spread: coerceAmbientSpread(raw.spread),
+} : { ...ambientDefaults }
 
 const validateChat = (raw: unknown): StoredChatPreferences => {
   const next = initialChat()

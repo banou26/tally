@@ -1,10 +1,11 @@
-import { ArrowDown, ArrowLeftFromLine, ArrowRightFromLine, ArrowUp, Pin, Settings, UsersRound, X } from 'lucide-preact'
+import { ArrowDown, ArrowLeftFromLine, ArrowRightFromLine, ArrowUp, Pin, Settings, UsersRound } from 'lucide-preact'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Preferences } from './preferences'
 import { toggleUserInList } from './filters'
 import { classify, isTracked } from './preferences'
 import type { EmoteMap } from './emotes'
 import { loadEmotes } from './emotes'
+import { ChatPanel } from './chat-panel'
 import { ChatSize, Message, RecentChatters, useRowStripes, ViewerCard, type ChatBadges } from './messages'
 import { mergeVodComments, visibleVodComments, vodComments, type VodComment } from './vod-chat'
 import './chat.css'
@@ -47,7 +48,6 @@ export const VodChat = ({ videoId, ownerId, initialOffset = 0, video, prefs, cha
   const [exhausted, setExhausted] = useState(false)
 
   const feed = useRef<HTMLDivElement>(null)
-  const box = useRef<HTMLDivElement>(null)
   const feedSize = useRef({ width: 0, height: 0 })
   const span = useRef({ start: startAt, next: startAt })
   const timeRef = useRef(seconds)
@@ -138,33 +138,6 @@ export const VodChat = ({ videoId, ownerId, initialOffset = 0, video, prefs, cha
     return () => resize.disconnect()
   }, [follow, prefs.reverse])
 
-  useLayoutEffect(() => {
-    if (!panel || !box.current) return
-    const root = box.current
-    const close = () => {
-      setPanel(undefined)
-      panel.trigger.focus({ preventScroll: true })
-    }
-    const outside = (event: Event) => {
-      if (!root.contains(event.target as Node) && !panel.trigger.contains(event.target as Node)) setPanel(undefined)
-    }
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      event.preventDefault()
-      event.stopPropagation()
-      close()
-    }
-    document.addEventListener('pointerdown', outside)
-    document.addEventListener('focusin', outside)
-    root.addEventListener('keydown', escape)
-    root.focus({ preventScroll: true })
-    return () => {
-      document.removeEventListener('pointerdown', outside)
-      document.removeEventListener('focusin', outside)
-      root.removeEventListener('keydown', escape)
-    }
-  }, [panel])
-
   const shown = visibleVodComments(comments, seconds).filter(row => classify(row, prefs) !== 'hidden')
   const viewer = panel?.kind === 'viewer' ? shown.findLast(row => row.login === panel.login) : undefined
   useLayoutEffect(() => {
@@ -196,38 +169,25 @@ export const VodChat = ({ videoId, ownerId, initialOffset = 0, video, prefs, cha
           <UsersRound size={19} />
         </button>
       </div>
-      {panel && <div class="chat-panel" data-edge={panel.kind === 'settings' ? 'bottom' : 'top'} ref={box} role="dialog" tabIndex={-1}
-        aria-label={panel.kind === 'settings' ? 'Chat settings' : panel.kind === 'viewer' ? 'Viewer card' : 'Recent chatters'}>
-        <div class="chat-panel-head">
-          <strong>{panel.kind === 'settings' ? 'Chat settings' : panel.kind === 'viewer' ? 'Viewer card' : 'Recent chatters'}</strong>
-          <button class="chat-icon" aria-label="Close" title="Close" onClick={() => {
-            setPanel(undefined)
-            panel.trigger.focus({ preventScroll: true })
-          }}><X size={18} /></button>
-        </div>
-        {panel.kind === 'chatters' && <RecentChatters rows={shown} readable={prefs.readable} badges={badges} inspect={inspect} />}
+      {panel && <ChatPanel panel={panel} dismiss={() => setPanel(undefined)}>
+        {panel.kind === 'chatters' && <RecentChatters rows={shown} readable={prefs.readable} badges={badges}
+          inspect={login => setPanel({ kind: 'viewer', login, trigger: panel.trigger })} />}
         {viewer && <ViewerCard row={viewer} readable={prefs.readable} badges={badges}
           history={shown.filter(row => row.login === viewer.login)}
           tracked={isTracked(viewer.login, prefs)}
           onToggleTrack={() => change({ ...prefs, trackedUsers: toggleUserInList(prefs.trackedUsers, viewer.login) })} />}
-        {panel.kind === 'settings' && <>
-          <div class="chat-options">
-            <ChatSize prefs={prefs} change={change} />
-            {(Object.keys(labels) as (keyof typeof labels)[]).map(key =>
-              <label class="toggle" key={key}><input type="checkbox" checked={prefs[key]}
-                onChange={event => change({ ...prefs, [key]: event.currentTarget.checked })} />{labels[key]}</label>)}
-            {(['highlight', 'blocked'] as const).map(key => <label key={key}>
-              {key === 'highlight' ? 'Highlight words' : 'Blocked words'}
-              <input value={prefs[key]} placeholder="Separate with commas" maxLength={300}
-                onInput={event => change({ ...prefs, [key]: event.currentTarget.value })} />
-            </label>)}
-          </div>
-          <button class="chat-done" onClick={() => {
-            setPanel(undefined)
-            panel.trigger.focus({ preventScroll: true })
-          }}>Done</button>
-        </>}
-      </div>}
+        {panel.kind === 'settings' && <div class="chat-options">
+          <ChatSize prefs={prefs} change={change} />
+          {(Object.keys(labels) as (keyof typeof labels)[]).map(key =>
+            <label class="toggle" key={key}><input type="checkbox" checked={prefs[key]}
+              onChange={event => change({ ...prefs, [key]: event.currentTarget.checked })} />{labels[key]}</label>)}
+          {(['highlight', 'blocked'] as const).map(key => <label key={key}>
+            {key === 'highlight' ? 'Highlight words' : 'Blocked words'}
+            <input value={prefs[key]} placeholder="Separate with commas" maxLength={300}
+              onInput={event => change({ ...prefs, [key]: event.currentTarget.value })} />
+          </label>)}
+        </div>}
+      </ChatPanel>}
       <div class="chat-body">
         {pinned && <div class="pin"><Pin size={16} aria-label="Pinned" /><Message row={pinned} prefs={prefs} emotes={emotes} badges={badges}
           inspect={inspect} offset={pinned.offsetSeconds} seek={video ? jumpTo : undefined} /></div>}

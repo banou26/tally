@@ -5,7 +5,7 @@
   place-items: center;
   width: 100%;
   min-height: 184px;
-  aspect-ratio: 16 / 9;
+  height: calc(56.25cqw + var(--transport-height));
   max-height: calc(100dvh - var(--header) - 82px);
   background: #000;
   color: #fff;
@@ -13,7 +13,10 @@
   container-type: inline-size;
 }
 .player:fullscreen { width: 100vw; height: 100dvh; max-height: none }
-.player video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain }
+.player video { position: absolute; inset: 0; width: 100%; height: calc(100% - var(--transport-height)); object-fit: contain }
+.player:not(:has(.controls)) video { height: 100% }
+.player:has(.controls) { --picture-center: calc((100% - var(--transport-height)) / 2) }
+.player:has(.controls) .buffering { bottom: calc(var(--transport-height) / 2) }
 .player video[data-clickable] { cursor: pointer }
 .player .break-preview:not([data-size]) { opacity: 0; pointer-events: none }
 .player:has(video[data-clickable]) .break-preview { cursor: pointer }
@@ -97,7 +100,7 @@
 .player-message form [role=alert] { margin: 0 }
 .player .center-play {
   position: absolute;
-  inset: 50% auto auto 50%;
+  inset: var(--picture-center, 50%) auto auto 50%;
   transform: translate(-50%, -50%);
   width: 60px;
   height: 60px;
@@ -111,7 +114,7 @@
 .player .center-play svg { width: 30px; height: 30px }
 .player .seek-indicator {
   position: absolute;
-  top: 50%;
+  top: var(--picture-center, 50%);
   transform: translateY(-50%);
   z-index: 2;
   padding: 6px 12px;
@@ -138,11 +141,15 @@
   inset: auto 0 0;
   display: grid;
   --seek-height: 24px;
+  height: var(--transport-height);
   grid-template-columns: minmax(0, 1fr);
-  padding-top: 28px;
-  background: linear-gradient(transparent, #000d);
+  grid-template-rows: minmax(0, 1fr) var(--seek-height);
+  padding-top: 4px;
+  background: #101014;
 }
-.player .controls[data-quiet]:not(:focus-within) { opacity: 0; pointer-events: none }
+.player .controls[data-quiet]:not(:focus-within, :hover) .control-row { opacity: .75 }
+.player:where(:fullscreen:has(.controls[data-quiet]:not(:focus-within))) video { height: 100% }
+.player:fullscreen .controls[data-quiet]:not(:focus-within) { opacity: 0; pointer-events: none }
 .player:has(.controls[data-quiet]):not(:focus-within) video { cursor: none }
 .player .hover-time {
   position: absolute;
@@ -200,7 +207,7 @@
 .player .control-row svg { width: 20px; height: 20px; stroke-width: 2.4 }
 .player .control-row .spacer { flex: 1 }
 .player input[type=range] { padding: 0; border: none; margin: 0; cursor: pointer; height: 5px; accent-color: #a970ff }
-/* Separate the native slider's hit area from the thin rule painted at the picture edge. */
+/* Keep a full touch target above the thin line at the bottom of the controls. */
 .player .controls > input[type=range] {
   width: 100%;
   height: var(--seek-height);
@@ -292,7 +299,7 @@
 }
 .player .player-bezel {
   position: absolute;
-  inset: 50% auto auto 50%;
+  inset: var(--picture-center) auto auto 50%;
   transform: translate(-50%, -50%);
   z-index: 3;
   display: grid;
@@ -353,7 +360,6 @@
 .video-stats dt { flex: none; color: #dedee3 }
 .video-stats dd { color: #fff; text-align: right; overflow-wrap: anywhere }
 @container (max-width: 575px) {
-  .player .controls { padding-top: 16px }
   .player .control-row { gap: 2px; padding-inline: 10px }
   .player .control-row input[type=range], .player .control-row .theater-toggle, .player .control-row .pip { display: none }
   .player .control-row svg { width: 18px; height: 18px }
@@ -411,7 +417,7 @@
 @container (max-width: 745px) {
   .player .now-playing {
     position: absolute;
-    bottom: calc(100% - 18px);
+    bottom: calc(100% + 6px);
     right: 10px;
     background: #18181be8;
     border-radius: 5px;

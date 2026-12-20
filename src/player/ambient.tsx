@@ -48,7 +48,7 @@ export const Ambient = ({ video, options }: { video: HTMLVideoElement, options: 
   // the whole app so the player can never paint light over the stream title or controls.
   const place = () => {
     if (fullPage || !anchor.current || !video.parentElement) return
-    const { left, top, width, height } = video.parentElement.getBoundingClientRect()
+    const { left, top, width, height } = video.getBoundingClientRect()
     Object.assign(anchor.current.style, {
       left: left + 'px', top: top + 'px', width: width + 'px', height: height + 'px',
     })
@@ -100,9 +100,9 @@ export const Ambient = ({ video, options }: { video: HTMLVideoElement, options: 
       inView = (entries.at(-1)?.intersectionRatio ?? 0) >= 0.5
       sync()
     }, { threshold: 0.5 })
-    observer.observe(stage)
+    observer.observe(video)
     const resize = fullPage ? undefined : new ResizeObserver(place)
-    resize?.observe(stage)
+    resize?.observe(video)
     if (!fullPage) {
       window.addEventListener('resize', place, { signal })
       window.addEventListener('scroll', place, { signal, passive: true })
@@ -131,7 +131,7 @@ export const Ambient = ({ video, options }: { video: HTMLVideoElement, options: 
   const { position, top, right, bottom, left, mask, bleed } = glow
   const size = { width: AMBIENT_SAMPLE_WIDTH, height: AMBIENT_SAMPLE_HEIGHT, 'aria-hidden': true } as const
   return <>
-    {createPortal(<div class="ambient-surface" aria-hidden="true">
+    {createPortal(<div class="ambient-surface" data-area={area} aria-hidden="true">
       <div ref={anchor} class="ambient-anchor">
         <div class="ambient-glow" style={{ position, top, right, bottom, left, maskImage: mask, '--ambient-bleed': bleed }}>
           <canvas ref={layer} class="ambient-layer" {...size} style={{ filter: baked ? 'none' : glow.filter }} />

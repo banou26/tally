@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ComponentChildren } from 'preact'
+import type { ButtonHTMLAttributes } from 'preact'
 import type { Session } from '../auth'
 import type { EmoteMap } from './emotes'
 import type { Row } from './history'
@@ -15,6 +15,7 @@ import { compactCount } from '../catalog'
 import { chatError, type ChatSnapshot, type SaveChat } from './account'
 import { useChatAccount } from './use-account'
 import { useChatScroll } from './scroll'
+import { ChatPanel } from './chat-panel'
 import { Composer, rulesKey } from './composer'
 import type { ChatSelection } from './commands'
 import { canDelete } from './submit'
@@ -123,55 +124,6 @@ const chime = (context: AudioContext) => {
 }
 
 type Panel = { trigger: HTMLElement } & (ChatSelection | { kind: 'settings', id?: never })
-
-const titles: Record<Panel['kind'], string> = {
-  settings: 'Chat settings', people: 'People in chat', chatters: 'Recent chatters', viewer: 'Viewer card', identity: 'Chat identity',
-  rules: 'Chat rules', delete: 'Delete message', help: 'Chat commands', rewards: 'Channel Points',
-  moderation: 'Moderation', cheer: 'Cheer', moderators: 'Moderators', vips: 'VIPs',
-}
-
-const ChatPanel = ({ panel, dismiss, children }: { panel: Panel, dismiss: () => void, children: ComponentChildren }) => {
-  const box = useRef<HTMLDivElement>(null)
-  const title = titles[panel.kind]
-  const close = () => {
-    dismiss()
-    panel.trigger.focus({ preventScroll: true })
-  }
-  useLayoutEffect(() => {
-    const root = box.current!
-    const outside = (event: Event) => {
-      const target = event.target as Node
-      // A toolbar button toggles its panel. Returning to the draft abandons an open command review.
-      if (root.contains(target) || (panel.trigger instanceof HTMLButtonElement && panel.trigger.contains(target))) return
-      dismiss()
-    }
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      event.preventDefault()
-      event.stopPropagation()
-      close()
-    }
-    document.addEventListener('pointerdown', outside)
-    document.addEventListener('focusin', outside)
-    root.addEventListener('keydown', escape)
-    const focus = root.querySelector<HTMLInputElement>('input[type=search]') ?? root
-    focus.focus({ preventScroll: true })
-    return () => {
-      document.removeEventListener('pointerdown', outside)
-      document.removeEventListener('focusin', outside)
-      root.removeEventListener('keydown', escape)
-    }
-  }, [panel])
-  const atTop = ['chatters', 'people', 'viewer', 'moderators', 'vips'].includes(panel.kind)
-  return <div class="chat-panel" data-edge={atTop ? 'top' : 'bottom'} ref={box} role="dialog" tabIndex={-1} aria-label={title}>
-    <div class="chat-panel-head">
-      <strong>{title}</strong>
-      <button class="chat-icon" aria-label="Close" title="Close" onClick={close}><X size={18} /></button>
-    </div>
-    {children}
-    {panel.kind === 'settings' && <button class="chat-done" onClick={close}>Done</button>}
-  </div>
-}
 
 /** A single, native chat surface remains mounted through account, transport and room failures. */
 export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avatar, snapshot, saveChat, buyBits, liveVideo }: Options) => {

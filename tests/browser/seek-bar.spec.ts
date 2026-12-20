@@ -15,8 +15,11 @@ const start = async (page: Page, target = 'live/twitchdev') => {
 
 const assertEdges = async (player: Locator) => {
   const frame = (await player.boundingBox())!
+  const picture = (await player.locator('.main-video').boundingBox())!
   const row = (await player.locator('.control-row').boundingBox())!
   const range = (await player.getByLabel('Playback position').boundingBox())!
+  expect(picture.height).toBeGreaterThan(100)
+  expect(row.y).toBeGreaterThanOrEqual(picture.y + picture.height - .1)
   expect(range.x).toBeCloseTo(frame.x, 1)
   expect(range.width).toBeCloseTo(frame.width, 1)
   expect(range.y + range.height).toBeCloseTo(frame.y + frame.height, 1)

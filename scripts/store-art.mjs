@@ -133,7 +133,8 @@ try {
 
   for (const [name, width, height, scale] of [['watch', 1920, 1080, 2], ['phone', 384, 960, 4], ['activity', 1536, 864, 2]]) {
     const page = await browser.newPage({
-      viewport: { width, height }, deviceScaleFactor: scale, timezoneId: 'UTC', reducedMotion: 'reduce', serviceWorkers: 'block',
+      viewport: { width, height }, deviceScaleFactor: scale, timezoneId: 'UTC', serviceWorkers: 'block',
+      reducedMotion: name === 'watch' ? 'no-preference' : 'reduce',
     })
     page.setDefaultTimeout(12_000)
     await serve(page, 'build', false, tmp)
@@ -148,6 +149,7 @@ try {
         window.fixtureFollows = { tallystudio: 'off' }
         window.fixtureAvatar = portrait
         sessionStorage.setItem('tally.reconnect', '1')
+        localStorage.setItem('tally.prefs', JSON.stringify({ ambient: { enabled: true, area: 'full-page', fill: 'vivid' } }))
       }
     }, { name, portrait })
     await directory(page, logo)
@@ -156,6 +158,10 @@ try {
     if (name === 'watch') {
       await page.getByRole('button', { name: 'Notifications: Off' }).waitFor()
       await page.getByTitle('Channel Points balance').waitFor()
+      await page.waitForFunction(() => {
+        const canvas = document.querySelector('.ambient-layer[data-lit]')
+        return canvas?.getContext('2d').getImageData(0, 0, 1, 1).data[3] > 0
+      })
     }
     await page.getByText('And more of those stars').waitFor()
     await page.getByText('Painting the last light at Pine Lake').waitFor()

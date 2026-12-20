@@ -1,8 +1,9 @@
 .ambient-surface, .ambient-glow, .ambient-bars { overflow: hidden; pointer-events: none }
 .ambient-surface { position: fixed; inset: 0; z-index: -1; opacity: .32 }
+.ambient-surface[data-area=full-page] { opacity: .74 }
 .ambient-anchor { position: absolute }
 .ambient-glow { mask-composite: intersect }
-.ambient-bars { position: absolute; inset: 0; --ambient-bleed: 4rem }
+.ambient-bars { position: absolute; inset: 0 0 var(--transport-height); --ambient-bleed: 4rem }
 :is(.ambient-glow, .ambient-bars) canvas {
   display: block;
   position: absolute;
@@ -19,6 +20,20 @@
 #app:has(.ambient-layer[data-lit]) > header,
 #app:has(.ambient-layer[data-lit]) :is(.channel-rail, aside.chat) {
   background-color: color-mix(in srgb, var(--panel) 78%, transparent);
+}
+/* Only tint the reading surfaces. Menus above moving content keep a solid background. */
+#app:has(> .ambient-surface[data-area=full-page] .ambient-layer[data-lit]) {
+  --muted: light-dark(#34343e, #e0e0e7);
+  --accent: light-dark(#420e9c, #e3d1ff);
+  --wash: color-mix(in srgb, var(--panel) 53%, transparent);
+  & :is(.topbar, .channel-rail, aside.chat, .creator-summary, .extension-panel-card) { background-color: var(--wash) }
+  & .topbar, & .controls { backdrop-filter: blur(16px) }
+  & .watch article > :is(.toolbar, .library, .recording) {
+    background-color: color-mix(in srgb, var(--base) 52%, transparent);
+  }
+  & .player .controls { background: #101014b8 }
+  & .rail-row[aria-current] { background: var(--subtle) }
+  & .chat .draft:not(:focus-within) { background: color-mix(in srgb, var(--well) 55%, transparent) }
 }
 .ambient-options { display: grid; gap: 10px; min-width: 0 }
 .ambient-options input[type=range] { flex: 1; min-width: 0; width: 0 }

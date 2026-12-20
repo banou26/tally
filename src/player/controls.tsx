@@ -2,6 +2,7 @@ import type { StreamControls, TrackSetting } from './engine'
 import type { PlayerAudio } from './audio'
 import type { Preferences } from '../chat/preferences'
 import { PLAYBACK_RATES } from '../preferences'
+import { usePlayer } from '@banou/media-player'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ChevronLeft, ChevronRight, Maximize, Minimize, Minimize2, Music, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
 import { clock, replayTargets, seekWindow } from '../replay'
@@ -49,7 +50,7 @@ const snapshot = (video: HTMLVideoElement, stream: StreamControls, audio: Player
   const jumps = stream.live ? replayTargets(video, playlist) : undefined
   return {
     start, end, pos, played: fraction(pos), loaded: fraction(buffered),
-    paused: video.paused, muted: output.muted, volume: output.volume, waiting: video.readyState < 3 && !video.paused,
+    muted: output.muted, volume: output.volume,
     back: stream.live ? jumps?.back : pos > start ? Math.max(start, pos - 10) : undefined,
     live: jumps?.live,
     behind: stream.live && end - pos >= 1,
@@ -92,8 +93,12 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
   storyboard, onLowLatency, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
   const mini = useRef(minimize)
   mini.current = restore ?? minimize
+  const player = usePlayer()
+  const { paused, waiting, fullscreen: full, playbackRate, controlsVisible } = usePlayer(state => ({
+    paused: state.paused, waiting: state.waiting, fullscreen: state.fullscreen,
+    playbackRate: state.playbackRate, controlsVisible: state.controlsVisible,
+  }))
   const [state, setState] = useState(() => snapshot(video, stream, audio))
-  const [full, setFull] = useState(false)
   const [options, setOptions] = useState<'main' | 'advanced'>()
   const [musicOpen, setMusicOpen] = useState(false)
   const automatic = useAutomaticMusic(video, audio, stream, allowAutomaticMusic)
@@ -129,12 +134,11 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
     const fire = () => {
       if (stopped) return
       stopped = true
-      video.pause()
+      player.pause()
       setSleepMinutes(0)
       setSleepEnd(undefined)
       setSleepRemaining(0)
       setSleepNotice(true)
-      setHidden(false)
     }
     const tick = () => {
       if (stopped) return
@@ -150,7 +154,7 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
       clearInterval(interval)
       clearTimeout(finish)
     }
-  }, [video, sleepEnd])
+  }, [player, sleepEnd])
   const selectSleep = (minutes: number) => {
     setSleepNotice(false)
     setSleepMinutes(minutes)
@@ -184,19 +188,15 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
     if (captions) available.push(captions)
     setTracks(available)
   }
-  const [hidden, setHidden] = useState(false)
   const toggle = () => {
-    if (video.paused) void video.play().catch(() => setState(snapshot(video, stream, audio)))
-    else video.pause()
+    if (video.paused) void player.play().catch(() => {})
+    else player.pause()
   }
   const mute = () => audio.toggle(video)
-  const fullscreen = () => {
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
-    else void video.parentElement?.requestFullscreen?.().catch(() => {})
-  }
+  const fullscreen = () => { void player.toggleFullscreen().catch(() => {}) }
   const seek = (value: number) => {
     const range = seekWindow(video, stream.live, stream.window())
-    if (range && Number.isFinite(value)) video.currentTime = clamp(value, range.start, range.end)
+    if (range && Number.isFinite(value)) void player.seek(clamp(value, range.start, range.end))
   }
   const rewind = () => {
     const destination = snapshot(video, stream, audio).back
@@ -205,7 +205,7 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
   const goLive = () => {
     const destination = snapshot(video, stream, audio).live
     if (destination === undefined) return
-    video.currentTime = destination
+    void player.seek(destination)
     if (video.paused) toggle()
   }
 
@@ -213,14 +213,7 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
   useLayoutEffect(() => {
     const surface = video.parentElement!
     const volumeControl = volume.current!
-    let timer: ReturnType<typeof setTimeout>
-    const show = () => {
-      setHidden(false)
-      clearTimeout(timer)
-      timer = setTimeout(() => {
-        if (!video.paused && !surface.querySelector(':focus-visible')) setHidden(true)
-      }, 2600)
-    }
+    const show = () => { if (!player.controlsVisible) player.toggleControls() }
     const refresh = () => setState(snapshot(video, stream, audio))
     const unsubscribe = stream.onChange?.(() => {
       refresh()
@@ -228,7 +221,6 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
     })
     const trackEvents = ['addtrack', 'removetrack', 'change']
     for (const event of trackEvents) video.textTracks.addEventListener(event, refreshTracks)
-    const changed = () => setFull(document.fullscreenElement === surface)
     let distance = 0
     let lastScroll = 0
     const wheel = (e: WheelEvent) => {
@@ -290,31 +282,22 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
       e.preventDefault()
       show()
     }
-    const events = ['play', 'pause', 'playing', 'waiting', 'volumechange', 'ratechange', 'durationchange', 'timeupdate', 'progress', 'seeked', 'loadedmetadata', 'ended']
+    const events = ['volumechange', 'durationchange', 'timeupdate', 'progress', 'seeked', 'loadedmetadata', 'ended']
     for (const name of events) video.addEventListener(name, refresh)
-    surface.addEventListener('pointerdown', show)
-    surface.addEventListener('pointermove', show)
-    surface.addEventListener('focusin', show)
     document.addEventListener('keydown', key)
     volumeControl.addEventListener('wheel', wheel, { passive: false })
-    document.addEventListener('fullscreenchange', changed)
     refresh()
     refreshTracks()
     show()
     return () => {
-      clearTimeout(timer)
       clearTimeout(bezelTimer.current)
       unsubscribe?.()
       for (const event of trackEvents) video.textTracks.removeEventListener(event, refreshTracks)
       for (const name of events) video.removeEventListener(name, refresh)
-      surface.removeEventListener('pointerdown', show)
-      surface.removeEventListener('pointermove', show)
-      surface.removeEventListener('focusin', show)
       document.removeEventListener('keydown', key)
       volumeControl.removeEventListener('wheel', wheel)
-      document.removeEventListener('fullscreenchange', changed)
     }
-  }, [video, stream, audio])
+  }, [video, stream, audio, player])
 
   useLayoutEffect(() => {
     if (restore) {
@@ -358,8 +341,8 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
   }, [options, video, !!restore])
 
   const silent = state.muted || state.volume === 0
-  const icon = state.paused ? <Play fill="currentColor" /> : <Pause fill="currentColor" />
-  const label = state.paused ? 'Play' : 'Pause'
+  const icon = paused ? <Play fill="currentColor" /> : <Pause fill="currentColor" />
+  const label = paused ? 'Play' : 'Pause'
   const { start, end } = drag.current ?? state
   const pos = clamp(preview ?? state.pos, start, end)
   const played = preview === undefined || end <= start ? state.played : 100 * (pos - start) / (end - start)
@@ -374,14 +357,14 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
   const thumbWidth = frame ? frame.width * scale : 0
   const thumbHeight = frame ? frame.height * scale : 0
   return <>
-    {state.waiting && <span class="buffering" role="status" aria-label="Buffering" />}
+    {waiting && <span class="buffering" role="status" aria-label="Buffering" />}
     {sleepNotice && <span class="sleep-notice" role="status">Sleep timer paused playback</span>}
     {bezel && <span key={bezel.id} class="player-bezel" aria-hidden="true">
       {bezel.kind === 'play' ? <Play fill="currentColor" /> :
         bezel.kind === 'pause' ? <Pause fill="currentColor" /> :
           bezel.kind === 'muted' ? <VolumeX /> : <Volume2 />}
     </span>}
-    {state.paused && <button class="center-play" onClick={toggle} aria-label="Resume playback"><Play fill="currentColor" /></button>}
+    {paused && <button class="center-play" onClick={toggle} aria-label="Resume playback"><Play fill="currentColor" /></button>}
     {stats && !restore && <VideoStats video={video} stream={stream} close={() => {
       setStats(false)
       button.current?.focus({ preventScroll: true })
@@ -438,10 +421,10 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
           </select>
         </label>)}
         {!stream.live && <label>Playback speed
-          <select aria-label="Playback speed" value={video.playbackRate}
+          <select aria-label="Playback speed" value={playbackRate}
             onChange={event => {
               const rate = Number(event.currentTarget.value)
-              video.playbackRate = rate
+              player.setPlaybackRate(rate)
               onPlaybackRate?.(rate)
             }}>
             {PLAYBACK_RATES.map(n => <option key={n} value={n}>{n === 1 ? 'Normal' : n + '×'}</option>)}
@@ -457,7 +440,7 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
         </button>
       </>}
     </div>}
-    <div class="controls" data-quiet={hidden && !options && !musicOpen && !state.paused && preview === undefined || undefined}>
+    <div class="controls" data-quiet={!controlsVisible && !options && !musicOpen && !paused && preview === undefined || undefined}>
       <div class="control-row">
         <button aria-label={label} title={label} onClick={toggle}>{icon}</button>
         <button aria-label="Rewind up to 10 seconds" title="Rewind up to 10 seconds" disabled={state.back === undefined} onClick={rewind}>

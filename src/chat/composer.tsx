@@ -10,13 +10,14 @@ import { chatError, ChatError, type ChatAccount, type ChatViewer } from './accou
 import { sendMessage } from './submit'
 import { chatCommands, selectChatCommand, type ChatSelection } from './commands'
 import { virtualGridRange } from './virtual-grid'
+import { revealChat } from './chat-panel'
 
 const EmotePicker = ({ emotes, select, close, loading }: {
   emotes: EmoteMap, select: (code: string) => void, close: () => void, loading: boolean,
 }) => {
   const field = useRef<HTMLInputElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => field.current?.focus(), [])
+  useLayoutEffect(() => field.current?.focus({ preventScroll: true }), [])
   const [query, setQuery] = useState('')
   const [provider, setProvider] = useState('')
   const [scrollTop, setScrollTop] = useState(0)
@@ -107,6 +108,9 @@ export const Composer = ({ emotes, emoteRevision, rows, open, onSearch, signIn, 
   }, [listId, active, selected])
   const input = useRef<HTMLInputElement>(null)
   const box = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (choosing || expanded) revealChat(box.current!)
+  }, [choosing, expanded])
   const cycle = useRef<{ start: number, end: number, prefix: string, matches: string[], index: number } | undefined>(undefined)
   const revision = useRef(0)
   const remaining = 500 - [...draft].length

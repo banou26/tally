@@ -47,12 +47,14 @@ export const Menu = ({ name, icon, children, align = 'right', className = '', gr
     }
     const controller = new AbortController()
     const { signal } = controller
-    // Keep the menu on the side with space for it, accounting for the sticky header.
+    // A pinned picture takes up the top of the viewport as well as the header on phones.
     const place = () => {
       const menu = panel.current!
       const rect = button.current!.getBoundingClientRect()
       const header = document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0
-      const above = rect.top - header - 10
+      const stage = root.current!.closest('.toolbar')?.parentElement?.querySelector('.video-wrap')
+      const bottom = stage && getComputedStyle(stage).position === 'sticky' ? stage.getBoundingClientRect().bottom : header
+      const above = rect.top - Math.max(header, bottom) - 10
       const below = innerHeight - rect.bottom - 10
       const flip = below < menu.scrollHeight && above > below
       menu.toggleAttribute('data-above', flip)

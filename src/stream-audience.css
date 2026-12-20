@@ -3,6 +3,7 @@
 }
 .stream-audience .flyout {
   padding: 10px; width: min(460px, 100cqw - 210px); font-size: 14px; font-weight: 500; overflow-wrap: anywhere;
+  scroll-padding-block: 6px;
 }
 .stream-audience .flyout p + p { margin-top: 4px }
 .stream-audience .flyout h2 { font-size: inherit; margin-block: 10px 2px }

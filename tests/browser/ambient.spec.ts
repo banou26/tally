@@ -181,3 +181,38 @@ test('full-page lighting stops offscreen and resumes on the same video', async (
   await expect.poll(() => reads(page)).toBeGreaterThan(count)
   expect(await original!.evaluate(node => node.isConnected)).toBe(true)
 })
+
+test('full-page light reaches the page through the header, rail and chat without fading their text', async ({ page }) => {
+  const surfaces = page.locator('.topbar, .channel-rail, aside.chat')
+  const opacity = () => surfaces.evaluateAll(nodes => {
+    const pixel = document.createElement('canvas').getContext('2d')!
+    return nodes.map(node => {
+      const style = getComputedStyle(node)
+      pixel.clearRect(0, 0, 1, 1)
+      pixel.fillStyle = style.backgroundColor
+      pixel.fillRect(0, 0, 1, 1)
+      return { alpha: pixel.getImageData(0, 0, 1, 1).data[3]! / 255, opacity: Number(style.opacity) }
+    })
+  })
+  const solid = await opacity()
+  expect(solid).toHaveLength(3)
+  await mode(page).check()
+  await page.getByLabel('Ambient area').selectOption('full-page')
+  await expect(layer(page)).toBeVisible()
+  const backdrop = page.locator('.ambient-surface')
+  for (const theme of ['dark', 'light']) {
+    await page.evaluate(value => { document.documentElement.dataset.theme = value }, theme)
+    const strength = await backdrop.evaluate(node => Number(getComputedStyle(node).opacity))
+    for (const surface of await opacity()) {
+      expect(surface.opacity).toBe(1)
+      expect(strength * (1 - surface.alpha)).toBeGreaterThan(.3)
+    }
+  }
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Chat settings' }).click()
+  await expect(page.locator('.chat-panel')).toHaveCSS('background-color', 'rgb(24, 24, 27)')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(layer(page)).toBeHidden()
+  expect(await opacity()).toEqual(solid)
+})

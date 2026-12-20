@@ -80,6 +80,8 @@ test('the co-stream list fits a phone and expires after missed refreshes', async
   const { button, panel, source } = await watch(page)
   await button.click()
   await expect(panel).toBeInViewport({ ratio: 1 })
+  const player = (await page.locator('.player').boundingBox())!
+  expect((await panel.boundingBox())!.y).toBeGreaterThanOrEqual(player.y + player.height)
   expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   const last = panel.getByRole('link', { name: /Painter4/ })
   await last.scrollIntoViewIfNeeded()

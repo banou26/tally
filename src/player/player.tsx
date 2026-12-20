@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import type { Party } from '@banou/watch-together'
+import { Player as SharedPlayer, usePlayer } from '@banou/media-player'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Play, Radio, Video } from 'lucide-preact'
 
@@ -58,10 +59,18 @@ type Props = PlayerSettings & {
 
 const load = async () => (await import('../platform')).default.fetch
 
-/** One primary video per selected target. The player never passes an external resource URL to the browser. */
-export const Player = ({ target, party, audio, subscriber, recordingSession, signInForRecording, restoring, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
+/** One shared playback store per watch target, including theater and mini player handoffs. */
+export const Player = (props: Props) => <SharedPlayer.Provider><WatchPlayer {...props} /></SharedPlayer.Provider>
+
+const WatchPlayer = ({ target, party, audio, subscriber, recordingSession, signInForRecording, restoring, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
   offlineImage, storyboardUrl, mediaMeta, onPhase, onVideo, minimize, restore, handoff, lowLatency = true, onLowLatency, preferredQuality, onQuality, playbackRate = 1, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
+  const player = usePlayer()
+  // Tally owns the Twitch MediaSource. Attach it before the first gesture without mounting a second decoder.
+  useLayoutEffect(() => {
+    const video = element.current!
+    return player.attach({ media: video, container: video.parentElement })
+  }, [player])
   const singleClick = useRef<number | undefined>(undefined)
   const seekTimer = useRef<number | undefined>(undefined)
   const lastTap = useRef<{ time: number, side: 'left' | 'right' | 'center' }>({ time: 0, side: 'center' })
@@ -218,8 +227,8 @@ export const Player = ({ target, party, audio, subscriber, recordingSession, sig
   useEffect(() => {
     const video = element.current
     if (!video || live || phase !== 'active' || boostRef.current?.active()) return
-    if (video.playbackRate !== playbackRate) video.playbackRate = playbackRate
-  }, [live, phase, playbackRate])
+    if (video.playbackRate !== playbackRate) player.setPlaybackRate(playbackRate)
+  }, [player, live, phase, playbackRate])
 
   // The engine takes the initial timestamp. Subsequent links and history navigation reuse its buffers.
   useEffect(() => {
@@ -227,13 +236,13 @@ export const Player = ({ target, party, audio, subscriber, recordingSession, sig
     const video = element.current!
     const jump = () => {
       if (!Number.isFinite(video.duration)) return
-      video.currentTime = Math.min(position, video.duration)
+      void player.seek(position)
       appliedPosition.current = position
     }
     if (video.readyState >= 1) jump()
     else video.addEventListener('loadedmetadata', jump, { once: true })
     return () => video.removeEventListener('loadedmetadata', jump)
-  }, [stream, position])
+  }, [player, stream, position])
 
   const share = source && source === published.current && target.kind !== 'direct'
     ? route(target) : undefined
@@ -297,10 +306,10 @@ export const Player = ({ target, party, audio, subscriber, recordingSession, sig
         setPhase('active')
         // Keep a paused broadcast seekable until its last buffered frame actually finishes.
         if (live && current.live) video.addEventListener('ended', () => finish('ended'), { once: true, signal })
-        void video.play().catch(error => {
+        void player.play().catch(error => {
           if (signal.aborted || error?.name !== 'NotAllowedError' || video.muted || !video.paused) return
           video.muted = true
-          void video.play().catch(() => {})
+          void player.play().catch(() => {})
         })
       }, finish, stalledAt, latencyPreference.current, qualityPreference.current, onQuality)
     } catch { finish() }
@@ -382,7 +391,7 @@ export const Player = ({ target, party, audio, subscriber, recordingSession, sig
     const step = side === 'left' ? -10 : 10
     const next = Math.max(range.start, Math.min(range.end, video.currentTime + step))
     if (!Number.isFinite(next)) return false
-    video.currentTime = next
+    void player.seek(next)
     clearTimeout(seekTimer.current)
     setSeekBadge(old => ({ side, delta: (old?.side === side ? old.delta : 0) + step }))
     seekTimer.current = window.setTimeout(() => setSeekBadge(undefined), 650)
@@ -434,8 +443,7 @@ export const Player = ({ target, party, audio, subscriber, recordingSession, sig
       clearTimeout(singleClick.current)
       if (boostRef.current?.shouldSuppressClick()) return
       if (restore || gesture.current !== 'pointer' || !document.fullscreenEnabled) return
-      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
-      else void element.current?.parentElement?.requestFullscreen?.().catch(() => {})
+      void player.toggleFullscreen().catch(() => {})
     },
     onClick: restore ?? (clickable ? event => {
       if (boostRef.current?.shouldSuppressClick()) return
@@ -443,8 +451,8 @@ export const Player = ({ target, party, audio, subscriber, recordingSession, sig
       const video = element.current!
       const paused = video.paused
       const toggle = () => {
-        if (paused) void video.play().catch(() => {})
-        else video.pause()
+        if (paused) void player.play().catch(() => {})
+        else player.pause()
       }
       // Keep the first click of a fullscreen or double-tap seek gesture from pausing.
       clearTimeout(singleClick.current)
