@@ -92,6 +92,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     await expect(page.locator('.watch.theater')).toBeVisible()
     const shelf = page.getByRole('button', { name: 'Recent broadcasts', exact: true })
     await expect(shelf).toBeAttached()
+    await expect(page.getByRole('heading', { name: 'twitchdev', exact: true })).toHaveCount(1)
     await expect(shelf).not.toBeInViewport()
     await expect(page.getByRole('log')).toBeInViewport()
     await expect(page.getByRole('button', { name: 'Follow', exact: true })).toHaveCount(1)

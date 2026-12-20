@@ -78,7 +78,7 @@ export const ChannelInfo = ({ target, details, label, live, coStream, overlay, s
   const login = target?.kind === 'live' ? target.id : details.login
   const name = details.name || label
   const heading = target?.kind === 'live' ? name : details.title || label
-  const Heading = secondary ? 'h2' : 'h1'
+  const Heading = secondary ? 'strong' : 'h1'
   const count = details.viewers?.split(' ')[0]
   const info = count && /^\d+$/.test(count) ? Number(count).toLocaleString('en-US') : count
   const link = overlay && login ? {
@@ -96,7 +96,7 @@ export const ChannelInfo = ({ target, details, label, live, coStream, overlay, s
         {live && !overlay && <span class="live-label">LIVE</span>}
       </div>
       <div class="channel-copy">
-        <Heading aria-label={label} title={heading}>
+        <Heading class="channel-heading" aria-label={secondary ? undefined : label} title={heading}>
           {link && target?.kind === 'live' ? <a {...link}>{heading}</a> : heading}
           {target?.kind === 'live' && details.verified && <Verified />}
         </Heading>
