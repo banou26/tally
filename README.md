@@ -30,7 +30,7 @@ Tally reads public directory data, badges and images directly from Twitch in the
 
 ### Open Twitch links in Tally
 
-On [Tally’s website](https://tally.fkn.app/), open **Settings** > **Playback** > **Twitch links**. With a compatible FKN extension, choose which websites open in Tally and approve each one in the extension. The choices start off and apply only in that browser. Choose both `twitch.tv` and `www.twitch.tv` for links forwarded between those sites. Mobile and clip links have separate switches.
+On [Tally’s website](https://tally.fkn.app/), open **Settings** > **Playback** > **Twitch links**. With a compatible FKN extension, turn on **All Twitch links**. The extension asks once and lets you pick the websites. You can also switch each website on its own. The choices start off and apply only in that browser. Choose both `twitch.tv` and `www.twitch.tv` for links forwarded between those sites. Mobile and clip links have separate switches.
 
 Channel links, recordings with timestamps and clip links keep their original path, query and fragment. If a short clip name can also be a channel name, Tally checks the public listing or lets you choose. **Open original once** returns to the same address on Twitch for that visit. To stop opening a website in Tally, switch it off here or revoke it in **FKN Dashboard** > **Links**.
 

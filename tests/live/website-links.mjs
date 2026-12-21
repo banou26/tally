@@ -37,23 +37,23 @@ try {
     await expect(tab.locator('header.topbar')).toBeVisible()
     await expect(tab).toHaveURL(site + suffix)
   }
-  const grant = async host => {
+  // One question can cover several websites. Each of them has its own checkbox in the extension.
+  const grant = async (name, hosts = [name]) => {
     await tab.bringToFront()
-    await expect(setting(host)).not.toBeChecked()
+    await expect(setting(name)).not.toBeChecked()
     const prompt = profile.waitForEvent('page', { timeout: 14000 })
-    await setting(host).click()
+    await setting(name).click()
     const consent = await prompt
     await consent.bringToFront()
     await expect(consent.getByRole('heading', { name: 'Open links in Tally?' })).toBeVisible()
     const allow = consent.getByRole('button', { name: 'Allow selected' })
-    await expect(allow).toBeDisabled()
-    await expect(consent.getByRole('checkbox')).toHaveCount(1)
-    await consent.getByRole('checkbox', { name: host, exact: true }).check()
+    await expect(consent.getByRole('checkbox')).toHaveCount(hosts.length)
+    for (const host of hosts) await consent.getByRole('checkbox', { name: host, exact: true }).check()
     const done = consent.waitForEvent('close')
     await allow.click().catch(error => { if (!consent.isClosed()) throw error })
     await done
-    await expect(setting(host)).toBeChecked({ timeout: 12000 })
-    console.log('Approved', host)
+    for (const host of hosts) await expect(setting(host)).toBeChecked({ timeout: 12000 })
+    console.log('Approved', hosts.join(', '), 'in one question')
   }
   if (process.argv.includes('--unsupported')) {
     await button('Settings').click()
@@ -77,9 +77,8 @@ try {
     await visit('www.twitch.tv', '/river')
     await expect.poll(() => tab.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['river'])
     await settings()
-    await grant('twitch.tv')
-    await grant('m.twitch.tv')
-    await grant('clips.twitch.tv')
+    await grant('All Twitch links', ['twitch.tv', 'm.twitch.tv', 'clips.twitch.tv'])
+    await expect(setting('All Twitch links')).toBeChecked()
     await visit('twitch.tv', '/videos/123?t=4s')
     await visit('m.twitch.tv', '/river/clip/Example-123')
     await visit('clips.twitch.tv', '/Example-123?x=y#end')

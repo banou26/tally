@@ -86,7 +86,7 @@ export const TwitchLinks = () => {
   const [client, setClient] = useState<Client>()
   const [result, setResult] = useState<UrlHandlerResult>()
   const [open, setOpen] = useState(false)
-  const [busy, setBusy] = useState('')
+  const [busy, setBusy] = useState<string[]>([])
   const [message, setMessage] = useState('')
   const revision = useRef(0)
   const refresh = async (api: Client) => {
@@ -109,13 +109,14 @@ export const TwitchLinks = () => {
     return () => { disposed = true; off?.(); revision.current++ }
   }, [])
   if (!website()) return null
-  const toggle = async (host: string, active: boolean) => {
-    if (!client || busy || !client.canRegisterUrlHandler()) return
-    setBusy(host)
+  // One request covers every website it names, and the extension lets the viewer choose among them.
+  const change = async (hosts: string[], active: boolean) => {
+    if (!client || busy.length || !client.canRegisterUrlHandler()) return
+    setBusy(hosts)
     setMessage('')
     try {
-      const reply = await (active ? client.unregisterUrlHandler({ hosts: [host] }) :
-        client.registerUrlHandler({ hosts: [host], destination: site, reason: 'Open Twitch links in Tally' }))
+      const reply = await (active ? client.unregisterUrlHandler({ hosts }) :
+        client.registerUrlHandler({ hosts, destination: site, reason: 'Open Twitch links in Tally' }))
       if (reply.status === 'unsupported') return setResult(reply)
       if (reply.status === 'denied') setMessage('Not approved.')
       else if (reply.status === 'unverified') setMessage('FKN couldn’t verify Tally.')
@@ -123,11 +124,13 @@ export const TwitchLinks = () => {
       await refresh(client)
     } catch {
       setMessage('Couldn’t update Twitch links. Try again.')
-    } finally { setBusy('') }
+    } finally { setBusy([]) }
   }
   const ready = result?.status === 'ok'
   const retry = !!client && !!result && !ready && result.status !== 'unsupported'
   const count = ready && result ? twitchHosts.filter(host => enabled(result, host)).length : 0
+  const usable = twitchHosts.filter(host => result?.hosts.some(row => row.host === host && row.state !== 'unavailable'))
+  const missing = usable.filter(host => !result || !enabled(result, host))
   const label = !result ? 'Checking…' : ready ? count ? count + ' enabled in this browser' : 'Off in this browser'
     : retry ? 'Unavailable · Retry' : 'Requires a compatible FKN extension'
   return <>
@@ -138,14 +141,17 @@ export const TwitchLinks = () => {
       {ready && (open ? <ChevronDown size={16} /> : <ChevronRight size={16} />)}
     </button>
     {open && ready && result && <div role="group" aria-label="Open websites in Tally">
+      <OptionSwitch label="All Twitch links" description={busy.length > 1 ? 'Waiting for FKN…' : 'One question for all websites below'}
+        checked={!!usable.length && !missing.length} disabled={!!busy.length || !usable.length}
+        toggle={event => { if (event.isTrusted) void change(missing.length ? missing : usable, !missing.length) }} />
       {twitchHosts.map(host => {
         const row = result.hosts.find(item => item.host === host)
         const active = enabled(result, host)
         const unavailable = !row || row.state === 'unavailable'
-        return <OptionSwitch key={host} label={host} checked={active} disabled={!!busy || unavailable}
-          description={busy === host ? 'Waiting for FKN…' : unavailable ? 'Unavailable' :
+        return <OptionSwitch key={host} label={host} checked={active} disabled={!!busy.length || unavailable}
+          description={busy.includes(host) ? 'Waiting for FKN…' : unavailable ? 'Unavailable' :
             host === 'twitch.tv' ? 'Forwarded links also need www.twitch.tv' : undefined}
-          toggle={event => { if (event.isTrusted) void toggle(host, active) }} />
+          toggle={event => { if (event.isTrusted) void change([host], active) }} />
       })}
       {message && <p role="status">{message}</p>}
       <OriginalLink />
