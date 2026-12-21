@@ -306,6 +306,61 @@ test('a break first announced on a refresh waits for the same pending subscriber
   expect(await movie.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
 })
 
+test('a late subscriber grant replaces an already buffered break even when both feeds reuse segment numbers', async ({ page }) => {
+  await page.addInitScript(() => Object.assign(window, {
+    fixtureGraphqlSubscriptions: ['studio'], subscriberMidroll: true, holdViewer: true, previewCase: 'refused',
+  }))
+  const movie = await setup(page)
+  const loaded = (clip: string) => page.evaluate(name => Reflect.get(window, 'mediaVisits')
+    .filter((visit: { pathname: string }) => visit.pathname === '/live/' + name + '.mp4').length, clip)
+  await expect.poll(() => loaded('public-break'), { timeout: 11_000 }).toBeGreaterThan(0)
+  await page.evaluate(() => Reflect.get(window, 'resumeViewer')())
+  await expect.poll(() => loaded('member-picture'), { timeout: 6000 }).toBeGreaterThan(0)
+  await expect.poll(() => memberReads(page), { timeout: 5000 }).toBeGreaterThan(1)
+  await expect.poll(() => movie.evaluate(node => {
+    const video = node as HTMLVideoElement
+    return node.isConnected && !video.paused && video.readyState >= 2 && video.getVideoPlaybackQuality().totalVideoFrames > 6
+  })).toBe(true)
+  expect(await page.evaluate(() => Reflect.get(window, 'viewerAsks'))).toBe(1)
+  expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['studio'])
+  await expect(page.locator('.player-message, .break-preview')).toHaveCount(0)
+})
+
+for (const choice of ['paused', 'rewound'] as const) test('a late member decision preserves a ' + choice + ' player until it returns to live', async ({ page }) => {
+  await page.addInitScript(() => Object.assign(window, {
+    fixtureGraphqlSubscriptions: ['studio'], subscriberMidroll: true, holdViewer: true, previewCase: 'refused',
+  }))
+  const movie = await setup(page)
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'mediaVisits')
+    .some((row: { pathname: string }) => row.pathname === '/live/public-break.mp4')), { timeout: 11_000 }).toBe(true)
+  const before = await movie.evaluate((node, choice) => {
+    const video = node as HTMLVideoElement
+    if (choice === 'paused') video.pause()
+    else video.currentTime = 5
+    return { src: video.currentSrc, time: video.currentTime }
+  }, choice)
+  await expect.poll(() => movie.evaluate(v => !(v as HTMLVideoElement).seeking)).toBe(true)
+  await page.evaluate(() => Reflect.get(window, 'resumeViewer')())
+  await expect(page.getByTitle('Subscriber playback')).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'mediaVisits')
+    .filter((v: { pathname: string }) => v.pathname === '/live/tiles.m3u8').length)).toBeGreaterThan(2)
+  const held = await movie.evaluate(node => {
+    const v = node as HTMLVideoElement
+    return { src: v.currentSrc, time: v.currentTime, paused: v.paused }
+  })
+  expect(held.src).toBe(before.src)
+  if (choice === 'paused') expect(held).toEqual({ ...before, paused: true })
+  else {
+    expect(held.paused).toBe(false)
+    expect(held.time).toBeLessThan(11)
+  }
+  expect(await memberReads(page)).toBe(0)
+  if (choice === 'paused') await movie.evaluate(node => (node as HTMLVideoElement).play())
+  else await button(page, 'Go live').click()
+  await expect.poll(() => memberReads(page), { timeout: 8000 }).toBeGreaterThan(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'viewerAsks'))).toBe(1)
+})
+
 test('a declined subscriber check releases the original playlist even during pre-roll', async ({ page }) => {
   await page.addInitScript(() => Object.assign(window, {
     fixtureGraphqlSubscriptions: ['studio'], subscriberPreroll: true, denyViewer: true, previewCase: 'refused',
@@ -317,6 +372,20 @@ test('a declined subscriber check releases the original playlist even during pre
   expect(await page.evaluate(() => Reflect.get(window, 'mediaVisits').some((v: { pathname: string }) =>
     v.pathname === '/live/public-break.mp4'))).toBe(true)
   expect(await page.evaluate(() => Reflect.get(window, 'viewerAsks'))).toBe(1)
+})
+
+test('a returning subscriber can start playback before the sidebar finishes loading', async ({ page }) => {
+  await page.addInitScript(() => Object.assign(window, { fixtureGraphqlSubscriptions: ['studio'], holdRailAvatar: true }))
+  const movie = await setup(page)
+  await expect.poll(() => page.evaluate(() => Reflect.has(window, 'releaseRailAvatar'))).toBe(true)
+  await expect.poll(() => memberReads(page), { timeout: 5200 }).toBeGreaterThan(0)
+  await page.evaluate(() => {
+    Reflect.set(window, 'holdRailAvatar', false)
+    Reflect.get(window, 'releaseRailAvatar')()
+  })
+  await expect(button(page, 'Notifications: Off')).toBeVisible()
+  expect(await page.evaluate(() => Reflect.get(window, 'viewerAsks'))).toBe(1)
+  expect(await movie.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
 })
 
 test('a subscriber who starts watching in the background gets member playback before returning', async ({ page }) => {

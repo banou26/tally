@@ -52,7 +52,7 @@ type Bootstrap = {
 /**
  * Runs entirely in the attached Twitch document, without a closure. Use the live
  * decision Twitch already requested. Only rendition lines leave this document.
- * Null means the live page was not ready or already consumed its response.
+ * Null permits one more attempt for a missing, spent or interrupted response.
  * A refusal or a different viewer/channel is terminal for this attempt.
  */
 export const viewerMaster = async (channel: string) => {
@@ -62,10 +62,19 @@ export const viewerMaster = async (channel: string) => {
   const player = page.__vat
   if (!player) return null
   if (player.contentType !== 'live' || player.playerType !== 'site' || player.platform !== 'web') return
-  const response = await player.request
-  if (!response?.ok || response.url !== 'https://gql.twitch.tv/gql') return
+  const interrupted = (error: unknown) => {
+    if (error instanceof TypeError || error instanceof DOMException && error.name === 'TimeoutError') return null
+    throw error
+  }
+  const unavailable = (response: Response) =>
+    !response.headers.has('Retry-After') && [408, 500, 502, 503, 504].includes(response.status) ? null : undefined
+  const response = await Promise.resolve(player.request).catch(interrupted)
+  if (response === null) return null
+  if (response?.url !== 'https://gql.twitch.tv/gql') return
+  if (!response.ok) return unavailable(response)
   if (response.bodyUsed) return null
-  const reply = await response.clone().json()
+  const reply = await response.clone().json().catch(interrupted)
+  if (reply === null) return null
   const grant = reply?.data?.streamPlaybackAccessToken
   if (reply?.errors?.length || grant?.authorization?.isForbidden !== false ||
     typeof grant.signature !== 'string' || !grant.signature || typeof grant.value !== 'string') return
@@ -75,9 +84,14 @@ export const viewerMaster = async (channel: string) => {
   master.search = new URLSearchParams({
     allow_source: 'true', allow_audio_only: 'true', token: grant.value, sig: grant.signature,
   }).toString()
-  const result = await fetch(master, { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(5000) })
-  if (!result.ok) return
-  const playlist = await result.text()
+  const result = await fetch(master, { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(5000) }).catch(interrupted)
+  if (!result) return null
+  if (!result.ok) {
+    void result.body?.cancel().catch(() => {})
+    return unavailable(result)
+  }
+  const playlist = await result.text().catch(interrupted)
+  if (playlist === null) return null
   if (playlist.length > 128 * 1024 || !playlist.startsWith('#EXTM3U')) return
   const lines = playlist.split(/\r?\n/)
   const variants = ['#EXTM3U']

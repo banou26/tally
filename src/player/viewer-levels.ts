@@ -24,6 +24,7 @@ export const viewerLevels = (request: ReturnType<typeof mediaRequest>, playback?
     }
     variants = next
     signal.addEventListener('abort', () => next.clear(), { once: true })
+    return next.size > 0
   }
   const read: typeof request = async (address, signal, range) => {
     // The first break can arrive on a later refresh or another quality.

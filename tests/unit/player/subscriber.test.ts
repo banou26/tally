@@ -40,6 +40,28 @@ it('uses the original page decision without consuming it and returns only the re
   expect(init.headers).toBeUndefined()
 })
 
+it('distinguishes a transient live lookup from a denial before deciding to retry', async () => {
+  const { get, player } = fixture()
+  player.request = Promise.reject(new TypeError('Connection interrupted'))
+  expect(await viewerMaster('lake')).toBeNull()
+  expect(get).not.toHaveBeenCalled()
+  for (const [status, retry] of [[401, false], [403, false], [429, false], [503, true], [504, true]] as const) {
+    const { get, player } = fixture()
+    const reply = new Response(null, { status })
+    Object.defineProperty(reply, 'url', { value: 'https://gql.twitch.tv/gql' })
+    get.mockResolvedValueOnce(reply)
+    expect(await viewerMaster('lake')).toBe(retry ? null : undefined)
+    player.request = Promise.resolve(reply)
+    expect(await viewerMaster('lake')).toBe(retry ? null : undefined)
+    expect(get).toHaveBeenCalledOnce()
+  }
+  const slow = fixture()
+  slow.get.mockResolvedValueOnce(new Response(null, { status: 503, headers: { 'Retry-After': '30' } }))
+  expect(await viewerMaster('lake')).toBeUndefined()
+  slow.get.mockRejectedValueOnce(new DOMException('Timed out', 'TimeoutError'))
+  expect(await viewerMaster('lake')).toBeNull()
+})
+
 it('never requests a master for another channel, a guest, a refusal, a spent response or a recording', async () => {
   for (const check of [fixture('river'), fixture('lake', 0), fixture('lake', 42, true)]) {
     vi.stubGlobal('window', { __vat: check.player })

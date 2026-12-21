@@ -91,7 +91,28 @@ export const startHls = (
   if (viewer && playback) hls.once(Hls.Events.MANIFEST_PARSED, (_, { levels }) => {
     const select = () => {
       const offer = playback.current
-      if (offer && !signal.aborted) viewer.use(levels, offer.master, offer.signal)
+      if (!offer || signal.aborted) return
+      const current = hls.latestLevelDetails
+      // A public break inserts its own files and discontinuity numbers at
+      // sequence IDs occupied by live video on the subscriber timeline.
+      // Merging them can strand HLS on buffered ads or fail every level.
+      const separate = current?.live && current.fragments.some(part => part && breakRange(part, current.dateRanges))
+      // A delayed startup can be well behind the advertised edge without
+      // a rewind. Only defer for a pause or a return to video already seen.
+      const behind = () => video.paused || video.played.length > 0 &&
+        video.played.end(video.played.length - 1) > video.currentTime + .25 && (hls.liveTarget ?? 0) - video.currentTime > 6
+      if (separate && video.played.length && behind()) {
+        const deferred = new AbortController()
+        const until = AbortSignal.any([deferred.signal, signal, offer.signal])
+        const resume = () => {
+          if (behind()) return
+          deferred.abort()
+          if (playback.current === offer) select()
+        }
+        for (const event of ['playing', 'timeupdate', 'seeked', 'waiting']) video.addEventListener(event, resume, { signal: until })
+        return
+      }
+      if (viewer.use(levels, offer.master, offer.signal) && separate) fail('subscriber-timeline')
     }
     playback.addEventListener('change', select, { signal })
     select()

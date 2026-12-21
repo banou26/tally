@@ -383,22 +383,8 @@ export const channelAction = async (
     }
     await visit(listPath)
     const ready = await waitForDirectory(frame, signal)
-    let rail = await accountRail(frame, signal)
-    hydrate(rail)
-    let followed: boolean | undefined
-    const confirmed = rail.follows?.some(row => row.login === login) ||
-      await visible(frame, 'main .user-card' + scope + ' button[data-a-target="unfollow-button"]')
-    if (confirmed) {
-      followed = true
-      report({ following: true })
-    }
     let chatDone = false
     let subFromChat: boolean | undefined
-    if (ready && chat.playbackOnly?.()) {
-      subFromChat = await playbackBenefit(frame, login, signal).catch(() => undefined)
-      signal.throwIfAborted()
-      if (typeof subFromChat === 'boolean') chat.subscribed?.(subFromChat)
-    }
     let onList = true
     const runChat = async () => {
       const meta = await loadChat(frame, signal)
@@ -409,6 +395,24 @@ export const channelAction = async (
       }
       return meta
     }
+    // The directory's avatar, channel rows and lazy notification controls
+    // can load after the first commercial. The same frame already has the
+    // signed-in query client, so don't queue the playback decision behind them.
+    const readBenefit = async () => {
+      if (!ready) return
+      if (chat.playbackOnly?.()) {
+        subFromChat = await playbackBenefit(frame, login, signal).catch(() => undefined)
+        signal.throwIfAborted()
+        if (typeof subFromChat === 'boolean') chat.subscribed?.(subFromChat)
+      } else if (!document.hidden && chat.allowed()) return runChat()
+    }
+    const [initialRail, meta] = await Promise.all([accountRail(frame, signal), readBenefit()])
+    let rail = initialRail
+    hydrate(rail)
+    const confirmed = rail.follows?.some(row => row.login === login) ||
+      await visible(frame, 'main .user-card' + scope + ' button[data-a-target="unfollow-button"]')
+    let followed = confirmed ? true : meta?.ok ? meta.following : undefined
+    if (typeof followed === 'boolean') report({ following: followed })
     const reportSubscription = async () => {
       if (typeof subFromChat === 'boolean') return
       if (chat.subscribable?.()) await readSub(frame, signal)
@@ -440,23 +444,14 @@ export const channelAction = async (
       return state
     }
     if (followed === undefined) {
-      if (!document.hidden && chat.allowed() && ready) {
-        const meta = await runChat()
-        if (meta.ok && typeof meta.following === 'boolean') {
-          followed = meta.following
-          report({ following: followed })
-        }
-      }
+      onList = false
+      followed = await readViewerCard()
       if (followed === undefined) {
-        onList = false
-        followed = await readViewerCard()
-        if (followed === undefined) {
-          if (!document.hidden) await reportSubscription()
-          throw Error('Follow status unavailable.')
-        }
-        await checkPage(frame, path, signal)
-        report({ following: followed })
+        if (!document.hidden) await reportSubscription()
+        throw Error('Follow status unavailable.')
       }
+      await checkPage(frame, path, signal)
+      report({ following: followed })
     }
     if (followed === false) return finish({ following: false })
     if (document.hidden && !onList) return finish({ following: true })

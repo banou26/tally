@@ -359,6 +359,13 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
     setSource(media.recordingMaster && !media.cdnArchive ? undefined : media)
     const finish = (reason?: PlaybackFailure | 'ended') => {
       if (signal.aborted) return
+      if (reason === 'subscriber-timeline' && live && viewer.current) {
+        // Keep the same element, permission and live decision. Only the
+        // incompatible buffer needs replacing, before playback continues.
+        setStream(undefined)
+        void play(media)
+        return
+      }
       controller.abort()
       video.removeAttribute('src')
       video.load()

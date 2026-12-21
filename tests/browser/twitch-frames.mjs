@@ -52,6 +52,9 @@ const locator = (scope, selector) => {
     getAttribute: async key => {
       const node = matches()[n]
       const value = node.getAttribute(key)
+      if (key === 'src' && window.holdRailAvatar && node.matches('[data-a-target="user-menu-toggle"] img')) {
+        await new Promise(resolve => { window.releaseRailAvatar = resolve })
+      }
       if (key === 'href' && window.holdCard && value === window.holdCard &&
         node.matches('[data-a-target="preview-card-image-link"]')) {
         await new Promise(resolve => { window.releaseCard = resolve })
@@ -626,7 +629,7 @@ const media = async (address, init) => {
         const file = name => 'https://edge.region.hls.ttvnw.net/live/' + name + '.mp4'
         const tag = '#EXT-X-DATERANGE:ID="mid",CLASS="twitch-stitched-ad",START-DATE="2026-01-01T12:00:12Z",DURATION=12\n'
         return new Response(head.replace('tiles.mp4', file('start')) + '#EXT-X-PROGRAM-DATE-TIME:2026-01-01T12:00:00Z\n' +
-          parts.slice(0, first ? 6 : parts.length).map((part, i) => (i === 6 && !signed ? tag : '') +
+          parts.slice(0, first ? 6 : parts.length).map((part, i) => (i === 6 && !signed ? tag + '#EXT-X-DISCONTINUITY\n' : '') +
             part.replace('2.000000,', '2.000000,' + (i < 6 || signed ? 'live' : 'commercial'))
               .replace('tiles.mp4', file(i < 6 ? 'start' : signed ? 'member-picture' : 'public-break'))).join(''))
       }
