@@ -10,6 +10,7 @@ import type { AmbientOptions } from './player/ambient'
 import { channelHref } from './routes'
 import type { Channel } from './twitch'
 import type { useSettingsSync } from './settings-sync'
+import { TwitchLinks } from './website-links'
 
 const commands = [
   ['/', 'Search'], ['Space or K', 'Play or pause'], ['← or →', 'Seek 15 seconds in recordings, 10 seconds otherwise'],
@@ -112,6 +113,7 @@ export const Settings = ({ page, show, prefs, change, light, toggleTheme, keepPl
       <OptionSwitch label="Keep watching when browsing" checked={keepPlaying} toggle={togglePlaying} />
       <OptionSwitch label="Close mini player with the Tally logo" checked={closeMiniOnHome} toggle={toggleCloseMini} />
       <OptionSwitch label="Start Watch Together when sharing on Discord" checked={autoWatchTogether} toggle={toggleAutoWatchTogether} />
+      <TwitchLinks />
       <button class="sheet-link" type="button" aria-expanded={playing ? undefined : levels} disabled={!!playing && !qualityPicker}
         onClick={() => {
           if (!playing) return setLevels(!levels)

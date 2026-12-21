@@ -18,6 +18,7 @@ import { useWatchRoom } from './watch-room'
 import { useActiveCoStream } from './stream-audience'
 import { useStreamTogether } from './stream-together'
 import { initialRoute, useRecordingProgress } from './watch-history'
+import { openWebsiteEntry, OriginalLink, WebsiteChoices } from './website-links'
 import { useVisibleViewport } from './viewport'
 import { clock, type SeekWindow } from './replay'
 import type { StreamControls } from './player/engine'
@@ -727,7 +728,11 @@ const App = () => {
         </div>}
         {hash === '#/privacy' && <Privacy />}
         {!view && !section && !selected && hash !== '#/privacy' && <main class="home">
-          <h1>Link unavailable</h1>
+          {hash === '#/choose-twitch' ? <WebsiteChoices choose={next => {
+            selectedRoute.current = next
+            setHash(next)
+          }} /> : <h1>Link unavailable</h1>}
+          <OriginalLink />
           <a href="#/">Open a channel</a>
         </main>}
       </div>
@@ -739,4 +744,7 @@ const App = () => {
   </>
 }
 
-render(<App />, document.getElementById('app')!)
+const mount = () => render(<App />, document.getElementById('app')!)
+const opening = openWebsiteEntry()
+if (opening) void opening.then(mount, mount)
+else mount()

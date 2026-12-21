@@ -17,6 +17,10 @@ test.each([
   ['https://tally.fkn.app/Drunge_?from=room', '#/live/drunge_'],
   ['https://tally.fkn.app/#/live/drunge_', '#/live/drunge_'],
   ['https://tally.fkn.app/videos/2963177239?t=1m2s&ref=ignored', '#/video/2963177239?t=62s'],
+  ['https://tally.fkn.app/videos/123?t=2m04s&ref=a&ref=b#chapter', '#/video/123?t=124s'],
+  ['https://tally.fkn.app/River/clip/Rapid-Penguin_123?ref=chat#here', '#/clip/Rapid-Penguin_123'],
+  ['https://www.twitch.tv/videos/44#t=02m', '#/video/44?t=120s'],
+  ['https://m.twitch.tv/river/clip/QuietBird-99', '#/clip/QuietBird-99'],
   ['@TwitchDev', '#/live/twitchdev'],
   ['https://twitch.tv/TwitchDev/?ref=home', '#/live/twitchdev'],
   ['https://m.twitch.tv/videos/123?t=1h3m4s', '#/video/123?t=3784s'],
@@ -37,6 +41,14 @@ test('rejects ambiguous targets, other hosts and malformed room messages', () =>
   for (const raw of ['#/live/Abc', '#/live/name?t=2s', '#/clip/https://example.com', '#/video/foo', '#/live/foo?token=abc']) {
     expect(fromRoute(raw)).toBeUndefined()
   }
+})
+
+test('watch paths stay on exact origins and never take a destination from a query or fragment', () => {
+  for (const url of ['https://tally.fkn.app//other.test/clip/Word', 'https://www.twitch.tv/river/clip/word/extra',
+    'https://m.twitch.tv/river%2Fclip%2Fword', 'https://twitch.tv/settings/clip/Slug', 'https://clips.twitch.tv//x',
+    'https://clips.twitch.tv/embed?clip=One', 'https://clips.twitch.tv/foo//', 'https://twitch.tv/river//',
+    'https://clips.twitch.tv.evil.test/abc', 'https://www.twitch.tv:9443/river', 'https://www.twitch.tv/logout',
+    'https://tally.fkn.app/some/unsupported/path?to=/river#/live/wrong']) expect(targetOf(url)).toBeUndefined()
 })
 
 test('the external action preserves the selected Twitch target and the video clock', () => {

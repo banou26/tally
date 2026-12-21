@@ -28,6 +28,12 @@ Home, Browse, public search and public channel pages work as a guest. A channel 
 
 Tally reads public directory data, badges and images directly from Twitch in the browser. The current channel refreshes while the tab is visible. Home and the sidebar only list channels from the directory or the viewer’s own lists. If a live shelf fails, Home keeps available categories and offers Retry.
 
+### Open Twitch links in Tally
+
+On [Tally’s website](https://tally.fkn.app/), open **Settings** > **Playback** > **Twitch links**. With a compatible FKN extension, choose which websites open in Tally and approve each one in the extension. The choices start off and apply only in that browser. Choose both `twitch.tv` and `www.twitch.tv` for links forwarded between those sites. Mobile and clip links have separate switches.
+
+Channel links, recordings with timestamps and clip links keep their original path, query and fragment. If a short clip name can also be a channel name, Tally checks the public listing or lets you choose. **Open original once** returns to the same address on Twitch for that visit. To stop opening a website in Tally, switch it off here or revoke it in **FKN Dashboard** > **Links**.
+
 ## Connect Twitch
 
 Choose **Log In**, **Sign Up** or **Sign in to chat**. With the FKN extension, Tally uses [`attachFrame`](https://docs.fkn.dev/guides/frames/) with `cookies: 'native'` to check for an existing Twitch session in your browser. If **Check sign-in** still shows you as signed out, choose **Log in on Twitch** and return to Tally after signing in. Tally checks again and closes its dialog when it sees your account.

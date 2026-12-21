@@ -3,9 +3,9 @@ import { collection, interests, useCollection } from './collection'
 export { interests }
 
 /** A labelled state switch. The native button supplies keyboard and touch behavior. */
-export const OptionSwitch = ({ label, description, checked, toggle }: {
-  label: string, description?: string, checked: boolean, toggle: () => void
-}) => <button class="option-switch" type="button" role="switch" aria-checked={checked} aria-label={label} onClick={toggle}>
+export const OptionSwitch = ({ label, description, checked, toggle, disabled }: {
+  label: string, description?: string, checked: boolean, toggle: (event: MouseEvent) => void, disabled?: boolean
+}) => <button class="option-switch" type="button" role="switch" aria-checked={checked} aria-label={label} onClick={toggle} disabled={disabled}>
   <span>{label}{description && <small>{description}</small>}</span><span class="switch" aria-hidden="true" />
 </button>
 

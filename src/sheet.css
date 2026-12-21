@@ -34,6 +34,7 @@ dialog.app-sheet[data-below-header]::backdrop { background: transparent }
 .tab-strip > :is([aria-current=page],[aria-pressed=true]) { border-color: var(--accent); color: var(--accent) }
 .settings-tabs { gap: 16px; margin: 8px 10px 12px }
 .settings-tabs button { font-size: 13px }
+.original-link { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 9px 12px }
 .sheet-link, .option-switch, .sheet-body .chat-size {
   display: flex; align-items: center; justify-content: flex-start; text-align: start; min-height: 46px;
   border-radius: 9px; background: transparent; padding: 11px; gap: 11px; width: 100%; font-weight: 540; font-size: 14px; color: var(--text);

@@ -25,6 +25,7 @@ import { Controls, type PlayerSettings } from './controls'
 import { viewpointPosition } from './viewpoint'
 import { Ambient } from './ambient'
 import { BreakPreview, type VideoGestures } from './break-preview'
+import { OriginalLink } from '../website-links'
 import { resolveCdnArchive, type ArchiveLocation } from './cdn-archive'
 import { subscriberPlaylist, ViewerPlayback } from './subscriber'
 import { liveRequest, liveRoot, recordingRoot, RecordingRestricted } from './twitch'
@@ -605,6 +606,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
           else resolve(true)
         }}>Retry</button>}
         {manual && <button class="primary" onClick={() => setChoosing(true)}>Open video link</button>}
+        <OriginalLink />
       </div>}
     </div>}
   </section>

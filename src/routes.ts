@@ -2,11 +2,16 @@
 export type Target = { kind: 'live', id: string } | { kind: 'clip', id: string } | { kind: 'video', id: string, seconds: number }
 
 const login = /^[a-z0-9_]{1,25}$/i
-const clip = /^[a-z0-9_-]{1,128}$/i
-const reserved = new Set(['directory', 'settings', 'search', 'downloads', 'videos', 'login', 'signup', 'subscriptions'])
+const reserved = new Set([
+  'directory', 'settings', 'search', 'downloads', 'videos', 'login', 'logout', 'signup', 'subscriptions',
+  'account', 'accounts', 'activate', 'auth', 'bits', 'checkout', 'clips', 'dashboard', 'drops', 'embed',
+  'inventory', 'jobs', 'messages', 'oauth', 'payments', 'popout', 'prime', 'products', 'store', 'turbo', 'wallet',
+])
 /** Public links from both the installed app and the website open here. */
 export const site = 'https://tally.fkn.app'
 const standalone = import.meta.env.MODE !== 'package'
+/** Each hostname is a separate choice in the FKN extension. */
+export const twitchHosts = ['www.twitch.tv', 'twitch.tv', 'm.twitch.tv', 'clips.twitch.tv'] as const
 
 /** Only a single channel segment is a watch path. Assets and app pages stay outside the channel namespace. */
 export const channelPath = (path: string): Extract<Target, { kind: 'live' }> | undefined => {
@@ -19,9 +24,23 @@ const offset = (time: string | null) => {
   return match ? Number(match[1] ?? 0) * 3_600 + Number(match[2] ?? 0) * 60 + Number(match[3] ?? 0) : 0
 }
 
-const recordingPath = (path: string, search: string): Extract<Target, { kind: 'video' }> | undefined => {
+const recordingPath = (path: string, search: string, hash = ''): Extract<Target, { kind: 'video' }> | undefined => {
   const id = /^\/videos\/(\d{1,24})\/?$/.exec(path)?.[1]
-  if (id) return { kind: 'video', id, seconds: offset(new URLSearchParams(search).get('t')) }
+  if (id) return { kind: 'video', id, seconds: offset(new URLSearchParams(search).get('t') ??
+    new URLSearchParams(hash.slice(1)).get('t')) }
+}
+
+/** Interpret only the watch paths supported by the main and mobile Twitch websites. */
+export const watchPath = ({ pathname, search, hash }: Pick<URL, 'pathname' | 'search' | 'hash'>): Target | undefined => {
+  const match = /^\/([a-z0-9_]{1,25})\/clip\/([\w-]{1,128})\/?$/i.exec(pathname)
+  if (match && channelPath('/' + match[1])) return { kind: 'clip', id: match[2]! }
+  return channelPath(pathname) ?? recordingPath(pathname, search, hash)
+}
+
+/** Clips on the dedicated host have just one case-sensitive path component. */
+export const clipPath = (path: string): Extract<Target, { kind: 'clip' }> | undefined => {
+  const id = /^\/([\w-]{1,128})\/?$/.exec(path)?.[1]
+  if (id && !reserved.has(id.toLowerCase())) return { kind: 'clip', id }
 }
 
 /** Parse channel names and Twitch's public watch links, dropping tracking parameters. */
@@ -31,19 +50,9 @@ export const targetOf = (raw: string): Target | undefined => {
   if (login.test(name) && !reserved.has(name.toLowerCase())) return { kind: 'live', id: name.toLowerCase() }
   const url = URL.parse(value.includes('://') ? value : 'https://' + value)
   if (!url || url.protocol !== 'https:' || url.username || url.password || url.port) return
-  if (url.origin === site) return url.hash ? fromRoute(url.hash) : channelPath(url.pathname) ?? recordingPath(url.pathname, url.search)
-  const path = url.pathname.replace(/\/$/, '').slice(1)
-  const [first, second, third, extra] = path.split('/')
-  if (extra !== undefined || !first) return
-  if (url.hostname === 'clips.twitch.tv') {
-    if (!second && clip.test(first)) return { kind: 'clip', id: first }
-    return
-  }
-  if (!['www.twitch.tv', 'twitch.tv', 'm.twitch.tv'].includes(url.hostname)) return
-  if (first === 'videos') return recordingPath(url.pathname, url.search)
-  if (!login.test(first) || reserved.has(first.toLowerCase())) return
-  if (!second) return { kind: 'live', id: first.toLowerCase() }
-  if (second === 'clip' && third && clip.test(third)) return { kind: 'clip', id: third }
+  if (url.origin === site) return url.pathname === '/' ? fromRoute(url.hash) : watchPath(url)
+  if (url.hostname === 'clips.twitch.tv') return clipPath(url.pathname)
+  if (twitchHosts.some(host => host === url.hostname)) return watchPath(url)
 }
 
 /** Stable app fragment for browser history and leader-selected content. */
@@ -93,12 +102,20 @@ export const channelHref = (id: string) => standalone && channelPath('/' + id) ?
 export const shareLink = (target: Target) => site + (target.kind === 'live' && channelPath('/' + target.id)
   ? '/' + target.id : '/' + route(target))
 
+let landing: { href: string, hash: string } | undefined
+
+/** Recovery checks the exact address in this tab. Keep it in memory and leave history untouched. */
+export const rememberLanding = (hash: string) => { landing = { href: location.href, hash } }
+/** Only the extension can confirm this is still a recoverable visit. */
+export const atLanding = () => landing?.href === location.href
+
 /** Accept old saved fragments, including those appended to a channel path. Normalize the current entry in place. */
 export const browserRoute = () => {
   const { pathname, hash, search } = location
   if (!standalone) return hash
-  const target = hash ? fromRoute(hash) : channelPath(pathname) ?? recordingPath(pathname, search)
-  if (!hash && target?.kind === 'video') {
+  if (landing && atLanding()) return landing.hash
+  const target = hash.startsWith('#/') ? fromRoute(hash) : watchPath(location)
+  if (!hash.startsWith('#/') && (target?.kind === 'video' || target?.kind === 'clip')) {
     const canonical = route(target)
     history.replaceState(history.state, '', '/' + canonical)
     return canonical
