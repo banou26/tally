@@ -2,6 +2,7 @@ import type { MediaFetch } from './request'
 import type { Source } from './source'
 import type { ProgramClock } from './program'
 import type { BreakReport } from './breaks'
+import type { ViewerPlayback } from './subscriber'
 import { sourceRequest } from './source'
 
 /** Choices currently provided by the active playlist. A default option, when present, has value -1. */
@@ -41,7 +42,6 @@ export type StreamControls = {
   window: () => { start: number, end: number } | undefined
   onChange?: (refresh: () => void) => () => void
   settings?: () => TrackSetting[]
-  useViewerPlaylist?: (master: string, signal: AbortSignal) => void
   readonly lowLatency?: boolean
   setLowLatency?: (enabled: boolean) => void
   metrics?: () => StreamMetrics
@@ -75,14 +75,14 @@ export const preferredLevelIndex = (levels: readonly { height?: number, bitrate?
 export const startPlayback = async (
   video: HTMLVideoElement, source: Source, send: MediaFetch, position: number, signal: AbortSignal,
   ready: (stream: StreamControls) => void, fail: (reason?: PlaybackFailure) => void, stalledAt?: string, lowLatency = true,
-  preferredQuality?: number, onQuality?: (height?: number) => void,
+  preferredQuality?: number, onQuality?: (height?: number) => void, viewer?: ViewerPlayback,
 ) => {
   signal.throwIfAborted()
   const request = sourceRequest(send, source)
   if (source.type === 'hls') {
     const { startHls } = await import('./hls')
     signal.throwIfAborted()
-    startHls(video, source.url, request, position, signal, ready, fail, stalledAt, lowLatency, preferredQuality, onQuality)
+    startHls(video, source.url, request, position, signal, ready, fail, stalledAt, lowLatency, preferredQuality, onQuality, viewer)
     return
   }
   const { attachMp4 } = await import('./mp4')

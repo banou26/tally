@@ -350,7 +350,8 @@ test('returning to a channel opened in a background tab loads its balances exact
   await expect(bell(page)).toHaveAccessibleName('Notifications: Off')
   await expect(page.getByTitle('Channel controls')).toHaveCount(0)
   await expect(page.locator('.chat-balances')).toHaveCount(0)
-  expect(await page.evaluate(() => Reflect.get(window, 'chatOperations') ?? [])).toEqual([])
+  expect(await page.evaluate(() => (Reflect.get(window, 'chatOperations') ?? []).map((op: { name: string }) => op.name)))
+    .toEqual(['TallyPlaybackBenefit'])
   await page.evaluate(() => {
     Reflect.deleteProperty(document, 'hidden')
     for (let i = 0; i < 3; i++) document.dispatchEvent(new Event('visibilitychange'))
@@ -397,7 +398,8 @@ test('switching to anonymous chat while hidden cancels a deferred balance check'
     document.dispatchEvent(new Event('visibilitychange'))
   })
   await expect(bell(page)).toBeEnabled()
-  expect(await page.evaluate(() => Reflect.get(window, 'chatOperations') ?? [])).toEqual([])
+  expect(await page.evaluate(() => (Reflect.get(window, 'chatOperations') ?? []).map((op: { name: string }) => op.name)))
+    .toEqual(['TallyPlaybackBenefit'])
   await expect(page.locator('.chat-balances')).toHaveCount(0)
 })
 

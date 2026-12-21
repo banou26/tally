@@ -135,6 +135,9 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
       }
       if (!viewer || !window.viewerGrant || new URL(current).pathname !== '/' + channel) throw Error('Wrong playback scope')
       if (window.holdViewer) await new Promise(resolve => { window.resumeViewer = resolve })
+      if (window.viewerDelay) await new Promise(resolve => setTimeout(resolve, window.viewerDelay))
+      if (window.spentViewer && window.viewerVisits.length <= window.spentViewer) return null
+      if (window.refusedViewer) return undefined
       return '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=98000,RESOLUTION=192x108\nhttps://region.playlist.ttvnw.net/member/tiles.m3u8\n'
     },
     requestPermissions: async asks => {
@@ -615,6 +618,16 @@ const media = async (address, init) => {
     const preview = pathname.startsWith('/preview/')
     const text = await (await fetch(preview ? '/fixture/preview.m3u8' : '/fixture/tiles.m3u8', init)).text()
     if (hostname === 'region.playlist.ttvnw.net') {
+      if (window.subscriberPreroll && !preview) {
+        const signed = pathname.startsWith('/member/')
+        const start = '2026-01-01T12:00:00Z'
+        const breakTag = '#EXT-X-DATERANGE:ID="first",CLASS="twitch-stitched-ad",START-DATE="' + start + '",DURATION=60\n'
+        const playlist = text.replace('#EXT-X-ENDLIST', '')
+          .replaceAll('2.000000,', '2.000000,' + (signed ? 'live' : 'commercial'))
+          .replace('#EXTINF:', '#EXT-X-PROGRAM-DATE-TIME:' + start + '\n' + (signed ? '' : breakTag) + '#EXTINF:')
+        return new Response(playlist.replaceAll('tiles.mp4',
+          'https://edge.region.hls.ttvnw.net/live/' + (signed ? 'member-picture' : 'public-break') + '.mp4'))
+      }
       const file = preview ? 'preview.mp4' : pathname.endsWith('/second.m3u8') ? 'second.mp4' : 'tiles.mp4'
       const playlist = window.broadcastEnded && !preview ? text : text.replace('#EXT-X-ENDLIST', '')
       return new Response(playlist.replaceAll('tiles.mp4', 'https://edge.region.hls.ttvnw.net/live/' + file))

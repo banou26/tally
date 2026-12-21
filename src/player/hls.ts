@@ -11,6 +11,7 @@ import { liveRoot, recordingRoot } from './twitch'
 import { breakAhead, breakRange, keepBreakChoice, pendingLiveEdge, refillingAtEdge } from './breaks'
 import { bufferCodecs, LiveHls } from './live-hls'
 import { viewerLevels } from './viewer-levels'
+import type { ViewerPlayback } from './subscriber'
 
 // hls.js can move a paused, short buffer on each playlist update. Keep the sync point available
 // to Go live while suspending automatic jumps with the rest of media buffering.
@@ -61,10 +62,10 @@ const lastMedia = (details: LevelDetails) =>
 export const startHls = (
   video: HTMLVideoElement, url: string, request: ReturnType<typeof mediaRequest>, position: number, signal: AbortSignal,
   ready: (stream: StreamControls) => void, fail: (reason?: PlaybackFailure) => void, stalledAt?: string, lowLatency = true,
-  preferredQuality?: number, onQuality?: (height?: number) => void,
+  preferredQuality?: number, onQuality?: (height?: number) => void, playback?: ViewerPlayback,
 ) => {
   if (!Hls.isSupported()) throw Error('MediaSource unavailable.')
-  const viewer = url.startsWith(liveRoot) ? viewerLevels(request) : undefined
+  const viewer = playback && url.startsWith(liveRoot) ? viewerLevels(request, playback) : undefined
   const hls = new PausableHls({
     loader: streamLoader(viewer?.read ?? request),
     workerPath,
@@ -87,6 +88,14 @@ export const startHls = (
     maxBufferSize: 24 * 1024 * 1024,
   })
   signal.addEventListener('abort', () => hls.destroy(), { once: true })
+  if (viewer && playback) hls.once(Hls.Events.MANIFEST_PARSED, (_, { levels }) => {
+    const select = () => {
+      const offer = playback.current
+      if (offer && !signal.aborted) viewer.use(levels, offer.master, offer.signal)
+    }
+    playback.addEventListener('change', select, { signal })
+    select()
+  })
   if (preferredQuality) {
     hls.once(Hls.Events.MANIFEST_PARSED, (_, data) => {
       if (signal.aborted) return
@@ -246,7 +255,6 @@ export const startHls = (
         }
       },
       settings: () => settings(hls, onQuality),
-      useViewerPlaylist: startedLive && viewer ? (master, stop) => viewer.use(hls.levels, master, stop) : undefined,
       get lowLatency() { return hls.lowLatencyMode },
       setLowLatency: enabled => {
         if (signal.aborted || !stream.live || enabled === hls.lowLatencyMode) return

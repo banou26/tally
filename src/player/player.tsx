@@ -26,8 +26,8 @@ import { viewpointPosition } from './viewpoint'
 import { Ambient } from './ambient'
 import { BreakPreview, type VideoGestures } from './break-preview'
 import { resolveCdnArchive, type ArchiveLocation } from './cdn-archive'
-import { subscriberPlaylist } from './subscriber'
-import { recordingRoot, RecordingRestricted } from './twitch'
+import { subscriberPlaylist, ViewerPlayback } from './subscriber'
+import { liveRoot, recordingRoot, RecordingRestricted } from './twitch'
 import './player.css'
 
 /** Visible state of the player viewport. */
@@ -41,6 +41,7 @@ type Props = PlayerSettings & {
   party: Party
   audio: PlayerAudio
   subscriber?: Session
+  checkingSubscription?: boolean
   recordingSession?: Session
   signInForRecording?: () => void
   restoring?: boolean
@@ -65,7 +66,7 @@ const load = async () => (await import('../platform')).default.fetch
 /** One shared playback store per watch target, including theater and mini player handoffs. */
 export const Player = (props: Props) => <SharedPlayer.Provider><WatchPlayer {...props} /></SharedPlayer.Provider>
 
-const WatchPlayer = ({ target, party, audio, subscriber, recordingSession, signInForRecording, restoring, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
+const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, recordingSession, signInForRecording, restoring, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
   storyboardUrl, chapters, mediaMeta, onPhase, onVideo, onStream, onStoryboard, onPublished, watchTools, fullscreenChat, openOverlay, minimize, restore, handoff,
   lowLatency = true, onLowLatency, preferredQuality, onQuality, playbackRate = 1, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
@@ -161,15 +162,23 @@ const WatchPlayer = ({ target, party, audio, subscriber, recordingSession, signI
     const video = element.current
     if (video && stream?.live && phase === 'active') return attachLiveCatchUp(video, stream, party)
   }, [stream, phase, party])
-  useEffect(() => {
-    if (!subscriber || target.kind !== 'live' || !stream?.useViewerPlaylist || phase !== 'active') return
+  const [viewer] = useState(() => new ViewerPlayback())
+  const liveSource = target.kind === 'live' && source?.url.startsWith(liveRoot) && (phase === 'loading' || phase === 'active')
+  const waitingForBenefit = !subscriber && checkingSubscription
+  useLayoutEffect(() => {
+    if (!liveSource || target.kind !== 'live' || !subscriber) {
+      viewer.update(liveSource && waitingForBenefit ? 'pending' : undefined)
+      return
+    }
+    viewer.update('pending')
     const stop = new AbortController()
     const signal = AbortSignal.any([subscriber.signal, stop.signal])
+    signal.addEventListener('abort', () => viewer.update(undefined), { once: true })
     void subscriberPlaylist(subscriber, target.id, signal).then(master => {
-      if (master && !signal.aborted) stream.useViewerPlaylist?.(master, signal)
-    }).catch(() => { /* The original playback grant remains usable. */ })
+      if (!signal.aborted) viewer.update(master ? { master, signal } : undefined)
+    }).catch(() => { if (!signal.aborted) viewer.update(undefined) })
     return () => stop.abort()
-  }, [subscriber, stream, phase])
+  }, [subscriber, liveSource, waitingForBenefit, source, viewer])
 
   const resolve = (retry = false, stalledAt?: string) => {
     if (target.kind === 'direct') {
@@ -380,7 +389,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, recordingSession, signI
           video.muted = true
           void player.play().catch(() => {})
         })
-      }, finish, stalledAt, latencyPreference.current, qualityPreference.current, onQuality)
+      }, finish, stalledAt, latencyPreference.current, qualityPreference.current, onQuality, live ? viewer : undefined)
     } catch { finish() }
   }
 

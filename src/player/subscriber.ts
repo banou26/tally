@@ -1,5 +1,37 @@
 import { directoryFrame, frameTask, type Session } from '../auth'
+import { delay } from '../delay'
 import { desktopTwitch, targetOf } from '../routes'
+
+type Choice = { master: string, signal: AbortSignal }
+
+/** One live selection per mounted player. The account check and the public
+ * master can finish in either order, including after a player retry. */
+export class ViewerPlayback extends EventTarget {
+  current?: Choice
+  pending = false
+
+  update(choice: Choice | 'pending' | undefined) {
+    this.current = choice === 'pending' ? undefined : choice
+    this.pending = choice === 'pending'
+    if (!this.pending) this.dispatchEvent(new Event('change'))
+  }
+
+  /** Only an initial playlist with a break waits for an in-flight decision.
+   * A missing decision cannot keep the player in its startup state. */
+  async wait(signal: AbortSignal) {
+    if (!this.pending) return
+    signal.throwIfAborted()
+    const stop = new AbortController()
+    const until = AbortSignal.any([signal, stop.signal, AbortSignal.timeout(4500)])
+    await new Promise<void>(resolve => {
+      const done = () => resolve()
+      this.addEventListener('change', done, { signal: until })
+      until.addEventListener('abort', done, { once: true })
+    })
+    stop.abort()
+    signal.throwIfAborted()
+  }
+}
 
 type Bootstrap = {
   contentType: string
@@ -11,15 +43,19 @@ type Bootstrap = {
 /**
  * Runs entirely in the attached Twitch document, without a closure. Use the live
  * decision Twitch already requested. Only rendition lines leave this document.
+ * Null means the live page was not ready or already consumed its response.
+ * A refusal or a different viewer/channel is terminal for this attempt.
  */
 export const viewerMaster = async (channel: string) => {
   if (location.origin !== 'https://www.twitch.tv' || location.pathname.toLowerCase() !== '/' + channel) return
   const page = window as Window & { __vat?: Bootstrap }
   for (let i = 0; !page.__vat && i < 40; i++) await new Promise(resolve => setTimeout(resolve, 50))
   const player = page.__vat
-  if (player?.contentType !== 'live' || player.playerType !== 'site' || player.platform !== 'web') return
+  if (!player) return null
+  if (player.contentType !== 'live' || player.playerType !== 'site' || player.platform !== 'web') return
   const response = await player.request
-  if (!response?.ok || response.bodyUsed || response.url !== 'https://gql.twitch.tv/gql') return
+  if (!response?.ok || response.url !== 'https://gql.twitch.tv/gql') return
+  if (response.bodyUsed) return null
   const reply = await response.clone().json()
   const grant = reply?.data?.streamPlaybackAccessToken
   if (reply?.errors?.length || grant?.authorization?.isForbidden !== false ||
@@ -59,9 +95,13 @@ export const subscriberPlaylist = async (session: Session, channel: string, canc
         category: 'evaluation', reason: 'Use your Twitch subscription for live playback on this channel',
       }])
       if (!permission?.allow || signal.aborted) return
-      await frame.goto(desktopTwitch('https://www.twitch.tv/' + channel), { waitUntil: 'commit', timeout: 10_000 })
-      signal.throwIfAborted()
-      return frame.evaluate(viewerMaster, channel)
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (attempt) await delay(400, signal)
+        await frame.goto(desktopTwitch('https://www.twitch.tv/' + channel), { waitUntil: 'commit', timeout: 10_000 })
+        signal.throwIfAborted()
+        const master = await frame.evaluate(viewerMaster, channel)
+        if (master !== null) return master
+      }
     })
   } finally {
     closed.abort()

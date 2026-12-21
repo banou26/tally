@@ -3,8 +3,8 @@ import { directoryFrame, frameTask, lacksCurrentUrl, type Session } from './auth
 import { accountRail, type AccountRail } from './following'
 import { delay } from './delay'
 import { desktopTwitch, targetOf } from './routes'
-import { accountPath as listPath, DirectoryUnavailable, grant } from './account-requests'
-import { readChat, type ChatSnapshot } from './chat/account'
+import { accountPath as listPath, accountRequest, DirectoryUnavailable, grant } from './account-requests'
+import { readChat, subscriptionFromSelf, type ChatSnapshot } from './chat/account'
 
 export const levels = {
   personalized: 'Personalized',
@@ -82,6 +82,21 @@ const readSubscription = async (frame: Frame, login: string, signal: AbortSignal
   })
   await checkPage(frame, path, signal)
   return typeof result === 'boolean' ? result : undefined
+}
+
+// The player can be active before a background tab ever becomes visible.
+// Use only the playback benefit here. Chat, balances and history can wait.
+const playbackBenefit = async (frame: Frame, login: string, signal: AbortSignal) => {
+  await grant(frame, signal, 'evaluation', 'Check your Twitch subscription for live playback')
+  const data = await accountRequest<{
+    currentUser?: { id: string }
+    user?: { login: string, self?: { subscriptionBenefit?: { id: string } | null } }
+  }>(frame, signal, `query TallyPlaybackBenefit($login: String!) {
+    currentUser { id }
+    user(login: $login) { login self { subscriptionBenefit { id } } }
+  }`, { login })
+  if (!/^[1-9]\d{0,19}$/.test(data.currentUser?.id ?? '') || data.user?.login !== login) return
+  return subscriptionFromSelf(data.user.self)
 }
 
 const visible = async (frame: Frame, selector: string) => {
@@ -292,6 +307,7 @@ export const channelAction = async (
   report: (value: Relationship) => void, hydrate: (data: AccountRail) => void,
   chat: {
     allowed: () => boolean
+    playbackOnly?: () => boolean
     ready: (value: Relationship) => void
     show: (data: ChatSnapshot) => void
     subscribable?: () => boolean
@@ -378,6 +394,11 @@ export const channelAction = async (
     }
     let chatDone = false
     let subFromChat: boolean | undefined
+    if (ready && chat.playbackOnly?.()) {
+      subFromChat = await playbackBenefit(frame, login, signal).catch(() => undefined)
+      signal.throwIfAborted()
+      if (typeof subFromChat === 'boolean') chat.subscribed?.(subFromChat)
+    }
     let onList = true
     const runChat = async () => {
       const meta = await loadChat(frame, signal)

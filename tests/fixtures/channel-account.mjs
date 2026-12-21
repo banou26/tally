@@ -135,6 +135,8 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
     const result = await config.handle?.(name, variables)
     if (result !== undefined) return { data: result }
     switch (name) {
+      case 'TallyPlaybackBenefit':
+        return { data: { currentUser: { id: me.id }, user: { login, self: { subscriptionBenefit: self.subscriptionBenefit } } } }
       case 'TallyChat':
       case 'TallyChatCheck': {
         if (options.late) await new Promise(resolve => setTimeout(resolve, 300))

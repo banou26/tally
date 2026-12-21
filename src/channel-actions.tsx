@@ -23,6 +23,8 @@ type Options = {
   login?: string
   known: boolean
   chat: boolean
+  livePlayback?: boolean
+  mini?: boolean
   subscribable?: boolean
   connecting: boolean
   expire: () => void
@@ -32,7 +34,7 @@ type Options = {
 }
 
 /** Keep a single request per selection across theater, fullscreen and toolbar remounts. */
-export const useChannelActions = ({ session, login, known, chat, subscribable, connecting, expire, revoke, hydrate, record }: Options) => {
+export const useChannelActions = ({ session, login, known, chat, livePlayback, mini, subscribable, connecting, expire, revoke, hydrate, record }: Options) => {
   const [result, setResult] = useState<Result>()
   const [snapshot, setSnapshot] = useState<{ owner: Session, data: ChatSnapshot }>()
   const work = useRef<AbortController | undefined>(undefined)
@@ -40,6 +42,8 @@ export const useChannelActions = ({ session, login, known, chat, subscribable, c
   const readingExtras = useRef(false)
   const chatAllowed = useRef(chat)
   chatAllowed.current = chat
+  const playerOnly = useRef(false)
+  playerOnly.current = !!mini
   const subscribableRef = useRef(!!subscribable)
   subscribableRef.current = !!subscribable
   const current = session && result?.login === login && result?.owner === session ? result : undefined
@@ -93,6 +97,7 @@ export const useChannelActions = ({ session, login, known, chat, subscribable, c
       if (value) update.current(value, account)
     }, {
       allowed: () => chatAllowed.current,
+      playbackOnly: () => !!livePlayback && (document.hidden || playerOnly.current),
       ready: next => {
         if (!active()) return
         readingExtras.current = true
@@ -143,13 +148,13 @@ export const useChannelActions = ({ session, login, known, chat, subscribable, c
       subWork.current?.abort()
       subWork.current = undefined
     }
-  }, [session, login])
+  }, [session, login, livePlayback])
   useLayoutEffect(() => {
     if (chat) {
       if (current?.value && !current.busy && !work.current) run('read')
       return
     }
-    if (readingExtras.current) {
+    if (readingExtras.current && !mini) {
       work.current?.abort()
       work.current = undefined
       readingExtras.current = false
@@ -176,7 +181,7 @@ export const useChannelActions = ({ session, login, known, chat, subscribable, c
   }, [subscribable, session, login, current?.value, current?.busy, current?.subscribed, current?.subChecked])
   return {
     signed: !!session, value: current?.value, busy: connecting || (current?.busy ?? !!session), message: current?.message,
-    chatData, saveChat, subscribed: current?.subscribed, run,
+    chatData, saveChat, subscribed: current?.subscribed, subChecked: current?.subChecked, run,
     bits: chatData?.viewer.bits === undefined ? undefined : compactCount(String(chatData.viewer.bits)),
   }
 }

@@ -286,8 +286,12 @@ const App = () => {
   const live = !!channel && active && !archive
   const vodChat = selected?.kind === 'video' && !archive
   const owner = compact || direct ? undefined : channel && !archive ? channel : details.login
+  // The mini player keeps the same decoder. Its playback subscription must
+  // outlive the toolbar, including while another channel profile is open.
+  const playingChannel = selected?.kind === 'live' ? selected.id : undefined
   const actions = useChannelActions({
-    session, login: owner, known: directory.isFollowing(owner), connecting: chatSignIn.disabled,
+    session, login: playingChannel ?? owner, known: directory.isFollowing(playingChannel ?? owner), connecting: chatSignIn.disabled,
+    livePlayback: !!playingChannel, mini: compact,
     expire: disconnect, revoke, chat: !!channel && !prefs.anonymous,
     subscribable: !chatOnly && details.subscribable,
     hydrate: directory.hydrateAccount,
@@ -587,7 +591,8 @@ const App = () => {
                 {import.meta.env.MODE !== 'package' && window.parent !== window && !stories &&
                   <MagniShare phase="offline" published={false} output={() => undefined} />}
               </DirectoryPreviews> : <Player target={selected} onPublished={setPublished} onStream={setStream} onStoryboard={setBoard} watchTools={extras.tools} key={playerKey} party={watch.party} audio={audio} storiesOpen={!!stories}
-                subscriber={actions.subscribed && selected.kind === 'live' && owner === selected.id ? session : undefined}
+                subscriber={actions.subscribed && playingChannel ? session : undefined}
+                checkingSubscription={!!playingChannel && (restoring || !!session && !actions.subChecked && details.subscribable !== false)}
                 recordingSession={selected.kind === 'video' ? session : undefined} restoring={restoring}
                 chapters={selected.kind === 'video' ? media?.chapters : undefined}
                 signInForRecording={chatSignIn.disabled ? undefined : chatSignIn.onClick}

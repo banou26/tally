@@ -1,7 +1,8 @@
 import type { Level } from 'hls.js'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
-import { viewerMaster } from '../../../src/player/subscriber'
+import { ViewerPlayback, viewerMaster } from '../../../src/player/subscriber'
 import { viewerLevels } from '../../../src/player/viewer-levels'
+import { MediaError } from '../../../src/player/request'
 
 const location = { origin: 'https://www.twitch.tv', pathname: '/lake' }
 const media = 'https://edge.playlist.ttvnw.net/'
@@ -54,7 +55,7 @@ it('never requests a master for another channel, a guest, a refusal, a spent res
   expect(await viewerMaster('lake')).toBeUndefined()
   vi.stubGlobal('location', location)
   await reply.text()
-  expect(await viewerMaster('lake')).toBeUndefined()
+  expect(await viewerMaster('lake')).toBeNull()
   expect(get).not.toHaveBeenCalled()
 })
 
@@ -63,7 +64,7 @@ const refresh = () => {
   const controller = new AbortController()
   const viewer = viewerLevels(request)
   const load = () => viewer.read(guest, new AbortController().signal)
-  return { request, controller, load, use: (text: string) => viewer.use(levels, text, controller.signal) }
+  return { request, controller, viewer, load, use: (text: string) => viewer.use(levels, text, controller.signal) }
 }
 
 it('retains the original rendition on a codec mismatch, duplicate rendition or untrusted origin', async () => {
@@ -95,4 +96,63 @@ it('keeps the existing stream after a failed viewer refresh without repeating th
   expect((await load()).url).toBe(guest)
   expect((await load()).url).toBe(guest)
   expect(request.mock.calls.map(([url]) => url)).toEqual([member, guest, guest])
+})
+
+it('keeps using the confirmed subscriber rendition after a temporary network interruption', async () => {
+  for (const error of [new MediaError(new Response(null, { status: 503 })), new TypeError('Failed to fetch')]) {
+    const { request, use, load } = refresh()
+    use(master)
+    request.mockRejectedValueOnce(error)
+    expect((await load()).url).toBe(member)
+    expect((await load()).url).toBe(member)
+    expect(request.mock.calls.map(([url]) => url)).toEqual([member, member, member])
+  }
+})
+
+it('never retries a denied or rate-limited member request immediately', async () => {
+  for (const status of [401, 403, 429]) {
+    const { request, use, load } = refresh()
+    use(master)
+    request.mockRejectedValueOnce(new MediaError(new Response(null, { status })))
+    expect((await load()).url).toBe(guest)
+    expect(request.mock.calls.map(([url]) => url)).toEqual([member, guest])
+  }
+})
+
+it('a delayed failure or cancellation of one playback selection cannot remove a newer rendition', async () => {
+  const { request, use, controller, viewer, load } = refresh()
+  use(master)
+  const pending = Promise.withResolvers<{ url: string, response: Response }>()
+  request.mockImplementationOnce(() => pending.promise)
+  const late = load()
+  const newer = new AbortController()
+  viewer.use(levels, master, newer.signal)
+  controller.abort()
+  pending.reject(new TypeError('Disconnected'))
+  expect((await late).url).toBe(guest)
+  expect((await load()).url).toBe(member)
+  newer.abort()
+  expect((await load()).url).toBe(guest)
+})
+
+it('an unresolved startup check releases on its deadline, on refusal or when the viewer leaves', async () => {
+  const check = new ViewerPlayback()
+  const timer = new AbortController()
+  const clock = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timer.signal)
+  try {
+    check.update('pending')
+    const waiting = check.wait(new AbortController().signal)
+    expect(clock).toHaveBeenCalledWith(4500)
+    timer.abort()
+    await waiting
+    clock.mockRestore()
+    const second = check.wait(new AbortController().signal)
+    check.update(undefined)
+    await second
+    check.update('pending')
+    const page = new AbortController()
+    const third = check.wait(page.signal)
+    page.abort()
+    await expect(third).rejects.toMatchObject({ name: 'AbortError' })
+  } finally { clock.mockRestore() }
 })

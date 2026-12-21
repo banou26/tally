@@ -29,6 +29,7 @@ const setup = async (page: Page, login = 'studio', options: { returning?: boolea
     if (request.request().method() === 'OPTIONS') return request.fulfill({ headers, status: 204 })
     const { variables } = request.request().postDataJSON()
     const channel = variables.login
+    if (!channel) return request.fulfill({ headers, json: { data: { streams: { edges: [] } } } })
     const roles = channel === 'studio' ? { isPartner: true, isAffiliate: false }
       : channel === 'affiliate' ? { isPartner: false, isAffiliate: true }
         : { isPartner: false, isAffiliate: false }
@@ -272,6 +273,91 @@ test('a returning subscriber never sees a purchase prompt while Twitch loads', a
 
 const memberReads = (page: Page) => page.evaluate(() =>
   (Reflect.get(window, 'mediaVisits') as { pathname: string }[]).filter(row => row.pathname === '/member/tiles.m3u8').length)
+
+test('a confirmed member starts on the authorized picture before any public pre-roll can be buffered', async ({ page }) => {
+  await page.addInitScript(() => Object.assign(window, {
+    fixtureGraphqlSubscriptions: ['studio'], subscriberPreroll: true, viewerDelay: 600,
+  }))
+  const movie = await setup(page)
+  await expect(button(page, 'Subscribed')).toBeVisible()
+  await expect.poll(() => movie.evaluate(v => (v as HTMLVideoElement).getVideoPlaybackQuality().totalVideoFrames))
+    .toBeGreaterThan(6)
+  const paths = await page.evaluate(() => Reflect.get(window, 'mediaVisits').map((visit: { pathname: string }) => visit.pathname))
+  expect(paths).toContain('/live/tiles.m3u8')
+  expect(paths).toContain('/member/tiles.m3u8')
+  expect(paths).toContain('/live/member-picture.mp4')
+  expect(paths).not.toContain('/live/public-break.mp4')
+  expect(await page.evaluate(() => Reflect.get(window, 'previewLookups') ?? [])).toEqual([])
+})
+
+test('a declined subscriber check releases the original playlist even during pre-roll', async ({ page }) => {
+  await page.addInitScript(() => Object.assign(window, {
+    fixtureGraphqlSubscriptions: ['studio'], subscriberPreroll: true, denyViewer: true, previewCase: 'refused',
+  }))
+  const movie = await setup(page)
+  await expect.poll(() => movie.evaluate(v => (v as HTMLVideoElement).getVideoPlaybackQuality().totalVideoFrames))
+    .toBeGreaterThan(6)
+  expect(await memberReads(page)).toBe(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'mediaVisits').some((v: { pathname: string }) =>
+    v.pathname === '/live/public-break.mp4'))).toBe(true)
+  expect(await page.evaluate(() => Reflect.get(window, 'viewerAsks'))).toBe(1)
+})
+
+test('a subscriber who starts watching in the background gets member playback before returning', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.assign(window, { fixtureGraphqlSubscriptions: ['studio'] })
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+  })
+  const video = await setup(page)
+  await expect.poll(() => memberReads(page), { timeout: 5500 }).toBeGreaterThan(0)
+  await expect(button(page, 'Subscribed')).toBeVisible()
+  await expect(page.locator('.chat-balances')).toHaveCount(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'chatOperations').map((op: { name: string }) => op.name)))
+    .toEqual(['TallyPlaybackBenefit'])
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, 'hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect(page.getByTitle('Bits balance')).toBeVisible()
+  expect(await page.evaluate(() => Reflect.get(window, 'viewerAsks'))).toBe(1)
+  expect(await video.evaluate(node => node.isConnected && !(node as HTMLVideoElement).paused)).toBe(true)
+})
+
+test('the same subscriber playlist keeps refreshing in the mini player and after restoring', async ({ page }) => {
+  await page.addInitScript(() => Reflect.set(window, 'fixtureGraphqlSubscriptions', ['studio']))
+  const video = await setup(page)
+  await expect(button(page, 'Subscribed')).toBeVisible()
+  await expect.poll(() => memberReads(page), { timeout: 5500 }).toBeGreaterThan(0)
+  const active = await memberReads(page)
+  await page.locator('.player').press('i')
+  await expect(page.locator('.watch.mini')).toBeVisible()
+  await expect.poll(() => memberReads(page), { timeout: 6000 }).toBeGreaterThan(active)
+  await button(page, 'Return to channel').click()
+  await expect(button(page, 'Subscribed')).toBeVisible()
+  const restored = await memberReads(page)
+  await expect.poll(() => memberReads(page), { timeout: 6000 }).toBeGreaterThan(restored)
+  expect(await page.evaluate(() => Reflect.get(window, 'viewerAsks'))).toBe(1)
+  const refreshes = await page.evaluate(() => (Reflect.get(window, 'mediaVisits') as { pathname: string }[])
+    .map(row => row.pathname).filter(path => path.endsWith('/tiles.m3u8')))
+  expect(refreshes.slice(refreshes.indexOf('/member/tiles.m3u8')).every(p => p === '/member/tiles.m3u8')).toBe(true)
+  expect(await video.evaluate(node => node.isConnected && !(node as HTMLVideoElement).paused)).toBe(true)
+})
+
+test('a spent live decision can recover once under the existing permission, but a refusal is final', async ({ page }) => {
+  await page.addInitScript(() => Object.assign(window, { fixtureGraphqlSubscriptions: ['studio', 'affiliate'], spentViewer: 1 }))
+  await setup(page)
+  await expect.poll(() => memberReads(page), { timeout: 6000 }).toBeGreaterThan(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'viewerVisits'))).toEqual([['/studio', 'native'], ['/studio', 'native']])
+  expect(await page.evaluate(() => Reflect.get(window, 'viewerAsks'))).toBe(1)
+  await page.evaluate(() => {
+    Reflect.set(window, 'refusedViewer', true)
+    location.hash = '#/live/affiliate'
+  })
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'viewerVisits').length)).toBe(3)
+  await expect(page.getByTitle('Subscriber playback')).toHaveCount(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'viewerAsks'))).toBe(2)
+  expect(await page.evaluate(() => Reflect.get(window, 'viewerVisits').slice(2))).toEqual([['/affiliate', 'native']])
+})
 
 test('late subscription confirmation upgrades live playlist refreshes without replacing the player', async ({ page }) => {
   await page.addInitScript(() => Object.assign(window, { fixtureSubscriptions: ['studio'], waitForSubscription: true }))
