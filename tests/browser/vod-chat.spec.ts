@@ -7,7 +7,9 @@ test('VOD pages load rich metadata, sync chat replay with seeks, and jump on tim
   await serve(page, 'dist')
   const offsetQueries: number[] = []
   await page.addInitScript(() => {
-    localStorage.setItem('tally.prefs', JSON.stringify({ chat: { stripes: true, reverse: true } }))
+    localStorage.setItem('tally.prefs', JSON.stringify({
+      chat: { stripes: true, reverse: true }, ambient: { enabled: true, area: 'full-page' },
+    }))
     Reflect.set(window, 'catalogPage', true)
     Reflect.set(window, 'mediaPage', true)
   })
@@ -116,6 +118,24 @@ test('VOD pages load rich metadata, sync chat replay with seeks, and jump on tim
   expect(await latest.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe(initialColor)
   expect(await opening.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(initialColor)
 
+  const glow = page.locator('.ambient-layer')
+  await expect(glow).toBeVisible()
+  await glow.evaluate(layer => {
+    const observer = new MutationObserver(changes => {
+      if (changes.some(change => change.oldValue != null && !layer.hasAttribute('data-lit'))) Reflect.set(window, 'lostLight', true)
+    })
+    observer.observe(layer, { attributes: true, attributeFilter: ['data-lit'], attributeOldValue: true })
+    Reflect.set(window, 'stopLightCheck', () => observer.disconnect())
+  })
+  await replay.getByRole('button', { name: '0:01' }).click()
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.seeking && v.currentTime < 3)).toBe(true)
+  await expect(glow).toBeVisible()
+  expect(await page.evaluate(() => {
+    Reflect.get(window, 'stopLightCheck')()
+    return Reflect.has(window, 'lostLight')
+  })).toBe(false)
+  await video.evaluate((v: HTMLVideoElement) => { v.currentTime = 9 })
+  await expect(replay).toContainText('Midway brushstroke')
   const full = await page.evaluate(() => document.fullscreenEnabled)
   const original = await replay.getByRole('log').elementHandle()
   if (full) {

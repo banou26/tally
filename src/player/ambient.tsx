@@ -70,13 +70,15 @@ export const Ambient = ({ video, options }: { video: HTMLVideoElement, options: 
 
     const sync = () => {
       const state = {
-        enabled: inView && !document.hidden && !video.ended && !video.seeking && video.readyState >= 2,
+        enabled: inView && !document.hidden && !video.ended && video.readyState > 0,
         reducedMotion: motion.matches,
         fullscreen: !!document.fullscreenElement,
         docked: !!document.pictureInPictureElement && stage.contains(document.pictureInPictureElement),
       }
       const opacity = ambientOpacity(state)
-      if (!opacity || video.paused) {
+      // A seek can leave only metadata for several seconds. Stop reading
+      // frames but keep the last canvas visible, just as we do on pause.
+      if (!opacity || video.paused || video.seeking || video.readyState < 2) {
         stop?.()
         stop = undefined
         if (!opacity) {

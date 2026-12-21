@@ -18,8 +18,12 @@
 #app:has(> .ambient-surface) { isolation: isolate }
 #app:has(.ambient-layer[data-lit]) .player { background-color: transparent }
 #app:has(.ambient-layer[data-lit]) > header,
-#app:has(.ambient-layer[data-lit]) :is(.channel-rail, aside.chat) {
+#app:has(.ambient-layer[data-lit]) .channel-rail {
   background-color: color-mix(in srgb, var(--panel) 78%, transparent);
+}
+#app:has(.ambient-layer[data-lit]) .watch > aside.chat {
+  border-color: transparent;
+  background-color: transparent;
 }
 /* Only tint the reading surfaces. Menus above moving content keep a solid background. */
 #app:has(> .ambient-surface[data-area=full-page] .ambient-layer[data-lit]) {
@@ -30,21 +34,21 @@
   --ambient-line: color-mix(in srgb, var(--text) 19%, transparent);
   --button: var(--ambient-control);
   --hover: color-mix(in srgb, var(--accent) 14%, transparent);
-  & :is(.topbar, .channel-rail, aside.chat, .phone-nav) { background-color: color-mix(in srgb, var(--panel) 53%, transparent) }
+  & :is(.topbar, .channel-rail, .phone-nav) { background-color: color-mix(in srgb, var(--panel) 53%, transparent) }
   & .topbar, & .controls, & .phone-nav { backdrop-filter: blur(18px) }
   & .phone-nav { background-color: color-mix(in srgb, var(--panel) 84%, transparent) }
   & .channel-rail .rail-section-head { background-color: transparent }
   & .channel-rail .rail-section-head:has(.rail-sort) { background-color: color-mix(in srgb, var(--panel) 65%, transparent) }
-  & .watch > article > :is(.toolbar, .library, .recording, .channel-about, .stream-index, .creator-shelf) {
-    background-color: color-mix(in srgb, var(--base) 52%, transparent);
+  /* A single tint keeps the light continuous while either column scrolls. */
+  & .watch:not(.mini) { background-color: color-mix(in srgb, var(--base) 52%, transparent) }
+  & .watch > article > .channel-about:not([aria-hidden=true]) {
+    margin: 0; padding: 18px 20px; border-radius: 0; background-color: transparent;
   }
-  & .watch > article > .channel-about:not([aria-hidden=true]) { margin: 0; padding: 18px 20px; border-radius: 0 }
   & .channel-about :is(.creator-summary, .extension-panel-card) { background-color: var(--subtle) }
   @media (max-width: 820px) {
     & .watch > article > .channel-about:not([aria-hidden=true]) { padding: 12px }
   }
   & .player .controls { background: #101014b8 }
-  & .watch:not(.mini,.theater) .player::before { background: color-mix(in srgb, var(--base) 52%, transparent) }
   & .rail-row[aria-current] { background: var(--subtle) }
   /* Tint the fills only. Labels, focus rings and icons stay at full strength.
      Dialogs, account menus and popovers keep their own reading surfaces. */

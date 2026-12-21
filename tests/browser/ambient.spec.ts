@@ -92,6 +92,37 @@ test('ambient light samples the current player only by request and keeps choices
   expect(await reads(page)).toBe(last)
 })
 
+test('the last ambient frame stays visible during a stalled seek, then sampling resumes or hides on exit', async ({ page }) => {
+  await mode(page).check()
+  await expect.poll(() => reads(page)).toBeGreaterThan(2)
+  const canvases = page.locator('.ambient-layer, .ambient-bars canvas')
+  await expect(canvases).toHaveCount(2)
+  const pending = () => video(page).evaluate((node: HTMLVideoElement) => {
+    Object.defineProperties(node, { seeking: { configurable: true, value: true }, readyState: { configurable: true, value: 1 } })
+    node.dispatchEvent(new Event('seeking'))
+  })
+  const complete = () => video(page).evaluate((node: HTMLVideoElement) => {
+    Reflect.deleteProperty(node, 'seeking')
+    Reflect.deleteProperty(node, 'readyState')
+    node.dispatchEvent(new Event('seeked'))
+  })
+  await pending()
+  const last = await reads(page)
+  const start = await frames(page)
+  await expect.poll(() => frames(page)).toBeGreaterThan(start + 6)
+  expect(await reads(page)).toBe(last)
+  for (const canvas of await canvases.all()) await expect(canvas).toBeVisible()
+  expect(await layer(page).evaluate((node: HTMLCanvasElement) =>
+    node.getContext('2d')!.getImageData(0, 0, node.width, node.height).data.some((v, i) => i % 4 !== 3 && v > 0))).toBe(true)
+  await complete()
+  await expect.poll(() => reads(page)).toBeGreaterThan(last)
+  await pending()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(layer(page)).toBeHidden()
+  await complete()
+  await expect(layer(page)).toBeHidden()
+})
+
 test('motion, visibility, fullscreen and pause suspend ambient sampling', async ({ page }) => {
   await mode(page).check()
   await expect(layer(page)).toBeVisible()
@@ -202,6 +233,12 @@ test('full-page light reaches the page through the header, rail and chat without
   const backdrop = page.locator('.ambient-surface')
   for (const theme of ['dark', 'light']) {
     await page.evaluate(value => { document.documentElement.dataset.theme = value }, theme)
+    const chat = page.locator('.watch > aside.chat')
+    await expect(chat).toHaveCSS('border-left-color', 'rgba(0, 0, 0, 0)')
+    await expect(chat).toHaveCSS('border-right-color', 'rgba(0, 0, 0, 0)')
+    await expect(chat).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(page.locator('.watch > article > .toolbar')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(page.locator('.watch')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     const strength = await backdrop.evaluate(node => Number(getComputedStyle(node).opacity))
     for (const surface of await opacity()) {
       expect(surface.opacity).toBe(1)
@@ -215,4 +252,5 @@ test('full-page light reaches the page through the header, rail and chat without
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect(layer(page)).toBeHidden()
   expect(await opacity()).toEqual(solid)
+  await expect(page.locator('.watch > aside.chat')).not.toHaveCSS('border-left-color', 'rgba(0, 0, 0, 0)')
 })
