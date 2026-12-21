@@ -57,6 +57,13 @@
 .media-card .video-owner > span:last-child, .media-card :is(.card-meta, small) {
   display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.media-card .video-owner > .card-names, .card-names, .verified-name {
+  display: flex; align-items: center; min-width: 0; max-width: 100%;
+}
+.verified-name .verified { flex: none }
+.card-names > span:not(.verified-name), .verified-name > span {
+  min-width: 0; white-space: pre; overflow: hidden; text-overflow: ellipsis;
+}
 .media-card :is(.card-meta, small) { font-size: 12.5px; line-height: 1.35 }
 .media-card .card-meta a { color: inherit }
 .media-card :is(.card-meta a, .media-title, a.video-owner):hover { text-decoration: none; color: var(--accent) }

@@ -55,8 +55,10 @@
   color: white; background: #0b0b11df; box-shadow: 0 3px 12px #0003; font-weight: 600;
 }
 .offline-preview:is(:hover,:focus-visible) .offline-play { background: var(--primary); color: var(--on-primary) }
-.offline-preview:has(.live-preview :is(video,[role=status])) .offline-play { display: none }
-.offline-preview .video-length { left: auto; right: 9px; font-size: 12px }
+.offline-feature .media-art:has(.live-preview video) .offline-play { display: none }
+.offline-preview .video-length { left: auto; right: 9px; font-size: 12px; z-index: 1; pointer-events: none }
+.offline-feature .media-art .preview-controls { inset: auto auto 8px 8px; background: #090912bf; padding: 2px; border-radius: 9px }
+.offline-feature .media-art .preview-controls [role=status] { position: static; padding: 2px; background: none }
 .watch:has(.offline-hero) .video-wrap { position: relative; top: auto; height: auto }
 .watch:has(.offline-hero) .chat-surface { scroll-margin-top: var(--top) }
 @container (max-width: 585px) {

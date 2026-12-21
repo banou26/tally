@@ -11,6 +11,7 @@ export type LibraryEntry = {
   channel?: string
   avatar?: string
   verified?: boolean
+  verifiedAt?: number[]
   duration?: string
   progress?: number
   game?: string
@@ -41,8 +42,6 @@ export type FeedOptions = {
   compact: boolean
   reduce: boolean
   interests: string[] | null
-  autopreview: boolean
-  previewSound: boolean
 }
 
 type Shelf = {
@@ -65,7 +64,6 @@ const initial = (): Shelf => ({
   pins: [], hidden: [], categories: [], saved: [], history: [], resume: [], dismissed: [], moments: [], reminders: [],
   settings: {
     resume: true, timeline: false, hideCounts: false, compact: false, reduce: false, interests: null,
-    autopreview: true, previewSound: false,
   },
 })
 

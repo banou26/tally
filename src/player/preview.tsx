@@ -1,21 +1,32 @@
 import { LoaderCircle, Pause, Play, Volume2, VolumeX } from 'lucide-preact'
-import { createContext, type ComponentChildren, type RefObject, type TargetedPointerEvent } from 'preact'
+import { createContext, type ComponentChildren, type TargetedPointerEvent } from 'preact'
 import { createPortal } from 'preact/compat'
 import { useContext, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { collection } from '../collection'
+import type { PreviewOptions } from '../preferences'
 import { startPlayback } from './engine'
 import { thumbnailSource, type ThumbnailTarget } from './source'
 import './preview.css'
 
-const suppressHover = '(prefers-reduced-motion: reduce), (prefers-reduced-data: reduce), (hover: none), (pointer: coarse)'
-const hoverAllowed = () => !document.hidden && !Reflect.get(navigator, 'connection')?.saveData && !matchMedia(suppressHover).matches
+const suppressAuto = '(prefers-reduced-motion: reduce), (prefers-reduced-data: reduce)'
+const suppressHover = suppressAuto + ', (hover: none), (pointer: coarse)'
+const allowed = (query: string) => !document.hidden && !Reflect.get(navigator, 'connection')?.saveData && !matchMedia(query).matches
 
-type Slot = RefObject<(() => void) | undefined>
+type Slot = {
+  options: PreviewOptions
+  update: (patch: Partial<PreviewOptions>) => void
+  owner?: { stop: () => void, manual: boolean }
+  resume?: () => void
+}
 const PreviewSlot = createContext<Slot | undefined>(undefined)
 
-/** One preview per directory. A manually playing spotlight takes priority over hovering a card. */
-export const DirectoryPreviews = ({ enabled, children }: { enabled: boolean, children: ComponentChildren }) => {
-  const slot = useRef<(() => void) | undefined>(undefined)
+/** A manual preview takes priority over a hover, which takes priority over autoplay.
+ * The slot is shared by the offline banner and the recording cards below it too. */
+export const DirectoryPreviews = ({ enabled, options, update, children }: {
+  enabled: boolean, options: PreviewOptions, update: Slot['update'], children: ComponentChildren,
+}) => {
+  const [slot] = useState<Slot>(() => ({ options, update }))
+  slot.options = options
+  slot.update = update
   return <PreviewSlot.Provider value={enabled ? slot : undefined}>{children}</PreviewSlot.Provider>
 }
 
@@ -26,18 +37,19 @@ export const useCardPreview = (target?: ThumbnailTarget) => {
   const key = target && target.kind + '/' + target.id
   const [hovered, setHovered] = useState<string>()
   const leave = () => setHovered(undefined)
-  // The speaker is a sibling of the link. Crossing between the two must
-  // keep this video alive, but the adjacent bookmark still ends the hover.
+  // The title and speaker sit outside the thumbnail link. Crossing between
+  // them must keep the video alive, but a bookmark still ends the hover.
   const exit = (event: TargetedPointerEvent<HTMLElement>) => {
     const next = event.relatedTarget
-    if (next instanceof Element && event.currentTarget.closest('.media-art')?.contains(next) &&
-      next.closest('a, .card-sound')) return
+    const card = event.currentTarget.closest('.media-card') ?? event.currentTarget.closest('.media-art')
+    if (next instanceof Element && card?.contains(next) &&
+      next.closest('.media-art a, .media-title, .card-sound')) return
     leave()
   }
   useLayoutEffect(leave, [slot, key])
   const move = (event: TargetedPointerEvent<HTMLAnchorElement>) => {
     if (key && hovered !== key && slot && event.pointerType === 'mouse' &&
-      !event.buttons && hoverAllowed()) setHovered(key)
+      !event.buttons && allowed(suppressHover)) setHovered(key)
   }
   return {
     events: target ? { onPointerMove: move, onPointerLeave: exit, onPointerDown: leave } : undefined,
@@ -45,34 +57,40 @@ export const useCardPreview = (target?: ThumbnailTarget) => {
   }
 }
 
-/** The featured stream also has explicit play and sound controls. */
-export const LivePreview = ({ login }: { login: string }) => {
+/** The single featured stream or replay has its own play and sound controls. */
+export const FeaturedPreview = ({ target }: { target: ThumbnailTarget }) => {
   const slot = useContext(PreviewSlot)
-  return slot ? <PreviewPlayer target={{ kind: 'live', id: login }} slot={slot} /> : null
+  const paused = useRef<string | undefined>(undefined)
+  const key = target.kind + '/' + target.id
+  return slot ? <PreviewPlayer key={key} target={target} slot={slot}
+    paused={paused.current === key} rememberPause={value => { paused.current = value ? key : undefined }} /> : null
 }
 
-const PreviewPlayer = ({ target, slot, exit }: {
+const PreviewPlayer = ({ target, slot, exit, paused, rememberPause }: {
   target: ThumbnailTarget, slot: Slot, exit?: (event: TargetedPointerEvent<HTMLElement>) => void,
+  paused?: boolean, rememberPause?: (paused: boolean) => void,
 }) => {
   const card = !!exit
+  const automatic = !card && slot.options.autoplay
   const recordingAt = target.kind === 'video' ? target.seconds : undefined
   const layer = useRef<HTMLSpanElement>(null)
   const element = useRef<HTMLVideoElement>(null)
   const pending = useRef<AbortController | undefined>(undefined)
-  const manual = useRef(false)
+  const manual = useRef(!!paused)
   const [phase, setPhase] = useState<'idle' | 'loading' | 'playing' | 'unavailable'>('idle')
-  const [muted, setMuted] = useState(() => !card || !collection.read().settings.previewSound)
+  const [muted, setMuted] = useState(!slot.options.sound)
   const active = phase === 'loading' || phase === 'playing'
   const stop = () => {
     pending.current?.abort()
     setPhase('idle')
-    setMuted(true)
+    setMuted(!slot.options.sound)
   }
 
   useLayoutEffect(() => {
     const media = layer.current!.parentElement!
     const controller = new AbortController()
     const { signal } = controller
+    const suppress = automatic ? suppressAuto : suppressHover
     let timer: number | undefined
     let visible = false
     const dismiss = () => {
@@ -80,20 +98,22 @@ const PreviewPlayer = ({ target, slot, exit }: {
       timer = undefined
       stop()
     }
-    const observer = new IntersectionObserver(entries => {
-      visible = (entries.at(-1)?.intersectionRatio ?? 0) >= 0.25
-      if (!visible) dismiss()
-    }, { threshold: 0.25 })
-    observer.observe(media)
     const schedule = () => {
-      if (timer !== undefined || pending.current || manual.current || !hoverAllowed()) return
+      if (timer !== undefined || pending.current || manual.current || !allowed(suppress)) return
       timer = window.setTimeout(() => {
         timer = undefined
-        if (!visible || manual.current || !hoverAllowed() || card && slot.current) return
+        if (!visible || manual.current || !allowed(suppress) || (card ? slot.owner?.manual : slot.owner)) return
         setPhase(value => value === 'idle' ? 'loading' : value)
       }, card ? 400 : 600)
     }
+    const observer = new IntersectionObserver(entries => {
+      visible = (entries.at(-1)?.intersectionRatio ?? 0) >= 0.25
+      if (!visible) dismiss()
+      else if (automatic) schedule()
+    }, { threshold: 0.25 })
+    observer.observe(media)
     if (card) schedule()
+    else if (automatic) slot.resume = schedule
     else {
       // Removing a dialog or changing slides can fire pointerenter without any movement.
       media.addEventListener('pointermove', event => {
@@ -106,22 +126,27 @@ const PreviewPlayer = ({ target, slot, exit }: {
       }, { signal })
     }
     window.addEventListener('pagehide', dismiss, { signal })
-    document.addEventListener('visibilitychange', () => { if (document.hidden) dismiss() }, { signal })
-    const preferenceChanged = () => { if (!manual.current && !hoverAllowed()) dismiss() }
-    matchMedia(suppressHover).addEventListener('change', preferenceChanged, { signal })
+    const preferenceChanged = () => {
+      if (document.hidden || !manual.current && !allowed(suppress)) dismiss()
+      else if (automatic && visible) schedule()
+    }
+    window.addEventListener('pageshow', preferenceChanged, { signal })
+    document.addEventListener('visibilitychange', preferenceChanged, { signal })
+    matchMedia(suppress).addEventListener('change', preferenceChanged, { signal })
     Reflect.get(navigator, 'connection')?.addEventListener?.('change', preferenceChanged, { signal })
     return () => {
       clearTimeout(timer)
+      if (slot.resume === schedule) slot.resume = undefined
       controller.abort()
       observer.disconnect()
     }
-  }, [target.id, card, slot])
+  }, [target.id, card, slot, automatic])
 
   useLayoutEffect(() => {
     if (!active) return
-    if (card && slot.current) return setPhase('idle')
-    slot.current?.()
-    slot.current = stop
+    if (!manual.current && (card ? slot.owner?.manual : slot.owner)) return setPhase('idle')
+    slot.owner?.stop()
+    slot.owner = { stop, manual: manual.current }
     const video = element.current!
     const controller = new AbortController()
     pending.current = controller
@@ -157,19 +182,22 @@ const PreviewPlayer = ({ target, slot, exit }: {
       // A configured live provider has its own playlist labels.
       await startPlayback(video, source, send, 0, signal, play, fail, undefined, true, card ? 360 : undefined)
     }
-    video.muted = muted
+    video.muted = !slot.options.sound
+    setMuted(video.muted)
     video.addEventListener('error', fail, { signal })
     video.addEventListener('pause', stop, { signal })
     video.addEventListener('ended', stop, { signal })
     video.addEventListener('playing', () => setPhase('playing'), { signal })
     void load().catch(fail)
     return () => {
-      if (slot.current === stop) slot.current = undefined
+      const release = slot.owner?.stop === stop
+      if (release) slot.owner = undefined
       pending.current = undefined
       controller.abort()
       video.pause()
       video.removeAttribute('src')
       video.load()
+      if (release && card) slot.resume?.()
     }
   }, [active, target.id, recordingAt, card, slot])
 
@@ -178,8 +206,8 @@ const PreviewPlayer = ({ target, slot, exit }: {
   const art = card && phase === 'playing' && layer.current?.closest('.media-art')
   const speaker = <button type="button" class={card ? 'icon-button card-sound' : 'icon-button'}
     disabled={phase !== 'playing'} aria-label={sound} title={sound} onPointerLeave={exit} onClick={() => {
-      if (card) collection.configure({ previewSound: muted })
-      else manual.current = true
+      slot.update({ sound: muted })
+      if (!card && !automatic) manual.current = true
       element.current!.muted = !muted
       setMuted(!muted)
     }}>
@@ -191,9 +219,10 @@ const PreviewPlayer = ({ target, slot, exit }: {
     {card && phase === 'loading' && <LoaderCircle class="preview-loading" size={24} aria-hidden="true" />}
     {card && phase === 'unavailable' && <span role="status">Preview unavailable</span>}
     {art && createPortal(speaker, art)}
-    {!card && <span class="preview-controls" role="group" aria-label="Live preview">
+    {!card && <span class="preview-controls" role="group" aria-label={recordingAt == null ? 'Live preview' : 'Replay preview'}>
       <button type="button" class="icon-button" aria-label={action} title={action} onClick={() => {
         manual.current = true
+        rememberPause?.(active)
         if (active) stop()
         else if (!document.hidden) setPhase('loading')
       }}>

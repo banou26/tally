@@ -86,10 +86,14 @@ test('recording cards preview at the saved point without changing progress, the 
   await expect(movie).toHaveJSProperty('muted', false)
   expect(await first.evaluate(v => v.isConnected)).toBe(true)
   await expect(card.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50')
-  await title.hover()
+  await page.mouse.move(1, 1)
   await expect.poll(() => first.evaluate(v => !v.isConnected && !(v as HTMLVideoElement).src)).toBe(true)
+  await title.hover()
   await expect(movie).toHaveAttribute('data-playing', 'true')
   await expect(movie).toHaveJSProperty('muted', false)
+  const replay = (await movie.elementHandle())!
+  await card.getByRole('button', { name: 'Mute card previews', exact: true }).click()
+  expect(await replay.evaluate(v => v.isConnected && (v as HTMLVideoElement).muted)).toBe(true)
   expect(await persisted(page)).toBe(saved)
   expect(await changes(page)).toEqual([])
   await title.click()
@@ -105,10 +109,11 @@ for (const scenario of ['refused', 'only HD', 'pending'] as const) {
       : state === 'only HD' ? { recordingLevels: [720, 1080, 0] } : { slowPart: true }), scenario)
     const card = page.locator('.resume-card').first()
     const tile = card.locator('.tile')
+    const loadedRecording = () => page.evaluate(() => Reflect.get(window, 'mediaVisits')?.some(
+      (item: { pathname: string }) => item.pathname.startsWith('/vod/') && item.pathname.endsWith('.mp4')))
     await tile.hover()
     if (scenario === 'pending') {
-      await expect.poll(() => page.evaluate(() => Reflect.get(window, 'mediaVisits')?.some(
-        (item: { pathname: string }) => item.pathname.endsWith('.mp4')))).toBe(true)
+      await expect.poll(loadedRecording).toBe(true)
       await page.locator('header.topbar').hover()
       await expect.poll(() => page.evaluate(() => Reflect.get(window, 'partCancelled'))).toBe(true)
     } else {
@@ -116,8 +121,7 @@ for (const scenario of ['refused', 'only HD', 'pending'] as const) {
       const status = (await tile.getByRole('status').boundingBox())!
       const duration = (await tile.locator('.video-length').boundingBox())!
       expect(status.y + status.height).toBeLessThanOrEqual(duration.y)
-      expect(await page.evaluate(() => Reflect.get(window, 'mediaVisits')?.some(
-        (item: { pathname: string }) => item.pathname.endsWith('.mp4')))).toBe(false)
+      expect(await loadedRecording()).toBe(false)
     }
     await expect(tile.locator('video')).toHaveCount(0)
     await expect(tile.locator('img')).toBeVisible()
@@ -130,7 +134,7 @@ for (const scenario of ['refused', 'only HD', 'pending'] as const) {
   })
 }
 
-test('Following puts actionable resume entries beside a manual, deduplicated spotlight', async ({ page }) => {
+test('Following puts actionable resume entries beside an autoplaying, deduplicated spotlight', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await connected(page)
   const spotlight = page.locator('.featured')
@@ -141,6 +145,8 @@ test('Following puts actionable resume entries beside a manual, deduplicated spo
   await expect(resumes.first().locator('.tile')).toHaveAttribute('href', '#/video/100?t=10s')
   await expect(resumes.first()).toBeInViewport({ ratio: 1 })
   await expect(spotlight.locator('.cover')).toHaveAttribute('href', '#/live/studio')
+  await expect(spotlight.locator('video')).toHaveAttribute('data-playing', 'true')
+  await expect(spotlight.locator('video')).toHaveJSProperty('muted', true)
   await expect(cards).toHaveCount(4)
   await expect(cards.first()).toHaveAttribute('href', '#/live/bluehour')
   await button(page, 'Next live pick').click()
@@ -174,7 +180,8 @@ test('Following puts actionable resume entries beside a manual, deduplicated spo
   await expect(resumes).toHaveCount(2)
   await expect(resumes.first()).toContainText('Cloud study 101')
   expect(await changes(page)).toEqual([])
-  await expect(page.locator('video')).toHaveCount(0)
+  await expect(spotlight.locator('video')).toHaveAttribute('data-playing', 'true')
+  await expect(page.locator('video')).toHaveCount(1)
   expect(await persisted(page)).not.toMatch(/bluehour|studio|Cloud study|100/)
 })
 

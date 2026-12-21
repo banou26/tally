@@ -42,6 +42,7 @@ it('reads clean defaults without eager writes and rejects invalid or corrupt val
     quality: 1080.5,
     railOrder: 'bogus',
     ambient: { enabled: 1, area: 'mars', fill: 'neon', spread: 999 },
+    previews: { autoplay: 0, sound: 'true', enabled: 'no', channel: 'studio' },
     chat: {
       timestamps: true, theater: true, highlight: 'a'.repeat(2000), trackedUsers: 'b'.repeat(2000),
       hideBots: true, left: 'nope', scrollVolume: false, columnWidth: 2000,
@@ -54,6 +55,7 @@ it('reads clean defaults without eager writes and rejects invalid or corrupt val
   expect(loaded.quality).toBeUndefined()
   expect(loaded.railOrder).toBe('recommended')
   expect(loaded.ambient).toEqual({ enabled: false, area: 'around', fill: 'edge', spread: 200 })
+  expect(loaded.previews).toEqual({ enabled: true, autoplay: true, sound: false })
   expect(loaded.chat.timestamps).toBe(true)
   expect(loaded.chat.hideBots).toBe(true)
   expect(loaded.chat.left).toBe(false)

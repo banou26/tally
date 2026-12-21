@@ -14,6 +14,9 @@ export type FollowOrder = 'recommended' | 'viewers' | 'name'
 /** Global chat and watch choices excluding per-watch ephemeral theater state. */
 export type StoredChatPreferences = Omit<ChatPreferences, 'theater' | 'trackedUsers'>
 
+/** All directory previews share sound, separately from the main player. */
+export type PreviewOptions = { enabled: boolean, autoplay: boolean, sound: boolean }
+
 /** Persisted viewer preferences with safe fallback defaults. */
 export type StoredPreferences = {
   light: boolean
@@ -29,6 +32,7 @@ export type StoredPreferences = {
   quality?: number
   railOrder: FollowOrder
   ambient: AmbientOptions
+  previews: PreviewOptions
   overScreen: OverlayOptions
   chat: StoredChatPreferences
 }
@@ -56,6 +60,7 @@ export const storedDefaults = (): StoredPreferences => ({
   quality: undefined,
   railOrder: 'recommended',
   ambient: { ...ambientDefaults },
+  previews: { enabled: true, autoplay: true, sound: false },
   overScreen: { ...overlayDefaults },
   chat: initialChat(),
 })
@@ -74,6 +79,12 @@ const validateAmbient = (raw: unknown): AmbientOptions => plainObject(raw) ? {
   fill: coerceAmbientFillMode(raw.fill),
   spread: coerceAmbientSpread(raw.spread),
 } : { ...ambientDefaults }
+
+const validatePreviews = (value: unknown): PreviewOptions => ({
+  enabled: !plainObject(value) || value.enabled !== false,
+  autoplay: !plainObject(value) || value.autoplay !== false,
+  sound: plainObject(value) && value.sound === true,
+})
 
 const validateChat = (raw: unknown): StoredChatPreferences => {
   const next = initialChat()
@@ -129,6 +140,7 @@ export const loadStored = (): StoredPreferences => {
     next.railOrder = parsed.railOrder as FollowOrder
   }
   next.ambient = validateAmbient(parsed.ambient)
+  next.previews = validatePreviews(parsed.previews)
   next.overScreen = overlayOptions(parsed.overScreen)
   next.chat = validateChat(parsed.chat)
   return next
@@ -174,6 +186,8 @@ export const saveStored = (value: StoredPreferences) => {
   if (orders.has(value.railOrder) && value.railOrder !== base.railOrder) diff.railOrder = value.railOrder
   const ambientDiff = diffRecord(validatedAmbient, base.ambient)
   if (ambientDiff) diff.ambient = ambientDiff
+  const previewDiff = diffRecord(validatePreviews(value.previews), base.previews)
+  if (previewDiff) diff.previews = previewDiff
   const overlayDiff = diffRecord(overlayOptions(value.overScreen), base.overScreen)
   if (overlayDiff) diff.overScreen = overlayDiff
   const chatDiff = diffRecord(validatedChat, base.chat)

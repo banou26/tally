@@ -15,6 +15,7 @@ export type FollowedVideo = Recording & {
   channel?: string
   name: string
   verified?: boolean
+  verifiedAt?: number[]
   avatar?: string
   game: string
   gameSlug?: string
@@ -114,7 +115,7 @@ const recording = async (card: Card): Promise<FollowedVideo | undefined> => {
   const cue = resumeCue(duration, position, total)
   return {
     target: { ...dest, seconds: cue?.seconds ?? dest.seconds }, progress: cue?.progress, continueWatching: !!cue,
-    title, name: label.name, ...(label.verified && { verified: true }), avatar: avatar(photo),
+    title, name: label.name, ...(label.verified && { verified: true, verifiedAt: label.verifiedAt }), avatar: avatar(photo),
     channel: owner?.kind === 'live' ? owner.id : undefined,
     game, gameSlug: slug, thumbnail: image(picture), duration: durationSeconds(duration) ? duration : '', views, date,
   }

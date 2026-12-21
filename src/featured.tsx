@@ -6,9 +6,9 @@ import type { Channel } from './twitch'
 import { channelHref } from './routes'
 import { categoryLink, searchLink } from './directory'
 import { useCollection } from './collection'
-import { Avatar, Verified } from './ui'
-import { LivePreview } from './player/preview'
-import { BookmarkButton, LiveBadges, streamEntry, VideoCard } from './discovery-video'
+import { Avatar } from './ui'
+import { FeaturedPreview } from './player/preview'
+import { BookmarkButton, CardName, LiveBadges, streamEntry, VideoCard } from './discovery-video'
 import './featured.css'
 
 /** If the catalog is down, the thumbnail CDN can still confirm that a familiar channel is live. */
@@ -125,7 +125,7 @@ export const useSpotlight = (rows: Channel[]) => {
   return { current, shift, multiple: rows.length > 1 }
 }
 
-/** The home preview stays opt-in on touch. Manual navigation never advances a timed carousel. */
+/** The selected feature can play automatically. Only navigation changes the selected channel. */
 export const Featured = ({ current, shift, multiple, home = false }:
   ReturnType<typeof useSpotlight> & { home?: boolean }) => {
   const touch = useRef<number | undefined>(undefined)
@@ -152,14 +152,14 @@ export const Featured = ({ current, shift, multiple, home = false }:
           <img alt="" referrerPolicy="no-referrer" src={current.thumbnail} onError={() => setFailed(current.thumbnail)} />
           : <Radio size={32} />}
       </a>
-      {current.live && current.viewers && <LivePreview key={current.login} login={current.login} />}
+      {current.live && current.viewers && <FeaturedPreview key={current.login} target={{ kind: 'live', id: current.login }} />}
     </div>
     <LiveBadges row={current} hideCounts={settings.hideCounts} />
     <div class="feature-caption" aria-live="polite">
       <div class="feature-by">
         <a href={'#/channel/' + current.login} class="featured-name">
           <Avatar name={current.name} src={current.avatar} size={30} />
-          <span>{current.name}{current.verified && <Verified />}</span>
+          <CardName name={current.name} verified={current.verified} verifiedAt={current.verifiedAt} />
         </a>
         {current.game && <><span>·</span><GameLink row={current} /></>}
       </div>

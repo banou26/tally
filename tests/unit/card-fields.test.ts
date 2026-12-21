@@ -69,6 +69,14 @@ it('extracts clean channel names and verified status from SVG structures', async
 
   const localizedCard = makeCard('CohhCarnageVérifié', [{ role: 'img', title: 'Vérifié', pathD: verifiedPath }])
   expect(await channelLabel(localizedCard, 'channel')).toEqual({ name: 'CohhCarnage', verified: true })
+  const french = { role: 'img', title: 'Vérifié', pathD: verifiedPath }
+  const pair = makeCard('CanninyVérifié avec ZumiVérifié', [french, french])
+  expect(await channelLabel(pair)).toEqual({ name: 'Canniny avec Zumi', verified: true, verifiedAt: [7, 17] })
+  expect(await channelLabel(makeCard('CanninyVérifié avec Zumi', [french])))
+    .toEqual({ name: 'Canniny avec Zumi', verified: true, verifiedAt: [7] })
+  expect(await channelLabel(makeCard('VerifiedVerified with Lake', [{ title: 'Verified', pathD: verifiedPath }])))
+    .toEqual({ name: 'Verified with Lake', verified: true, verifiedAt: [8] })
+  expect(await channelLabel(makeCard('NotVerified with Lake'))).toEqual({ name: 'NotVerified with Lake', verified: false })
 
   const videoCard = makeCard('Studio', [{ ariaLabel: 'Verified Partner', pathD: verifiedPath }])
   expect(await channelLabel(videoCard, 'channel')).toEqual({ name: 'Studio', verified: true })

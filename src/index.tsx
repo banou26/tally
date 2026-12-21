@@ -38,7 +38,7 @@ import { VodChat } from './chat/vod-panel'
 import { OverlaySettings } from './chat/overlay-settings'
 import type { OverlayOptions } from './chat/overlay-options'
 import type { Preferences } from './chat/preferences'
-import { loadStored, onStoredChange, saveStored, type FollowOrder, type StoredChatPreferences, type StoredPreferences } from './preferences'
+import { loadStored, onStoredChange, saveStored, type FollowOrder, type PreviewOptions, type StoredChatPreferences, type StoredPreferences } from './preferences'
 import type { Recording } from './twitch'
 import { recordingPosition } from './media'
 import { Player, type DirectVideo, type PlayerPhase } from './player/player'
@@ -94,6 +94,12 @@ const App = () => {
   const [closeMiniOnHome, setCloseMiniOnHome] = useState(initial.closeMiniOnHome)
   const [keepPlaying, setKeepPlaying] = useState(initial.keepPlaying)
   const [lowLatency, setLowLatency] = useState(initial.lowLatency)
+  const [previews, setPreviews] = useState(initial.previews)
+  const updatePreviews = (patch: Partial<PreviewOptions>) => {
+    const next = { ...stored.current.previews, ...patch }
+    setPreviews(next)
+    persist({ previews: next })
+  }
   const playable = useRef<{ video: HTMLVideoElement, target: Target } | undefined>(undefined)
   const lastDirectory = useRef('#/')
   const [recording, setRecording] = useState<Recording>()
@@ -451,6 +457,7 @@ const App = () => {
     setDock(next.dock)
     setCloseMiniOnHome(next.closeMiniOnHome)
     setLowLatency(next.lowLatency)
+    setPreviews(next.previews)
     setShowChat(next.showChat)
     setOverScreen(next.overScreen)
     setAmbient(next.ambient)
@@ -489,7 +496,7 @@ const App = () => {
     return () => window.removeEventListener('keydown', key)
   }, [!!selected, compact])
   const openOverlay = (channel || vodChat) && !compact && !chatOnly ? () => setEditingOverlay(true) : undefined
-  const canPreview = feed.autopreview && !feed.reduce && !compact && !full && !stories && !chatSignIn.disabled &&
+  const canPreview = previews.enabled && !feed.reduce && !compact && !full && !stories && !chatSignIn.disabled &&
     !panel && !purchase && !editingOverlay && !download && !clipRange
   const projection = overScreen.enabled && active && playerVideo && !compact && !stories && !purchase && !leaving
     ? { settings: overScreen, video: playerVideo, broadcaster: owner } : undefined
@@ -534,6 +541,7 @@ const App = () => {
       {controls}
     </Header>
     {panel && <Settings page={panel} show={setPanel} prefs={prefs} change={updateChat} light={light} toggleTheme={toggleTheme}
+      previews={previews} setPreviews={updatePreviews}
       keepPlaying={keepPlaying} togglePlaying={() => updateKeepPlaying(!keepPlaying)} ambient={ambient} setAmbient={updateAmbient}
       closeMiniOnHome={closeMiniOnHome} toggleCloseMini={() => {
         setCloseMiniOnHome(!closeMiniOnHome)
@@ -567,7 +575,7 @@ const App = () => {
         '--clips-left': dock && dock.x < .5 ? dock.width + 16 + 'px' : '0px',
         '--clips-right': !dock || dock.x >= .5 ? (dock ?? defaultDock).width + 16 + 'px' : '0px',
       } : undefined}>
-        <DirectoryPreviews enabled={canPreview}>
+        <DirectoryPreviews enabled={canPreview} options={previews} update={updatePreviews}>
           {library ? <SavedLibrary tab={section.tab} session={session} restoring={restoring} expire={disconnect} revoke={revoke}
             moments={extras.marks} {...mediaActions} /> :
             section?.kind === 'creator' ? <CreatorPage key={section.login} login={section.login} tab={section.tab}
@@ -580,17 +588,16 @@ const App = () => {
             <h1>Following</h1>
             <button class="primary" {...chatSignIn}>Sign in to see followed channels</button>
           </main> : view && <Explore key={hash} openSearch={() => setSearch(n => n + 1)} view={view} directory={directory} connected={!!session} />}
-        </DirectoryPreviews>
         {selected && <div ref={watchPage} class={watchClass} role={compact ? 'complementary' : 'main'} aria-label={compact ? 'Mini player' : undefined}>
           <article>
             <div class="video-wrap">
-              {offline ? <DirectoryPreviews enabled={canPreview}>
+              {offline ? <>
                 <OfflineHero key={selected.id} login={selected.id} name={details.name || selected.id}
                   banner={extra?.banner} fallback={offlineImage} latest={offlinePage?.items[0]}
                   remember={setArchiveLabel} retry={retryLive} />
                 {import.meta.env.MODE !== 'package' && window.parent !== window && !stories &&
                   <MagniShare phase="offline" published={false} output={() => undefined} />}
-              </DirectoryPreviews> : <Player target={selected} onPublished={setPublished} onStream={setStream} onStoryboard={setBoard} watchTools={extras.tools} key={playerKey} party={watch.party} audio={audio} storiesOpen={!!stories}
+              </> : <Player target={selected} onPublished={setPublished} onStream={setStream} onStoryboard={setBoard} watchTools={extras.tools} key={playerKey} party={watch.party} audio={audio} storiesOpen={!!stories}
                 subscriber={actions.subscribed && playingChannel ? session : undefined}
                 checkingSubscription={!!playingChannel && (restoring || !!session && !actions.subChecked && details.subscribable !== false)}
                 recordingSession={selected.kind === 'video' ? session : undefined} restoring={restoring}
@@ -637,7 +644,6 @@ const App = () => {
                 })}</div>
               </div>}
               {!offline && extras.index}
-              <DirectoryPreviews enabled={canPreview}>
                 {owner && !channel && publicTarget && <CreatorShelf key={owner} login={owner} name={details.name || owner}
                   avatar={details.avatar} verified={details.verified} kind="videos" exclude={publicTarget.id} {...mediaActions} />}
                 {channel && <Broadcasts key={channel + (session ? '/account' : '')} select={setRecording} remember={setArchiveLabel}
@@ -646,7 +652,6 @@ const App = () => {
                   onPlayArchive={openArchive}
                   onDownloadArchive={(archive, title) => setDownload({ target: { kind: 'video', id: 'archive', seconds: 0 }, archive, title })}
                   initial={offlinePage} autoOpen={offline && !session && !!offlinePage} />}
-              </DirectoryPreviews>
               {channel && <ChannelAbout login={channel} name={details.name || channel}
                 description={details.description} verified={details.verified} session={session} />}
             </>}
@@ -664,6 +669,7 @@ const App = () => {
             initialOffset={target?.kind === 'video' ? target.seconds : 0}
             video={playerVideo} badges={media?.badges} hide={() => showRoom(false)} prefs={prefs} change={updateChat} />}
         </div>}
+        </DirectoryPreviews>
         {hash === '#/privacy' && <Privacy />}
         {!view && !section && !selected && hash !== '#/privacy' && <main class="home">
           <h1>Link unavailable</h1>

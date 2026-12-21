@@ -19,8 +19,20 @@ const dateLabel = (date?: string) => date && /^\d{4}-\d\d-\d\dT/.test(date) && N
 export const streamEntry = (row: Channel): LibraryEntry => ({
   target: { kind: 'live', id: row.login }, title: row.title || row.name,
   channel: row.login, name: row.name, thumbnail: row.thumbnail.startsWith('blob:') ? previewURL(row.login) : row.thumbnail, avatar: row.avatar,
-  verified: row.verified, game: row.game,
+  verified: row.verified, verifiedAt: row.verifiedAt, game: row.game,
 })
+
+/** Keep badges outside the ellipsized text so a narrow card cannot cut them off. */
+export const CardName = ({ name, verified, verifiedAt }: { name: string, verified?: boolean, verifiedAt?: number[] }) => {
+  if (!verified) return <span>{name}</span>
+  const ends = verifiedAt ?? [name.length]
+  return <span class="card-names" title={name}>
+    {ends.map((end, i) => <span class="verified-name" key={end}>
+      <span>{name.slice(ends[i - 1] ?? 0, end)}</span><Verified />
+    </span>)}
+    {ends.at(-1) !== name.length && <span>{name.slice(ends.at(-1))}</span>}
+  </span>
+}
 
 /** A badge needs a current listing. A historical channel alone is not a live signal. */
 export const LiveBadges = ({ row, hideCounts }: { row: Channel, hideCounts: boolean }) =>
@@ -80,7 +92,7 @@ export const VideoCard = ({ entry, row, compact, remember, onDownload, onRemove,
   const canDismiss = !!seconds && !dismissed.includes(entryKey(target))
   const byline = name && <>
     {!compact && <Avatar name={name} src={avatar} size={33} />}
-    <span>{name}{verified && <Verified />}</span>
+    <CardName name={name} verified={verified} verifiedAt={entry.verifiedAt} />
   </>
   const detail = [left, dateLabel(date), !settings.hideCounts && views].filter(Boolean).join(' · ')
   return <article class={'media-card ' + (row ? 'stream-card' : 'following-video') + (compact ? ' resume-card' : '')}>

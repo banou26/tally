@@ -25,6 +25,7 @@ export type Channel = {
   tags?: string[]
   gameSlug?: string
   verified?: boolean
+  verifiedAt?: number[]
   subscribable?: boolean
   startedAt?: string
   banner?: string
@@ -100,12 +101,12 @@ const readCard = async (card: Card, view: Listing | Library): Promise<Channel | 
   if (!destination) return
   if (view.kind === 'search') {
     if (destination.kind !== 'live') return
-    const [{ name, verified }, marker] = await Promise.all([
+    const [{ name, verified, verifiedAt }, marker] = await Promise.all([
       channelLabel(anchor, undefined, 60), card.getAttribute('data-test-selector', readOptions),
     ])
     return {
       login: destination.id, name: name || destination.id, thumbnail: '', live: marker === liveResult, game: '', title: '', viewers: '',
-      ...(verified && { verified: true }),
+      ...(verified && { verified: true, verifiedAt }),
     }
   }
   if (view.kind === 'videos' || view.kind === 'clips') {
@@ -128,7 +129,7 @@ const readCard = async (card: Card, view: Listing | Library): Promise<Channel | 
   const slug = gameSlug(href)
   if (!eligible({ slug: slug || game }) || /\b18\s*\+/.test(base.title)) return
   return { ...base, login: destination.id, name: label.name || destination.id, viewers: stat, game, live: true,
-    ...(label.verified && { verified: true }), ...(slug && { gameSlug: slug }), ...(labels.length && { tags: labels }), avatar: avatar(pictureURL) }
+    ...(label.verified && { verified: true, verifiedAt: label.verifiedAt }), ...(slug && { gameSlug: slug }), ...(labels.length && { tags: labels }), avatar: avatar(pictureURL) }
 }
 
 /** Read visible card fields with FKN's site-data permission, in small batches to bound bridge traffic. */

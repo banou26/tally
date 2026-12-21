@@ -229,6 +229,27 @@ test('leaving a partially painted list cannot cache it or leak it after logout',
   await expect(page.locator('body')).not.toContainText('Cloud study')
 })
 
+test('co-stream cards put localized verification badges next to their own names, even in a narrow grid', async ({ page }) => {
+  const badge = '<svg role="img"><title>Vérifié</title></svg>'
+  const pair = live('canniny', 'Two players', 'Canniny' + badge + ' avec Zumi' + badge)
+  await setup(page, '/#/directory/all', { '/directory/all': pair })
+  const author = page.locator('main .stream-card .video-owner')
+  await expect(author).toHaveText('Canniny avec Zumi')
+  const checks = author.getByRole('img', { name: 'Verified' })
+  await expect(checks).toHaveCount(2)
+  await expect(author.locator('.verified-name')).toHaveText(['Canniny', ' avec Zumi'])
+  for (const width of [1440, 820, 390, 320]) {
+    await page.setViewportSize({ width, height: 780 })
+    expect(await author.evaluate(el => {
+      const box = el.getBoundingClientRect()
+      return [...el.querySelectorAll('.verified')].every(svg => {
+        const mark = svg.getBoundingClientRect()
+        return mark.width > 8 && mark.left >= box.left && mark.right <= box.right + 1
+      })
+    })).toBe(true)
+  }
+})
+
 test('the connected directory reads the actual name, avatar, tag, category and sidebar in one attachment', async ({ page }) => {
   await setup(page, '/#/directory/all')
   const card = page.locator('main .stream-card').first()

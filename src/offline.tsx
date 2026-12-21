@@ -1,7 +1,7 @@
 import { CalendarDays, Moon, Play, RefreshCw, Video } from 'lucide-preact'
 import { useEffect, useState } from 'preact/hooks'
 import { publicRecordingsPage, type LibraryCard } from './library'
-import { useCardPreview } from './player/preview'
+import { FeaturedPreview } from './player/preview'
 import { route } from './routes'
 import './offline.css'
 
@@ -36,7 +36,6 @@ const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric'
 export const OfflineHero = ({ login, name, banner, fallback, latest, remember, retry }: Props) => {
   const [broken, setBroken] = useState<string[]>([])
   const art = [banner, fallback].find(src => src && !broken.includes(src))
-  const preview = useCardPreview(latest?.target.kind === 'video' ? latest.target : undefined)
   const published = latest?.date && Number.isFinite(Date.parse(latest.date)) ? date.format(Date.parse(latest.date)) : ''
   return <section class="offline-hero" aria-label={name + ' offline'}>
     {art && <img class="offline-banner" alt="" src={art} referrerPolicy="no-referrer"
@@ -56,15 +55,15 @@ export const OfflineHero = ({ login, name, banner, fallback, latest, remember, r
       </div>
       {latest && <div class="media-art">
         <a class="offline-preview preview" href={route(latest.target)} aria-label={'Watch ' + (latest.title || 'latest broadcast')}
-          onClick={() => remember(latest)} {...preview.events}>
+          onClick={() => remember(latest)}>
           {latest.thumbnail && !broken.includes(latest.thumbnail)
             ? <img src={latest.thumbnail} alt="" referrerPolicy="no-referrer"
               onError={() => setBroken(old => [...old, latest.thumbnail])} />
             : <Video size={38} />}
-          {preview.picture}
           <span class="offline-play"><Play size={17} fill="currentColor" />Watch replay</span>
           {latest.duration && <span class="video-length">{latest.duration}</span>}
         </a>
+        {latest.target.kind === 'video' && <FeaturedPreview target={latest.target} />}
       </div>}
     </div>
   </section>

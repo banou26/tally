@@ -4,6 +4,7 @@ import { useCollection, collection } from './collection'
 import { Sheet } from './sheet'
 import { OptionSwitch, FeedSettings } from './feed-settings'
 import type { Preferences } from './chat/preferences'
+import type { PreviewOptions } from './preferences'
 import { ChatSize } from './chat/messages'
 import type { AmbientOptions } from './player/ambient'
 import { channelHref } from './routes'
@@ -34,6 +35,8 @@ type Props = {
   toggleCloseMini: () => void
   ambient: AmbientOptions
   setAmbient: (value: AmbientOptions) => void
+  previews: PreviewOptions
+  setPreviews: (patch: Partial<PreviewOptions>) => void
   playing?: HTMLVideoElement
   quality?: number
   setQuality: (height?: number) => void
@@ -62,7 +65,7 @@ const Notifications = ({ channels, close, connected }: Pick<Props, 'channels' | 
 }
 
 /** Group the same controls used in playback, live chat and the directory. */
-export const Settings = ({ page, show, prefs, change, light, toggleTheme, keepPlaying, togglePlaying, ambient, setAmbient,
+export const Settings = ({ page, show, prefs, change, light, toggleTheme, keepPlaying, togglePlaying, ambient, setAmbient, previews, setPreviews,
   closeMiniOnHome, toggleCloseMini, quality, setQuality, playing, openChat, channels, connected }: Props) => {
   const { settings } = useCollection()
   const [levels, setLevels] = useState(false)
@@ -90,10 +93,14 @@ export const Settings = ({ page, show, prefs, change, light, toggleTheme, keepPl
         checked={prefs.sync} toggle={() => change({ sync: !prefs.sync })} />
       <OptionSwitch label="Full-page ambient mode" checked={lit}
         toggle={() => setAmbient({ ...ambient, area: 'full-page', enabled: !lit })} />
-      <OptionSwitch label="Play previews while browsing" checked={settings.autopreview}
-        toggle={() => collection.configure({ autopreview: !settings.autopreview })} />
-      {settings.autopreview && <OptionSwitch label="Sound on card previews" checked={settings.previewSound}
-        toggle={() => collection.configure({ previewSound: !settings.previewSound })} />}
+      <OptionSwitch label="Play previews while browsing" checked={previews.enabled}
+        toggle={() => setPreviews({ enabled: !previews.enabled })} />
+      {previews.enabled && <>
+        <OptionSwitch label="Autoplay featured previews" checked={previews.autoplay}
+          toggle={() => setPreviews({ autoplay: !previews.autoplay })} />
+        <OptionSwitch label="Sound on previews" checked={previews.sound}
+          toggle={() => setPreviews({ sound: !previews.sound })} />
+      </>}
       <OptionSwitch label="Open streams in theater" checked={prefs.autoTheater}
         toggle={() => change({ autoTheater: !prefs.autoTheater })} />
       <OptionSwitch label="Keep watching when browsing" checked={keepPlaying} toggle={togglePlaying} />

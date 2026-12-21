@@ -12,12 +12,14 @@ const types = (page: Page) => page.evaluate(() => Reflect.get(window, 'livePlaye
 const media = (page: Page) => page.evaluate(() => [...new Set((Reflect.get(window, 'mediaVisits') ?? [])
   .map(({ pathname }: { pathname: string }) => pathname).filter((name: string) => name.endsWith('.mp4')))])
 
-const open = async (page: Page) => {
+const open = async (page: Page, autoplay = false) => {
   await serve(page, 'dist')
-  await page.addInitScript(() => {
+  await page.addInitScript(autoplay => {
+    // Exercise the hover-only path unless this case uses the startup defaults.
+    if (!autoplay) localStorage.setItem('tally.prefs', JSON.stringify({ previews: { autoplay: false } }))
     Reflect.set(window, 'catalogPage', true)
     Reflect.set(window, 'channelPage', true)
-  })
+  }, autoplay)
   await page.route('https://gql.twitch.tv/gql', route => {
     const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Client-ID, Content-Type' }
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
@@ -28,8 +30,85 @@ const open = async (page: Page) => {
   })
   await page.goto('/')
   await expect(cover(page)).toHaveAttribute('href', '#/live/studio')
-  await expect(play(page)).toBeVisible()
+  if (!autoplay) await expect(play(page)).toBeVisible()
 }
+
+test('the visible feature autoplays, yields to a hover and remembers speaker changes on other cards and reload', async ({ page }) => {
+  await open(page, true)
+  const feature = page.locator('.featured-media video')
+  const tile = card(page, 'lake')
+  await expect(feature).toHaveAttribute('data-playing', 'true')
+  await expect(feature).toHaveJSProperty('muted', true)
+  await page.getByRole('button', { name: 'Unmute preview', exact: true }).click()
+  const old = (await feature.elementHandle())!
+  await tile.hover()
+  await expect(tile.locator('video')).toHaveAttribute('data-playing', 'true')
+  await expect(tile.locator('video')).toHaveJSProperty('muted', false)
+  await expect(preview(page)).toHaveCount(1)
+  expect(await old.evaluate(node => !node.isConnected && (node as HTMLVideoElement).paused && !node.getAttribute('src'))).toBe(true)
+  await page.mouse.move(0, 0)
+  await expect(feature).toHaveAttribute('data-playing', 'true')
+  await expect(feature).toHaveJSProperty('muted', false)
+  await page.getByRole('button', { name: 'Next channel' }).click()
+  await expect(cover(page)).toHaveAttribute('href', '#/live/lake')
+  await expect(feature).toHaveAttribute('data-playing', 'true')
+  await expect(feature).toHaveJSProperty('muted', false)
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('tally.prefs') || '{}'))
+  expect(await stored()).toEqual({ previews: { sound: true } })
+  await page.reload()
+  await expect(feature).toHaveAttribute('data-playing', 'true')
+  expect((await stored()).previews.sound).toBe(true)
+  if (await feature.evaluate((v: HTMLVideoElement) => v.muted)) await page.getByRole('button', { name: 'Unmute preview', exact: true }).click()
+  await page.getByRole('button', { name: 'Mute preview', exact: true }).click()
+  await page.reload()
+  await expect(feature).toHaveAttribute('data-playing', 'true')
+  await expect(feature).toHaveJSProperty('muted', true)
+  expect((await stored()).previews).toBeUndefined()
+})
+
+test('autoplay respects manual pause, visibility, data saving and the separate saved featured preference', async ({ page }) => {
+  await page.clock.install()
+  await open(page, true)
+  const feature = page.locator('.featured-media video')
+  await expect(feature).toHaveAttribute('data-playing', 'true')
+  const hide = (value: boolean) => page.evaluate(hidden => {
+    Object.defineProperty(document, 'hidden', { value: hidden, configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, value)
+  await hide(true)
+  await expect(feature).toHaveCount(0)
+  await hide(false)
+  await expect(feature).toHaveAttribute('data-playing', 'true')
+  await page.getByRole('button', { name: 'Pause preview' }).click()
+  await cover(page).hover()
+  await page.clock.fastForward(1800)
+  await expect(feature).toHaveCount(0)
+  const gear = page.getByRole('button', { name: 'Settings', exact: true })
+  const enabled = page.getByRole('switch', { name: 'Autoplay featured previews' })
+  await gear.click()
+  await expect(enabled).toHaveAttribute('aria-checked', 'true')
+  await page.keyboard.press('Escape')
+  await page.clock.fastForward(1800)
+  expect(await lookups(page)).toEqual(['studio', 'studio'])
+  await gear.click()
+  await enabled.click()
+  await page.keyboard.press('Escape')
+  await page.reload()
+  await expect(play(page)).toBeVisible()
+  await page.clock.fastForward(1800)
+  expect(await lookups(page)).toEqual([])
+  await card(page, 'lake').hover()
+  await expect(card(page, 'lake').locator('video')).toHaveAttribute('data-playing', 'true')
+  await page.mouse.move(0, 0)
+  await page.evaluate(() => Object.defineProperty(navigator, 'connection', { configurable: true, value: { saveData: true } }))
+  await gear.click()
+  await enabled.click()
+  await page.keyboard.press('Escape')
+  await page.clock.fastForward(1800)
+  await expect(feature).toHaveCount(0)
+  await play(page).click()
+  await expect(feature).toHaveAttribute('data-playing', 'true')
+})
 
 test('hovering a live card replaces the play icon with muted video and leaves the link and save button usable', async ({ page }) => {
   await open(page)
@@ -61,13 +140,13 @@ test('hovering a live card replaces the play icon with muted video and leaves th
   expect(await types(page)).toEqual(['animated_thumbnails', 'animated_thumbnails', 'site'])
 })
 
-test('card sound follows the tab without opening the link, restarting video or changing the featured player', async ({ page }) => {
+test('card sound reaches future previews without opening the link or restarting video', async ({ page }) => {
   await open(page)
   const tile = card(page, 'lake')
   const picture = tile.locator('video')
   const speaker = page.locator('.stream-card').getByRole('button', { name: 'Unmute card previews', exact: true })
   const settings = page.getByRole('button', { name: 'Settings', exact: true })
-  const sound = page.getByRole('switch', { name: 'Sound on card previews' })
+  const sound = page.getByRole('switch', { name: 'Sound on previews' })
   await settings.click()
   await expect(sound).toHaveAttribute('aria-checked', 'false')
   await page.keyboard.press('Escape')
@@ -88,7 +167,7 @@ test('card sound follows the tab without opening the link, restarting video or c
   await page.keyboard.press('Escape')
   await cover(page).hover()
   await expect(preview(page)).toHaveAttribute('data-playing', 'true')
-  await expect(preview(page)).toHaveJSProperty('muted', true)
+  await expect(preview(page)).toHaveJSProperty('muted', false)
   await tile.hover()
   await expect(picture).toHaveAttribute('data-playing', 'true')
   await expect(picture).toHaveJSProperty('muted', false)
@@ -103,7 +182,7 @@ test('card sound follows the tab without opening the link, restarting video or c
 test('blocking audible autoplay retries the same card muted and leaves a working sound button', async ({ page }) => {
   await open(page)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('switch', { name: 'Sound on card previews' }).click()
+  await page.getByRole('switch', { name: 'Sound on previews' }).click()
   await page.keyboard.press('Escape')
   await page.evaluate(() => {
     const play = HTMLMediaElement.prototype.play
