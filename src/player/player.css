@@ -190,9 +190,9 @@
   opacity: 0;
   &, & * { cursor: none }
 }
-/* Collapse only the unused button row. Apply the same difference to all
-   three size constraints so the picture keeps its exact dimensions. */
-.watch:not(.mini, .theater) .player:not(:fullscreen):has(> .controls[data-quiet]):not(:has(.controls :is(:focus-visible, :active, [data-seeking]))) {
+/* Use the same idle height while loading and decoding so the first frame
+   never moves the channel controls under the pointer. */
+.watch:not(.mini, .theater) .player:not(:fullscreen):is([data-fold-loading], :has(> .controls[data-quiet])):not(:has(.controls :is(:focus-visible, :active, [data-seeking]))) {
   --under-video: 2px;
   --collapsed: calc(var(--transport-height) - var(--under-video));
   min-height: calc(184px - var(--collapsed));

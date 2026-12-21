@@ -71,6 +71,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
   lowLatency = true, onLowLatency, preferredQuality, onQuality, playbackRate = 1, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
   const player = usePlayer()
+  const userActive = usePlayer(state => state.userActive)
   // Tally owns the Twitch MediaSource. Attach it before the first gesture without mounting a second decoder.
   useLayoutEffect(() => {
     const video = element.current!
@@ -548,7 +549,8 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
       else if (event.detail === 1) singleClick.current = window.setTimeout(toggle, 240)
     } : undefined,
   }
-  return <section class="player" tabIndex={0} aria-label="Tally player">
+  const foldLoading = !userActive && (phase === 'resolving' || phase === 'loading') && matchMedia('(hover: hover)').matches
+  return <section class="player" tabIndex={0} aria-label="Tally player" data-fold-loading={foldLoading || undefined}>
     {phase === 'active' && ambient.enabled && !storiesOpen && <Ambient video={picture ?? element.current!} options={ambient} />}
     <video ref={element} class="main-video" aria-label="Video" playsInline poster={poster} preload="metadata"
       data-clickable={clickable || undefined} {...gestures} />

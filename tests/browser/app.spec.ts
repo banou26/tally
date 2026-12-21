@@ -95,6 +95,8 @@ test('narrow viewports keep the native player without a frame or horizontal scro
   await expect(page.locator('.player video')).toBeVisible()
   await expect(page.locator('iframe')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+  await page.locator('.player').hover()
+  await expect(page.locator('.controls')).toHaveCSS('opacity', '1')
   await expect(page.getByRole('button', { name: 'Rewind up to 10 seconds' })).toBeInViewport()
   await expect.poll(() => page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(390)
 })
