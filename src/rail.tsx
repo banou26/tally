@@ -131,6 +131,16 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
     onFollowOrder?.(next)
   }
   const [hint, setHint] = useState<{ login: string, y: number, hover: boolean }>()
+  const closing = useRef<number | undefined>(undefined)
+  const keepHint = () => clearTimeout(closing.current)
+  useEffect(() => keepHint, [])
+  // Near the top and bottom of the rail the card is clamped to the viewport.
+  // A straight line to its speaker can cross a second row and the scrollbar.
+  const afterCrossing = (next: () => void) => {
+    keepHint()
+    if (bar.current?.querySelector('.rail-preview .card-sound')) closing.current = window.setTimeout(next, 180)
+    else next()
+  }
   const mode = current ? 'watch' : 'browse'
   const size = override[mode] ?? (!current && width >= 1061 ? 'wide' : 'compact')
   const expanded = size === 'wide'
@@ -157,14 +167,16 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
     window.addEventListener('resize', resize)
     return () => window.removeEventListener('resize', resize)
   }, [])
-  useLayoutEffect(() => { setHint(undefined) }, [current?.id, size])
+  useLayoutEffect(() => { keepHint(); setHint(undefined) }, [current?.id, size])
   useEffect(() => {
     setMore({})
     setHint(undefined)
   }, [connected])
   useEffect(() => {
     if (!hint) return
-    const dismiss = (event: KeyboardEvent) => { if (event.key === 'Escape') setHint(undefined) }
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { keepHint(); setHint(undefined) }
+    }
     window.addEventListener('keydown', dismiss)
     return () => window.removeEventListener('keydown', dismiss)
   }, [!!hint])
@@ -210,6 +222,7 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
     const detail = [name, partner && 'with ' + partner.name, item.game, item.live && (!settings.hideCounts && item.viewers || 'Live')].filter(Boolean).join(' · ')
     const show = (link: HTMLAnchorElement, hover = false) => {
       if (expanded && !hover) return
+      keepHint()
       const rect = link.getBoundingClientRect()
       setHint({ login: item.login, y: rect.top + rect.height / 2, hover })
     }
@@ -217,14 +230,24 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
     // Collapsing under the pointer can keep the same link hovered. In that
     // case the next mouse move arrives without another pointerenter.
     const hover = (event: PointerEvent & { currentTarget: HTMLAnchorElement }) => {
-      if (event.pointerType === 'mouse' && !event.buttons && (!hint?.hover || hint.login !== item.login)) show(event.currentTarget, true)
+      if (event.pointerType !== 'mouse' || event.buttons) return
+      if (hint?.hover && hint.login === item.login) return keepHint()
+      const link = event.currentTarget
+      afterCrossing(() => { if (link.isConnected) show(link, true) })
     }
     return <a key={item.login} class="rail-row" href={channelHref(item.login)}
       aria-current={active ? 'page' : undefined} aria-label={detail}
       data-live={item.live || undefined}
       aria-describedby={preview && preview.login === item.login ? 'channel-hint' : undefined}
       onPointerEnter={hover} onPointerMove={hover}
-      onFocus={event => show(event.currentTarget)} onPointerLeave={dismiss} onBlur={dismiss}
+      onFocus={event => show(event.currentTarget)}
+      onPointerLeave={event => {
+        if (event.relatedTarget instanceof Element && event.relatedTarget.closest('.rail-preview')) return
+        afterCrossing(() => setHint(undefined))
+      }}
+      onBlur={event => {
+        if (!(event.relatedTarget instanceof Element && event.relatedTarget.closest('.rail-preview'))) dismiss()
+      }}
       onClick={active && reselect ? e => {
         if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return
         reselect()
@@ -312,15 +335,18 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
       <SlidersHorizontal size={16} />{expanded && 'Manage channels'}
     </a>}
     {revision && <small class="rail-version" title={revision}>{revision.slice(0, 7)}</small>}
-    {hint && preview && <div id="channel-hint" role="tooltip" style={{ '--y': hint.y + 'px' }}>
-      {hint.hover && preview.live && <div class="rail-picture">
-        <img src={preview.thumbnail || previewURL(preview.login)} alt="" referrerPolicy="no-referrer" />
-        {!selected(preview) && <SidebarPreview login={preview.login} />}
-      </div>}
-      <div><strong>{preview.name || preview.login}</strong>
-        {preview.live && <span class="live-dot">{!settings.hideCounts && preview.viewers || 'Live'}</span>}</div>
-      {preview.title && <p>{preview.title}</p>}
-      {preview.game && <small>{preview.game}</small>}
+    {hint && preview && <div class="rail-preview" style={{ '--y': hint.y + 'px' }}
+      onPointerEnter={keepHint} onPointerLeave={() => setHint(undefined)}>
+      <div id="channel-hint" role="tooltip">
+        {hint.hover && preview.live && <div class="rail-picture">
+          <img src={preview.thumbnail || previewURL(preview.login)} alt="" referrerPolicy="no-referrer" />
+          {!selected(preview) && <SidebarPreview login={preview.login} />}
+        </div>}
+        <div><strong>{preview.name || preview.login}</strong>
+          {preview.live && <span class="live-dot">{!settings.hideCounts && preview.viewers || 'Live'}</span>}</div>
+        {preview.title && <p>{preview.title}</p>}
+        {preview.game && <small>{preview.game}</small>}
+      </div>
     </div>}
   </nav>
 }

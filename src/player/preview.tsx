@@ -3,6 +3,7 @@ import { createContext, type ComponentChildren, type TargetedPointerEvent } from
 import { createPortal } from 'preact/compat'
 import { useContext, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { PreviewOptions } from '../preferences'
+import type { PlayerAudio } from './audio'
 import { startPlayback } from './engine'
 import { useVolumeHint } from './volume-hint'
 import { thumbnailSource, type ThumbnailTarget } from './source'
@@ -13,6 +14,8 @@ const suppressHover = suppressAuto + ', (hover: none), (pointer: coarse)'
 const allowed = (query: string) => !document.hidden && !Reflect.get(navigator, 'connection')?.saveData && !matchMedia(query).matches
 
 type Slot = {
+  audio: PlayerAudio
+  main?: HTMLVideoElement
   options: PreviewOptions
   update: (patch: Partial<PreviewOptions>) => void
   owner?: { stop: () => void, manual: boolean }
@@ -22,10 +25,12 @@ const PreviewSlot = createContext<Slot | undefined>(undefined)
 
 /** A manual preview takes priority over a hover, which takes priority over autoplay.
  * The slot is shared by the offline banner and the recording cards below it too. */
-export const DirectoryPreviews = ({ enabled, options, update, children }: {
+export const DirectoryPreviews = ({ enabled, options, update, children, audio, main }: {
   enabled: boolean, options: PreviewOptions, update: Slot['update'], children: ComponentChildren,
+  audio: PlayerAudio, main?: HTMLVideoElement,
 }) => {
-  const [slot] = useState<Slot>(() => ({ options, update }))
+  const [slot] = useState<Slot>(() => ({ options, update, audio }))
+  slot.main = main
   slot.options = options
   slot.update = update
   return <PreviewSlot.Provider value={enabled ? slot : undefined}>{children}</PreviewSlot.Provider>
@@ -67,7 +72,7 @@ export const FeaturedPreview = ({ target }: { target: ThumbnailTarget }) => {
     paused={paused.current === key} rememberPause={value => { paused.current = value ? key : undefined }} /> : null
 }
 
-/** The sidebar shares the directory's decoder slot but never interrupts watch audio. */
+/** A sidebar preview shares the card sound setting and can borrow the watch player's audio. */
 export const SidebarPreview = ({ login }: { login: string }) => {
   const slot = useContext(PreviewSlot)
   return slot ? <PreviewPlayer key={login} target={{ kind: 'live', id: login }} slot={slot} sidebar /> : null
@@ -85,7 +90,7 @@ const PreviewPlayer = ({ target, slot, exit, paused, rememberPause, sidebar = fa
   const pending = useRef<AbortController | undefined>(undefined)
   const manual = useRef(!!paused)
   const [phase, setPhase] = useState<'idle' | 'loading' | 'playing' | 'unavailable'>('idle')
-  const [muted, setMuted] = useState(sidebar || !slot.options.sound)
+  const [muted, setMuted] = useState(!slot.options.sound)
   const [volume, setVolume] = useState(slot.options.volume)
   const level = muted ? 0 : volume
   const volumeHint = useVolumeHint(level)
@@ -93,7 +98,7 @@ const PreviewPlayer = ({ target, slot, exit, paused, rememberPause, sidebar = fa
   const stop = () => {
     pending.current?.abort()
     setPhase('idle')
-    setMuted(sidebar || !slot.options.sound)
+    setMuted(!slot.options.sound)
   }
 
   useLayoutEffect(() => {
@@ -192,7 +197,7 @@ const PreviewPlayer = ({ target, slot, exit, paused, rememberPause, sidebar = fa
       // A configured live provider has its own playlist labels.
       await startPlayback(video, source, send, 0, signal, play, fail, undefined, true, card ? 360 : undefined)
     }
-    video.muted = sidebar || !slot.options.sound
+    video.muted = !slot.options.sound
     video.volume = slot.options.volume
     setVolume(video.volume)
     setMuted(video.muted)
@@ -200,6 +205,7 @@ const PreviewPlayer = ({ target, slot, exit, paused, rememberPause, sidebar = fa
     video.addEventListener('pause', stop, { signal })
     video.addEventListener('ended', stop, { signal })
     video.addEventListener('playing', () => setPhase('playing'), { signal })
+    if (sidebar) video.addEventListener('waiting', () => setPhase('loading'), { signal })
     void load().catch(fail)
     return () => {
       const release = slot.owner?.stop === stop
@@ -213,12 +219,25 @@ const PreviewPlayer = ({ target, slot, exit, paused, rememberPause, sidebar = fa
     }
   }, [active, target.id, recordingAt, card, slot])
 
+  const main = sidebar ? slot.main : undefined
+  useLayoutEffect(() => {
+    if (!main || muted || phase !== 'playing') return
+    let restore: (() => void) | undefined
+    const quiet = () => { restore ??= slot.audio.quietForPreview(main) }
+    if (!main.paused) quiet()
+    else main.addEventListener('playing', quiet, { once: true })
+    return () => {
+      main.removeEventListener('playing', quiet)
+      restore?.()
+    }
+  }, [main, muted, phase, slot])
+
   const action = active ? 'Pause preview' : 'Play preview'
-  const sound = (muted ? 'Unmute' : 'Mute') + (card ? ' card previews' : ' preview')
-  const art = exit && phase === 'playing' && layer.current?.closest('.media-art')
+  const sound = (muted ? 'Unmute' : 'Mute') + (sidebar ? ' sidebar preview' : card ? ' card previews' : ' preview')
+  const art = card && phase === 'playing' && layer.current?.closest(sidebar ? '.rail-preview' : '.media-art')
   const adjust = (value: number) => {
     const video = element.current
-    if (!video || phase !== 'playing' || sidebar) return
+    if (!video || phase !== 'playing') return
     const level = Math.max(0, Math.min(1, Math.round(value * 100) / 100))
     if (!card && !automatic) manual.current = true
     // Zero mutes the preview and keeps the last audible value for the speaker.

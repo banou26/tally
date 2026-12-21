@@ -10,15 +10,30 @@ export const playerAudio = (initial?: Partial<AudioPreference>, onChange?: (stat
   let muted = volume === 0 ? true : !!initial?.muted
   let alternate: { main: HTMLVideoElement, picture: HTMLVideoElement } | undefined
   let held: HTMLVideoElement | undefined
+  let preview: { main: HTMLVideoElement, muted: boolean } | undefined
   const target = (video: HTMLVideoElement) => alternate?.main === video ? alternate.picture : video
-  const output = (video: HTMLVideoElement) => held === video ? { volume: video.volume, muted } : target(video)
+  const output = (video: HTMLVideoElement) => preview?.main === video
+    ? { volume: target(video).volume, muted: preview.muted }
+    : held === video ? { volume: video.volume, muted } : target(video)
   const notify = () => onChange?.({ volume, audible, muted })
+  // Restore the actual mute, including browser policy. The audible picture can
+  // change while the pointer stays on one channel in the sidebar.
+  const quietForPreview = (main: HTMLVideoElement) => {
+    const next = { main, muted: output(main).muted }
+    preview = next
+    target(main).muted = true
+    return () => {
+      if (preview !== next) return
+      preview = undefined
+      target(main).muted = held === main || next.muted
+    }
+  }
   // Leave autoplay policy alone. Once playing, silence only the first moments
   // of a confirmed break while its live picture loads. Never persist this mute.
   const hold = (main: HTMLVideoElement) => {
     let timer: ReturnType<typeof setTimeout> | undefined
     const quiet = () => {
-      if (main.paused || main.muted || alternate || held) return
+      if (main.paused || output(main).muted || alternate || held) return
       held = main
       main.muted = true
       timer = setTimeout(release, 1500)
@@ -28,7 +43,7 @@ export const playerAudio = (initial?: Partial<AudioPreference>, onChange?: (stat
       main.removeEventListener('playing', quiet)
       if (held !== main) return
       held = undefined
-      main.muted = muted
+      main.muted = muted || preview?.main === main
     }
     if (main.played.length) quiet()
     else main.addEventListener('playing', quiet, { once: true })
@@ -58,29 +73,30 @@ export const playerAudio = (initial?: Partial<AudioPreference>, onChange?: (stat
     }
   }
   const apply = (video: HTMLVideoElement) => {
-    video.volume = volume
-    video.muted = held === video || muted
-    if (held === video) video.dispatchEvent(new Event('volumechange'))
+    const current = target(video)
+    if (preview?.main === video) preview.muted = muted
+    current.volume = volume
+    current.muted = held === video || preview?.main === video || muted
+    if (held === video || preview?.main === video) video.dispatchEvent(new Event('volumechange'))
   }
   const sync = (next: AudioPreference, video?: HTMLVideoElement) => {
     volume = Math.max(0, Math.min(1, Math.round(next.volume * 100) / 100))
     audible = next.audible > 0 ? Math.min(1, Math.round(next.audible * 100) / 100) : (volume || 1)
     muted = volume === 0 ? true : next.muted
-    if (video) apply(target(video))
+    if (video) apply(video)
   }
   const set = (video: HTMLVideoElement, value: number) => {
     volume = Math.max(0, Math.min(1, Math.round(value * 100) / 100))
     if (volume) audible = volume
     muted = volume === 0
-    apply(target(video))
+    apply(video)
     notify()
   }
   const toggle = (video: HTMLVideoElement) => {
     const out = output(video)
     if (!out.volume) return set(video, audible)
     muted = !out.muted
-    if (held === video) video.dispatchEvent(new Event('volumechange'))
-    else target(video).muted = muted
+    apply(video)
     notify()
   }
   // Match the visible slider. Down from silence stays silent. Up starts at five percent.
@@ -89,7 +105,7 @@ export const playerAudio = (initial?: Partial<AudioPreference>, onChange?: (stat
     if (out.muted && direction < 0) return
     set(video, (out.muted ? 0 : out.volume) + direction * 0.05)
   }
-  return { apply, sync, set, toggle, step, transfer, hold, output }
+  return { apply, sync, set, toggle, step, transfer, hold, output, quietForPreview }
 }
 
 export type PlayerAudio = ReturnType<typeof playerAudio>

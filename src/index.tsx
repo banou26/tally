@@ -601,7 +601,7 @@ const App = () => {
       close={() => setDownload(undefined)} />}
     {clipRange && playerVideo && playingStream?.live && <LiveRangeDialog video={playerVideo} stream={playingStream}
       title={entry?.title} initialRange={clipRange.initialRange} close={() => setClipRange(undefined)} {...extras.range} />}
-    <DirectoryPreviews enabled={canPreview} options={previews} update={updatePreviews}>
+    <DirectoryPreviews enabled={canPreview} options={previews} update={updatePreviews} audio={audio} main={playerVideo}>
     <div class="layout">
       {hash !== '#/privacy' && !(selected && prefs.theater) && <Rail loading={directory.loadingLists} connected={!!session} current={target} currentProfile={extra}
         groups={groups} surface={target ? videoWrap : null}

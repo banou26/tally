@@ -20,6 +20,7 @@
   z-index: 3;
 }
 .channel-rail > * { flex: none }
+.channel-rail:has(.rail-preview .live-preview) { z-index: 5 }
 .rail-version { margin-top: auto; padding: 12px 10px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums }
 .channel-rail[data-collapsed] .rail-version { padding-inline: 0; text-align: center; font-size: 11px }
 .channel-rail:hover { scrollbar-color: #88889180 transparent }
@@ -110,24 +111,29 @@
 .rail-sort .flyout > button[aria-pressed=true] { color: var(--on-primary); background: var(--primary) }
 .rail-sort .flyout > button:focus-visible { outline-offset: -2px }
 .rail-sort .flyout > button[aria-pressed=true]:focus-visible { outline-color: white }
-#channel-hint {
+.rail-preview {
   position: fixed;
   pointer-events: none;
   --half: 64px;
+  --preview-width: 275px;
+  width: var(--preview-width);
   top: clamp(calc(var(--top) + var(--half)), var(--y), calc(100dvh - var(--half)));
   left: calc(var(--rail-width) + 6px);
   transform: translateY(-50%);
+}
+.rail-preview:has(.rail-picture) { --half: min(138px, (100dvh - var(--top)) / 2) }
+.rail-preview:has(.live-preview) { pointer-events: auto }
+#channel-hint {
   background: var(--rail);
   box-shadow: 0 1px 10px #0009;
   border-radius: 6px;
   padding: 10px 12px;
-  width: 275px;
   font-size: 13px;
   overflow-wrap: anywhere;
   max-height: calc(100dvh - var(--top) - 10px);
   overflow: hidden;
 }
-#channel-hint:has(.rail-picture) { --half: min(138px, (100dvh - var(--top)) / 2); border-radius: 10px }
+#channel-hint:has(.rail-picture) { border-radius: 10px }
 #channel-hint .rail-picture {
   position: relative; margin: -10px -12px 10px; aspect-ratio: 16/9; background: var(--well);
 }

@@ -47,12 +47,13 @@
 }
 .preview-sound:is(:hover, :focus-within) > input { display: block }
 .featured-media .preview-sound > input { top: 100%; bottom: auto }
-.media-art .card-sound {
+:is(.media-art, .rail-preview) .card-sound {
   position: absolute; bottom: 8px; left: 8px; width: 30px; height: 30px;
   background: #090911c9; color: #fff; border-radius: 7px;
 }
-.media-art .card-sound > button { width: 100%; height: 100%; background: transparent; color: inherit }
-.media-art .card-sound:hover { background: #090911f0 }
+:is(.media-art, .rail-preview) .card-sound > button { width: 100%; height: 100%; background: transparent; color: inherit }
+:is(.media-art, .rail-preview) .card-sound:hover { background: #090911f0 }
+.rail-preview .card-sound { inset: calc(var(--preview-width) * 9 / 16 - 38px) 8px auto auto }
 .media-art { container-type: inline-size }
 /* The slider has to fit between the live badge and the 30px speaker. */
 .media-art .card-sound > input { height: clamp(38px, 56.25cqw - 78px, 98px) }

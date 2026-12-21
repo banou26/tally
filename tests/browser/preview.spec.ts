@@ -33,6 +33,24 @@ const open = async (page: Page, autoplay = false) => {
   if (!autoplay) await expect(play(page)).toBeVisible()
 }
 
+test('a diagonal path from the first guest avatar to its speaker keeps the same preview', async ({ page }) => {
+  await open(page)
+  await page.goto('/#/live/lake')
+  const rail = page.getByRole('navigation', { name: 'Channels', exact: true })
+  const row = rail.locator('[href="#/live/studio"]')
+  await row.hover()
+  const preview = rail.locator('.rail-picture video')
+  await expect(preview).toHaveAttribute('data-playing', 'true')
+  const first = await preview.elementHandle()
+  const speaker = rail.getByRole('button', { name: 'Unmute sidebar preview' })
+  const box = (await speaker.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 12 })
+  expect(await first!.evaluate(node => node.isConnected)).toBe(true)
+  await speaker.click()
+  await expect(preview).toHaveJSProperty('muted', false)
+  await expect(rail.getByRole('tooltip')).toContainText('Studio')
+})
+
 test('the visible feature autoplays, yields to a hover and remembers speaker changes on other cards and reload', async ({ page }) => {
   await open(page, true)
   const feature = page.locator('.featured-media video')
