@@ -70,8 +70,9 @@ export const OverlaySettings = ({ settings: s, update, close }: {
             text={s.slowModeMs ? s.slowModeMs / 1000 + 's' : 'Off'} change={slowModeMs => update({ slowModeMs })} />
           <OptionSwitch label="Hide messages mentioning other viewers" description="Keep mentions of the broadcaster"
             checked={s.hideViewerMentions} toggle={() => update({ hideViewerMentions: !s.hideViewerMentions })} />
-          <OptionSwitch label="Hide bot command replies" checked={s.hideBotReplies}
-            toggle={() => update({ hideBotReplies: !s.hideBotReplies })} />
+          <OptionSwitch label="Hide bot messages" checked={s.hideBots} toggle={() => update({ hideBots: !s.hideBots })} />
+          {!s.hideBots && <OptionSwitch label="Hide bot command replies" checked={s.hideBotReplies}
+            toggle={() => update({ hideBotReplies: !s.hideBotReplies })} />}
           <label class="screen-choice"><span>Hide messages longer than</span>
             <span><input type="number" aria-label="Hide messages longer than" inputMode="numeric"
               placeholder="No limit" min={1} max={200} value={s.maxWords ?? ''} onInput={event => {

@@ -167,6 +167,27 @@ test('transparent backgrounds keep text and emoji readable in previews and over 
   await expect(sample).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
 })
 
+test('all bot messages can be hidden on video without filtering the room or hiding the broadcaster', async ({ page }) => {
+  const { push, log } = await open(page)
+  await configure(page)
+  const dialog = settings(page)
+  await dialog.getByRole('switch', { name: 'Enable over-screen messages' }).click()
+  await dialog.getByRole('switch', { name: 'Hide bot messages', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  push('@id=bot :nightbot!n PRIVMSG #lake :Welcome to the stream')
+  push('@id=badge;badges=bot-badge/1 :helper!n PRIVMSG #lake :A reminder')
+  push('@id=owner;badges=broadcaster/1 :lake!l PRIVMSG #lake :Thanks everyone!')
+  await expect(log).toContainText('Welcome to the stream')
+  await expect(log).toContainText('A reminder')
+  await expect(messages(page)).toHaveCount(1)
+  await expect(messages(page)).toContainText('Thanks everyone!')
+  await page.reload()
+  await configure(page)
+  await expect(dialog.getByRole('switch', { name: 'Hide bot messages', exact: true })).toHaveAttribute('aria-checked', 'true')
+  await button(page, 'Reset to defaults').click()
+  await expect(dialog.getByRole('switch', { name: 'Hide bot messages', exact: true })).toHaveAttribute('aria-checked', 'false')
+})
+
 test('room filters, overlay filters and spacing share one IRC connection without backfilling messages', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('tally.prefs', JSON.stringify({
     overScreen: { enabled: true, hideViewerMentions: true, hideBotReplies: true, maxWords: 3, slowModeMs: 5000 },

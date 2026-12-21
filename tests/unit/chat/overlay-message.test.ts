@@ -71,6 +71,14 @@ it('keeps broadcaster mentions, URLs and email addresses while hiding viewer con
   for (const text of ['@lake2 hi', 'hey @fern!', '＠sky']) expect(show(text, options)).toBeUndefined()
 })
 
+it('can hide all bot posts without changing command filters or treating a host as a bot', () => {
+  const options = { hideBots: true }
+  expect(show('Welcome', options, { login: 'nightbot' })).toBeUndefined()
+  expect(show('Announcement', options, { badges: [{ set: 'bot', version: '1' }] })).toBeUndefined()
+  expect(show('Good morning', options, { login: 'nightbot', badges: [{ set: 'broadcaster', version: '1' }] })).toBeDefined()
+  expect(show('Welcome', options, { badges: [{ set: 'moderator', version: '1' }] })).toBeDefined()
+})
+
 it('hides command replies from bots without hiding moderators, greetings or notices', () => {
   const options = { hideBotReplies: true }
   const bot = { login: 'nightbot' }

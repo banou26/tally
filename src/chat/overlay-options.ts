@@ -17,6 +17,7 @@ export type OverlayOptions = Record<keyof typeof typeAnimations, TextEffect> & {
   slowModeMs: number
   maxWords: number | null
   hideViewerMentions: boolean
+  hideBots: boolean
   hideBotReplies: boolean
   fontFamily: keyof typeof fonts
   fontSizePx: number
@@ -37,7 +38,7 @@ export type OverlayOptions = Record<keyof typeof typeAnimations, TextEffect> & {
 
 /** Match FTube's reading preferences without sharing either app's stored data. */
 export const overlayDefaults: OverlayOptions = {
-  enabled: false, slowModeMs: 0, maxWords: null, hideViewerMentions: false, hideBotReplies: false,
+  enabled: false, slowModeMs: 0, maxWords: null, hideViewerMentions: false, hideBots: false, hideBotReplies: false,
   fontFamily: 'system', fontSizePx: 28, opacity: 0.92, transparentBackground: false, showBadges: true, showAuthor: true,
   displayTimeMode: 'auto', displayTimeSec: 5, textAnimation: 'scroll', emojiAnimation: 'burst',
   styleByType: true, capsAnimation: 'pop', questionAnimation: 'bounce', exclamationAnimation: 'pop',
@@ -61,7 +62,7 @@ export const overlayOptions = (input: unknown): OverlayOptions => {
     enabled: flag('enabled'),
     slowModeMs: bounded(v.slowModeMs, 0, 5000, d.slowModeMs),
     maxWords: typeof v.maxWords === 'number' && v.maxWords >= 1 ? bounded(v.maxWords, 1, 200, 0) || null : null,
-    hideViewerMentions: flag('hideViewerMentions'), hideBotReplies: flag('hideBotReplies'),
+    hideViewerMentions: flag('hideViewerMentions'), hideBots: flag('hideBots'), hideBotReplies: flag('hideBotReplies'),
     fontFamily: choice(fonts, v.fontFamily, d.fontFamily),
     fontSizePx: bounded(v.fontSizePx, 16, 56, d.fontSizePx),
     opacity: bounded(v.opacity, 0.2, 1, d.opacity, 100),

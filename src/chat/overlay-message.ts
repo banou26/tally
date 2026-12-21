@@ -26,7 +26,8 @@ const botReply = (row: Row, afterCommand: boolean) => {
 /** Build non-interactive text and images from the same safe fragments used by the room. */
 export const projectMessage = (row: Row, emotes: EmoteMap, settings: OverlayOptions, broadcaster?: string,
   afterCommand = false, hideEmotes = false) => {
-  if (row.earlier || row.removed || !row.text.trim() || settings.hideBotReplies && botReply(row, afterCommand)) return
+  if (row.earlier || row.removed || !row.text.trim()) return
+  if (settings.hideBots ? isBotMessage(row) : settings.hideBotReplies && botReply(row, afterCommand)) return
   const tokens = splitSpoilers(row.text, row.emotes).flatMap(part =>
     part.spoiler ? ['[spoiler]'] : tokenize(part.text, part.emotes, emotes))
   const body = tokens.map(part => typeof part === 'string' ? part : ' ').join('').normalize('NFKC').trim()
