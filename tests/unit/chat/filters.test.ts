@@ -3,7 +3,7 @@ import type { Row } from '../../../src/chat/history'
 import { expect, it } from 'vitest'
 
 import {
-  isBotMessage, isGroupedContinuation, matchesSearch, parseSearchCommand, parseUserList, primaryRole, splitSpoilers,
+  isBotMessage, isGroupedContinuation, messageGroups, matchesSearch, parseSearchCommand, parseUserList, primaryRole, splitSpoilers,
   threadMessages, toggleUserInList,
 } from '../../../src/chat/filters'
 
@@ -15,6 +15,26 @@ const row = (partial: Partial<Row> & Pick<Row, 'id' | 'text'>): Row => ({
   first: false,
   emotes: [],
   ...partial,
+})
+
+it('keeps groups on one side of a read mark and keeps special messages separate in both orders', () => {
+  const chat = ['a', 'b', 'c', 'd'].map(id => row({ id, text: id }))
+  const parts = (rows: Row[], reverse: boolean) => {
+    const positions = messageGroups(rows, reverse, 'b')
+    return rows.map(item => positions.get(item.id)?.position)
+  }
+  expect(parts(chat, false)).toEqual(['start', 'end', 'start', 'end'])
+  expect(parts(chat.toReversed(), true)).toEqual(['start', 'end', 'start', 'end'])
+  const group = messageGroups(chat, false)
+  expect(group.get('a')).toMatchObject({ size: 4, position: 'start' })
+  expect(group.get('b')?.position).toBe('middle')
+  for (const special of [{ replyTo: 'a' }, { bits: 5 }, { removed: true }, { action: true }, { shared: true }, { userId: 'other' }]) {
+    const rows = [chat[0]!, { ...chat[1]!, ...special }, chat[2]!]
+    expect(messageGroups(rows, false).size).toBe(0)
+    expect(messageGroups(rows.toReversed(), true).size).toBe(0)
+  }
+  const replay = chat.map((item, i) => ({ ...item, offsetSeconds: [1, 8, 135, 148][i] }))
+  expect(messageGroups(replay, false).get('a')?.size).toBe(2)
 })
 
 it('splits ||spoiler|| spans and preserves shifted native Twitch emote positions', () => {

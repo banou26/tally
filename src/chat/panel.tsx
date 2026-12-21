@@ -36,7 +36,7 @@ import { joinChat, type ChatModes } from './irc'
 import { prependHistory, updateRows, type Moderation } from './history'
 import { guestHistory } from './recent'
 import { loadEmotes } from './emotes'
-import { isGroupedContinuation, matchesSearch, threadMessages, toggleUserInList } from './filters'
+import { matchesSearch, messageGroups, threadMessages, toggleUserInList } from './filters'
 import { classify, isBlocked, isTracked } from './preferences'
 import { Message, messageActionsKeyDown, RecentChatters, useRowStripes, ViewerCard, type ChatBadges } from './messages'
 import { ActivityFeed, addActivity, reconcileActivity, type ActivityItem } from './activity'
@@ -371,6 +371,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const filtered = searchQuery.trim()
     ? scope.filter(row => !row.removed && matchesSearch(row, searchQuery, self, row.replyTo ? parents?.get(row.replyTo) : undefined)) : scope
   const ordered = prefs.reverse ? filtered.toReversed() : filtered
+  const groups = prefs.groupConsecutive ? messageGroups(ordered, prefs.reverse, readMarkId) : undefined
   const order = prefs.reverse ? 'Show newest at bottom' : 'Show newest at top'
   const toggle = (kind: 'settings' | 'chatters' | 'tools', trigger: HTMLButtonElement) => setPanel(panel?.kind === kind ? undefined : { kind, trigger })
   const reply = replyId ? visible.find(row => row.id === replyId && !row.removed) : undefined
@@ -602,12 +603,12 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
             onPointerLeave={() => setHovering(false)}
             aria-label="Messages" aria-keyshortcuts="Enter" onKeyDown={event => messageActionsKeyDown(event, prefs.reverse)}
             onScroll={onScroll}>
-            {ordered.flatMap((row, index) => {
-              const grouped = !prefs.reverse && prefs.groupConsecutive && isGroupedContinuation(ordered[index - 1], row)
+            {ordered.flatMap(row => {
+              const group = groups?.get(row.id)
               const marked = row.id === readMarkId
               const node = <Message key={row.id} row={row} viewer={self?.login} prefs={prefs} emotes={emotes} badges={badges}
                 inspect={inspect} offset={offset(row)} seekStamp={timing.seek} parent={row.replyTo ? parents?.get(row.replyTo) : undefined}
-                grouped={grouped} tracked={isTracked(row.login, prefs)} marked={marked} striped={stripes?.get(row.id)}
+                group={group?.position} groupSize={group?.size} tracked={isTracked(row.login, prefs)} marked={marked} striped={stripes?.get(row.id)}
                 onReply={auth ? replyTo : undefined} onDelete={self && canDelete(self, row) ? remove : undefined}
                 onModerate={modView && !row.shared && row.userId && row.userId !== self.id &&
                   row.userId !== self.channelID ? moderate : undefined}

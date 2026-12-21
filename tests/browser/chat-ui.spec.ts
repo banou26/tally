@@ -364,6 +364,36 @@ test('search, read marker, tracking and reply threads share one chat and keep sp
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('lake')
 })
 
+test('a consecutive group shares an author heading while every line keeps its actions, time and read mark', async ({ page }) => {
+  const push = await enter(page, async () => {
+    await page.addInitScript(() => localStorage.setItem('tally.prefs', JSON.stringify({ chat: { groupConsecutive: true } })))
+  })
+  const log = page.getByRole('log')
+  for (const [i, text] of ['Sketch', 'Colors', 'Finishing touches'].entries()) {
+    push('@id=g' + i + ';tmi-sent-ts=' + (1700000000000 + i * 1000) +
+      ';display-name=River;badges=vip/1 :river!r PRIVMSG #twitchdev :' + text)
+  }
+  const header = log.locator('.group-author')
+  await expect(header).toContainText('River')
+  await expect(header).toContainText('3 messages')
+  await expect(log.getByRole('button', { name: 'River', exact: true })).toHaveCount(1)
+  await expect(log.locator('.chat-badge')).toHaveCount(1)
+  await expect(log.locator('[data-group] .message-actions')).toHaveCount(3)
+  await expect(log.locator('[data-group] time')).toHaveCount(3)
+  await log.getByText('Colors', { exact: true }).click()
+  await expect(header).toContainText('2 messages')
+  await expect(log.locator('.normal').last().getByText('River')).toBeVisible()
+  await log.getByRole('button', { name: 'Clear read mark' }).click()
+  await page.getByRole('button', { name: 'Show newest at top' }).click()
+  await expect(header).toContainText('3 messages')
+  await expect(log.locator('[data-group=start] .chat-text')).toHaveText('Finishing touches')
+  await expect(log.locator('[data-group=end] .chat-text')).toHaveText('Sketch')
+  push('@target-msg-id=g1 :tmi.twitch.tv CLEARMSG #twitchdev :Colors')
+  await expect(header).toHaveCount(0)
+  await expect(log.getByRole('button', { name: 'River', exact: true })).toHaveCount(2)
+  await expect(log).not.toContainText('Colors')
+})
+
 test('chat display filters hide and restore messages without reconnecting', async ({ page }) => {
   const push = await enter(page)
   push('@id=a :nightbot!n PRIVMSG #twitchdev :automatic')

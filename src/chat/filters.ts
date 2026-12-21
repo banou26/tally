@@ -170,10 +170,31 @@ export const threadMessages = (rows: readonly Row[], anchorId: string): Row[] =>
   return rows.filter(row => !row.removed && rootOf(row.id) === root)
 }
 
-/** Group back-to-back plain messages from the same author within two minutes. */
-export const isGroupedContinuation = (prev: Row | undefined, row: Row): boolean => {
-  if (!prev || prev.shared !== row.shared || prev.reward || row.reward || prev.removed || row.removed || prev.notice || row.notice || row.replyTo || row.bits) return false
-  if (!prev.login || prev.login !== row.login) return false
-  if (prev.sentAt !== undefined && row.sentAt !== undefined && Math.abs(row.sentAt - prev.sentAt) > 120_000) return false
+type TimedRow = Row & { offsetSeconds?: number }
+const plain = (row: Row) => !row.reward && !row.removed && !row.notice && !row.replyTo && !row.bits && !row.action
+
+/** Only plain messages by the same author within two minutes join, in either display order. */
+export const isGroupedContinuation = (prev: TimedRow | undefined, row: TimedRow): boolean => {
+  if (!prev || prev.shared !== row.shared || !plain(prev) || !plain(row)) return false
+  if (!prev.login || prev.login !== row.login || prev.userId && row.userId && prev.userId !== row.userId) return false
+  if (prev.offsetSeconds != null && row.offsetSeconds != null) return Math.abs(row.offsetSeconds - prev.offsetSeconds) <= 120
+  if (prev.sentAt != null && row.sentAt != null) return Math.abs(row.sentAt - prev.sentAt) <= 120_000
   return true
+}
+
+/** Mark joined rows in place so each message keeps its own playback target,
+ * moderation actions and scroll anchor. A read mark divides the group. */
+export const messageGroups = (rows: readonly TimedRow[], reverse: boolean, mark?: string) => {
+  const groups = new Map<string, { position: 'start' | 'middle' | 'end', size: number }>()
+  let start = 0
+  for (let i = 1; i <= rows.length; i++) {
+    if (i < rows.length && rows[reverse ? i : i - 1]!.id !== mark && isGroupedContinuation(rows[i - 1], rows[i]!)) continue
+    if (i - start > 1) {
+      for (let j = start; j < i; j++) {
+        groups.set(rows[j]!.id, { position: j === start ? 'start' : j === i - 1 ? 'end' : 'middle', size: i - start })
+      }
+    }
+    start = i
+  }
+  return groups
 }

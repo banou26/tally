@@ -7,7 +7,7 @@ import { useChatScroll } from './scroll'
 import { OverScreen } from './over-screen'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Preferences } from './preferences'
-import { matchesSearch, toggleUserInList } from './filters'
+import { matchesSearch, messageGroups, toggleUserInList } from './filters'
 import { classify, isTracked } from './preferences'
 import type { EmoteMap } from './emotes'
 import { loadEmotes } from './emotes'
@@ -34,6 +34,7 @@ const labels = {
   left: 'Chat on the left',
   reverse: 'Newest first',
   stripes: 'Alternate row colors',
+  groupConsecutive: 'Group consecutive messages',
   readable: 'Readable names',
   pinned: 'Pin latest highlight',
   theater: 'Theater mode',
@@ -137,6 +138,8 @@ export const VodChat = ({ videoId, ownerId, login, room, initialOffset = 0, vide
   const timeline = visibleVodComments(comments, at)
   const shown = timeline.filter(row => classify(row, prefs) !== 'hidden')
   const filtered = query?.trim() ? shown.filter(row => matchesSearch(row, query)) : shown
+  const ordered = prefs.reverse ? filtered.toReversed() : filtered
+  const groups = prefs.groupConsecutive ? messageGroups(ordered, prefs.reverse) : undefined
   const find = (value: string) => {
     room?.select('chat')
     setPanel(undefined)
@@ -219,8 +222,9 @@ export const VodChat = ({ videoId, ownerId, login, room, initialOffset = 0, vide
             aria-label="Replay messages" onScroll={onScroll}
             onPointerEnter={event => { if (event.pointerType === 'mouse') setHovering(true) }}
             onPointerLeave={() => setHovering(false)}>
-            {(prefs.reverse ? filtered.toReversed() : filtered).map(row =>
+            {ordered.map(row =>
               <Message key={row.id} row={row} prefs={prefs} emotes={emotes} badges={badges} striped={stripes?.get(row.id)}
+                group={groups?.get(row.id)?.position} groupSize={groups?.get(row.id)?.size}
                 inspect={inspect} tracked={isTracked(row.login, prefs)} offset={row.offsetSeconds} seek={video ? jumpTo : undefined} />)}
           </div>
           {!filtered.length && query?.trim() && <p class="chat-empty">No matching messages</p>}

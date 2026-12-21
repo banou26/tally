@@ -262,20 +262,20 @@ export const useRowStripes = (rows: readonly Row[], enabled: boolean) => {
 
 /** A reply preview comes from the visible room history. Removed and filtered messages cannot resurface as quotes. */
 export const Message = memo(({
-  row, parent, prefs, emotes, badges, inspect, offset, seek, seekStamp, grouped, tracked, marked, striped, viewer, onMark, onThread, onReply, onDelete, onModerate,
+  row, parent, prefs, emotes, badges, inspect, offset, seek, seekStamp, group, groupSize, tracked, marked, striped, viewer, onMark, onThread, onReply, onDelete, onModerate,
 }: MessageActionsProps & {
   parent?: Row, prefs: Preferences, emotes: EmoteMap, badges?: ChatBadges, inspect: Inspect,
   offset?: number, seek?: (seconds: number) => void, seekStamp?: (sentAt: number) => void,
-  grouped?: boolean, tracked?: boolean, marked?: boolean, striped?: boolean, viewer?: string,
+  group?: 'start' | 'middle' | 'end', groupSize?: number, tracked?: boolean, marked?: boolean, striped?: boolean, viewer?: string,
   onMark?: (id: string) => void, onThread?: (id: string) => void,
 }) => {
   const notice = !row.removed ? row.notice : undefined
   const kind = row.removed ? 'removed' : classify(row, prefs)
   const classes = [
     kind,
-    striped && kind === 'normal' && 'striped',
+    striped && kind === 'normal' && !group && 'striped',
     tracked && !row.removed && 'tracked',
-    grouped && !row.removed && !notice && 'grouped',
+    group && group !== 'start' && 'grouped',
     row.action && !row.removed && 'chat-action',
     row.bits && !row.removed && 'chat-cheer',
     row.reward === 'highlight' && !row.removed && 'chat-highlighted',
@@ -332,14 +332,17 @@ export const Message = memo(({
     </div>
   }
 
-  return <div class={classes} data-role={role} onClick={handleClick}>
+  const author = <Author row={row} readable={prefs.readable} badges={badges} hideBadges={prefs.hideBadges} inspect={inspect} />
+  return <div class={classes} data-role={role} data-group={group} onClick={handleClick}>
     {replyPreview}
     {actions && <MessageActions row={row} onReply={onReply} onDelete={onDelete} onModerate={onModerate} />}
+    {group === 'start' && <div class="group-author">{shared}{author}<small>{groupSize} messages</small></div>}
     {timestamp}
-    {shared}
+    {!group && shared}
     {row.reward && !row.removed && <span class="message-origin" title="Channel Points" role="img"
       aria-label={row.reward === 'highlight' ? 'Highlighted message' : 'Channel Points reward'}><Coins size={14} aria-hidden="true" /></span>}
-    {!grouped && <><Author row={row} readable={prefs.readable} badges={badges} hideBadges={prefs.hideBadges} inspect={inspect} />{row.action ? ' ' : ': '}</>}
+    {!group ? <>{author}{row.action ? ' ' : ': '}</> :
+      group !== 'start' && <span class="announce">{row.displayName}: </span>}
     {!row.removed && row.bits && <span class="chat-bits" aria-label={row.bits.toLocaleString('en-US') + ' Bits'}>
       <Diamond size={13} aria-hidden="true" />{row.bits.toLocaleString('en-US')}
     </span>}
