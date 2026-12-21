@@ -351,6 +351,9 @@
   height: 1px;
   background: color-mix(in srgb, var(--accent) 55%, transparent);
 }
+.messages > div.read-mark.unread { color: var(--live); font-size: 12px; padding-block: 6px }
+.read-mark.unread::before { background: currentColor }
+.read-mark.unread::after { content: none }
 .read-mark-clear {
   display: grid;
   place-items: center;

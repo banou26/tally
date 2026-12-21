@@ -10,6 +10,40 @@ const offset = (line: Locator) => line.evaluate(el =>
   el.getBoundingClientRect().top - el.closest('[role=log]')!.getBoundingClientRect().top)
 
 for (const reverse of [false, true]) {
+  test('new messages split grouped chat at the first unread line with newest at the ' + (reverse ? 'top' : 'bottom'), async ({ page }) => {
+    await page.addInitScript(reverse => {
+      if (window === window.top) localStorage.setItem('tally.prefs', JSON.stringify({ chat: { reverse, groupConsecutive: true } }))
+    }, reverse)
+    const { log, push } = await open(page)
+    const marker = log.getByRole('separator', { name: 'New messages' })
+    push(lines(0, 3))
+    await expect(log.getByText('Line 2', { exact: true })).toBeVisible()
+    await expect(marker).toHaveCount(0)
+    const visible = (hidden: boolean) => page.evaluate(hidden => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, hidden)
+    await visible(true)
+    push(lines(3, 2))
+    await expect(log.getByText('Line 4', { exact: true })).toBeAttached()
+    await visible(false)
+    await expect(marker).toBeVisible({ timeout: 1600 })
+    const sides = () => marker.evaluate(node => [node.previousElementSibling, node.nextElementSibling]
+      .map(row => row?.querySelector('.chat-text, em')?.textContent?.trim()))
+    expect(await sides()).toEqual(reverse ? ['Line 3', 'Line 2'] : ['Line 2', 'Line 3'])
+    await expect(log.locator('.group-author')).toHaveCount(2)
+    push('@target-msg-id=row3 :tmi.twitch.tv CLEARMSG #lake :Line 3')
+    await expect.poll(sides).toEqual(reverse ? ['Line 4', 'Removed'] : ['Removed', 'Line 4'])
+    push(lines(5, 2))
+    await expect(log.getByText('Line 6', { exact: true })).toBeAttached()
+    await expect(marker).toHaveCount(1)
+    await visible(true)
+    await visible(false)
+    push(lines(7, 1))
+    await expect(log.getByText('Line 7', { exact: true })).toBeAttached()
+    await expect(marker).toHaveCount(0)
+  })
+
   test('hover holds a visible row at the 300-message limit with newest at the ' + (reverse ? 'top' : 'bottom'), async ({ page }) => {
     await page.addInitScript(reverse => {
       if (window === window.top) localStorage.setItem('tally.prefs', JSON.stringify({ chat: { reverse, pauseHover: true } }))
@@ -26,6 +60,7 @@ for (const reverse of [false, true]) {
     const newest = log.getByText('Line 334', { exact: true })
     await expect(newest).toBeAttached()
     await expect(log.locator('.chat-text')).toHaveCount(300)
+    await expect(log.getByRole('separator', { name: 'New messages' })).toBeAttached()
     await expect(log.getByText('Line 34', { exact: true })).toHaveCount(0)
     await expect(newest).not.toBeInViewport()
     expect(Math.abs(await offset(row) - before)).toBeLessThan(1.1)
@@ -34,6 +69,36 @@ for (const reverse of [false, true]) {
     await expect(button(page, 'Jump to latest')).toHaveCount(0)
   })
 }
+
+test('resuming chat separates the held messages without replacing a manual read mark', async ({ page }) => {
+  const { log, push } = await open(page)
+  push(lines(10, 2))
+  await log.getByText('Line 10', { exact: true }).click()
+  const manual = log.getByRole('separator', { name: 'Read up to here' })
+  await expect(manual).toBeAttached()
+  await button(page, 'More chat tools').click()
+  await button(page, 'Pause chat').click()
+  push(lines(0, 2))
+  await expect(log.getByText('Line 0', { exact: true })).toHaveCount(0)
+  await button(page, 'Resume chat').click()
+  const marker = log.getByRole('separator', { name: 'New messages' })
+  await expect(marker).toBeVisible({ timeout: 1600 })
+  await expect(manual).toBeAttached()
+  expect(await marker.evaluate(node => node.nextElementSibling?.querySelector('.chat-text')?.textContent)).toBe('Line 0')
+})
+
+test('messages received with the room closed are marked on return and expire after catch-up', async ({ page }) => {
+  await page.clock.install()
+  const { log, push } = await open(page)
+  await button(page, 'Hide chat').click()
+  push(lines(0, 2))
+  await expect(page.getByRole('log', { includeHidden: true }).getByText('Line 1', { exact: true })).toBeAttached()
+  await button(page, 'Show chat').click()
+  const marker = log.getByRole('separator', { name: 'New messages' })
+  await expect(marker).toBeVisible()
+  await page.clock.fastForward(31_000)
+  await expect(marker).toHaveCount(0)
+})
 
 test('manual scrolling holds a search result through moderation and still jumps to the latest match', async ({ page }) => {
   const { log, push } = await open(page)

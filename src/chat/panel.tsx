@@ -18,7 +18,7 @@ import { TogetherMenu } from '../stream-audience'
 import type { Together } from '../stream-together'
 import { chatError, type ChatSnapshot, type SaveChat } from './account'
 import { useChatAccount } from './use-account'
-import { useChatScroll } from './scroll'
+import { useChatScroll, useUnreadBreak } from './scroll'
 import { ChatPanel } from './chat-panel'
 import { ReplyThread } from './reply-thread'
 import { activeModes, ModeIndicator } from './mode-indicator'
@@ -147,7 +147,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   latest.current = prefs
   const [rows, setRows] = useState<Row[]>([])
   const timing = useChatTiming(liveVideo, stream, prefs.sync, rows)
-  const { feed, follow, jump, setHovering, onScroll } = useChatScroll(prefs.reverse, prefs.pauseHover, timing.held)
+  const { feed, follow, held, jump, setHovering, onScroll } = useChatScroll(prefs.reverse, prefs.pauseHover, timing.held)
   const holding = timing.delayed || timing.held
   const quiet = useRef(holding)
   quiet.current = holding
@@ -356,7 +356,10 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const filtered = searchQuery.trim()
     ? visible.filter(row => !row.removed && matchesSearch(row, searchQuery, self, row.replyTo ? parents?.get(row.replyTo) : undefined)) : visible
   const ordered = prefs.reverse ? filtered.toReversed() : filtered
-  const groups = prefs.groupConsecutive ? messageGroups(ordered, prefs.reverse, readMarkId) : undefined
+  const reading = !watch || watch.tab === 'chat' && !watch.hidden
+  const boundary = useUnreadBreak(timing.shown, visible, held || searchOpen || !reading)
+  const unread = searchOpen ? undefined : boundary
+  const groups = prefs.groupConsecutive ? messageGroups(ordered, prefs.reverse, readMarkId, unread) : undefined
   const stripes = useRowStripes(groups ? filtered : rows, prefs.stripes, groups)
   const order = prefs.reverse ? 'Show newest at bottom' : 'Show newest at top'
   const toggle = (kind: 'settings' | 'chatters' | 'tools', trigger: HTMLButtonElement) => setPanel(panel?.kind === kind ? undefined : { kind, trigger })
@@ -599,12 +602,14 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
               onScroll={onScroll}>
               {ordered.flatMap(row => {
                 const node = message(row, false)
-                if (row.id !== readMarkId) return [node]
-                const divider = <div key={'mark:' + row.id} class="read-mark" role="separator" aria-label="Read up to here">
-                  <span>Read up to here</span>
-                  <button type="button" class="read-mark-clear" aria-label="Clear read mark" title="Clear read mark"
-                    onClick={() => setReadMarkId(undefined)}><X size={13} /></button>
-                </div>
+                if (row.id !== readMarkId && row.id !== unread) return [node]
+                const divider = row.id !== readMarkId
+                  ? <div key="unread" class="read-mark unread" role="separator" aria-label="New messages">New messages</div>
+                  : <div key={'mark:' + row.id} class="read-mark" role="separator" aria-label="Read up to here">
+                    <span>Read up to here</span>
+                    <button type="button" class="read-mark-clear" aria-label="Clear read mark" title="Clear read mark"
+                      onClick={() => setReadMarkId(undefined)}><X size={13} /></button>
+                  </div>
                 return prefs.reverse ? [divider, node] : [node, divider]
               })}
             </div>

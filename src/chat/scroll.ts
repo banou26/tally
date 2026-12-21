@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import type { Row } from './history'
 
 type Anchor = { row: Element, offset: number }
 
@@ -39,17 +40,17 @@ export const useChatScroll = (reverse: boolean, pauseHover: boolean, paused = fa
     const { clientHeight: height, clientWidth: width, scrollTop: top } = list
     const previous = position.current
     const limit = list.scrollHeight - height
-    // A wheel or keyboard scroll may already have moved the viewport before its event arrives.
-    if (height === previous.height && width === previous.width && Math.abs(top - Math.min(previous.top, limit)) > 1) return
+    const anchor = held && anchors.current.find(item => item.row.parentElement === list)
+    const shift = anchor ? anchor.row.getBoundingClientRect().top - list.getBoundingClientRect().top - anchor.offset : 0
+    // A pending wheel or key scroll moves the row too. Native anchoring during
+    // rollover can instead change scrollTop while leaving the row in place.
+    if (height === previous.height && width === previous.width && Math.abs(top - Math.min(previous.top, limit)) > 1 &&
+      (!anchor || Math.abs(shift) > 1)) return
     if (!held) {
       anchors.current = []
       list.scrollTop = reverse ? 0 : limit
     } else {
-      const anchor = anchors.current.find(item => item.row.parentElement === list)
-      if (anchor) {
-        const shift = anchor.row.getBoundingClientRect().top - list.getBoundingClientRect().top - anchor.offset
-        if (Math.abs(shift) >= 0.5) list.scrollTop = top + shift
-      }
+      if (Math.abs(shift) >= 0.5) list.scrollTop = top + shift
       if (!anchor || anchor !== anchors.current[0]) anchors.current = readingPosition(list)
     }
     position.current = { top: list.scrollTop, width, height }
@@ -74,5 +75,26 @@ export const useChatScroll = (reverse: boolean, pauseHover: boolean, paused = fa
     anchors.current = paused || !atEnd || (pauseHover && hovering) ? readingPosition(list) : []
     setFollow(atEnd)
   }
-  return { feed, follow, jump, setHovering, onScroll }
+  return { feed, follow, held, jump, setHovering, onScroll }
+}
+
+/** Record only the IDs at the picture when reading stops. Filtered or deleted
+ * messages must not hide the boundary, and late history is never unread. */
+export const useUnreadBreak = (timeline: readonly Row[], visible: readonly Row[], paused: boolean) => {
+  const [hidden, setHidden] = useState(document.hidden)
+  const [seen, setSeen] = useState<Set<string>>()
+  const away = hidden || paused
+  useLayoutEffect(() => {
+    const change = () => setHidden(document.hidden)
+    document.addEventListener('visibilitychange', change)
+    return () => document.removeEventListener('visibilitychange', change)
+  }, [])
+  const first = seen ? visible.findIndex(row => !row.earlier && !row.removed && !seen.has(row.id)) : -1
+  useLayoutEffect(() => {
+    if (away) return setSeen(new Set(timeline.map(row => row.id)))
+    if (first < 0) return setSeen(undefined)
+    const timer = setTimeout(() => setSeen(undefined), 30_000)
+    return () => clearTimeout(timer)
+  }, [away])
+  return first > 0 ? visible[first - 1]!.id : undefined
 }

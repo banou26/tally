@@ -15,6 +15,7 @@ export type RoomTab = 'chat' | 'moments' | 'channel'
 
 /** Marker times use the current player's media timeline. Reveal later labels only on request. */
 export type Room = {
+  hidden?: boolean
   fullscreen?: Element | null
   resize?: { width: number, change: (width: number) => void }
   projection?: Projection

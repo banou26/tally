@@ -524,7 +524,7 @@ const App = () => {
   const projection = overScreen.enabled && active && playerVideo && !compact && !stories && !purchase && !leaving
     ? { settings: overScreen, video: playerVideo, broadcaster: owner } : undefined
   const room = {
-    ...extras.room, fullscreen: full && chatVisible ? document.fullscreenElement : undefined, projection,
+    ...extras.room, hidden: !chatVisible, fullscreen: full && chatVisible ? document.fullscreenElement : undefined, projection,
     resize: { width: prefs.columnWidth, change: (columnWidth: number) => updateChat({ columnWidth }) },
     overlay: openOverlay && { enabled: overScreen.enabled, toggle: () => updateOverlay({ enabled: !overScreen.enabled }), open: openOverlay },
   }

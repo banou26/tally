@@ -184,11 +184,12 @@ export const isGroupedContinuation = (prev: TimedRow | undefined, row: TimedRow)
 
 /** Mark joined rows in place so each message keeps its own playback target,
  * moderation actions and scroll anchor. A read mark divides the group. */
-export const messageGroups = (rows: readonly TimedRow[], reverse: boolean, mark?: string) => {
+export const messageGroups = (rows: readonly TimedRow[], reverse: boolean, mark?: string, unread?: string) => {
   const groups = new Map<string, { position: 'start' | 'middle' | 'end', size: number }>()
   let start = 0
   for (let i = 1; i <= rows.length; i++) {
-    if (i < rows.length && rows[reverse ? i : i - 1]!.id !== mark && isGroupedContinuation(rows[i - 1], rows[i]!)) continue
+    const preceding = rows[reverse ? i : i - 1]?.id
+    if (i < rows.length && preceding !== mark && preceding !== unread && isGroupedContinuation(rows[i - 1], rows[i]!)) continue
     if (i - start > 1) {
       for (let j = start; j < i; j++) {
         groups.set(rows[j]!.id, { position: j === start ? 'start' : j === i - 1 ? 'end' : 'middle', size: i - start })
