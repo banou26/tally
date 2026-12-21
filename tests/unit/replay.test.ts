@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { clock, replayTargets, resumeTarget, seekWindow } from '../../src/replay'
+import { clock, followsLive, replayTargets, resumeTarget, seekWindow } from '../../src/replay'
 
 const ranges = (...spans: [number, number][]): TimeRanges => ({
   length: spans.length,
@@ -11,6 +11,16 @@ const live = {
   duration: Infinity, currentTime: 51, ended: false, seeking: false, readyState: 4, error: null,
   buffered: ranges([22.04, 56]), seekable: ranges([0, 1073741824]),
 }
+
+it('absorbs a playlist step only after playback has reached live', () => {
+  const playing = { paused: false, seeking: false }
+  let following = false
+  const states = [4, 1.1, .8, 1.5, 2.2, 1, .2, 3.2, 1.2, .4].map(delay =>
+    following = followsLive(playing, delay, following))
+  expect(states).toEqual([false, false, true, true, true, true, true, false, false, true])
+  expect(followsLive({ ...playing, paused: true }, 1.2, true)).toBe(false)
+  expect(followsLive({ ...playing, seeking: true }, 1.2, true)).toBe(false)
+})
 
 it('ignores the placeholder live duration and returns inside the actual buffer', () => {
   expect(replayTargets(live)).toEqual({ back: 41, live: 53.5 })

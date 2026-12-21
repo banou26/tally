@@ -1,6 +1,11 @@
 /** Seconds in the presentation's timeline, including live windows that no longer start at zero. */
 export type SeekWindow = { start: number, end: number }
 
+/** The live sync point can step forward by a two-second segment before the next decoded frame.
+ * Only absorb that step while following live. A held or deliberately selected position stays exact. */
+export const followsLive = (video: Pick<HTMLVideoElement, 'paused' | 'seeking'>, delay: number, following: boolean) =>
+  delay < 1 || (following && !video.paused && !video.seeking && delay < 3)
+
 type Playback = Pick<HTMLVideoElement, 'currentTime' | 'duration' | 'seekable' | 'buffered' | 'ended' | 'seeking' | 'readyState' | 'error'>
 
 const spanAt = (ranges: TimeRanges, current: number) => {

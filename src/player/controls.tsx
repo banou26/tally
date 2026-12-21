@@ -7,7 +7,7 @@ import { usePlayer } from '@banou/media-player'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ArrowRightLeft, Bookmark, Captions, ChevronDown, ChevronLeft, ChevronRight, CornerUpLeft, FastForward, ListVideo, Maximize, MessageSquare, Minimize, Minimize2, Music, Pause, PictureInPicture2, Play, Radio, RectangleHorizontal, RotateCcw, Scissors, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
 import { openFromButton } from '../sheet'
-import { clock, replayTargets, seekWindow } from '../replay'
+import { clock, followsLive, replayTargets, seekWindow } from '../replay'
 import { SLEEP_PRESETS, formatSleepRemaining, sleepLabel } from './sleep-timer'
 import type { VodStoryboard } from './storyboard'
 import { SeekBar, type Scrub } from './seek-bar'
@@ -72,7 +72,7 @@ const captionOptions = (video: HTMLVideoElement): TrackSetting | undefined => {
   }
 }
 
-const snapshot = (video: HTMLVideoElement, stream: StreamControls, audio: PlayerAudio) => {
+const snapshot = (video: HTMLVideoElement, stream: StreamControls, audio: PlayerAudio, following = false) => {
   const output = audio.output(video)
   const playlist = stream.window()
   const range = seekWindow(video, stream.live, playlist)
@@ -83,14 +83,14 @@ const snapshot = (video: HTMLVideoElement, stream: StreamControls, audio: Player
   }
   const start = range?.start ?? 0
   const end = range?.end ?? 0
-  const fraction = (t: number) => end > start ? 100 * clamp((t - start) / (end - start), 0, 1) : 0
+  const atLive = stream.live && !!range && followsLive(video, end - pos, following)
   const jumps = stream.live ? replayTargets(video, playlist) : undefined
   return {
-    start, end, pos, played: fraction(pos), loaded: fraction(buffered),
+    start, end, pos, atLive, loaded: end > start ? 100 * clamp((buffered - start) / (end - start), 0, 1) : 0,
     muted: output.muted, volume: output.volume,
     back: stream.live ? jumps?.back : pos > start ? Math.max(start, pos - 10) : undefined,
     live: jumps?.live,
-    behind: stream.live && end - pos >= 1,
+    behind: stream.live && !!range && !atLive,
   }
 }
 
@@ -269,7 +269,8 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
     const surface = video.parentElement!
     const volumeControl = volume.current!
     const show = () => { if (!player.controlsVisible) player.toggleControls() }
-    const refresh = () => setState(snapshot(video, stream, audio))
+    const refresh = (event?: Event) => setState(previous =>
+      snapshot(video, stream, audio, previous.atLive && event?.type !== 'seeking'))
     const unsubscribe = stream.onChange?.(() => {
       refresh()
       refreshTracks()
@@ -360,7 +361,7 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
       e.preventDefault()
       show()
     }
-    const events = ['volumechange', 'durationchange', 'timeupdate', 'progress', 'seeked', 'loadedmetadata', 'ended']
+    const events = ['volumechange', 'durationchange', 'timeupdate', 'progress', 'seeking', 'seeked', 'pause', 'loadedmetadata', 'ended']
     for (const name of events) video.addEventListener(name, refresh)
     document.addEventListener('keydown', key)
     pip.child?.document.addEventListener('keydown', key)
@@ -435,9 +436,10 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
   const quality = tracks.find(track => track.label === 'Quality')
   const captions = tracks.find(track => track.label === 'Captions')
   const previous = stream.live ? watchTools?.previous : undefined
-  const pos = clamp(preview ?? state.pos, start, end)
-  const played = preview === undefined || end <= start ? state.played : 100 * (pos - start) / (end - start)
-  const delay = end - (preview ?? state.pos)
+  const shown = preview ?? (state.atLive && !paused ? end : state.pos)
+  const pos = clamp(shown, start, end)
+  const played = end > start ? (pos - start) / (end - start) * 100 : 0
+  const delay = end - shown
   const time = stream.live ? delay >= 1 ? '-' + clock(delay) : 'Live'
     : clock(pos - start) + ' / ' + clock(end - start)
   // A stationary mouse should fade even when paused. Keep the touch controls
