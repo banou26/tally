@@ -94,6 +94,8 @@ export type IdentifyOptions = {
   seconds?: number
   signal?: AbortSignal
   onPhase?: (phase: 'listening' | 'searching') => void
+  /** A background search must stop if Magni was removed after opt-in. */
+  installedOnly?: boolean
   loadPackages?: () => Promise<PackagesClient>
   capture?: (video: HTMLVideoElement, signal: AbortSignal, seconds: number) => Promise<Float32Array>
 }
@@ -348,13 +350,14 @@ export const captureElement = async (video: HTMLVideoElement, signal: AbortSigna
   }
 }
 
-const connect = async (packages: PackagesClient, uri: string, signal: AbortSignal) => {
+const connect = async (packages: PackagesClient, uri: string, signal: AbortSignal, installedOnly = false) => {
   const options = { protocol: MAGNI_PROTOCOL, signal }
   signal.throwIfAborted()
   try {
     return await packages.connect(uri, options)
   } catch (error) {
     if (record(error).code !== 'not-installed') throw error
+    if (installedOnly) return null
     signal.throwIfAborted()
     const installed = await packages.install(uri)
     signal.throwIfAborted()
@@ -378,7 +381,7 @@ export const identifyPlayback = async (video: HTMLVideoElement, options: Identif
     capturing = false
     options.onPhase?.('searching')
     const packages = await (options.loadPackages ?? (async () => (await import('../platform')).default.packages()))()
-    const connection = await untilAborted(connect(packages, uri, signal), signal)
+    const connection = await untilAborted(connect(packages, uri, signal, options.installedOnly), signal)
     if (!connection) return { status: 'cancelled' }
     signal.throwIfAborted()
     const rawResult = await untilAborted(Promise.race([

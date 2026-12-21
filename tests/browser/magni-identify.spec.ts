@@ -9,13 +9,13 @@ const openChannel = async (page: Page, dir = 'build', muted = false) => {
   await page.addInitScript(startMuted => {
     Object.assign(window, { mediaPage: true, broadcastEnded: true })
     localStorage.setItem('tally.prefs', JSON.stringify({ muted: startMuted }))
-    const calls: { kind: string, uri?: string, protocol?: string, provider?: string, samples?: number }[] = []
+    const calls: { kind: string, uri?: string, protocol?: string, provider?: string, samples?: number, noConfirm?: boolean }[] = []
     let installed = false
     Reflect.set(window, 'magniCalls', calls)
     Reflect.set(window, 'magniDeclineInstall', false)
     Reflect.set(window, 'fixturePackages', {
-      install: async (uri: string) => {
-        calls.push({ kind: 'install', uri })
+      install: async (uri: string, options?: { noConfirm?: boolean }) => {
+        calls.push({ kind: 'install', uri, ...options })
         if (Reflect.get(window, 'magniDeclineInstall')) return null
         installed = true
         return { uri }
@@ -175,14 +175,15 @@ test('automatic identification waits for music, keeps its title in the bar, and 
   const calls = () => page.evaluate(() => Reflect.get(window, 'magniCalls') as { kind: string }[])
   expect(await calls()).toEqual([])
   await auto.check()
+  await expect.poll(calls).toEqual([{ kind: 'install', uri: 'https:magni.fkn.app', noConfirm: true }])
   await expect(panel.getByLabel('Recognition service')).toBeDisabled()
   await button(page, 'Close identify music').click()
   await expect(page.locator('.now-playing')).toHaveText('Auto')
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'musicWindows').length), { timeout: 16_000 }).toBe(2)
-  expect(await calls()).toEqual([])
+  expect((await calls()).map(call => call.kind)).toEqual(['install'])
   await expect(page.locator('.now-playing')).toHaveText('Echoes · Dawn', { timeout: 13_000 })
   await expect(music).toHaveAttribute('title', 'Echoes · Dawn')
-  expect((await calls()).map(call => call.kind)).toEqual(['connect', 'install', 'connect', 'identifyAll'])
+  expect((await calls()).map(call => call.kind)).toEqual(['install', 'connect', 'identifyAll'])
   await page.locator('.player').hover()
   await music.click()
   await expect(auto).toBeChecked()
@@ -218,7 +219,25 @@ test('automatic listening stays off while muted and cancels immediately when swi
   await expect(page.locator('.now-playing')).toHaveCount(0)
   await button(page, 'Identify music').click()
   await expect(page.getByLabel('Auto-identify songs in this video')).not.toBeChecked()
-  expect(await page.evaluate(() => Reflect.get(window, 'magniCalls'))).toEqual([])
+  expect(await page.evaluate(() => Reflect.get(window, 'magniCalls'))).toEqual([
+    { kind: 'install', uri: 'https:magni.fkn.app', noConfirm: true },
+  ])
+})
+
+test('only enabling automatic recognition installs Magni without a second confirmation, and a refusal stops it', async ({ page }) => {
+  await openChannel(page, 'dist', true)
+  await page.evaluate(() => Reflect.set(window, 'magniDeclineInstall', true))
+  await button(page, 'Identify music').click()
+  const calls = () => page.evaluate(() => Reflect.get(window, 'magniCalls'))
+  expect(await calls()).toEqual([])
+  const auto = page.getByLabel('Auto-identify songs in this video')
+  await auto.click()
+  await expect.poll(calls).toEqual([{ kind: 'install', uri: 'https:magni.fkn.app', noConfirm: true }])
+  await expect(auto).not.toBeChecked()
+  await expect(page.getByText('Automatic recognition stopped.')).toBeVisible()
+  await button(page, 'Close identify music').click()
+  await button(page, 'Unmute').click()
+  expect(await calls()).toHaveLength(1)
 })
 
 test('muted playback, cancellation and a declined install keep audio local and release capture tracks', async ({ page }) => {

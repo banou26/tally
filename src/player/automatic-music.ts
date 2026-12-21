@@ -23,7 +23,7 @@ export const watchMusic = (video: HTMLVideoElement, provider: Selection, eligibl
     const decision = decide(clip ? musicProfile(clip) : undefined, performance.now())
     if (decision !== 'keep') report()
     if (decision !== 'search' || !clip) return
-    const result = await identifyPlayback(video, { provider, signal: stop, capture: async () => clip })
+    const result = await identifyPlayback(video, { provider, signal: stop, installedOnly: true, capture: async () => clip })
     // An interrupted lookup has no usable answer. Allow the same music to be
     // recognized after the cooldown when playback resumes.
     if (stop.aborted || !ready()) return reset()

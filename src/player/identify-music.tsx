@@ -4,7 +4,7 @@ import { X } from 'lucide-preact'
 import type { PlayerAudio } from './audio'
 import type { StreamControls } from './engine'
 import {
-  identifyPlayback, messages, names, report, sources,
+  identifyPlayback, MAGNI_URI, messages, names, report, sources,
   type Recording, type Result, type Selection,
 } from './magni-client'
 
@@ -42,9 +42,14 @@ export const useAutomaticMusic = (video: HTMLVideoElement, audio: PlayerAudio, s
       setResult(answer)
     }
     const eligible = () => audio.output(video) === video && stream.broadcast?.kind !== 'break'
-    void import('./automatic-music').then(({ watchMusic }) => {
+    void import('./automatic-music').then(async ({ watchMusic }) => {
+      const packages = await (await import('../platform')).default.packages()
+      if (controller.signal.aborted) return
+      const installed = await packages.install(MAGNI_URI, { noConfirm: true })
+      if (controller.signal.aborted) return
+      if (!installed) return report({ status: 'cancelled' })
       watchMusic(video, service, eligible, controller.signal, report)
-    }).catch(() => report({ status: 'error', reason: 'unsupported' }))
+    }).catch(() => report({ status: 'error', reason: 'plugin' }))
     return () => controller.abort()
   }, [video, audio, stream, service, allowed])
   const song = result?.status === 'match' ? result.track.title + ' · ' + result.track.artist : undefined

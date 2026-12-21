@@ -168,6 +168,18 @@ describe('identifyPlayback', () => {
     expect(answer.matches![0]!.otherSources).toHaveLength(1)
   })
 
+  it('a background lookup cannot reinstall Magni after it was removed', async () => {
+    const install = vi.fn(async () => null)
+    const service: PackagesClient = {
+      connect: async () => { throw Object.assign(Error('Missing'), { code: 'not-installed' }) },
+      install,
+    }
+    expect(await identifyPlayback(dummyVideo, {
+      capture: async () => sineClip(4), installedOnly: true, loadPackages: async () => service,
+    })).toEqual({ status: 'cancelled' })
+    expect(install).not.toHaveBeenCalled()
+  })
+
   it('returns cancelled when install is declined or caller aborts', async () => {
     const clip = sineClip(4)
     const decline: PackagesClient = {
