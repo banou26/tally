@@ -365,6 +365,17 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
       const content = window.fixturePages?.[pathname] ?? pages[pathname]
       if (typeof content !== 'string') throw Error('Unexpected Twitch page')
       doc.body.innerHTML = loggedIn + (window.fixtureRail ?? '') + '<main>' + content + '</main>'
+      const batches = window.followingBatches?.[pathname]
+      if (batches) {
+        let revealed = 0
+        const observer = new ResizeObserver(() => {
+          if (!iframe.isConnected || iframe.clientHeight < 1700 + revealed * 1200) return
+          const more = batches[revealed++]
+          if (more) doc.querySelector('main').insertAdjacentHTML('beforeend', more)
+          if (revealed >= batches.length) observer.disconnect()
+        })
+        observer.observe(iframe)
+      }
       if (window.fixtureAvatar) doc.querySelector('[data-a-target="user-menu-toggle"] img').src = window.fixtureAvatar
       if (pathname === '/twitchdev/clips') {
         const image = doc.querySelector('main img')

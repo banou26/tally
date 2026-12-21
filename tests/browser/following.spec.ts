@@ -390,6 +390,49 @@ test('the active account menu clears personal lists, thumbnails and shortcuts wh
   expect(await page.evaluate(() => [sessionStorage.length, localStorage.length])).toEqual([0, 0])
 })
 
+test('channel paging reaches follows beyond the first lazy viewport and can find the last name', async ({ page }) => {
+  const list = '/directory/following/channels'
+  const people = Array.from({ length: 43 }, (_, i) => portrait('painter' + i))
+  await page.addInitScript(batches => Reflect.set(window, 'followingBatches', batches), {
+    [list]: [people.slice(15, 30).join(''), people.slice(30).join('')],
+  })
+  await setup(page, '/#/following/channels', { [list]: people.slice(0, 15).join('') })
+  const cards = page.locator('main .person')
+  await expect(cards).toHaveCount(24)
+  await page.locator('main').getByRole('button', { name: 'Show more' }).click()
+  await expect(cards).toHaveCount(43)
+  await page.getByLabel('Filter followed channels').fill('painter42')
+  await expect(cards).toHaveCount(1)
+  await expect(cards.first()).toContainText('painter42')
+  await expect(page.locator('iframe.catalog-source')).toHaveCount(0)
+})
+
+test('Following overview fills whole rows and can reveal the remaining live channels', async ({ page }) => {
+  const rooms = Array.from({ length: 24 }, (_, i) => live('water' + i, 'Outdoor painting', 'Water' + i))
+  await page.setViewportSize({ width: 2360, height: 1100 })
+  await setup(page, '/#/following', { '/directory/following':
+    '<div><header><h3 data-a-target="live-channels-header">Live channels</h3></header>' + rooms.join('') + '</div>' })
+  const grid = page.locator('main .streams').first()
+  const rows = () => grid.locator('.stream-card').evaluateAll(items => {
+    const counts = new Map<number, number>()
+    for (const item of items) {
+      const y = item.getBoundingClientRect().top
+      counts.set(y, (counts.get(y) ?? 0) + 1)
+    }
+    return [...counts.values()]
+  })
+  await expect(page.locator('.live-heading')).toContainText('24')
+  for (const width of [2360, 1440, 1850]) {
+    await page.setViewportSize({ width, height: 1100 })
+    await expect.poll(async () => {
+      const counts = await rows()
+      return counts.length === 2 && counts[0] === counts[1]
+    }).toBe(true)
+  }
+  await page.locator('main .channel-section').first().getByRole('button', { name: 'Show more' }).click()
+  await expect(grid.locator('.stream-card')).toHaveCount(24)
+})
+
 test('loading more channels uses the same page, removes overlap and keeps visible results on failure', async ({ page }) => {
   const list = '/directory/following/channels'
   const people = Array.from({ length: 28 }, (_, i) => portrait('art' + i))

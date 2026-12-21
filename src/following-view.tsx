@@ -102,7 +102,7 @@ const LiveShelf = ({ directory, rows, overview, onAlerts, children }: {
         <Genres value={genre} choose={setFilter} available={available} />
         <Language languages={languages} choose={setLanguages} />
       </div>
-      {choices.length ? <Channels rows={choices} asList={asList} onAlerts={onAlerts} /> :
+      {choices.length ? <Channels rows={choices} shelf={overview && 'following'} asList={asList} onAlerts={onAlerts} /> :
         <div class="no-results" role="status">No other live channels.
           {filtered && <button type="button" onClick={() => { setFilter(undefined); setLanguages([]) }}>Reset filters</button>}
         </div>}

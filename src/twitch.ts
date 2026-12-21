@@ -161,7 +161,7 @@ export const streams = (cards: Card, signal: AbortSignal, offset: number, limit:
 /** Use one consented document per view. Return undefined only while Twitch is still mounting that view. */
 export const directoryPage = async <T>(
   session: Session, view: DirectoryView, cancel: AbortSignal,
-  sample: (frame: Frame, signal: AbortSignal, attempt: number) => Promise<T | undefined>,
+  sample: (frame: Frame, signal: AbortSignal, attempt: number, viewport: HTMLIFrameElement) => Promise<T | undefined>,
 ) => {
   const url = address(view)
   const closed = new AbortController()
@@ -188,7 +188,7 @@ export const directoryPage = async <T>(
         }
         if (state === 'guest') throw Object.assign(Error('Twitch session ended.'), { status: 401 })
         if (state === 'connected') {
-          const result = await sample(frame, signal, ++ready)
+          const result = await sample(frame, signal, ++ready, iframe)
           signal.throwIfAborted()
           if (result !== undefined) return result
         }

@@ -77,22 +77,25 @@ export const useColumns = (kind: 'games' | 'streams' | 'shelf') => {
   return { ref, columns, limit: kind === 'shelf' && columns === 1 ? 3 : columns }
 }
 
-/** A shelf is one responsive row initially. Room cards and the spotlight never own a player together. */
+/** Following shows up to two complete rows. Keep the last partial row available on expansion. */
 export const Channels = ({ rows, heading, shelf = false, asList = false, onAlerts }: {
-  rows: Channel[], heading?: ComponentChildren, shelf?: boolean, asList?: boolean, onAlerts?: (channel: Channel) => void,
+  rows: Channel[], heading?: ComponentChildren, shelf?: boolean | 'following', asList?: boolean, onAlerts?: (channel: Channel) => void,
 }) => {
   const [open, setOpen] = useState(false)
   const { settings } = useCollection()
-  const { ref, limit } = useColumns(shelf ? 'shelf' : 'streams')
+  const { ref, limit, columns } = useColumns(shelf ? 'shelf' : 'streams')
+  const visible = shelf === 'following' && !asList
+    ? columns === 1 ? 4 : rows.length >= columns * 2 ? columns * 2 : columns
+    : shelf === true ? limit : rows.length
   return <section class="channel-section">
     {heading && <h2>{heading}</h2>}
     <div ref={ref} class={'tiles streams media-grid' + (asList ? ' as-list' : '') + (settings.compact ? ' dense' : '')}>
-      {(shelf && !open ? rows.slice(0, limit) : rows).map(row =>
+      {(open ? rows : rows.slice(0, visible)).map(row =>
         <VideoCard row={row} key={row.login} entry={streamEntry(row)}
           onAlerts={onAlerts && (() => onAlerts(row))} category={row.game && <GameLink row={row} />}
           tags={<Tags tags={row.tags?.slice(0, 3)} />} />)}
     </div>
-    {shelf && rows.length > limit && <Expand open={open} toggle={() => setOpen(!open)} />}
+    {rows.length > visible && <Expand open={open} toggle={() => setOpen(!open)} />}
   </section>
 }
 

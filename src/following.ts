@@ -6,6 +6,7 @@ import type { Card } from './card-fields'
 import { eligible } from './catalog'
 import { attribute, avatar, batch, channelLabel, gameSlug, hasVerifiedBadge, image, isFatalFrameError, preview, readOptions, recordingStats, target, text } from './card-fields'
 import { durationSeconds } from './media'
+import { delay } from './delay'
 import { directoryPage, streams } from './twitch'
 import { storyHint, type StoryHint } from './stories'
 
@@ -121,10 +122,29 @@ const recording = async (card: Card): Promise<FollowedVideo | undefined> => {
   }
 }
 
+// Twitch mounts more followed channels when its last row enters view. Every
+// Show more opens a fresh document, so reach the requested offset there too.
+const revealFollows = async (viewport: HTMLIFrameElement, cards: Card, count: number, offset: number, signal: AbortSignal) => {
+  const width = viewport.clientWidth
+  const end = offset + 24
+  let idle = 0
+  for (let i = 0; count <= end && idle < 8 && i < 32; i++) {
+    signal.throwIfAborted()
+    const height = Math.min(20000, 1800 + i * 1200)
+    viewport.style.height = height + 'px'
+    viewport.style.transformOrigin = 'top left'
+    viewport.style.transform = 'scale(' + Math.min(1, innerWidth / width, innerHeight / height) + ')'
+    await delay(125, signal)
+    const latest = await cards.count()
+    idle = latest > count ? 0 : idle + 1
+    count = latest
+  }
+}
+
 /** Read the active tab only. An overview can also contain unrelated recommendations. */
 export const followingPage = (session: Session, tab: FollowingTab, signal: AbortSignal, offset = 0,
   first?: (page: FollowingPage) => void, onSidebar?: (rail: AccountRail) => void) =>
-  directoryPage<FollowingPage>(session, { kind: 'following', tab }, signal, async (frame, active, attempt) => {
+  directoryPage<FollowingPage>(session, { kind: 'following', tab }, signal, async (frame, active, attempt, viewport) => {
     const page: FollowingPage = { channels: [], games: [], videos: [], account: {} }
     const overview = tab === 'overview'
     const selector = tab === 'live' ? 'main ' + online : tab === 'channels' ? 'main .user-card a:has(strong)'
@@ -151,7 +171,7 @@ export const followingPage = (session: Session, tab: FollowingTab, signal: Abort
     }
     const readMain = async () => {
       if (count && (overview || tab === 'live')) {
-        const result = await streams(cards, active, offset, overview ? 8 : 24, rows => show({ channels: unique(rows, row => row.login) }))
+        const result = await streams(cards, active, offset, overview ? 48 : 24, rows => show({ channels: unique(rows, row => row.login) }))
         page.channels = unique(result.rows, row => row.login)
         if (!overview) page.next = result.next
         if (overview && page.channels.length) show({ channels: page.channels })
@@ -160,6 +180,7 @@ export const followingPage = (session: Session, tab: FollowingTab, signal: Abort
         page.games = unique(result.rows, row => row.slug)
         page.next = result.next
       } else if (tab === 'channels') {
+        if (count && count <= offset + 24) await revealFollows(viewport, cards, count, offset, active)
         const result = await batch(cards, active, card => channelCard(card), offset, 24,
           rows => show({ channels: unique(rows, row => row.login) }))
         page.channels = unique(result.rows, row => row.login)

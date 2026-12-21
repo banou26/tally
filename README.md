@@ -37,7 +37,7 @@ Twitch handles account requests inside its own pages. Tally never reads or store
 
 ### Following
 
-- **Overview** pairs one featured stream with **Continue watching**. **Customize** controls the resume shelf, viewer counts and interest filters.
+- **Overview** pairs one featured stream with **Continue watching**. The live grid fills up to two rows when enough channels are available. Use **Show more** to see the rest. **Customize** controls the resume shelf, viewer counts and interest filters.
 - **Live** combines language and interest filters, grid or list view, and sorting by pinned order, audience size or name. The sidebar has its own sort control. Hover over another live channel for a silent preview. Keyboard focus shows stream details.
 - **Collapse sidebar** leaves the avatars visible. From there, choose **Hide sidebar** to free the remaining space or **Expand sidebar** to restore the names. **Show sidebar** reopens a hidden sidebar. The short code at the bottom identifies the build.
 - **Videos** separates Continue watching from Latest videos. Use the close button beside Continue watching to hide that shelf, or **Show Continue watching** to bring it back without losing progress. When Twitch displays a percentage and duration, clicking the thumbnail resumes at an approximate position. Use the card menu to start from the beginning or copy a link without that progress.
