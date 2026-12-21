@@ -270,6 +270,38 @@ test('a twelve-item sidebar read preserves the rest of an expanded following lis
   await expect(followed.locator('a[href="#/live/lake7"]')).toBeVisible()
 })
 
+test('the sticky sidebar sort control is transparent with full-page light and keeps a solid menu', async ({ page }) => {
+  const { rail, followed } = await connect(page)
+  await page.evaluate(() => { location.hash = '#/following/live' })
+  await expect(followed.locator('.rail-row')).toHaveCount(12)
+  await followed.locator('.rail-row').first().click()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('switch', { name: 'Full-page ambient mode' }).click()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.ambient-layer[data-lit]')).toBeVisible()
+  const control = followed.getByRole('button', { name: 'Sort followed channels' })
+  const header = followed.locator('.rail-section-head').filter({ has: page.locator('.rail-sort') })
+  for (const name of ['Expand sidebar', 'Collapse sidebar']) {
+    await page.mouse.move(0, 0)
+    await expect(header).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(control).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await control.click()
+    const menu = followed.getByRole('group', { name: 'Sort followed channels' })
+    await expect(menu).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(menu).toBeInViewport({ ratio: 1 })
+    if (name === 'Expand sidebar') {
+      const rect = (await control.boundingBox())!
+      const popup = (await menu.boundingBox())!
+      expect(popup.x).toBeGreaterThanOrEqual(rect.x + rect.width)
+      expect(Math.abs(popup.y - rect.y)).toBeLessThan(6)
+    }
+    await page.keyboard.press('Escape')
+    await rail.getByRole('button', { name }).click()
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(header).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+})
+
 test('the sort picker shows the checked order, preserves Twitch order on ties, and never reorders other lists', async ({ page }) => {
   const { rail, followed, channels } = await connect(page)
   const trigger = followed.getByRole('button', { name: 'Sort followed channels' })

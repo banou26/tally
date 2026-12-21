@@ -27,6 +27,7 @@
 }
 /* Only tint the reading surfaces. Menus above moving content keep a solid background. */
 #app:has(> .ambient-surface[data-area=full-page] .ambient-layer[data-lit]) {
+  --line: transparent;
   --muted: light-dark(#34343e, #e0e0e7);
   --accent: light-dark(#420e9c, #e3d1ff);
   --ambient-control: color-mix(in srgb, var(--base) 30%, transparent);
@@ -38,7 +39,10 @@
   & .topbar, & .controls, & .phone-nav { backdrop-filter: blur(18px) }
   & .phone-nav { background-color: color-mix(in srgb, var(--panel) 84%, transparent) }
   & .channel-rail .rail-section-head { background-color: transparent }
-  & .channel-rail .rail-section-head:has(.rail-sort) { background-color: color-mix(in srgb, var(--panel) 65%, transparent) }
+  /* Filtering the heading itself would clip its fixed sort menu to the rail. */
+  & .channel-rail .rail-section-head:has(.rail-sort)::before {
+    content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; backdrop-filter: blur(14px);
+  }
   /* A single tint keeps the light continuous while either column scrolls. */
   & .watch:not(.mini) { background-color: color-mix(in srgb, var(--base) 52%, transparent) }
   & .watch > article > .channel-about:not([aria-hidden=true]) {
@@ -71,6 +75,7 @@
   & .player .watch-actions button { background: #08080e6b; backdrop-filter: blur(10px) }
   & .player .watch-actions button:hover { background: #08080e9e }
   & :is(.flyout, .chat-panel, .suggestions, .emote-picker, .player-settings, dialog) {
+    --line: var(--panel-line);
     --button: var(--well);
     --hover: light-dark(#e6e4ee, #323239);
   }

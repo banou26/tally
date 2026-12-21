@@ -20,6 +20,7 @@
   --text: #f7f7f9;
   --muted: #b4b4c0;
   --line: #303036;
+  --panel-line: var(--line);
   --subtle: #ffffff12;
   --hover: #323239;
   --button: var(--well);
