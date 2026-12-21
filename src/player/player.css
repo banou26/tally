@@ -64,6 +64,15 @@
   }
 }
 .player video { position: absolute; inset: 0; width: 100%; height: calc(100% - var(--under-video, var(--transport-height))); object-fit: contain }
+@media (min-width: 821px), (min-width: 560px) and (orientation: landscape) {
+  .watch:not(.mini, .hide-chat):has(> aside.chat) .player[data-narrow-bars]:not(:fullscreen) {
+    --picture-start: calc(2 * var(--letterbox-x));
+    --picture-side: right;
+    &:is(.left .player) { --picture-start: 0px; --picture-side: left }
+    &:not(:has(.break-preview[data-size=large])) > .main-video,
+    & > .break-preview[data-size=large] { object-position: var(--picture-side) center }
+  }
+}
 .player:not(:has(.controls)) video { height: 100% }
 .player:has(.controls) { --picture-center: calc((100% - var(--under-video, var(--transport-height))) / 2) }
 .player:has(.controls) .buffering { bottom: calc(var(--under-video, var(--transport-height)) / 2) }

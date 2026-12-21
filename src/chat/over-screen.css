@@ -1,7 +1,7 @@
 /* Use the decoded picture inside the space left by fullscreen chat and the controls. */
 .over-screen {
   position: absolute;
-  inset: var(--letterbox-y, 0px) auto auto calc(var(--space-left, 0px) + var(--letterbox-x, 0px));
+  inset: var(--letterbox-y, 0px) auto auto calc(var(--space-left, 0px) + var(--picture-start, var(--letterbox-x, 0px)));
   width: calc(var(--screen-width, 100%) - 2 * var(--letterbox-x, 0px));
   height: calc(var(--screen-height, 100% - var(--under-video, var(--transport-height, 0px))) - 2 * var(--letterbox-y, 0px));
   z-index: 1;

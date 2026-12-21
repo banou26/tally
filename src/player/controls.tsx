@@ -32,7 +32,10 @@ const usePictureInsets = (picture: HTMLVideoElement, mini: boolean) => {
       const { width, height } = picture.getBoundingClientRect()
       const w = picture.videoWidth, h = picture.videoHeight
       const scale = w && h ? Math.min(width / w, height / h) : 0
-      player.style.setProperty('--letterbox-x', (scale ? Math.max(0, width - w * scale) / 2 : 0) + 'px')
+      const x = scale ? Math.max(0, width - w * scale) / 2 : 0
+      player.style.setProperty('--letterbox-x', x + 'px')
+      // Close narrow seams from the height cap without moving a portrait video to one side.
+      player.toggleAttribute('data-narrow-bars', x > 0 && x <= width * .03)
       player.style.setProperty('--letterbox-y', (scale ? Math.max(0, height - h * scale) / 2 : 0) + 'px')
     }
     const resize = new ResizeObserver(measure)
@@ -44,6 +47,7 @@ const usePictureInsets = (picture: HTMLVideoElement, mini: boolean) => {
       picture.removeEventListener('resize', measure)
       player.style.removeProperty('--letterbox-x')
       player.style.removeProperty('--letterbox-y')
+      player.removeAttribute('data-narrow-bars')
     }
   }, [picture, mini])
 }

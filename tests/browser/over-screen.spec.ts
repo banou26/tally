@@ -51,6 +51,43 @@ test('theater chat stays inside the decoded picture and the timeline touches it 
   }
 })
 
+test('small side bars clear the chat edge without cropping the video or shifting its messages', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 920 })
+  await open(page)
+  await button(page, 'Over-screen chat messages').click()
+  const video = page.locator('.main-video')
+  await expect(video).toHaveJSProperty('paused', false)
+  // Reproduce the pictured ten-pixel gutter on each side using the real height cap.
+  const height = await video.evaluate((v: HTMLVideoElement) => {
+    const frame = v.getBoundingClientRect()
+    const cap = parseFloat(getComputedStyle(v.parentElement!).maxHeight)
+    return innerHeight - cap + (frame.width - 20) * v.videoHeight / v.videoWidth + 2
+  })
+  await page.setViewportSize({ width: 1440, height: Math.round(height) })
+  for (const left of [false, true]) {
+    if (left) {
+      await button(page, 'Chat settings').click()
+      await page.getByLabel('Chat on the left').check()
+      await page.keyboard.press('Escape')
+    }
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement, left) => {
+      const chat = document.querySelector('.watch > aside.chat')!.getBoundingClientRect()
+      const screen = v.parentElement!.querySelector('.over-screen')!.getBoundingClientRect()
+      const box = v.getBoundingClientRect()
+      const width = box.height * v.videoWidth / v.videoHeight
+      return {
+        size: Math.abs(screen.width - width) < 1 && Math.abs(box.width - width - 20) < 2,
+        attached: Math.abs(left ? screen.left - chat.right : screen.right - chat.left) < 1,
+        position: getComputedStyle(v).objectPosition, fit: getComputedStyle(v).objectFit,
+      }
+    }, left), { timeout: 1500 }).toEqual({
+      size: true, attached: true, position: left ? '0% 50%' : '100% 50%', fit: 'contain',
+    })
+  }
+  await button(page, 'Hide chat').click()
+  await expect(video).toHaveCSS('object-position', '50% 50%')
+})
+
 test('over-screen chat projects only new, visible messages and removes them on moderation or pause', async ({ page }) => {
   const { push, draft, log } = await open(page)
   await page.route('https://static-cdn.jtvnw.net/emoticons/**', route => route.fulfill({
