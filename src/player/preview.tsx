@@ -2,7 +2,7 @@ import { LoaderCircle, Pause, Play, Volume2, VolumeX } from 'lucide-preact'
 import { createContext, type ComponentChildren, type RefObject, type TargetedPointerEvent } from 'preact'
 import { useContext, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { startPlayback } from './engine'
-import { watchSource } from './source'
+import { thumbnailSource } from './source'
 import './preview.css'
 
 const suppressHover = '(prefers-reduced-motion: reduce), (prefers-reduced-data: reduce), (hover: none), (pointer: coarse)'
@@ -121,8 +121,13 @@ const PreviewPlayer = ({ login, card, slot }: { login: string, card: boolean, sl
     const load = async () => {
       const send = (await import('../platform')).default.fetch
       signal.throwIfAborted()
-      const { source } = await watchSource({ kind: 'live', id: login }, send, signal)
+      const [source, thumbnails] = await Promise.all([
+        thumbnailSource(login, send, signal), import.meta.env.VITE_TALLY_MEDIA_ORIGIN ? undefined : import('./thumbnail-hls'),
+      ])
+      signal.throwIfAborted()
       if (!source) return fail()
+      if (thumbnails) return thumbnails.startThumbnail(video, source, send, signal, fail)
+      // A build configured for another provider has its own HLS contract.
       await startPlayback(video, source, send, 0, signal, () => {
         if (!signal.aborted) void video.play().catch(fail)
       }, fail, undefined, true, card ? 360 : undefined)

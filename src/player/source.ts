@@ -225,13 +225,7 @@ export const watchPageArchiveHint = (markup: string, vodId?: string): ArchiveLoc
   return extractArchiveLocation(urls, vodId)
 }
 
-/** Resolve playback and optionally report public details from the same watch document. */
-export const watchSource = async (
-  target: Target, send: MediaFetch, signal: AbortSignal, onDetails?: (details: WatchDetails) => void,
-):
-  Promise<{ source?: Source, poster?: string, autoplay?: boolean, archiveHint?: ArchiveLocation, clientId?: string }> => {
-  const configured = import.meta.env.VITE_TALLY_MEDIA_ORIGIN
-  if (configured) return { source: channelSource(target, configured), poster: undefined }
+const selectionPage = async (target: Target, send: MediaFetch, signal: AbortSignal) => {
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(12_000)])
   // One retry across both public reads, within the original deadline. HLS manages its own loads.
   let retried = false
@@ -247,6 +241,33 @@ export const watchSource = async (
   const request = mediaRequest((url, init) => send(url, retried ? currentRead(init) : init), url => watchHosts.has(url.hostname))
   const page = desktopTwitch(target.kind === 'clip' ? 'https://www.twitch.tv/clip/' + target.id : twitchLink(target))
   const { response, url } = await lookup(() => request(page, deadline))
+  return { page, response, url, deadline, lookup }
+}
+
+/** Ask for Twitch's hover player directly. A missing or denied preview never opens
+ * the main stream, a publisher's alternate link or a signed-in account. */
+export const thumbnailSource = async (login: string, send: MediaFetch, signal: AbortSignal) => {
+  if (!/^[a-z0-9_]{1,25}$/.test(login)) return
+  const target = { kind: 'live' as const, id: login }
+  const configured = import.meta.env.VITE_TALLY_MEDIA_ORIGIN
+  if (configured) return channelSource(target, configured)
+  const { page, response, url, deadline, lookup } = await selectionPage(target, send, signal)
+  if (url !== page) {
+    void response.body?.cancel().catch(() => {})
+    return
+  }
+  const markup = new TextDecoder().decode(await readBytes(response, deadline, 1024 * 1024))
+  return lookup(() => twitchSource(target, markup, send, deadline, 'animated_thumbnails'))
+}
+
+/** Resolve playback and optionally report public details from the same watch document. */
+export const watchSource = async (
+  target: Target, send: MediaFetch, signal: AbortSignal, onDetails?: (details: WatchDetails) => void,
+):
+  Promise<{ source?: Source, poster?: string, autoplay?: boolean, archiveHint?: ArchiveLocation, clientId?: string }> => {
+  const configured = import.meta.env.VITE_TALLY_MEDIA_ORIGIN
+  if (configured) return { source: channelSource(target, configured), poster: undefined }
+  const { page, response, url, deadline, lookup } = await selectionPage(target, send, signal)
   const source = alternate(response.headers.get('link'), url)
   if (source) {
     void response.body?.cancel().catch(() => {})

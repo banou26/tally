@@ -297,16 +297,23 @@ const checkCards = async page => {
     const firstFrame = Date.now() - start
     const read = () => video.evaluate(v => {
       const stats = v.getVideoPlaybackQuality()
-      return { frames: stats.totalVideoFrames - stats.droppedVideoFrames, width: v.videoWidth, height: v.videoHeight }
+      return { frames: stats.totalVideoFrames - stats.droppedVideoFrames, width: v.videoWidth, height: v.videoHeight, seconds: v.currentTime }
     })
     const first = await read()
+    // Keep one card open through two normal six-second playlist refreshes.
+    if (!index) await expect.poll(async () => (await read()).seconds - first.seconds, { timeout: 24_000 }).toBeGreaterThan(12)
     await expect.poll(async () => (await read()).frames).toBeGreaterThan(first.frames + 12)
+    const moving = await read()
+    expect(moving.width).toBeGreaterThan(0)
+    expect(moving.width).toBeLessThanOrEqual(640)
+    expect(moving.height).toBeGreaterThan(0)
+    expect(moving.height).toBeLessThanOrEqual(360)
     await expect(video).toHaveJSProperty('muted', true)
     await expect(app.locator('video')).toHaveCount(1)
     await expect(tile.locator('.card-play')).toBeHidden()
     expect(page.url()).toBe(before)
     const old = await video.elementHandle()
-    console.log('Moving muted card', index + 1, { firstFrame, ...await read() })
+    console.log('Moving muted card', index + 1, { firstFrame, ...moving })
     // Land inside the tenant. A synthetic jump straight to the host's bar
     // can skip the entire pointerleave sequence in an embedded document.
     await app.locator('header.topbar').hover({ position: { x: 10, y: 25 } })

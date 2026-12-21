@@ -8,6 +8,9 @@ const play = (page: Page) => page.getByRole('button', { name: 'Play preview', ex
 const lookups = (page: Page) => page.evaluate(() => Reflect.get(window, 'playbackLookups') ?? [])
 const frames = (page: Page) => preview(page).evaluate((v: HTMLVideoElement) => v.getVideoPlaybackQuality().totalVideoFrames)
 const card = (page: Page, login: string) => page.locator('.stream-card .tile[href="#/live/' + login + '"]')
+const types = (page: Page) => page.evaluate(() => Reflect.get(window, 'livePlayerTypes') ?? [])
+const media = (page: Page) => page.evaluate(() => [...new Set((Reflect.get(window, 'mediaVisits') ?? [])
+  .map(({ pathname }: { pathname: string }) => pathname).filter((name: string) => name.endsWith('.mp4')))])
 
 const open = async (page: Page) => {
   await serve(page, 'dist')
@@ -55,7 +58,100 @@ test('hovering a live card replaces the play icon with muted video and leaves th
   await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
   await expect(page.locator('video')).toHaveCount(1)
   expect(await lookups(page)).toEqual(['lake', 'lake', 'lake'])
+  expect(await types(page)).toEqual(['animated_thumbnails', 'animated_thumbnails', 'site'])
 })
+
+test('a live card starts with the highest thumbnail quality without requesting ordinary playback', async ({ page }) => {
+  await open(page)
+  await card(page, 'lake').hover()
+  await expect.poll(() => frames(page)).toBeGreaterThan(4)
+  expect(await types(page)).toEqual(['animated_thumbnails'])
+  expect(await media(page)).toEqual(['/thumbnails/360-live.mp4'])
+})
+
+for (const state of ['commercial', 'marker', '']) {
+  test('a card checks the next preview quality before loading a ' + (state || 'missing label') + ' fragment', async ({ page }) => {
+    await open(page)
+    await page.evaluate(state => Reflect.set(window, 'thumbnailStates', { 360: state }), state)
+    await card(page, 'lake').hover()
+    await expect.poll(() => frames(page)).toBeGreaterThan(4)
+    expect(await media(page)).toEqual(['/thumbnails/160-live.mp4'])
+    expect(await types(page)).toEqual(['animated_thumbnails'])
+  })
+}
+
+test('a refreshed preview never loads a commercial and releases playback when all preview qualities stop', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => { Object.assign(window, { thumbnailWindow: 9, thumbnailBreakAt: { 360: 9, 160: 11 } }) })
+  const tile = card(page, 'lake')
+  await tile.hover()
+  await expect.poll(() => frames(page)).toBeGreaterThan(4)
+  expect(await media(page)).toEqual(['/thumbnails/360-live.mp4'])
+  await page.evaluate(() => { Object.assign(window, { thumbnailWindow: 11, thumbnailStates: { 360: 'commercial' } }) })
+  await expect.poll(() => media(page), { timeout: 5500 })
+    .toEqual(['/thumbnails/360-live.mp4', '/thumbnails/160-live.mp4'])
+  // The initial rendition ends at 18s. Play through the old buffer at double
+  // speed, then count decoded frames beyond its end on the original element.
+  const original = (await preview(page).elementHandle())!
+  await original.evaluate((v: HTMLVideoElement) => { v.playbackRate = 2 })
+  await expect.poll(() => original.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 8000 }).toBeGreaterThan(18.3)
+  const after = await frames(page)
+  await expect.poll(() => frames(page)).toBeGreaterThan(after + 2)
+  expect(await original.evaluate(v => v.isConnected)).toBe(true)
+  await page.evaluate(() => { Object.assign(window, { thumbnailWindow: 12, thumbnailStates: { 360: 'commercial', 160: 'commercial' } }) })
+  await expect(tile.getByText('Preview unavailable')).toBeVisible({ timeout: 5500 })
+  await expect(preview(page)).toHaveCount(0)
+  expect(await media(page)).toEqual(['/thumbnails/360-live.mp4', '/thumbnails/160-live.mp4'])
+  expect(await types(page)).toEqual(['animated_thumbnails'])
+})
+
+test('a denied thumbnail master never falls back to the watch stream, but an explicit click still watches', async ({ page }) => {
+  await open(page)
+  const tile = card(page, 'lake')
+  await page.evaluate(() => Reflect.set(window, 'thumbnailStatus', 403))
+  await tile.hover()
+  await expect(tile.getByText('Preview unavailable')).toBeVisible()
+  expect(await types(page)).toEqual(['animated_thumbnails'])
+  expect(await media(page)).toEqual([])
+  await tile.click()
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+  expect(await types(page)).toEqual(['animated_thumbnails', 'site'])
+})
+
+test('a preview with only HD and audio stays on its still image', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => Reflect.set(window, 'thumbnailLevels', [0, 720]))
+  const tile = card(page, 'lake')
+  await tile.hover()
+  await expect(tile.getByText('Preview unavailable')).toBeVisible()
+  await expect(tile.locator('video')).toHaveCount(0)
+  expect(await media(page)).toEqual([])
+  expect(await types(page)).toEqual(['animated_thumbnails'])
+})
+
+test('a missing 360p rendition uses the best remaining preview from the same master', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => { Object.assign(window, { thumbnailLevels: [160, 360, 240], thumbnailErrors: { 360: 404 } }) })
+  await card(page, 'lake').hover()
+  await expect.poll(() => media(page)).toEqual(['/thumbnails/240-live.mp4'])
+  await expect.poll(() => frames(page)).toBeGreaterThan(4)
+  expect(await types(page)).toEqual(['animated_thumbnails'])
+})
+
+for (const status of [403, 429]) {
+  test('a preview rendition returning ' + status + ' stops the hover without a second request', async ({ page }) => {
+    await open(page)
+    await page.evaluate(status => Reflect.set(window, 'thumbnailErrors', { 360: status }), status)
+    const tile = card(page, 'lake')
+    await tile.hover()
+    await expect(tile.getByText('Preview unavailable')).toBeVisible()
+    expect(await media(page)).toEqual([])
+    const playlists = await page.evaluate(() => (Reflect.get(window, 'mediaVisits') as { pathname: string }[])
+      .map(item => item.pathname).filter(name => name.startsWith('/thumbnails/')))
+    expect(playlists).toEqual(['/thumbnails/360.m3u8'])
+    expect(await types(page)).toEqual(['animated_thumbnails'])
+  })
+}
 
 test('live card previews wait for real hover intent and cancel a pending request on leave', async ({ page }) => {
   await page.clock.install()
@@ -171,6 +267,8 @@ test('a sustained hover previews one muted stream and the picture remains a chan
   const old = await preview(page).elementHandle()
   expect(await old?.evaluate((v: HTMLVideoElement) => v.muted && v.currentSrc.startsWith('blob:'))).toBe(true)
   await expect(preview(page)).toHaveCSS('pointer-events', 'none')
+  expect(await types(page)).toEqual(['animated_thumbnails'])
+  expect(await media(page)).toEqual(['/thumbnails/360-live.mp4'])
   await page.getByRole('button', { name: 'Unmute preview' }).click()
   await expect(preview(page)).toHaveJSProperty('muted', false)
   await page.getByRole('button', { name: 'Mute preview', exact: true }).click()

@@ -409,6 +409,8 @@ const media = async (address, init) => {
       } } })
     }
     if (!variables.isLive || variables.isVod) throw Error('Unexpected live request')
+    window.livePlayerTypes ??= []
+    window.livePlayerTypes.push(variables.playerType)
     if (variables.playerType === 'picture-by-picture') {
       window.previewLookups ??= []
       window.previewLookups.push(variables.login)
@@ -419,18 +421,32 @@ const media = async (address, init) => {
         value: 'companion+' + variables.login, signature: 'preview', authorization: { isForbidden: window.previewCase === 'refused' },
       } } })
     }
-    if (variables.playerType !== 'site') throw Error('Unexpected player type')
+    const thumbnail = variables.playerType === 'animated_thumbnails'
+    if (!thumbnail && variables.playerType !== 'site') throw Error('Unexpected player type')
     window.playbackLookups.push(variables.login)
     if (window.lookupFailures?.length) return new Response(null, { status: window.lookupFailures.shift() })
     if (window.waitingChannel === variables.login) return new Promise((resolve, reject) => {
       init.signal.addEventListener('abort', () => { window.lookupCancelled = true; reject(init.signal.reason) })
     })
+    if (thumbnail) return Response.json({ data: { streamPlaybackAccessToken: {
+      value: 'thumbnail+' + variables.login, signature: 'thumbnail', authorization,
+    } } })
     return Response.json({ data: { streamPlaybackAccessToken: {
       value: 'sample&=+' + variables.login, signature: 'signed-test', authorization,
     } } })
   }
   if (hostname === 'usher.ttvnw.net') {
     const channel = window.playbackLookups.at(-1)
+    if (pathname === '/api/channel/hls/' + channel + '.m3u8' && searchParams.get('token') === 'thumbnail+' + channel &&
+      searchParams.get('sig') === 'thumbnail') {
+      if (searchParams.has('allow_source') || searchParams.has('allow_audio_only')) throw Error('Unexpected thumbnail options')
+      if (window.thumbnailStatus) return new Response(null, { status: window.thumbnailStatus })
+      const levels = window.thumbnailLevels ?? [160, 720, 360]
+      return new Response(['#EXTM3U', ...levels.flatMap(height => [
+        '#EXT-X-STREAM-INF:BANDWIDTH=' + (height || 64) * 1000 + (height ? ',RESOLUTION=' + Math.round(16 * height / 9) + 'x' + height : ',VIDEO="audio_only"'),
+        'https://region.playlist.ttvnw.net/thumbnails/' + height + '.m3u8',
+      ])].join('\n'))
+    }
     if (pathname === '/api/channel/hls/' + channel + '.m3u8' && searchParams.get('token') === 'companion+' + channel &&
       searchParams.get('sig') === 'preview') {
       const variants = ['#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=2050000,RESOLUTION=1280x720', 'https://region.playlist.ttvnw.net/preview/high.m3u8']
@@ -475,7 +491,7 @@ const media = async (address, init) => {
     if ((window.channelPage || window.mediaPage) && hostname === 'www.twitch.tv') return new Response(
       '<meta property="og:image" content="https://static-cdn.jtvnw.net/cover.png">' +
       '<script>window.scriptRan = true;var endpoint="https://gql.twitch.tv/gql",clientId="' + 'a'.repeat(30) + '";' +
-      "var query='query PlaybackAccessToken_Template($login: String!) { streamPlaybackAccessToken(channelName: $login) { signature value authorization { isForbidden } } }'</script>",
+      "var query='query PlaybackAccessToken_Template($login: String!, $playerType: String!) { streamPlaybackAccessToken(channelName: $login, params: {playerType: $playerType}) { signature value authorization { isForbidden } } }'</script>",
     )
     const file = window.largeFile ? 'seek.mp4' : hostname === 'clips.twitch.tv' || pathname.startsWith('/clip/') ? 'tiles.mp4' : 'master.m3u8'
     return new Response('<meta property="og:video" content="https://vod-secure.twitch.tv/demo/' + file + '">')
@@ -556,6 +572,25 @@ const media = async (address, init) => {
     return new Response(new TextEncoder().encode(pathname.split('/').pop()))
   }
   if (pathname.endsWith('.m3u8')) {
+    if (pathname.startsWith('/thumbnails/')) {
+      const quality = Number.parseInt(pathname.split('/').pop(), 10)
+      const status = window.thumbnailErrors?.[quality]
+      if (status) return new Response(null, { status })
+      const state = window.thumbnailStates?.[quality] ?? 'live'
+      const text = await (await fetch('/fixture/tiles.m3u8', init)).text()
+      const label = state === 'marker' ? 'live' : state
+      const timing = '#EXT-X-PROGRAM-DATE-TIME:2026-01-01T00:00:00.000Z\n'
+      const ad = state === 'marker' ? '#EXT-X-DATERANGE:ID="test",CLASS="twitch-stitched-ad",START-DATE="2026-01-01T00:00:14.000Z",DURATION=10\n' : ''
+      // A live refresh appends new segments. Already published sequence numbers
+      // keep their original URI, byte range and label when a break starts.
+      const [head, ...segments] = text.replace('#EXT-X-ENDLIST', '').split(/(?=#EXTINF:)/)
+      const url = name => 'https://edge.region.hls.ttvnw.net/thumbnails/' + quality + '-' + name + '.mp4'
+      const kept = window.thumbnailBreakAt?.[quality] ?? 0
+      return new Response(head.replace('tiles.mp4', url(kept ? 'live' : state)) + ad + timing +
+        segments.slice(0, window.thumbnailWindow ?? segments.length).map((part, index) =>
+          part.replace('2.000000,', '2.000000,' + (index < kept ? 'live' : label))
+            .replace('tiles.mp4', url(index < kept ? 'live' : state))).join(''))
+    }
     const preview = pathname.startsWith('/preview/')
     const text = await (await fetch(preview ? '/fixture/preview.m3u8' : '/fixture/tiles.m3u8', init)).text()
     if (hostname === 'region.playlist.ttvnw.net') {

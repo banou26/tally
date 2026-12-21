@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import type { MediaFetch } from '../../../src/player/request'
 import { twitchSource } from '../../../src/player/twitch'
-import { sourceRequest, watchSource } from '../../../src/player/source'
+import { sourceRequest, thumbnailSource, watchSource } from '../../../src/player/source'
 import origins from '../../../src/origins.json'
 
 const signal = new AbortController().signal
@@ -9,6 +9,8 @@ const client = 'b'.repeat(30)
 const page = `<script>const service="https://gql.twitch.tv/gql",clientId="${client}";
   var query='query PlaybackAccessToken_Template($login: String!) { streamPlaybackAccessToken(channelName: $login) { value signature authorization { isForbidden } } }'</script>`
 const sample = { value: 'example +%&=', signature: 'signature', authorization: { isForbidden: false } }
+const previewPage = page.replace('$login: String!', '$login: String!, $playerType: String!')
+  .replace('channelName: $login', 'channelName: $login, params: {playerType: $playerType}')
 const reply = (grant: unknown) => Response.json({ data: { streamPlaybackAccessToken: grant } })
 const liveSource = (id: string, markup: string, send: MediaFetch, signal: AbortSignal) =>
   twitchSource({ kind: 'live', id }, markup, send, signal)
@@ -36,6 +38,40 @@ it('requests public playback for the selected channel without forwarding an acco
   expect(master.origin + master.pathname).toBe('https://usher.ttvnw.net/api/channel/hls/studio.m3u8')
   expect(master.searchParams.get('token')).toBe(sample.value)
   expect(master.searchParams.get('sig')).toBe(sample.signature)
+})
+
+it('asks for animated thumbnails directly, without requesting the full stream, audio-only or picture-by-picture', async () => {
+  const send = vi.fn<MediaFetch>().mockResolvedValueOnce(new Response(previewPage)).mockResolvedValueOnce(reply(sample))
+  const thumbnail = await thumbnailSource('studio', send, signal)
+  expect(send).toHaveBeenCalledTimes(2)
+  expect(send.mock.calls[0]?.[0]).toBe('https://www.twitch.tv/studio?no-mobile-redirect=true')
+  const [, init] = send.mock.calls[1]!
+  expect(JSON.parse(String(init.body)).variables).toMatchObject({
+    login: 'studio', playerType: 'animated_thumbnails', isLive: true, isVod: false,
+  })
+  expect(init.credentials).toBe('omit')
+  const master = new URL(thumbnail!.url)
+  expect(master.pathname).toBe('/api/channel/hls/studio.m3u8')
+  expect([...master.searchParams.keys()].sort()).toEqual(['sig', 'token'])
+  expect(thumbnail?.preview).toBeUndefined()
+})
+
+it('never substitutes a regular player, alternate link or another channel for a declined or missing thumbnail', async () => {
+  const denied = vi.fn<MediaFetch>().mockResolvedValueOnce(new Response(previewPage))
+    .mockResolvedValueOnce(reply({ ...sample, authorization: { isForbidden: true } }))
+  await expect(thumbnailSource('studio', denied, signal)).rejects.toThrow()
+  expect(denied).toHaveBeenCalledTimes(2)
+  const send = vi.fn<MediaFetch>()
+  expect(await thumbnailSource('studio/other', send, signal)).toBeUndefined()
+  expect(send).not.toHaveBeenCalled()
+  for (const template of [page, previewPage.replace('playerType: $playerType', 'playerType: "site"')
+    .replace('signature', 'signature videoPlaybackAccessToken(params: {playerType: $playerType})')]) {
+    send.mockResolvedValueOnce(new Response(template, {
+      headers: { Link: '<https://vod-secure.twitch.tv/file.m3u8>; rel="alternate"; type="application/x-mpegURL"' },
+    }))
+    expect(await thumbnailSource('studio', send, signal)).toBeUndefined()
+  }
+  expect(send).toHaveBeenCalledTimes(2)
 })
 
 it('requests a separate, optional picture only for the same live selection and uses its own cancellation', async () => {

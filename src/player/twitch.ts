@@ -83,19 +83,23 @@ export const clipQualities = (qualities: unknown): ClipQuality[] => {
 /** Resolve one public selection. A missing or declined grant stops before any media request. */
 export const twitchSource = async (
   target: Target, markup: string, send: MediaFetch, signal: AbortSignal,
+  playerType: 'site' | 'animated_thumbnails' = 'site',
 ): Promise<Source | undefined> => {
   const request = playbackRequest(markup)
   if (!request) return
+  // A template that ignores the thumbnail player type could silently request the watch stream.
+  if (playerType === 'animated_thumbnails' &&
+    (target.kind !== 'live' || !/\bstreamPlaybackAccessToken\([^)]*\bplayerType\s*:\s*\$playerType\b/.test(request.query))) return
   seedPublicClient(request.client)
   const { kind, id } = target
   const valid = kind === 'live' ? /^[a-z0-9_]{1,25}$/ : kind === 'video' ? /^\d{1,24}$/ : /^[\w-]{1,128}$/
   if (!valid.test(id)) return
-  return resolvePlayback(target, request, send, signal, 'site')
+  return resolvePlayback(target, request, send, signal, playerType)
 }
 
 const resolvePlayback = async (
   target: Target, request: { client: string, query: string }, send: MediaFetch, signal: AbortSignal,
-  playerType: 'site' | 'picture-by-picture',
+  playerType: 'site' | 'picture-by-picture' | 'animated_thumbnails',
 ): Promise<Source> => {
   const { kind, id } = target
   const variables = kind === 'clip' ? { slug: id } : {
