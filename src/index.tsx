@@ -6,6 +6,8 @@ import origins from './origins.json'
 import { previewURL } from './catalog'
 import { useAccount } from './account'
 import { Broadcasts } from './browse'
+import { OfflineHero, useOfflineBroadcasts } from './offline'
+import { MagniShare } from './player/magni'
 import { Header, PhoneNav } from './header'
 import { Settings, type AppPanel } from './settings'
 import { CreatorPage, CreatorShelf } from './creator-view'
@@ -165,7 +167,7 @@ const App = () => {
   const [full, setFull] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
   const [watchInfo, setWatchInfo] = useState<{ key: string | number, info: WatchDetails }>()
-  const [playback, setPlayback] = useState<{ phase: PlayerPhase, restricted?: string | number }>({ phase: 'resolving' })
+  const [playback, setPlayback] = useState<{ phase: PlayerPhase, key?: string | number, restricted?: string | number }>({ phase: 'resolving' })
   const [playerVideo, setPlayerVideo] = useState<HTMLVideoElement>()
   const [playing, setPlaying] = useState<string | number>()
   const [archiveLabel, setArchiveLabel] = useState<Recording>()
@@ -237,6 +239,18 @@ const App = () => {
   const channel = target?.kind === 'live' ? target.id : chatOnly
   const active = playing === playerKey && !!playerKey
   const current = useChannel(channel ?? creator, !chatOnly && !directory.rail.live?.length)
+  const offline = selected?.kind === 'live' && !compact && playback.key === playerKey &&
+    (playback.phase === 'offline' || playback.phase === 'failed' && current?.offline === true)
+  const offlinePage = useOfflineBroadcasts(offline ? channel : undefined)
+  const retryLive = () => setPlayback({ phase: 'resolving' })
+  const offlineChannel = useRef<string | undefined>(undefined)
+  useLayoutEffect(() => {
+    // Retry automatically only on an observed transition. A stale live
+    // listing alongside a 404 must never restart the same lookup in a loop.
+    if (offline && channel && offlineChannel.current === channel && current?.offline === false) retryLive()
+    offlineChannel.current = offline && current?.offline ? channel : undefined
+    if (!playerKey) setPlayback({ phase: 'resolving' })
+  }, [playerKey, offline, current?.offline])
   const media = useMediaDetails(selected?.kind === 'direct' ? undefined : selected)
   const rail = current?.channels.length ? { ...directory.rail, live: current.channels } : directory.rail
   const match = directory.known.find(row => row.login === channel)
@@ -565,11 +579,16 @@ const App = () => {
         {selected && <div ref={watchPage} class={watchClass} role={compact ? 'complementary' : 'main'} aria-label={compact ? 'Mini player' : undefined}>
           <article>
             <div class="video-wrap">
-              <Player target={selected} onPublished={setPublished} onStream={setStream} onStoryboard={setBoard} watchTools={extras.tools} key={playerKey} party={watch.party} audio={audio} storiesOpen={!!stories}
+              {offline ? <DirectoryPreviews enabled={canPreview}>
+                <OfflineHero key={selected.id} login={selected.id} name={details.name || selected.id}
+                  banner={extra?.banner} fallback={offlineImage} latest={offlinePage?.items[0]}
+                  remember={setArchiveLabel} retry={retryLive} />
+                {import.meta.env.MODE !== 'package' && window.parent !== window && !stories &&
+                  <MagniShare phase="offline" published={false} output={() => undefined} />}
+              </DirectoryPreviews> : <Player target={selected} onPublished={setPublished} onStream={setStream} onStoryboard={setBoard} watchTools={extras.tools} key={playerKey} party={watch.party} audio={audio} storiesOpen={!!stories}
                 subscriber={actions.subscribed && selected.kind === 'live' && owner === selected.id ? session : undefined}
                 recordingSession={selected.kind === 'video' ? session : undefined} restoring={restoring}
                 signInForRecording={chatSignIn.disabled ? undefined : chatSignIn.onClick}
-                offlineImage={channel ? offlineImage : undefined}
                 storyboardUrl={selected.kind === 'video' && !archive ? media?.storyboardUrl : undefined}
                 mediaMeta={selected.kind !== 'direct' ? {
                   title: details.title || label,
@@ -582,7 +601,7 @@ const App = () => {
                 lowLatency={lowLatency} onLowLatency={updateLowLatency}
                 preferredQuality={quality} onQuality={updateQuality}
                 playbackRate={playbackRate} onPlaybackRate={updatePlaybackRate}
-                onPhase={(phase, restricted) => setPlayback({ phase, restricted: restricted ? playerKey : undefined })} onVideo={setPlayerVideo}
+                onPhase={(phase, restricted) => setPlayback({ key: playerKey, phase, restricted: restricted ? playerKey : undefined })} onVideo={setPlayerVideo}
                 keepPlaying={keepPlaying} onKeepPlaying={updateKeepPlaying}
                 handoff={video => { playable.current = video && target ? { video, target } : undefined }}
                 prefs={prefs} change={updateChat}
@@ -593,7 +612,7 @@ const App = () => {
                 } } : undefined}
                 details={info => setWatchInfo({ key: playerKey!, info })}
                 activity={active => setPlaying(active ? playerKey : undefined)}
-                overlay={!compact && (full || (prefs.theater && (!theaterDetails || showDetails))) && channelInfo(true)} />
+                overlay={!compact && (full || (prefs.theater && (!theaterDetails || showDetails))) && channelInfo(true)} />}
               {(channel || vodChat) && !compact && !showChat && <button type="button" class="icon-button show-chat" title="Show chat"
                 aria-label="Show chat" onClick={() => updateShowChat(true)}><PanelRightOpen size={19} /></button>}
               {prefs.theater && !active && <button type="button" class="icon-button exit-theater" title="Exit theater"
@@ -610,7 +629,7 @@ const App = () => {
                   </button>
                 })}</div>
               </div>}
-              {extras.index}
+              {!offline && extras.index}
               <DirectoryPreviews enabled={canPreview}>
                 {owner && !channel && publicTarget && <CreatorShelf key={owner} login={owner} name={details.name || owner}
                   avatar={details.avatar} verified={details.verified} kind="videos" exclude={publicTarget.id} {...mediaActions} />}
@@ -619,7 +638,7 @@ const App = () => {
                   onDownload={(item, title) => setDownload({ target: item.target, title })}
                   onPlayArchive={openArchive}
                   onDownloadArchive={(archive, title) => setDownload({ target: { kind: 'video', id: 'archive', seconds: 0 }, archive, title })}
-                  autoOpen={playback.phase === 'offline' && !session && !!current?.offline} />}
+                  initial={offlinePage} autoOpen={offline && !session && !!offlinePage} />}
               </DirectoryPreviews>
               {channel && <ChannelAbout login={channel} name={details.name || channel}
                 description={details.description} verified={details.verified} session={session} />}

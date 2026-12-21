@@ -200,8 +200,9 @@ test('clip pages display curator and broadcaster metadata', async ({ page }) => 
   await expect(info.getByRole('link', { name: 'Studio', exact: true })).toHaveAttribute('href', '#/channel/studio')
 })
 
-test('offline channels render their offline banner and auto-open recent broadcasts', async ({ page }) => {
+test('offline channels replace the player with a banner, the latest recording and one recent list', async ({ page }) => {
   await serve(page, 'dist')
+  let broadcasts = 0
   await page.addInitScript(() => {
     Reflect.set(window, 'catalogPage', true)
     Reflect.set(window, 'channelPage', true)
@@ -222,6 +223,7 @@ test('offline channels render their offline banner and auto-open recent broadcas
             user: {
               login: 'twitchdev',
               displayName: 'TwitchDev',
+              bannerImageURL: cdn + 'channel-banner.jpg',
               offlineImageURL: cdn + 'offline-banner.jpg',
               stream: null,
             },
@@ -230,6 +232,7 @@ test('offline channels render their offline banner and auto-open recent broadcas
       })
     }
     if (query.includes('query TallyBroadcasts')) {
+      broadcasts++
       return route.fulfill({
         headers,
         json: {
@@ -260,7 +263,86 @@ test('offline channels render their offline banner and auto-open recent broadcas
 
   await page.goto('/#/live/twitchdev')
   await expect(page.getByText('Channel is offline')).toBeVisible()
-  await expect(page.locator('.player img.offline-banner')).toHaveAttribute('src', cdn + 'offline-banner.jpg')
+  const hero = page.locator('.offline-hero')
+  await expect(hero.locator('img.offline-banner')).toHaveAttribute('src', cdn + 'channel-banner.jpg')
+  await expect(page.locator('.player, video.main-video')).toHaveCount(0)
+  await expect(hero).toContainText('Yesterday live coding')
+  await expect(hero).toContainText('Software')
+  const latest = hero.getByRole('link', { name: /Watch.*Yesterday live coding/ })
+  await expect(latest).toHaveAttribute('href', '#/video/900')
+  await expect(latest.locator('img')).toHaveAttribute('src', cdn + 'thumb.jpg')
   await expect(page.locator('.library .tile')).toHaveAttribute('href', '#/video/900')
   await expect(page.locator('.library')).toContainText('Yesterday live coding')
+  expect(broadcasts).toBe(1)
+  expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['twitchdev'])
+  await latest.hover()
+  await expect(latest.locator('video')).toHaveAttribute('data-playing', 'true')
+  await expect(latest.locator('video')).toHaveJSProperty('muted', true)
+  await page.locator('.topbar').hover()
+  await expect(latest.locator('video')).toHaveCount(0)
+  for (const width of [1440, 920, 740, 390, 320]) {
+    await page.setViewportSize({ width, height: width < 500 ? 720 : 800 })
+    await expect(hero.getByRole('button', { name: 'Retry', exact: true })).toBeInViewport({ ratio: 1 })
+    expect(await hero.evaluate(node => node.scrollWidth <= node.clientWidth && document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  await latest.click()
+  await expect(page).toHaveURL(/#\/video\/900$/)
+  await expect(page.locator('.offline-hero')).toHaveCount(0)
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+})
+
+test('a missing channel banner falls back to the offline image and no archive leaves the schedule and chat usable', async ({ page }) => {
+  await serve(page, 'dist')
+  await page.addInitScript(() => Object.assign(window, { channelPage: true, catalogPage: true, playlistStatus: 404 }))
+  await page.route(cdn + '**', route => route.request().url().endsWith('missing.jpg') ? route.abort() : route.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="480"/>',
+  }))
+  await page.route('https://gql.twitch.tv/gql', route => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
+    const req = route.request()
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    const { query } = req.postDataJSON()
+    const user = query.includes('TallyBroadcasts') ? { login: 'studio', videos: { edges: [] } }
+      : { login: 'studio', stream: null, bannerImageURL: cdn + 'missing.jpg', offlineImageURL: cdn + 'offline.jpg' }
+    return route.fulfill({ headers, json: { data: { user } } })
+  })
+  await page.goto('/#/live/studio')
+  await expect(page.locator('.offline-hero .offline-banner')).toHaveAttribute('src', cdn + 'offline.jpg')
+  await expect(page.locator('.offline-hero a[href="#/channel/studio/schedule"]')).toBeVisible()
+  await expect(page.locator('.library')).toContainText('No broadcasts.')
+  await expect(page.locator('.main-video, .offline-preview')).toHaveCount(0)
+  const draft = page.getByLabel('Chat draft')
+  await draft.fill('Waiting for the show')
+  await page.evaluate(() => Reflect.set(window, 'playlistStatus', 0))
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+  await expect(draft).toHaveValue('Waiting for the show')
+  await expect(page.locator('.offline-hero')).toHaveCount(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['studio', 'studio'])
+})
+
+test('a confirmed offline channel can come back online without changing its chat or polling the player', async ({ page }) => {
+  await serve(page, 'dist')
+  await page.clock.install()
+  await page.addInitScript(() => Object.assign(window, { channelPage: true, catalogPage: true, playlistStatus: 404 }))
+  let live = false
+  await page.route('https://gql.twitch.tv/gql', route => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    const user = { login: 'lake', displayName: 'Lake', stream: live ? { type: 'live', title: 'Sunrise' } : null, videos: { edges: [] } }
+    return route.fulfill({ headers, json: { data: { user } } })
+  })
+  await page.goto('/#/live/lake')
+  await expect(page.locator('.offline-hero')).toBeVisible()
+  const log = (await page.getByRole('log').elementHandle())!
+  await page.clock.fastForward(91_000)
+  await expect(page.locator('.offline-hero')).toBeVisible()
+  expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['lake'])
+  live = true
+  await page.evaluate(() => Reflect.set(window, 'playlistStatus', 0))
+  await page.clock.fastForward(91_000)
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+  await expect(page.locator('.offline-hero')).toHaveCount(0)
+  expect(await log.evaluate(el => el.isConnected)).toBe(true)
+  expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['lake', 'lake'])
 })

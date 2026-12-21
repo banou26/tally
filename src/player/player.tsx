@@ -45,7 +45,6 @@ type Props = PlayerSettings & {
   signInForRecording?: () => void
   restoring?: boolean
   storiesOpen: boolean
-  offlineImage?: string
   storyboardUrl?: string
   mediaMeta?: MediaSessionInfo
   preferredQuality?: number
@@ -67,7 +66,7 @@ const load = async () => (await import('../platform')).default.fetch
 export const Player = (props: Props) => <SharedPlayer.Provider><WatchPlayer {...props} /></SharedPlayer.Provider>
 
 const WatchPlayer = ({ target, party, audio, subscriber, recordingSession, signInForRecording, restoring, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
-  offlineImage, storyboardUrl, mediaMeta, onPhase, onVideo, onStream, onStoryboard, onPublished, watchTools, fullscreenChat, openOverlay, minimize, restore, handoff,
+  storyboardUrl, mediaMeta, onPhase, onVideo, onStream, onStoryboard, onPublished, watchTools, fullscreenChat, openOverlay, minimize, restore, handoff,
   lowLatency = true, onLowLatency, preferredQuality, onQuality, playbackRate = 1, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
   const player = usePlayer()
@@ -562,7 +561,6 @@ const WatchPlayer = ({ target, party, audio, subscriber, recordingSession, signI
     {phase === 'ready' && source && <button class="center-play" onClick={() => void play(source)}
       aria-label="Play" title="Play"><Play fill="currentColor" /></button>}
     {!(restricted && restoring) && ['unavailable', 'offline', 'failed', 'stalled', 'ended'].includes(phase) && <div class="player-message">
-      {phase === 'offline' && offlineImage && <img class="offline-banner" alt="" referrerPolicy="no-referrer" src={offlineImage} />}
       {live ? <Radio size={34} /> : <Video size={34} />}
       <strong role="status">{message}</strong>
       {manual && choosing ? <form onSubmit={event => {

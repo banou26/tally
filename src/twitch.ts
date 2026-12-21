@@ -27,6 +27,7 @@ export type Channel = {
   verified?: boolean
   subscribable?: boolean
   startedAt?: string
+  banner?: string
   offlineImage?: string
 }
 

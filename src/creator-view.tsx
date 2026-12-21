@@ -7,7 +7,8 @@ import { ChannelActions, useChannelActions } from './channel-actions'
 import { collection, continueWatching, entryKey, useCollection, type LibraryEntry, type Reminder } from './collection'
 import type { useDirectory } from './directory'
 import { VideoCard } from './discovery-video'
-import { publicRecordingsPage, type ClipPeriod, type VideoType, type VideoSort } from './library'
+import { publicRecordingsPage, type ClipPeriod, type LibraryCard, type VideoType, type VideoSort } from './library'
+import { OfflineHero } from './offline'
 import { Loading } from './loading'
 import type { PurchaseIntent } from './purchase'
 import { channelHref } from './routes'
@@ -75,10 +76,11 @@ export const RoomChannel = (identity: Identity) => <div class="room-profile">
 
 type ShelfProps = OpenMedia & Identity & {
   kind: 'videos' | 'clips', full?: boolean, exclude?: string
+  onLatest?: (item?: LibraryCard) => void
 }
 
 /** Creator pages use public listings. Only an explicit playback or account action can open a connected view. */
-export const CreatorShelf = ({ kind, login, name, avatar, verified, full, exclude, remember, onDownload }: ShelfProps) => {
+export const CreatorShelf = ({ kind, login, name, avatar, verified, full, exclude, remember, onDownload, onLatest }: ShelfProps) => {
   const [type, setType] = useState<VideoType>('ARCHIVE')
   const [sort, setSort] = useState<VideoSort>('TIME')
   const [period, setPeriod] = useState<ClipPeriod>('ALL_TIME')
@@ -99,6 +101,9 @@ export const CreatorShelf = ({ kind, login, name, avatar, verified, full, exclud
       .then(result => { if (!signal.aborted) setPage(result) }, () => { if (!signal.aborted) setFailed(true) })
     return () => current.abort()
   }, [kind, login, type, period, sort, more, retry])
+  useEffect(() => {
+    if (!full && type === 'ARCHIVE' && sort === 'TIME') onLatest?.(page?.items[0])
+  }, [full, page, onLatest, type, sort])
   const rows = page?.items.filter(row => row.target.id !== exclude)
   if (!full && (failed || !rows?.length)) return null
   return <section class="creator-shelf">
@@ -142,6 +147,7 @@ type CreatorProps = OpenMedia & {
 /** A creator destination is separate from playing a channel. A docked video can keep playing here. */
 export const CreatorPage = ({ tab, login, profile, offline, session, directory, expire, revoke, signIn, connecting, purchase, ...media }: CreatorProps) => {
   const [failed, setFailed] = useState('')
+  const [latest, setLatest] = useState<LibraryCard>()
   const { settings } = useCollection()
   const creator = profile ?? directory.known.find(row => row.login === login)
   const identity = { login, name: creator?.name || login, avatar: creator?.avatar, verified: creator?.verified }
@@ -154,15 +160,17 @@ export const CreatorPage = ({ tab, login, profile, offline, session, directory, 
   })
   const home = tab === 'home'
   const live = !offline && creator?.live
-  const banner = live ? previewURL(login, 1280) : creator?.offlineImage
+  const banner = live ? previewURL(login, 1280) : creator?.banner || creator?.offlineImage
   const details = [creator?.game, live && (settings.hideCounts ? 'Live' : creator.viewers && compactCount(creator.viewers) + ' watching now')]
   return <main class="directory creator-page">
-    <div class="creator-banner">
+    {offline && home ? <OfflineHero login={login} name={identity.name} banner={creator?.banner}
+      fallback={creator?.offlineImage} latest={latest}
+      remember={item => media.remember({ ...item, ...identity, channel: login })} /> : <div class="creator-banner">
       {banner && failed !== banner && <img alt="" src={banner} referrerPolicy="no-referrer" onError={() => setFailed(banner)} />}
       {offline ? <strong>Offline</strong> : <a class="primary" href={channelHref(login)}>
         {live ? <><Play size={16} fill="currentColor" />Watch live</> : <><Radio size={16} />Open stream</>}
       </a>}
-    </div>
+    </div>}
     <div class="creator-identity">
       <Avatar name={identity.name} src={identity.avatar} size={74} />
       <div><h1>{identity.name}{identity.verified && <Verified />}</h1>
@@ -175,7 +183,7 @@ export const CreatorPage = ({ tab, login, profile, offline, session, directory, 
         <a key={key} href={'#/channel/' + login + (key === 'home' ? '' : '/' + key)}
           aria-current={key === tab ? 'page' : undefined}>{label}</a>)}
     </nav>
-    {(home || tab === 'videos') && <CreatorShelf {...identity} {...media} kind="videos" full={!home} />}
+    {(home || tab === 'videos') && <CreatorShelf key={tab} {...identity} {...media} kind="videos" full={!home} onLatest={setLatest} />}
     {(home || tab === 'clips') && <CreatorShelf {...identity} {...media} kind="clips" full={!home} />}
     {(home || tab === 'schedule') && <Schedule {...identity} full={!home} />}
     {tab === 'about' && <ChannelAbout {...identity} description={creator?.description} session={session} />}

@@ -16,6 +16,7 @@ import './library.css'
 
 type LibraryProps = {
   session?: Session, login: string, autoOpen?: boolean, expire: () => void,
+  initial?: Awaited<ReturnType<typeof publicRecordingsPage>>
   select: (recording: Recording) => void, remember: (recording: Recording) => void,
   onDownload?: (recording: Recording, title?: string) => void,
   onPlayArchive?: (archive: CdnArchive, title: string) => void,
@@ -46,7 +47,7 @@ const Tile = ({ item, remember }: { item: LibraryCard, remember: () => void }) =
   </a>
 }
 
-const RecordingList = ({ kind, login, session, expire, remember, select, onDownload, onPlayArchive, onDownloadArchive }: LibraryProps & { kind: Library['kind'] }) => {
+const RecordingList = ({ kind, login, session, expire, remember, select, onDownload, onPlayArchive, onDownloadArchive, initial }: LibraryProps & { kind: Library['kind'] }) => {
   const { saved } = useCollection()
   const [type, setType] = useState<VideoType>('ARCHIVE')
   const [sort, setSort] = useState<VideoSort>('TIME')
@@ -160,6 +161,7 @@ const RecordingList = ({ kind, login, session, expire, remember, select, onDownl
     }
     const request = session
       ? recordings(session, { kind, login }, signal).then(items => ({ items, hasMore: false }))
+      : initial && !attempt && kind === 'videos' && type === 'ARCHIVE' && sort === 'TIME' && limit === 48 ? Promise.resolve(initial)
       : publicRecordingsPage({ kind, login }, { type, sort, period, limit }, signal)
     request.then(({ items, hasMore: more }) => {
       if (signal.aborted || session?.signal.aborted) return
