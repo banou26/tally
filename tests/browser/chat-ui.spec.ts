@@ -130,8 +130,12 @@ test('channel and global badge art follows the exact version in chat, overlays, 
   await expect(log.getByAltText('Global crown')).toHaveAttribute('src', image(3))
   await expect(log.locator('span[role=img][aria-label="Moderator"]')).toBeVisible()
   await expect(log.locator('img')).toHaveCount(2)
-  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+  // WebKit can report playing while the initial HLS seek still clears
+  // the overlay. Inject the live message after the picture has settled.
+  await expect.poll(() => page.locator('.main-video').evaluate((video: HTMLVideoElement) =>
+    !video.paused && !video.seeking && video.readyState >= 2 && video.getVideoPlaybackQuality().totalVideoFrames > 5)).toBe(true)
   await page.getByRole('button', { name: 'Over-screen chat messages' }).click()
+  await expect(page.locator('.over-screen')).toBeAttached()
   push('@id=b;badges=moderator/1,subscriber/1,premium/1 :rain!r@r PRIVMSG #twitchdev :Thanks!')
   const overlay = page.locator('.over-screen .screen-message')
   await expect(overlay.getByAltText('Channel star')).toHaveAttribute('src', image(1))
