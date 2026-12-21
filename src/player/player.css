@@ -303,18 +303,18 @@
   content: '';
   position: absolute;
   bottom: 0;
-  left: clamp(7px, var(--played), 100% - 7px);
-  width: 12px;
-  height: 9px;
+  left: clamp(1px, var(--played), 100% - 1px);
+  width: 2px;
+  height: 8px;
   background: #f2effd;
   transform: translateX(-50%);
   transform-origin: bottom;
 }
-.player .seek-track::after {
-  /* The stem ends at the exact bottom edge. A round handle would be cut in half here. */
-  clip-path: polygon(0 0, 100% 0, 100% 25%, 60% 77%, 60% 100%, 40% 100%, 40% 77%, 0 25%);
+.player .seek-track::after { box-shadow: 0 0 2px #0009 }
+.player .seek-track i {
+  left: clamp(5px, var(--played), 100% - 5px);
+  width: 10px; height: 10px; border-radius: 50%; background: #ffe28c; border: 1px solid #171121;
 }
-.player .seek-track i { width: 10px; height: 10px; border-radius: 50%; background: #ffe28c; border: 1px solid #171121 }
 .chapter-break {
   position: absolute; top: 0; bottom: 0; width: 3px; transform: translateX(-50%);
   background: #101014; pointer-events: none;
@@ -358,7 +358,7 @@
   background: #fff;
 }
 .player input:is(:hover, :focus-visible, [data-seeking]) + .seek-track { height: 6px }
-.player input:is(:hover, :focus-visible, [data-seeking]) + .seek-track::after { transform: translateX(-50%) scale(1.18) }
+.player input:is(:hover, :focus-visible, [data-seeking]) + .seek-track::after { transform: translateX(-50%) scaleY(1.22) }
 .player input:is(:focus-visible, [data-seeking=keyboard]) + .seek-track { outline: 1px solid currentColor; outline-offset: -1px }
 .player input:is(:focus-visible, [data-seeking=keyboard]) + .seek-track::after { outline: 2px solid currentColor; outline-offset: -2px }
 @media (forced-colors: active) {

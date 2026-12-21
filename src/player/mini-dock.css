@@ -88,7 +88,7 @@
 .mini-heading .icon-button:hover { background: #ffffff32 }
 .mini-heading svg { filter: drop-shadow(0 1px 3px #0009) }
 .dock-meta {
-  display: flex; height: 76px; align-items: center; gap: 4px; padding-inline: 5px 12px;
+  display: flex; height: 76px; align-items: center; gap: 4px; padding-inline: 12px 6px;
   cursor: grab; color: var(--text);
 }
 .dock-meta .dock-move { cursor: grab; color: var(--muted) }

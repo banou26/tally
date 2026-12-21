@@ -163,14 +163,14 @@ export const MiniDock = ({ root, layout = defaultDock, change, restore, close, l
         aria-label="Close mini player" title="Close (Esc)"><X size={22} /></button>
     </div>
     <div class="dock-meta">
+      <button type="button" class="dock-text" onClick={restore}>
+        <strong class="dock-title">{title}</strong>
+        <span class="dock-byline">{byline}</span>
+      </button>
       <button type="button" class="icon-button dock-move" aria-label="Move mini player"
         title="Drag or use arrow keys to move. Double-click to reset." onKeyDown={adjust(true)}
         onDblClick={resetPosition} onClick={event => { if (!event.detail) resetPosition() }}>
         <GripVertical size={18} />
-      </button>
-      <button type="button" class="dock-text" onClick={restore}>
-        <strong class="dock-title">{title}</strong>
-        <span class="dock-byline">{byline}</span>
       </button>
     </div>
     {edges.map(edge => <span key={edge} class="dock-resize" data-resize={edge} onDblClick={resetSize}

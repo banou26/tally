@@ -203,7 +203,7 @@ test('loading categories reserve the new artwork aspect while the filters remain
 
 test.describe('phone search', () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 720 } })
-  test('the folded FKN bar leaves search clear and the Docked bar reserves its own space', async ({ page }) => {
+  test('the folded FKN bar adds no header padding while search and the Docked bar stay usable', async ({ page }) => {
     await directory(page)
     await expect(page.locator('.streams .tile').first()).toBeVisible()
     const root = page.locator('html')
@@ -221,8 +221,14 @@ test.describe('phone search', () => {
     for (const [width, cover] of [[320, 24], [390, 24], [591, 24], [1024, 16], [1440, 18]] as const) {
       await page.setViewportSize({ width, height: 720 })
       await root.evaluate((el, height) => el.style.setProperty('--fkn-cover-height', height + 'px'), cover)
+      await expect(header).toHaveCSS('height', width < 740 ? '51px' : '58px')
+      await expect(header).toHaveCSS('padding-top', '0px')
       if (width < 740) {
-        expect((await button.boundingBox())!.y).toBeGreaterThanOrEqual(cover)
+        const hit = await button.evaluate(node => {
+          const rect = node.getBoundingClientRect()
+          return node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+        })
+        expect(hit).toBe(true)
         await button.tap()
         await expect(input).toBeFocused()
       }

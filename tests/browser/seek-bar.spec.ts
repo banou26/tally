@@ -170,7 +170,7 @@ test('the painted timeline itself reaches both sides and the lower edge', async 
   }
 })
 
-test('the bottom-edge playhead points at the selected moment and stays inside both ends', async ({ page }) => {
+test('the bottom-edge playhead is a thin line at the selected moment and stays inside both ends', async ({ page }) => {
   const player = await start(page, 'video/123?t=2s')
   const slider = player.getByLabel('Playback position')
   for (const ratio of [0, .4, 1]) {
@@ -181,9 +181,13 @@ test('the bottom-edge playhead points at the selected moment and stays inside bo
       const style = getComputedStyle(line, '::after')
       const x = parseFloat(style.left)
       const half = parseFloat(style.width) / 2
-      return { shape: style.clipPath, start: x - half, end: x + half, point: x, bottom: style.bottom }
+      return { shape: style.clipPath, width: style.width, height: parseFloat(style.height),
+        start: x - half, end: x + half, point: x, bottom: style.bottom }
     })
-    expect(marker.shape).toContain('polygon(')
+    expect(marker.shape).toBe('none')
+    expect(marker.width).toBe('2px')
+    expect(marker.height).toBeGreaterThanOrEqual(6)
+    expect(marker.height).toBeLessThanOrEqual(10)
     expect(marker.bottom).toBe('0px')
     expect(marker.start).toBeGreaterThanOrEqual(-.1)
     expect(marker.end).toBeLessThanOrEqual(box.width + .1)
