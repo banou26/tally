@@ -43,8 +43,8 @@ const open = async (page: Page, list: (name: string) => unknown) => {
 
 test('recording card chapters open the selected timestamp without per-card metadata or autoplay requests', async ({ page }) => {
   const moments = rows([
-    { description: 'Travel', positionMilliseconds: 12000 },
-    { positionMilliseconds: 0, details: { game: { displayName: 'Art', slug: 'art' } } },
+    { description: 'Travel', positionMilliseconds: 12000, details: { game: { boxArtURL: 'https://other.test/art.png' } } },
+    { positionMilliseconds: 0, details: { game: { displayName: 'Art', slug: 'art', boxArtURL: cdn + 'game-54x72.png' } } },
     { description: 'Duplicate', positionMilliseconds: 12000 },
     { description: 'Outside', positionMilliseconds: 320000 },
   ])
@@ -63,6 +63,11 @@ test('recording card chapters open the selected timestamp without per-card metad
     const choices = dialog.getByRole('link')
     await expect(choices).toHaveCount(2)
     await expect(choices.first()).toContainText('Art')
+    const cover = choices.first().locator('img')
+    await expect(cover).toHaveAttribute('src', cdn + 'game-54x72.png')
+    await expect(cover).toHaveAttribute('referrerpolicy', 'no-referrer')
+    await expect(cover).toBeInViewport({ ratio: 1 })
+    await expect(choices.last().locator('img')).toHaveCount(0)
     await expect(choices.first()).toHaveAttribute('href', '#/video/321')
     await expect(choices.last()).toContainText('Travel')
     await expect(choices.last()).toHaveAttribute('href', '#/video/321?t=12s')

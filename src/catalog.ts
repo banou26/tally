@@ -494,13 +494,15 @@ const storyboardAddress = (value: unknown) => {
 }
 
 /** A published chapter or category transition, measured on the recording timeline. */
-export type Chapter = { label: string, time: number }
+export type Chapter = { label: string, time: number, cover?: string }
 type ChapterMarker = { description?: string, positionMilliseconds?: number, details?: { game?: Game } }
 export type ChapterList = Rows<ChapterMarker>
 
 /** Read the same category transitions in a public shelf and the watch player. */
 export const chapterFields = `moments(momentRequestType: VIDEO_CHAPTER_MARKERS) {
-  edges { node { description positionMilliseconds details { ... on GameChangeMomentDetails { game { displayName slug } } } } }
+  edges { node { description positionMilliseconds details { ... on GameChangeMomentDetails {
+    game { displayName slug boxArtURL(width: 54, height: 72) }
+  } } } }
 }`
 
 /** Keep only distinct, named chapter starts within the playable duration. */
@@ -514,7 +516,8 @@ export const chaptersOf = (edges?: ChapterList['edges'], duration?: number) => {
     const label = string(point?.description) || string(game?.displayName)
     if (at == null || !Number.isSafeInteger(at) || at < 0 || (duration && at >= duration * 1000) ||
       !label || !eligible(game) || chapters.has(at)) continue
-    chapters.set(at, { label, time: at / 1000 })
+    const cover = image(game?.boxArtURL)
+    chapters.set(at, { label, time: at / 1000, ...(cover && { cover }) })
   }
   if (chapters.size) return [...chapters.values()].sort((a, b) => a.time - b.time)
 }

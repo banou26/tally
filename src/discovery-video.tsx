@@ -100,6 +100,8 @@ export const CardChapters = ({ entry, remember }: Pick<CardProps, 'entry' | 'rem
         const destination = { ...target, seconds: Math.floor(point.time) }
         const span = (points[i + 1]?.time ?? duration) - point.time
         return <a key={point.time} href={route(destination)} onClick={() => remember?.({ ...entry, target: destination })}>
+          {point.cover && <img src={point.cover} alt="" width={27} height={36} referrerPolicy="no-referrer"
+            onError={event => { event.currentTarget.hidden = true }} />}
           <time>{clock(point.time)}</time><span>{point.label}{span > 0 && <small>{clock(span)}</small>}</span>
         </a>
       }) : <span role="status">No chapters available</span>}

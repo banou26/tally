@@ -80,7 +80,8 @@
 .card-chapters > .icon-button:is(:hover, [aria-expanded=true]) { background: var(--hover) }
 .card-chapters b { padding: 1px 4px; border-radius: 4px; color: var(--on-primary); background: var(--primary); font-size: 10px }
 .card-chapters .flyout { width: min(260px, 100vw - 24px); z-index: 12 }
-.card-chapters .flyout > a { align-items: baseline; font-size: 13px; gap: 10px; color: var(--text) }
+.card-chapters .flyout > a { align-items: center; font-size: 13px; gap: 9px; color: var(--text) }
+.card-chapters .flyout > a img { flex: none; width: 27px; height: 36px; object-fit: cover; border-radius: 4px }
 .card-chapters .flyout time {
   position: static; padding: 0; color: var(--accent); background: none; font-size: 12px; font-variant-numeric: tabular-nums;
 }
