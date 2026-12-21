@@ -22,7 +22,10 @@ export const open = async (page: Page, options: { mod?: boolean, cheer?: boolean
     push = line => socket.send(line + '\r\n')
     socket.onMessage(command => {
       if (String(command).startsWith('NICK')) push(':tmi.twitch.tv 001 guest :ready')
-      if (String(command).startsWith('JOIN')) push('@room-id=1;slow=' + (options.slow ?? 0) + ' :tmi.twitch.tv ROOMSTATE #lake')
+      if (String(command).startsWith('JOIN')) {
+        const channel = String(command).split('#')[1]?.trim() ?? 'lake'
+        push('@room-id=' + (channel === 'studio' ? '2' : '1') + ';slow=' + (options.slow ?? 0) + ' :tmi.twitch.tv ROOMSTATE #' + channel)
+      }
     })
   })
   await page.goto('/#/live/lake')

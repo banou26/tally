@@ -37,6 +37,7 @@ import { Explore } from './explore'
 import { Following } from './following-view'
 import { CreatorClips } from './creator-clips'
 import { Chat } from './chat/panel'
+import { useBonusSession } from './chat/points'
 import { VodChat } from './chat/vod-panel'
 import { OverlaySettings } from './chat/overlay-settings'
 import type { OverlayOptions } from './chat/overlay-options'
@@ -64,14 +65,14 @@ const Privacy = () => <main class="privacy">
   <dl>{Object.entries(origins).map(([purpose, hosts]) => <div key={purpose}>
     <dt>{purpose}</dt><dd>{hosts.join(', ')}</dd>
   </div>)}</dl>
-  <p>Twitch handles sign-in and purchases in its own pages. If you sign in with the FKN extension, they open with your browser’s Twitch session. If you sign in without it, they load through FKN, which keeps Twitch’s cookies in this browser, and other fkn.app apps use the same Twitch sign-in. Tally keeps to the way you signed in until you log out. With your permission, Tally reads your profile, channel lists, playback progress, follow status, notification settings and subscription status. Tally applies your follow and notification choices through the connected channel controls. Subscribe, Gift a Sub and Get Bits open Twitch’s own subscription and Bits pages inside an attached frame where Twitch handles payment details directly; Tally never reads or stores payment methods.</p>
+  <p>Twitch handles sign-in and purchases in its own pages. If you sign in with the FKN extension, they open with your browser’s Twitch session. On FKN Desktop or without the extension, they load through FKN, which keeps Twitch’s cookies in this browser, and other fkn.app apps use the same Twitch sign-in. Tally keeps to the way you signed in until you log out. With your permission, Tally reads your profile, channel lists, playback progress, follow status, notification settings and subscription status. Tally applies your follow and notification choices through the connected channel controls. Subscribe, Gift a Sub and Get Bits open Twitch’s own subscription and Bits pages inside an attached frame where Twitch handles payment details directly; Tally never reads or stores payment methods.</p>
   <p>If you enable earlier guest messages, Tally sends the channel name to recent-messages.robotty.de without cookies. You can turn this off in Chat settings.</p>
   <p>With an FKN account, Tally syncs your theme, playback, previews, chat preferences and filters, sidebar and feed layout through encrypted FKN storage. The first sync can use settings saved in this browser. Signed-out preferences stay on this device. Your Twitch sign-in, viewing history and messages are separate from settings.</p>
   <p>When you watch a recording, the current browser history entry keeps your position in seconds for a refresh. Bookmarks, Library history, saved moments and their thumbnails, reminders and channel choices clear on reload or sign-out. Tracked chat names and activity stay in this tab and clear on reload.</p>
   <p>This browser remembers whether to check Twitch when you open Tally. Log Out clears that choice and your lists across Tally tabs. After a sign-in with the extension, it also logs you out of Twitch in this browser. After a sign-in without it, it removes Twitch’s cookies from FKN, which signs other fkn.app apps out of Twitch too. That does not tell Twitch and leaves twitch.tv in your browser as it was.</p>
   <p>My clips reads titles, thumbnails and clip links from your Creator Dashboard. Choosing a download uses Twitch’s own control for the selected format. Download links stay in the dashboard.</p>
   <p>Tally requests public playback data, playlists and video segments through FKN. With your permission, Tally checks live playback options on subscribed channels and uses your signed-in Twitch account for recordings that require access. When Twitch declines a recording playback token, Tally may read public archive playlists and video segments from Twitch’s CloudFront hosts through FKN. Playback links stay out of the address bar and room messages.</p>
-  <p>Chat reads public messages over a guest connection. With your permission, Tally uses your Twitch session in the account directory for earlier messages, chat identity, emotes, room permissions, balances and rewards. Twitch receives the messages, actions, votes, predictions and redemptions you confirm. If you turn on automatic bonuses, Tally checks for and claims free Channel Points bonuses while you watch this room. Chat history, drafts, muted names and the automatic bonus choice stay in this tab until you leave the room.</p>
+  <p>Chat reads public messages over a guest connection. With your permission, Tally uses your Twitch session in the account directory for earlier messages, chat identity, emotes, room permissions, balances and rewards. Twitch receives the messages, actions, votes, predictions and redemptions you confirm. If you turn on automatic bonuses, Tally checks for and claims free Channel Points bonuses while you watch this room. Chat history, drafts and muted names stay in this tab until you leave the room. Auto-claim follows your current Twitch connection across live channels and clears on reload or sign-out.</p>
   <p>When you open Tally inside magni.fkn.app, choosing Share 8 seconds sends a short audio clip from the current player to Magni for one song search. Identify music starts with All services selected. When you choose Listen, Magni sends an 8-second fingerprint to Shazam and audio clips to Google and AudD. You can select a single service first.</p>
   <p>Auto-identify is off by default. Turning it on checks this player’s audio locally and sends likely songs to your selected services through Magni, at most once every 90 seconds. A sample can include speech or other sounds. Muting, pausing or hiding the tab suspends these checks. Changing videos stops them. Tally does not use your microphone or save samples or song history.</p>
   <p>Watch Together shares the leader’s Twitch link, position, speed and pause state with the room through FKN. Live streams use broadcast timestamps when available. Entered media links and their timing stay private. Social shares a link only when you choose to share. Anyone with a room invite can join.</p>
@@ -188,6 +189,7 @@ const App = () => {
     collection.reset()
   })
   const [stories, setStories] = useState<typeof session>()
+  const bonuses = useBonusSession(prefs.anonymous ? undefined : session)
   const [purchase, setPurchase] = useState<{ owner: typeof session, intent: PurchaseIntent }>()
   const [download, setDownload] = useState<{ target: Target, archive?: CdnArchive, title?: string, initialRange?: SeekWindow }>()
   const [clipRange, setClipRange] = useState<{ initialRange?: SeekWindow }>()
@@ -526,7 +528,7 @@ const App = () => {
     resize: { width: prefs.columnWidth, change: (columnWidth: number) => updateChat({ columnWidth }) },
     overlay: openOverlay && { enabled: overScreen.enabled, toggle: () => updateOverlay({ enabled: !overScreen.enabled }), open: openOverlay },
   }
-  const streamChat = channel && <Chat key={channel} login={channel} session={session} signIn={chatSignIn}
+  const streamChat = channel && <Chat key={channel} login={channel} session={session} signIn={chatSignIn} bonuses={bonuses}
     shared={together?.shared}
     dockDraft={selected?.kind === 'live' ? dockDraft : undefined}
     stream={live ? playingStream : undefined} room={chatOnly ? undefined : room}

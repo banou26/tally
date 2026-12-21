@@ -26,7 +26,7 @@ test('bonus claims refresh the authoritative balance inside the Channel Points p
   expect(await writes(page)).toMatchObject([{ name: 'TallyClaimBonus', variables: { input: { channelID: '1', claimID: 'bonus' } } }])
 })
 
-const autoClaim = 'Auto-claim free bonuses in this room'
+const autoClaim = 'Auto-claim free bonuses'
 const offerBonus = async (page: Page) => {
   const room = await open(page)
   await page.evaluate(() => {
@@ -34,8 +34,9 @@ const offerBonus = async (page: Page) => {
     Reflect.get(window, 'accountOptions').chat.handle = (name: string, variables: { input?: { claimID?: string } }) => {
       if (name === 'TallyBonus' || name === 'TallyRewards') {
         const id = Reflect.get(window, 'bonusId')
+        const channelID = Reflect.get(window, 'accountOptions').chat.channelID ?? '1'
         return {
-          currentUser: { id: '42' }, user: { id: '1', channel: { id: '1',
+          currentUser: { id: '42' }, user: { id: channelID, channel: { id: channelID,
             self: { communityPoints: { balance: 4100, availableClaim: id ? { id } : null } },
             communityPointsSettings: { isEnabled: true, customRewards: [], name: 'Pebbles',
               automaticRewards: [{ id: 'paid', type: 'SEND_HIGHLIGHTED_MESSAGE', pricingType: 'POINTS',
@@ -61,7 +62,16 @@ const offerBonus = async (page: Page) => {
   }
   const checks = () => page.evaluate(() => Reflect.get(window, 'chatOperations')
     .filter((op: { name: string }) => op.name === 'TallyBonus').length)
-  return { ...room, toggle, checks }
+  const visit = async (login: string, channel: string, id: string | null) => {
+    await page.evaluate(({ login, channel, id }) => {
+      Reflect.get(window, 'accountOptions').chat.channelID = channel
+      Reflect.set(window, 'bonusId', id)
+      location.hash = '#/live/' + login
+    }, { login, channel, id })
+    await expect(page.getByRole('heading', { name: login, exact: true })).toBeVisible()
+    await expect(button(page, 'Channel Points balance')).toBeVisible()
+  }
+  return { ...room, toggle, checks, visit }
 }
 
 test('automatic bonuses are off by default and only claim the current free offer once', async ({ page }) => {
@@ -88,6 +98,39 @@ test('automatic bonuses never redeem rewards when no claim is offered', async ({
   await expect.poll(checks).toBe(1)
   await toggle(false)
   expect(await writes(page)).toEqual([])
+})
+
+test('one trusted opt-in follows the Twitch session across channels and switching it off applies everywhere', async ({ page }) => {
+  const { toggle, visit } = await offerBonus(page)
+  await toggle(true)
+  await expect.poll(() => writes(page)).toHaveLength(1)
+  await visit('studio', '2', 'second')
+  await expect.poll(() => writes(page)).toMatchObject([
+    { name: 'TallyClaimBonus', variables: { input: { channelID: '1', claimID: 'first' } } },
+    { name: 'TallyClaimBonus', variables: { input: { channelID: '2', claimID: 'second' } } },
+  ])
+  await visit('lake', '1', 'first')
+  await button(page, 'Chat settings').click()
+  await expect(page.getByLabel(autoClaim)).toBeChecked()
+  await page.getByLabel(autoClaim).uncheck()
+  await button(page, 'Done').click()
+  await visit('studio', '2', 'third')
+  await button(page, 'Chat settings').click()
+  await expect(page.getByLabel(autoClaim)).not.toBeChecked()
+  expect(await writes(page)).toHaveLength(2)
+})
+
+test('a late uncertain claim turns off the same opt-in after a channel change', async ({ page }) => {
+  const { toggle, visit } = await offerBonus(page)
+  await page.evaluate(() => { Object.assign(window, { holdClaim: true, uncertain: true }) })
+  await toggle(true)
+  await expect.poll(() => page.evaluate(() => Reflect.has(window, 'finishClaim'))).toBe(true)
+  await visit('studio', '2', null)
+  await page.evaluate(() => Reflect.get(window, 'finishClaim')())
+  await expect(page.getByText('Auto-claim stopped. Check your points.')).toBeVisible({ timeout: 1800 })
+  await button(page, 'Chat settings').click()
+  await expect(page.getByLabel(autoClaim)).not.toBeChecked()
+  expect(await writes(page)).toHaveLength(1)
 })
 
 test('a script cannot opt the viewer into automatic bonuses', async ({ page }) => {

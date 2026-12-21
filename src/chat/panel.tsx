@@ -34,7 +34,7 @@ import { People } from './people'
 import { ModeratorTools } from './moderation'
 import { Identity } from './identity'
 import { Rewards } from './rewards'
-import { useFreeBonuses } from './points'
+import { useFreeBonuses, type BonusSession } from './points'
 import { Cheer, DeleteMessage, Help, PublicRules, Rules } from './controls'
 import { joinChat, type ChatModes } from './irc'
 import { prependHistory, updateRows, type Moderation } from './history'
@@ -47,6 +47,7 @@ import { ActivityFeed, addActivity, reconcileActivity, type ActivityItem } from 
 import './chat.css'
 
 type Options = {
+  bonuses: BonusSession
   shared?: Together['shared']
   prefs: Preferences
   change: (next: Preferences) => void
@@ -121,7 +122,7 @@ type Panel = { trigger: HTMLElement } & (ChatSelection | { kind: 'settings' | 't
   | { kind: 'send', id?: never, send: () => void })
 
 /** A single, native chat surface remains mounted through account, transport and room failures. */
-export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avatar, snapshot, saveChat, buyBits, liveVideo, room: watch, stream, dockDraft, shared }: Options) => {
+export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avatar, snapshot, saveChat, buyBits, liveVideo, room: watch, stream, dockDraft, shared, bonuses }: Options) => {
   const [panel, setPanel] = useState<Panel>()
   const settingsButton = useRequestedSettings(watch?.settingsRequest, trigger => setPanel({ kind: 'settings', trigger }))
   const insert = useRef<((text: string) => void) | null>(null)
@@ -178,7 +179,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const onPoints = useCallback((points: number) => update({ points }), [update])
   const canClaim = self?.points != null && room === self.channelID
   const watching = canClaim && !panel && status === 'joined' && (!watch || watch.tab === 'chat')
-  const bonus = useFreeBonuses(account, self, watching ? liveVideo : undefined, onPoints)
+  const bonus = useFreeBonuses(account, self, watching ? liveVideo : undefined, onPoints, bonuses)
   const openSelection = (selection: ChatSelection, trigger: HTMLElement) => {
     setFailure('')
     setPanel({ ...selection, trigger })
@@ -538,7 +539,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
             onClickCapture={event => { if (!event.isTrusted) event.preventDefault() }}>
             <input type="checkbox" checked={bonus.enabled} onClick={event => {
               if (event.isTrusted) bonus.toggle(event.currentTarget.checked)
-            }} />Auto-claim free bonuses in this room</label>}
+            }} />Auto-claim free bonuses across channels</label>}
           {settingsGroups.map(group => <div key={group.heading}>
             <h3 class="chat-group">{group.heading}</h3>
             {group.items.map(([key, label]) =>

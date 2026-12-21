@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
+import type { Session } from '../auth'
 import { ChatError, type ChatAccount, type ChatViewer } from './account'
 
 const claim = `mutation TallyClaimBonus($input: ClaimCommunityPointsInput!) {
@@ -34,6 +35,18 @@ export type BonusGuard = {
   confirmed: (points: number) => void
   stop: () => void
 }
+
+/** The room may unmount before a claim settles. Keep the choice in the tab so
+ * a failed response can stop that opt-in, but never affect a newer one. */
+export const useBonusSession = (session?: Session) => {
+  const rooms = useMemo(() => new Map<string, BonusGuard['attempts']>(), [session])
+  const [choice, setChoice] = useState<{ rooms: typeof rooms, viewer: string, stopped: boolean }>()
+  useLayoutEffect(() => setChoice(undefined), [rooms])
+  return { rooms, choice: choice?.rooms === rooms ? choice : undefined, setChoice }
+}
+
+/** The same signed-in viewer shares one opt-in across eligible live channels. */
+export type BonusSession = ReturnType<typeof useBonusSession>
 
 const availableBonus = async (account: ChatAccount, viewer: ChatViewer) => {
   const { channelID } = viewer
@@ -81,23 +94,29 @@ export const collectBonus = async (account: ChatAccount, viewer: ChatViewer, id:
   }
 }
 
-/** Watch only free offers. Consent and attempted IDs belong to this account and room in this tab. */
+/** Follow eligible rooms for the selected viewer. Neither settings sync nor a sign-in can opt in. */
 export const useFreeBonuses = (account: ChatAccount | undefined, viewer: ChatViewer | undefined,
-  video: HTMLVideoElement | undefined, onBalance: (balance: number) => void) => {
-  const attempts = useMemo(() => ({ ids: new Set<string>(), pending: false }), [account, viewer?.id, viewer?.channelID])
+  video: HTMLVideoElement | undefined, onBalance: (balance: number) => void, session: BonusSession) => {
+  const { rooms, choice, setChoice } = session
+  const attempts = useMemo(() => (viewer && rooms.get(viewer.channelID)) ||
+    { ids: new Set<string>(), pending: false }, [rooms, account, viewer?.id, viewer?.channelID])
   const active = useRef<typeof attempts | undefined>(undefined)
-  const [choice, setChoice] = useState<{ owner: typeof attempts, stopped: boolean }>()
-  const enabled = choice?.owner === attempts && !choice.stopped
+  const selected = viewer && choice?.viewer === viewer.id ? choice : undefined
+  const enabled = !!selected && !selected.stopped
   const guard = useMemo(() => ({
     attempts,
     confirmed: (balance: number) => { if (active.current === attempts) onBalance(balance) },
-    stop: () => setChoice(latest => latest && latest === choice && !latest.stopped ? { ...latest, stopped: true } : latest),
-  }), [attempts, choice, onBalance])
+    stop: () => setChoice(latest => latest && latest === selected && !latest.stopped ? { ...latest, stopped: true } : latest),
+  }), [attempts, selected, onBalance, setChoice])
   useLayoutEffect(() => {
     active.current = attempts
-    setChoice(undefined)
+    if (viewer && choice && !selected) {
+      rooms.clear()
+      setChoice(undefined)
+    }
+    if (enabled && viewer) rooms.set(viewer.channelID, attempts)
     return () => { active.current = undefined }
-  }, [attempts])
+  }, [attempts, choice, selected, enabled, rooms, viewer?.id, viewer?.channelID])
   useLayoutEffect(() => {
     if (!enabled || !account || !viewer || !video) return
     const stop = new AbortController()
@@ -138,7 +157,9 @@ export const useFreeBonuses = (account: ChatAccount | undefined, viewer: ChatVie
     return () => { stop.abort(); clearTimeout(timer) }
   }, [account, viewer?.id, viewer?.channelID, video, enabled, guard, attempts])
   return {
-    guard, enabled, stopped: choice?.owner === attempts && choice.stopped,
-    toggle: (on: boolean) => setChoice(on ? { owner: attempts, stopped: false } : undefined),
+    guard, enabled, stopped: !!selected?.stopped,
+    toggle: (on: boolean) => {
+      if (viewer && account) setChoice(on ? { rooms, viewer: viewer.id, stopped: false } : undefined)
+    },
   }
 }
