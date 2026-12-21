@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import { prependHistory, rowStripes, updateRows } from '../../../src/chat/history'
 import type { Row } from '../../../src/chat/history'
+import { messageGroups } from '../../../src/chat/filters'
 
 const row = (id: string): Row => ({ id, userId: id, login: id, color: '', displayName: id, first: false,
   text: 'Hello', emotes: [{ id: '42', start: 0, end: 5 }] })
@@ -16,6 +17,17 @@ test('stripes stay with retained message IDs as the window grows, shrinks or cha
   expect([...stripes('ace', first).values()]).toEqual([false, false, true])
   expect([...stripes('xy', rollover).values()]).toEqual([false, true])
   expect(stripes('', first).size).toBe(0)
+})
+
+test('each joined author counts once across prepends, evictions, read marks and reverse display', () => {
+  const rows = [...'abcde'].map((id, i) => ({ ...row(id), login: i < 3 ? 'sky' : id, userId: i < 3 ? '1' : id }))
+  const colors = (list: Row[], old?: Map<string, boolean>, mark?: string) =>
+    rowStripes(list, old, messageGroups(list.toReversed(), true, mark))
+  const first = colors(rows.slice(1))
+  expect([...first.values()]).toEqual([false, false, true, false])
+  expect([...colors(rows, first).values()]).toEqual([false, false, false, true, false])
+  expect([...colors(rows.slice(2), first).values()]).toEqual([false, true, false])
+  expect([...colors(rows, first, 'a').values()]).toEqual([true, false, false, true, false])
 })
 
 test('single, viewer and full clears honor the opt-in and erase disabled text', () => {

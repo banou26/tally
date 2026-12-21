@@ -142,7 +142,6 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const latest = useRef(prefs)
   latest.current = prefs
   const [rows, setRows] = useState<Row[]>([])
-  const stripes = useRowStripes(rows, prefs.stripes)
   const timing = useChatTiming(liveVideo, stream, prefs.sync, rows)
   const { feed, follow, jump, setHovering, onScroll } = useChatScroll(prefs.reverse, prefs.pauseHover, timing.held)
   const holding = timing.delayed || timing.held
@@ -354,6 +353,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
     ? visible.filter(row => !row.removed && matchesSearch(row, searchQuery, self, row.replyTo ? parents?.get(row.replyTo) : undefined)) : visible
   const ordered = prefs.reverse ? filtered.toReversed() : filtered
   const groups = prefs.groupConsecutive ? messageGroups(ordered, prefs.reverse, readMarkId) : undefined
+  const stripes = useRowStripes(groups ? filtered : rows, prefs.stripes, groups)
   const order = prefs.reverse ? 'Show newest at bottom' : 'Show newest at top'
   const toggle = (kind: 'settings' | 'chatters' | 'tools', trigger: HTMLButtonElement) => setPanel(panel?.kind === kind ? undefined : { kind, trigger })
   const reply = replyId ? visible.find(row => row.id === replyId && !row.removed) : undefined

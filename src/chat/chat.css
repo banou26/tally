@@ -270,7 +270,8 @@
 .chat .messages { overflow-anchor: none }
 .messages:focus-visible { outline-offset: -2px }
 .messages > div, .pin > div { padding: 5px 9px; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere }
-.messages > [data-group] { padding-block: 2px; border-radius: 0; background-color: color-mix(in srgb, var(--text) 6%, transparent) }
+.messages > [data-group] { padding-block: 2px; border-radius: 0 }
+.messages .group-shade { background-color: color-mix(in srgb, var(--text) 6%, transparent) }
 .messages > [data-group=start] { margin-top: 3px; border-radius: 7px 7px 0 0; padding-top: 7px }
 .messages > [data-group=end] { margin-bottom: 3px; border-radius: 0 0 7px 7px; padding-bottom: 7px }
 .group-author { display: flex; align-items: center; flex-wrap: wrap; margin-bottom: 3px }

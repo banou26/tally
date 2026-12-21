@@ -369,6 +369,27 @@ test('search, read marker, tracking and reply threads share one chat and keep sp
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('lake')
 })
 
+test('alternating colors count a consecutive block once, including after reversing the room', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('tally.prefs', JSON.stringify({ chat: { groupConsecutive: true, stripes: true } }))
+  })
+  const push = await enter(page)
+  const names = ['sky', 'lake', 'lake', 'fern', 'fern', 'fern', 'sky', 'oak']
+  push(names.map((name, i) => '@id=item' + i + ' :' + name + '!s PRIVMSG #twitchdev :Line ' + i).join('\r\n'))
+  const lines = page.getByRole('log').locator('.normal')
+  await expect(lines).toHaveCount(8)
+  const colors = () => lines.evaluateAll(nodes => nodes.map(n => getComputedStyle(n).backgroundColor))
+  const [plain, shade] = await colors()
+  expect(plain).not.toEqual(shade)
+  const expected = [plain, shade, shade, plain, plain, plain, shade, plain]
+  expect(await colors()).toEqual(expected)
+  await page.getByRole('button', { name: 'Show newest at top' }).click()
+  await page.mouse.move(0, 0)
+  await expect.poll(colors).toEqual(expected.toReversed())
+  push('@id=extra :oak!s PRIVMSG #twitchdev :One more')
+  await expect.poll(colors).toEqual([plain, ...expected.toReversed()])
+})
+
 test('a consecutive group shares an author heading while every line keeps its actions, time and read mark', async ({ page }) => {
   const push = await enter(page, async () => {
     await page.addInitScript(() => localStorage.setItem('tally.prefs', JSON.stringify({ chat: { groupConsecutive: true } })))

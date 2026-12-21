@@ -5,15 +5,19 @@ export type Row = ChatMessage & { removed?: boolean, earlier?: boolean }
 
 export type Moderation = Extract<ChatEvent, { type: 'delete' | 'clear' }>
 
-/** Alternate new arrivals around the first retained row, including older messages loaded above it. */
-export const rowStripes = (rows: readonly Row[], previous?: ReadonlyMap<string, boolean>) => {
+/** Each group occupies one stripe. Anchor on the first retained line, even
+ * if it now sits in the middle of a group extended by older history. */
+export const rowStripes = (rows: readonly Row[], previous?: ReadonlyMap<string, boolean>,
+  groups?: ReadonlyMap<string, { size: number }>) => {
   const colors = new Map<string, boolean>()
   const anchor = previous ? rows.findIndex(row => previous.has(row.id)) : -1
-  const retained = rows[anchor]
-  let stripe = !!retained && previous?.get(retained.id) !== (anchor % 2 === 1)
-  for (const { id } of rows) {
-    const color = previous?.get(id) ?? stripe
-    colors.set(id, color)
+  const next = (i: number) => i + (groups?.get(rows[i]!.id)?.size ?? 1)
+  let stripe = anchor >= 0 && !!previous?.get(rows[anchor]!.id)
+  for (let i = 0; i < anchor; i = next(i)) if (next(i) <= anchor) stripe = !stripe
+  for (let i = 0; i < rows.length;) {
+    const color = groups ? stripe : previous?.get(rows[i]!.id) ?? stripe
+    const end = next(i)
+    while (i < end) colors.set(rows[i++]!.id, color)
     stripe = !color
   }
   return colors

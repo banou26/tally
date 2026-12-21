@@ -252,10 +252,10 @@ const MessageActions = ({ row, onReply, onDelete, onModerate }: MessageActionsPr
   </span>
 }
 
-/** Keep colors only for the current room window, before reversing, filtering or inserting a read marker. */
-export const useRowStripes = (rows: readonly Row[], enabled: boolean) => {
+/** Ungrouped messages keep their color through filters. Grouped stripes use the visible runs in chronological order. */
+export const useRowStripes = (rows: readonly Row[], enabled: boolean, groups?: ReadonlyMap<string, { size: number }>) => {
   const previous = useRef<ReadonlyMap<string, boolean> | undefined>(undefined)
-  const colors = useMemo(() => enabled ? rowStripes(rows, previous.current) : undefined, [rows, enabled])
+  const colors = useMemo(() => enabled ? rowStripes(rows, previous.current, groups) : undefined, [rows, enabled, groups])
   useLayoutEffect(() => { previous.current = colors }, [colors])
   return colors
 }
@@ -273,7 +273,8 @@ export const Message = memo(({
   const kind = row.removed ? 'removed' : classify(row, prefs)
   const classes = [
     kind,
-    striped && kind === 'normal' && !group && 'striped',
+    striped && kind === 'normal' && 'striped',
+    group && !prefs.stripes && 'group-shade',
     tracked && !row.removed && 'tracked',
     group && group !== 'start' && 'grouped',
     row.action && !row.removed && 'chat-action',

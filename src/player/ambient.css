@@ -36,16 +36,14 @@
   --ambient-line: color-mix(in srgb, var(--text) 19%, transparent);
   --button: var(--ambient-control);
   --hover: color-mix(in srgb, var(--accent) 14%, transparent);
-  & :is(.topbar, .channel-rail, .phone-nav) { background-color: color-mix(in srgb, var(--panel) 53%, transparent) }
-  & .topbar, & .controls, & .phone-nav { backdrop-filter: blur(18px) }
+  & :is(.topbar, .channel-rail, .watch:not(.mini)) { background-color: color-mix(in srgb, var(--base) 52%, transparent) }
+  & .controls, & .phone-nav { backdrop-filter: blur(18px) }
   & .phone-nav { background-color: color-mix(in srgb, var(--panel) 84%, transparent) }
   & .channel-rail .rail-section-head { background-color: transparent }
   /* Filtering the heading itself would clip its fixed sort menu to the rail. */
   & .channel-rail .rail-section-head:has(.rail-sort)::before {
     content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; backdrop-filter: blur(14px);
   }
-  /* A single tint keeps the light continuous while either column scrolls. */
-  & .watch:not(.mini) { background-color: color-mix(in srgb, var(--base) 52%, transparent) }
   & .watch > article > .channel-about:not([aria-hidden=true]) {
     margin: 0; padding: 18px 20px; border-radius: 0; background-color: transparent;
   }

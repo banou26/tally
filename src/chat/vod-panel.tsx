@@ -47,7 +47,6 @@ type Panel = { trigger: HTMLButtonElement } & ({ kind: 'settings' | 'chatters' |
 export const VodChat = ({ videoId, ownerId, login, room, initialOffset = 0, video, prefs, change, hide, badges }: Props) => {
   const startAt = Math.max(0, Math.floor(video?.currentTime || initialOffset || 0))
   const [comments, setComments] = useState<VodComment[]>([])
-  const stripes = useRowStripes(comments, prefs.stripes)
   const [emotes, setEmotes] = useState<EmoteMap>(() => new Map())
   const [seconds, setSeconds] = useState(() => video?.currentTime || initialOffset || 0)
   const [held, setHeld] = useState<number>()
@@ -140,6 +139,7 @@ export const VodChat = ({ videoId, ownerId, login, room, initialOffset = 0, vide
   const filtered = query?.trim() ? shown.filter(row => matchesSearch(row, query)) : shown
   const ordered = prefs.reverse ? filtered.toReversed() : filtered
   const groups = prefs.groupConsecutive ? messageGroups(ordered, prefs.reverse) : undefined
+  const stripes = useRowStripes(groups ? filtered : comments, prefs.stripes, groups)
   const find = (value: string) => {
     room?.select('chat')
     setPanel(undefined)

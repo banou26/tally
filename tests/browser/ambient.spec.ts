@@ -234,6 +234,12 @@ test('full-page light reaches the page through the header, rail and chat without
   for (const theme of ['dark', 'light']) {
     await page.evaluate(value => { document.documentElement.dataset.theme = value }, theme)
     const chat = page.locator('.watch > aside.chat')
+    const surface = await page.locator('.watch').evaluate(el => getComputedStyle(el).backgroundColor)
+    for (const selector of ['.topbar', '.channel-rail']) {
+      await expect(page.locator(selector)).toHaveCSS('background-color', surface)
+      await expect(page.locator(selector)).toHaveCSS('backdrop-filter', 'none')
+    }
+    await expect(page.locator('.chat-head')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     for (const [target, edge] of [['.topbar', 'bottom'], ['.channel-rail', 'right'], ['.chat-head', 'bottom'],
       ['.replay-clock', 'bottom'], ['.chat-body > .chat-actions', 'top']] as const) {
       await expect(page.locator(target)).toHaveCSS('border-' + edge + '-color', 'rgba(0, 0, 0, 0)')
