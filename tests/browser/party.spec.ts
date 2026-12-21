@@ -19,10 +19,12 @@ const rooms = async (leader: Page, guest: Page, guestBuild = 'dist') => {
       contentType: 'text/javascript',
       body: `
         const member = id => ({ id, maxMessageBytes: 4096, permissions: {} })
+        const listeners = new Set()
+        window.receive = event => { for (const listen of listeners) listen(event) }
         const room = {
           id: 'test', self: member('${id}'), owner: 'host',
           invite: 'k'.repeat(43) + '.https://tally.test/studio',
-          on: async listener => { window.receive = listener; return () => delete window.receive },
+          on: async listener => { listeners.add(listener); return () => listeners.delete(listener) },
           send: window.broadcast, leave: async () => { window.left = true }, closed: new Promise(() => {}),
           remove: async memberId => {
             if ('${id}' !== 'host' || memberId === 'host') throw Error('Wrong member')
@@ -51,6 +53,81 @@ const close = (page: Page) => page.getByRole('dialog').getByRole('button', { nam
 const state = (page: Page) => page.locator('video').evaluate((v: HTMLVideoElement) => ({
   time: v.currentTime, paused: v.paused, speed: v.playbackRate,
 }))
+
+test('party chat uses verified Social names, stays separate from Twitch and clears on leaving', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  try {
+    const traffic = await rooms(page, guest)
+    for (const member of [page, guest]) {
+      await member.route(/\/assets\/dist-[\w-]+\.js$/, route => route.fulfill({
+        contentType: 'text/javascript',
+        body: `
+          export const social = { presence(room) {
+            if (room.id !== 'test') throw Error()
+            let linked = true
+            const picture = URL.createObjectURL(new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"/>'], { type: 'image/svg+xml' }))
+            return {
+              of: id => ({ memberId: id, self: id === room.self.id, person: linked && id === 'host'
+                ? { name: 'river', displayName: 'River Sky', friend: false, picture } : null }),
+              on: listener => { window.forgetPerson = () => { linked = false; listener() }; return () => delete window.forgetPerson },
+              end: () => { URL.revokeObjectURL(picture); window.presenceEnded = true },
+            }
+          } }
+        `,
+      }))
+      await member.addInitScript(() => Reflect.set(window, 'channelPage', true))
+      await member.goto('https://tally.test/#/live/lake')
+      await expect(member.locator('.main-video')).toHaveJSProperty('paused', false)
+      await open(member)
+    }
+    await page.getByText('Start a party').click()
+    const code = await page.getByLabel('Invite code').inputValue()
+    await guest.getByLabel('Invite code').fill(code)
+    await guest.getByText('Join party').click()
+    const roster = guest.getByRole('list', { name: 'Who controls playback?' })
+    await expect(roster).toContainText('River Sky', { timeout: 2200 })
+    await expect(roster.locator('img')).toHaveCount(1)
+    await guest.getByRole('button', { name: 'Party chat', exact: true }).click()
+    await expect(guest.getByRole('dialog', { name: 'Watch together' })).not.toBeVisible()
+    await guest.getByLabel('Show party messages over video').check()
+    await guest.getByRole('button', { name: 'Close party chat' }).click()
+    await page.getByRole('button', { name: 'Party chat', exact: true }).click()
+    const draft = page.getByRole('textbox', { name: 'Message your party' })
+    await draft.fill('Meet at the bridge')
+    expect(JSON.stringify(traffic)).not.toContain('Meet at the bridge')
+    await draft.press('Enter')
+    const overlay = guest.locator('.player .screen-message')
+    await expect(overlay).toContainText('River Sky')
+    await expect(overlay).toContainText('Meet at the bridge')
+    await expect(guest.locator('.chat .chat-text')).toHaveCount(0)
+    const openChat = guest.getByRole('button', { name: 'Open party chat' })
+    const chatBox = (await guest.locator('aside.chat').boundingBox())!
+    const bubble = (await openChat.boundingBox())!
+    expect(bubble.x + bubble.width).toBeLessThanOrEqual(chatBox.x)
+    await openChat.click()
+    const log = guest.getByRole('log', { name: 'Party messages' })
+    await expect(log.getByText('Meet at the bridge')).toHaveCount(1)
+    await expect(log).toContainText('River Sky')
+    await guest.evaluate(() => Reflect.get(window, 'forgetPerson')())
+    await expect(log).not.toContainText('River Sky')
+    await expect(overlay).toHaveCount(0)
+    await guest.setViewportSize({ width: 320, height: 600 })
+    await expect(guest.getByLabel('Message your party')).toBeInViewport({ ratio: 1 })
+    await guest.getByLabel('Message your party').fill('unsent')
+    await guest.getByRole('button', { name: 'Close party chat' }).click()
+    await openChat.click()
+    await expect(guest.getByLabel('Message your party')).toHaveValue('unsent')
+    await guest.keyboard.press('Escape')
+    await expect(openChat).toBeVisible()
+    await open(guest)
+    await guest.getByText('Leave party').click()
+    await expect(guest.getByRole('button', { name: 'Open party chat' })).toHaveCount(0)
+    await expect.poll(() => guest.evaluate(() => Reflect.get(window, 'presenceEnded'))).toBe(true)
+    await expect(overlay).toHaveCount(0)
+    expect(JSON.stringify(traffic)).not.toMatch(/River Sky|unsent|blob:/)
+    expect(await guest.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(/Meet at the bridge|unsent|River Sky/)
+  } finally { await guest.close() }
+})
 
 test('Discord shares one opt-in room only after Allow, a link joins it and Stop ends it', async ({ page, browser }) => {
   const guest = await browser.newPage()
@@ -97,9 +174,9 @@ test('Discord shares one opt-in room only after Allow, a link joins it and Stop 
     await guest.goto(link.replace('tally.fkn.app', 'tally.test'))
     await expect(guest).toHaveURL('https://tally.test/#/video/123')
     await start(guest)
-    await expect(guest.getByRole('button', { name: 'Open party' })).toBeVisible()
+    await expect(guest.getByRole('button', { name: 'Open party', exact: true })).toBeVisible()
     await close(page)
-    await page.getByRole('button', { name: 'Open party' }).click()
+    await page.getByRole('button', { name: 'Open party', exact: true }).click()
     await page.evaluate(() => Reflect.get(window, 'revoke')())
     await expect(icon).toHaveCount(0)
     await expect(page.getByText('Start a party')).toBeVisible()
@@ -363,7 +440,7 @@ test('the roster uses live membership, announces local arrivals and confirms rem
     })
     await guest.goto('https://tally.test/')
     await page.goto('/#/video/123')
-    const badge = page.getByRole('button', { name: 'Open party' })
+    const badge = page.getByRole('button', { name: 'Open party', exact: true })
     await expect(badge).toHaveCount(0)
     await open(page)
     await page.getByText('Start a party').click()

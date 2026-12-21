@@ -75,7 +75,7 @@ const Privacy = () => <main class="privacy">
   <p>Chat reads public messages over a guest connection. With your permission, Tally uses your Twitch session in the account directory for earlier messages, chat identity, emotes, room permissions, balances and rewards. Twitch receives the messages, actions, votes, predictions and redemptions you confirm. Tally checks for and claims free Channel Points bonuses by default during visible live playback. Turn off Auto-claim in Chat settings to stop. Chat history, drafts and muted names stay in this tab until you leave the room. Claim history stays in this Twitch session.</p>
   <p>When you open Tally inside magni.fkn.app, choosing Share 8 seconds sends a short audio clip from the current player to Magni for one song search. Identify music starts with All services selected. When you choose Listen, Magni sends an 8-second fingerprint to Shazam and audio clips to Google and AudD. You can select a single service first.</p>
   <p>Auto-identify starts on public videos if Magni is already installed for Tally, unless you turn it off. Tally checks the player’s audio locally and sends likely songs through Magni to your selected services at most once every 90 seconds. A sample can include speech or other sounds. Muting, pausing or hiding the tab suspends these checks. Changing videos discards the current sample. Tally syncs only your automatic recognition choice and service. Tally does not use your microphone or save samples or song history.</p>
-  <p>Watch Together shares the leader’s Twitch link, position, speed and pause state with the room through FKN. Live streams use broadcast timestamps when available. Entered media links and their timing stay private. If you share activity, Social can display the title, artwork, playback status and link on Discord. With automatic Watch Together enabled, that link invites viewers to your party. Anyone with it can join.</p>
+  <p>Watch Together shares the leader’s Twitch link, position, speed and pause state with the room through FKN. Party messages go to room participants. Social provides the names and pictures people share with the room. Party chat and drafts clear when you leave. Live streams use broadcast timestamps when available. Entered media links and their timing stay private. If you share activity, Social can display the title, artwork, playback status and link on Discord. With automatic Watch Together enabled, that link invites viewers to your party. Anyone with it can join.</p>
   <a href="#/">Back to Tally</a>
 </main>
 
@@ -569,6 +569,7 @@ const App = () => {
       keepPlaying={keepPlaying} togglePlaying={() => updateKeepPlaying(!keepPlaying)}
       light={light} toggleTheme={toggleTheme}>
       <Together target={publicTarget} watch={watch} invite={invite} auto={autoWatchTogether}
+        messages={overScreen} allowOverlay={!!(active && (!compact || inChatWindow) && !stories && !purchase && !leaving)}
         toggleAuto={toggleAutoWatchTogether} sharing={setSharing}
         video={publicTarget ? playerVideo : undefined}
         activityInfo={publicTarget ? {

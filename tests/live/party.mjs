@@ -43,10 +43,18 @@ export const checkParty = async (host, guest) => {
   await button(host, 'Close').click()
   await button(host, 'Play').click()
   await expect.poll(async () => (await read(guest)).time, { timeout: 15_000 }).toBeGreaterThan(second + 1)
+  for (const viewer of [guest, host]) await button(viewer, 'Open party chat').click()
+  await guest.getByLabel('Show party messages over video').check()
+  const draft = host.getByLabel('Message your party')
+  await draft.fill('Ready for the next scene')
+  await draft.press('Enter')
+  await expect(guest.getByRole('log', { name: 'Party messages' })).toContainText('Ready for the next scene')
+  await expect(guest.locator('.over-screen[data-party] .screen-message')).toContainText('Ready for the next scene')
   for (const viewer of [guest, host]) {
+    await button(viewer, 'Close party chat').click()
     await button(viewer, 'Watch together').click()
     await button(viewer, 'Leave party').click()
     await expect(button(viewer, 'Start a party')).toBeVisible()
   }
-  console.log('Two guests synchronized a recording, handed over playback, resumed and left')
+  console.log('Two guests synchronized a recording, handed over playback, resumed, exchanged a party message and left')
 }

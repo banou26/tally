@@ -4,25 +4,30 @@ import type { Room } from '@fkn/lib/rooms'
 import type { Target } from './routes'
 import type { ProgramClock } from './player/program'
 
-import { createParty, defineFeature, isPlaybackState, linkMedia, toLocalTime } from '@banou/watch-together'
+import { chatFeature, createParty, defineFeature, isPlaybackState, linkMedia, toLocalTime } from '@banou/watch-together'
 import { partyLink } from '@banou/watch-together/invite'
 
 import origins from './origins.json'
 import { fromRoute, route, shareLink, site, twitchLink } from './routes'
 
 // Rooms now answers send with a receipt. Watch Together only needs delivery or failure.
-const adapt = (room: Room): RoomLike => ({
+const adapt = (room: Room, bind: (room: Room) => () => void): RoomLike => ({
   ...room,
   get self() { return room.self },
   get owner() { return room.owner },
   send: async text => { await room.send(text) },
+  on: async listener => {
+    const off = await room.on(listener)
+    const detach = bind(room)
+    return () => { detach(); off() }
+  },
 })
 
-const loadRooms: RoomsLoader = async () => {
+const loadRooms = (bind: (room: Room) => () => void): RoomsLoader => async () => {
   const rooms = await import('@fkn/lib/rooms')
   return {
-    create: () => rooms.create().then(adapt),
-    join: invite => rooms.join(invite).then(adapt),
+    create: async () => adapt(await rooms.create(), bind),
+    join: async invite => adapt(await rooms.join(invite), bind),
   }
 }
 
@@ -99,8 +104,14 @@ export const syncPlayback = (party: Party, hash: string, video: HTMLVideoElement
 }
 
 /** A party follows the leader's public selection. Every viewer resolves and starts media locally. */
-export const watchParty = (follow: (hash: string) => void, rooms: RoomsLoader = loadRooms) => {
-  const party = createParty({ rooms, storage: null, onOwnerLeave: 'end', clock: { samples: 3 } })
+export const watchParty = (follow: (hash: string) => void, rooms?: RoomsLoader) => {
+  let currentRoom: Room | undefined
+  const transport = rooms ?? loadRooms(room => {
+    currentRoom = room
+    return () => { if (currentRoom === room) currentRoom = undefined }
+  })
+  const party = createParty({ rooms: transport, storage: null, onOwnerLeave: 'end', clock: { samples: 3 } })
+  const { api: chat } = party.use(chatFeature())
   const { api: select } = party.use(defineFeature('tally', ({ onLeaderChange, onMessage, send }) => {
     let current: string | undefined
     const announce = () => {
@@ -119,7 +130,7 @@ export const watchParty = (follow: (hash: string) => void, rooms: RoomsLoader = 
       announce()
     }
   }))
-  return { party, select, sync: () => clocks.get(party)?.() ?? false }
+  return { party, chat, select, get room() { return currentRoom }, sync: () => clocks.get(party)?.() ?? false }
 }
 
 /** Optional public Twitch metadata and playback position enriching Social live activity. */

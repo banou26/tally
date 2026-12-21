@@ -24,6 +24,7 @@ const ImageToken = ({ emote }: { emote: Emote }) => {
 type Item = ScreenMessage & { ends: number }
 type StageProps = {
   items: Item[]
+  party?: boolean
   settings: OverlayOptions
   badges?: ChatBadges
   discard?: (rejected: Set<string>) => void
@@ -31,7 +32,7 @@ type StageProps = {
 
 /** Measure untransformed lines once per change. Every moving line owns its
  * full horizontal path. A busy room cannot push older text off the picture. */
-export const MessageStage = ({ items, settings, badges, discard }: StageProps) => {
+export const MessageStage = ({ items, settings, badges, discard, party }: StageProps) => {
   const lanes = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const root = lanes.current!
@@ -82,6 +83,7 @@ export const MessageStage = ({ items, settings, badges, discard }: StageProps) =
     return () => observer.disconnect()
   }, [items, settings])
   return <div class="over-screen" aria-hidden="true" data-position={settings.verticalPosition}
+    data-party={party || undefined}
     style={{ '--message-area': settings.heightPercent }}
     data-transparent={settings.transparentBackground || undefined}
     data-align={settings.horizontalAlign} data-font={settings.fontFamily} data-clear={settings.keepClearOfSubtitles || undefined}>
@@ -104,6 +106,7 @@ export const MessageStage = ({ items, settings, badges, discard }: StageProps) =
 
 type Props = {
   projection: Projection
+  party?: boolean
   timeline: readonly Row[]
   visible: readonly Row[]
   held: boolean
@@ -114,7 +117,7 @@ type Props = {
 
 /** The room already owns moderation, filtering and the broadcast clock. Observe arrivals
  * on that timeline even with the sidebar closed, without another socket or history read. */
-export const OverScreen = ({ projection, timeline, visible, held, emotes, hideEmotes, badges }: Props) => {
+export const OverScreen = ({ projection, timeline, visible, held, emotes, hideEmotes, badges, party }: Props) => {
   const { video, settings, broadcaster } = projection
   const [items, setItems] = useState<Item[]>([])
   const seen = useRef<Set<string> | undefined>(undefined)
@@ -167,7 +170,7 @@ export const OverScreen = ({ projection, timeline, visible, held, emotes, hideEm
     return () => view.clearTimeout(timer)
   }, [items, video.ownerDocument])
 
-  return video.parentElement && createPortal(<MessageStage items={items} settings={settings} badges={badges}
+  return video.parentElement && createPortal(<MessageStage items={items} settings={settings} badges={badges} party={party}
     discard={rejected => {
       const kept = items.filter(item => !rejected.has(item.id))
       if (kept.length !== items.length) {

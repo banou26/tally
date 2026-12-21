@@ -1,7 +1,8 @@
-import type { Social } from '@banou/social'
+import type { Presence, Social } from '@banou/social'
+import type { OverlayOptions } from './chat/overlay-options'
 import type { Target } from './routes'
 
-import { Check, Copy, Radio, RefreshCw, UserMinus, UsersRound, X } from 'lucide-preact'
+import { Check, Copy, MessageCircle, Radio, RefreshCw, UserMinus, UsersRound, X } from 'lucide-preact'
 import type { Party, PartyState } from '@banou/watch-together'
 import { createPortal } from 'preact/compat'
 import { defaultName } from '@banou/social/names'
@@ -10,6 +11,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { activityController, buildActivity, type ActivityInfo, type watchParty } from './party'
 import { Avatar } from './ui'
+import { PartyChat } from './party-chat'
 import { clock } from './replay'
 import './party.css'
 import { route, site } from './routes'
@@ -135,10 +137,13 @@ const Preview = ({ target, info, video }: { target: Target, info?: ActivityInfo,
   </div>
 }
 
-const displayName = (party: Party, id: string) => party.nameOf(id) || defaultName(id)
+const displayName = (party: Party, id: string, presence?: Presence) => {
+  const person = presence?.of(id).person
+  return person?.displayName || person?.name || party.nameOf(id) || defaultName(id)
+}
 
-const Roster = ({ watch, state, announce, toggle, error }: {
-  watch: Watch, state: Active, announce: boolean, toggle: () => void, error: (text: string) => void,
+const Roster = ({ watch, state, presence, announce, toggle, error }: {
+  watch: Watch, state: Active, presence?: Presence, announce: boolean, toggle: () => void, error: (text: string) => void,
 }) => {
   const { party } = watch
   const [changing, setChanging] = useState(false)
@@ -174,14 +179,15 @@ const Roster = ({ watch, state, announce, toggle, error }: {
   }
 
   return <>
-    <p class="party-summary">{state.isLeader ? 'You lead' : 'Following ' + displayName(party, state.leader)} · {state.members.length} in party</p>
+    <p class="party-summary">{state.isLeader ? 'You lead' : 'Following ' + displayName(party, state.leader, presence)} · {state.members.length} in party</p>
     <ul class="party-roster" aria-label="Who controls playback?">
       {party.roster().map(member => {
-        const name = member.name || defaultName(member.id)
+        const person = presence?.of(member.id).person
+        const name = displayName(party, member.id, presence)
         return <li key={member.id}>
           <div class="party-member">
-            <Avatar name={name} size={36} />
-            <bdi>{name}{member.self ? ' (you)' : ''}</bdi>
+            <Avatar name={name} size={36} src={person?.picture?.startsWith('blob:') ? person.picture : undefined} />
+            <bdi>{name}{member.self ? ' (you)' : ''}{person && <small>@{person.name}{person.friend ? ' · Friend' : ''}</small>}</bdi>
             {member.leader ? <strong><Check size={15} />Leading</strong> :
               member.self && state.isOwner ?
                 <button type="button" disabled={changing} onClick={() => void change(member.id, 'reclaim')}>Take back control</button>
@@ -239,7 +245,7 @@ const Invite = ({ party, invite }: { party: Party, invite: string }) => {
 }
 
 /** Keep the party across navigation. Activity sharing stays opt-in for each public selection. */
-export const Together = ({ target, watch, activityInfo, video, invite, auto, toggleAuto, sharing }: {
+export const Together = ({ target, watch, activityInfo, video, invite, auto, toggleAuto, sharing, messages, allowOverlay }: {
   target: Target | undefined
   watch: Watch
   invite?: string
@@ -248,12 +254,37 @@ export const Together = ({ target, watch, activityInfo, video, invite, auto, tog
   sharing: (enabled: boolean) => void
   activityInfo?: Omit<ActivityInfo, 'playback'>
   video?: HTMLVideoElement
+  messages: OverlayOptions
+  allowOverlay: boolean
 }) => {
   const dialog = useRef<HTMLDialogElement>(null)
   const { party } = watch
   const [state, setState] = useState(party.getState)
   const [error, setError] = useState('')
   const [social, setSocial] = useState<Social>()
+  const [presence, setPresence] = useState<Presence>()
+  const [revision, refresh] = useState(0)
+  const [chatOpen, setChatOpen] = useState(false)
+  const room = state.status === 'active' ? watch.room : undefined
+  useLayoutEffect(() => {
+    setChatOpen(false)
+    setPresence(undefined)
+    if (!room) return
+    let current = true
+    let people: Presence | undefined
+    let stop: (() => void) | undefined
+    void import('@banou/social').then(({ social }) => {
+      if (!current || room !== watch.room || !social.presence) return
+      people = social.presence(room)
+      stop = people.on(() => refresh(n => n + 1))
+      setPresence(people)
+    }).catch(() => {})
+    return () => {
+      current = false
+      stop?.()
+      people?.end()
+    }
+  }, [room])
   const [viewing, setViewing] = useState(false)
   const [announce, setAnnounce] = useState(false)
   const [arrival, setArrival] = useState('')
@@ -284,9 +315,9 @@ export const Together = ({ target, watch, activityInfo, video, invite, auto, tog
       if (next.status !== 'active') return
       const joined = next.members.filter(id => !members.includes(id) && id !== next.self)
       members = next.members
-      if (joined.length) setArrival(joined.map(id => displayName(party, id)).join(', ') + ' joined the party')
+      if (joined.length) setArrival(joined.map(id => displayName(party, id, presence)).join(', ') + ' joined the party')
     })
-  }, [party, announce, state.status])
+  }, [party, announce, state.status, presence])
   useEffect(() => {
     if (!arrival) return
     const timer = setTimeout(() => setArrival(''), 4000)
@@ -294,6 +325,7 @@ export const Together = ({ target, watch, activityInfo, video, invite, auto, tog
   }, [arrival])
 
   const open = () => {
+    setChatOpen(false)
     setViewing(true)
     setError('')
     dialog.current?.showModal()
@@ -332,8 +364,12 @@ export const Together = ({ target, watch, activityInfo, video, invite, auto, tog
         }}>
           {viewing && target && <Preview key={hash} target={target} info={activityInfo} video={video} />}
           {viewing && (state.status === 'active' ? <>
-            <Roster key={state.roomId} watch={watch} state={state} announce={announce}
+            <Roster key={state.roomId} watch={watch} state={state} presence={presence} announce={announce}
               toggle={() => setAnnounce(!announce)} error={setError} />
+            <button type="button" onClick={() => {
+              dialog.current?.close()
+              setChatOpen(true)
+            }}><MessageCircle size={17} />Party chat</button>
             {arrival && <p role="status">{arrival}</p>}
             <Invite key={state.roomId} party={party} invite={state.invite} />
           </> : state.status === 'joining' ?
@@ -363,5 +399,8 @@ export const Together = ({ target, watch, activityInfo, video, invite, auto, tog
         </form>
       </dialog>
     </>, document.body)}
+    {state.status === 'active' && <PartyChat key={state.roomId} chat={watch.chat} open={chatOpen}
+      toggle={setChatOpen} visible={!viewing} video={allowOverlay ? video : undefined}
+      settings={messages} name={id => displayName(party, id, presence)} revision={revision} />}
   </>
 }

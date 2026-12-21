@@ -42,6 +42,7 @@
 .party-roster { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; max-height: 36dvh; overflow: auto }
 .party-member { padding-block: 2px }
 .party-member bdi { flex: 1; overflow-wrap: anywhere; font-weight: 530 }
+.party-member bdi small { display: block; font-weight: 400 }
 .party-member strong { display: flex; align-items: center; gap: 4px; color: var(--accent); font-size: 12px }
 .party-member .icon-button { color: var(--muted) }
 .party-member button:not(.icon-button) { max-width: 38%; font-size: 12px; padding-inline: 6px }
@@ -90,4 +91,49 @@
   .party-sheet form { padding: 14px 16px max(20px, env(safe-area-inset-bottom)) }
   .party-sheet .party-invite input:not([readonly]) { font-size: 16px }
   .party-badge .party-title { display: none }
+}
+.party-chat-open, .party-chat {
+  position: fixed; right: 16px; bottom: calc(var(--bottom, 0px) + 16px); z-index: 20;
+  background: var(--panel); color: var(--text); border: 1px solid var(--line); box-shadow: var(--shadow);
+}
+.party-chat-open {
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  min-width: 42px; height: 42px; padding: 0 10px; border-radius: 22px; color: var(--accent);
+}
+.party-chat-open span { font-size: 12px; font-weight: 650 }
+.party-chat {
+  display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 14px; border-radius: 12px;
+  width: min(350px, 100vw - 32px); max-height: calc(var(--visible-height, 100dvh) - var(--top, 0px) - var(--bottom, 0px) - 32px);
+  overflow: auto;
+}
+.party-chat-head, .party-chat form, .party-chat label { display: flex; align-items: center; gap: 8px }
+.party-chat-head strong { flex: 1 }
+.party-chat-head > svg { color: var(--accent) }
+.party-lines { height: min(34dvh, 320px); min-height: 64px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin }
+.party-lines p { padding-block: 4px; margin: 0; font-size: 14px; line-height: 1.42; overflow-wrap: anywhere; white-space: pre-wrap }
+.party-lines p:first-child:not(:has(bdi)) { color: var(--muted) }
+.party-lines bdi { color: var(--accent); font-weight: 650; margin-inline-end: 3px }
+.party-lines [data-own] bdi { color: var(--text) }
+.party-chat form input { flex: 1; width: 0; height: 38px; padding-inline: 10px; background: var(--well) }
+.party-chat form button { display: grid; place-items: center; height: 38px; width: 38px; padding: 0 }
+.party-chat label { font-size: 13px; cursor: pointer }
+.party-chat label input { margin: 0; accent-color: var(--primary) }
+@media (min-width: 821px), (min-width: 560px) and (orientation: landscape) {
+  .watch:not(.left, .hide-chat):has(> aside.chat) > :is(.party-chat, .party-chat-open) {
+    right: calc(var(--chat-width) + 16px);
+  }
+}
+@media (max-width: 559px), (max-width: 820px) and (orientation: portrait) {
+  .watch:has(> aside.chat) > .party-chat-open { bottom: calc(var(--bottom) + 126px) }
+}
+.watch.theater > :is(.party-chat, .party-chat-open) { bottom: calc(var(--transport-height) + 12px) }
+.player:fullscreen > :is(.party-chat, .party-chat-open) {
+  bottom: calc(var(--transport-height) + 12px); right: calc(var(--space-right, 0px) + 12px);
+}
+.player:fullscreen > .party-chat {
+  max-height: calc(100dvh - var(--transport-height) - 28px);
+  width: min(350px, 100vw - var(--space-right, 0px) - var(--space-left, 0px) - 24px);
+}
+.player:has(> .over-screen[data-party]):has(> .over-screen:not([data-party])) .screen-lanes {
+  max-height: max(0px, (100% - var(--lane-top) - var(--lane-bottom) - 6px) / 2);
 }
