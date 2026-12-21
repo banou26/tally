@@ -3,7 +3,7 @@ import { serve } from './fixture'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
-const setup = async (page: Page, login = 'studio', options: { returning?: boolean, cloud?: boolean, purchaseCase?: string, stubImages?: boolean } = {}) => {
+const setup = async (page: Page, login = 'studio', options: { returning?: boolean, cloud?: boolean, purchaseCase?: string, stubImages?: boolean, startTimeout?: number } = {}) => {
   await serve(page, 'dist')
   if (options.stubImages) {
     await page.route('https://static-cdn.jtvnw.net/**', r => r.fulfill({
@@ -43,7 +43,7 @@ const setup = async (page: Page, login = 'studio', options: { returning?: boolea
   })
 
   await page.goto('/#/live/' + login)
-  await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
+  await expect(page.locator('.player video')).toHaveJSProperty('paused', false, { timeout: options.startTimeout })
   return (await page.locator('.player video').elementHandle())!
 }
 
@@ -306,15 +306,50 @@ test('a break first announced on a refresh waits for the same pending subscriber
   expect(await movie.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
 })
 
+test('a confirmed subscription outlives the initial public pre-roll deadline', async ({ page }) => {
+  await page.addInitScript(() => Object.assign(window, {
+    fixtureGraphqlSubscriptions: ['studio'], subscriberPreroll: true, viewerDelay: 5500, previewCase: 'refused',
+  }))
+  const movie = await setup(page, 'studio', { startTimeout: 10_000 })
+  await expect(button(page, 'Subscribed')).toBeVisible()
+  await expect.poll(() => memberReads(page), { timeout: 8000 }).toBeGreaterThan(0)
+  await expect.poll(() => movie.evaluate(node => (node as HTMLVideoElement).getVideoPlaybackQuality().totalVideoFrames))
+    .toBeGreaterThan(5)
+  const paths: string[] = await page.evaluate(() => Reflect.get(window, 'mediaVisits').map((row: { pathname: string }) => row.pathname))
+  expect(paths).toContain('/live/member-picture.mp4')
+  expect(paths).not.toContain('/live/public-break.mp4')
+  expect(await page.evaluate(() => Reflect.get(window, 'previewLookups') ?? [])).toEqual([])
+  expect(await page.evaluate(() => Reflect.get(window, 'viewerAsks'))).toBe(1)
+})
+
+test('interrupted subscriber playlist reads recover without switching to the public break', async ({ page }) => {
+  await page.addInitScript(() => Object.assign(window, {
+    fixtureGraphqlSubscriptions: ['studio'], subscriberPreroll: true, previewCase: 'refused',
+  }))
+  const movie = await setup(page)
+  const frames = () => movie.evaluate(node => (node as HTMLVideoElement).getVideoPlaybackQuality().totalVideoFrames)
+  await expect.poll(frames).toBeGreaterThan(4)
+  const before = await frames()
+  const initial = await memberReads(page)
+  await page.evaluate(() => Reflect.set(window, 'memberInterruptions', 2))
+  await expect.poll(() => memberReads(page), { timeout: 7500 }).toBeGreaterThanOrEqual(initial + 3)
+  const paths: string[] = await page.evaluate(() => Reflect.get(window, 'mediaVisits').map((row: { pathname: string }) => row.pathname))
+  expect(paths.slice(paths.indexOf('/member/tiles.m3u8'))).not.toContain('/live/tiles.m3u8')
+  expect(paths).not.toContain('/live/public-break.mp4')
+  expect(await frames()).toBeGreaterThan(before + 5)
+  expect(await page.evaluate(() => Reflect.get(window, 'viewerAsks'))).toBe(1)
+  await expect(page.locator('.player-message, .break-preview')).toHaveCount(0)
+})
+
 test('a late subscriber grant replaces an already buffered break even when both feeds reuse segment numbers', async ({ page }) => {
   await page.addInitScript(() => Object.assign(window, {
-    fixtureGraphqlSubscriptions: ['studio'], subscriberMidroll: true, holdViewer: true, previewCase: 'refused',
+    fixtureSubscriptions: ['studio'], subscriberMidroll: true, waitForSubscription: true, previewCase: 'refused',
   }))
   const movie = await setup(page)
   const loaded = (clip: string) => page.evaluate(name => Reflect.get(window, 'mediaVisits')
     .filter((visit: { pathname: string }) => visit.pathname === '/live/' + name + '.mp4').length, clip)
   await expect.poll(() => loaded('public-break'), { timeout: 11_000 }).toBeGreaterThan(0)
-  await page.evaluate(() => Reflect.get(window, 'resumeViewer')())
+  await page.evaluate(() => Reflect.get(window, 'finishSubscription')())
   await expect.poll(() => loaded('member-picture'), { timeout: 6000 }).toBeGreaterThan(0)
   await expect.poll(() => memberReads(page), { timeout: 5000 }).toBeGreaterThan(1)
   await expect.poll(() => movie.evaluate(node => {
@@ -328,7 +363,7 @@ test('a late subscriber grant replaces an already buffered break even when both 
 
 for (const choice of ['paused', 'rewound'] as const) test('a late member decision preserves a ' + choice + ' player until it returns to live', async ({ page }) => {
   await page.addInitScript(() => Object.assign(window, {
-    fixtureGraphqlSubscriptions: ['studio'], subscriberMidroll: true, holdViewer: true, previewCase: 'refused',
+    fixtureSubscriptions: ['studio'], subscriberMidroll: true, waitForSubscription: true, previewCase: 'refused',
   }))
   const movie = await setup(page)
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'mediaVisits')
@@ -340,7 +375,8 @@ for (const choice of ['paused', 'rewound'] as const) test('a late member decisio
     return { src: video.currentSrc, time: video.currentTime }
   }, choice)
   await expect.poll(() => movie.evaluate(v => !(v as HTMLVideoElement).seeking)).toBe(true)
-  await page.evaluate(() => Reflect.get(window, 'resumeViewer')())
+  await page.evaluate(() => Reflect.get(window, 'finishSubscription')())
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'viewerAsks'))).toBe(1)
   await expect(page.getByTitle('Subscriber playback')).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'mediaVisits')
     .filter((v: { pathname: string }) => v.pathname === '/live/tiles.m3u8').length)).toBeGreaterThan(2)

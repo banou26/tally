@@ -170,7 +170,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
       viewer.update(liveSource && waitingForBenefit ? 'pending' : undefined)
       return
     }
-    viewer.update('pending')
+    viewer.update('subscribed')
     const stop = new AbortController()
     const signal = AbortSignal.any([subscriber.signal, stop.signal])
     signal.addEventListener('abort', () => viewer.update(undefined), { once: true })

@@ -9,36 +9,38 @@ type Choice = { master: string, signal: AbortSignal }
  * master can finish in either order, including after a player retry. */
 export class ViewerPlayback extends EventTarget {
   current?: Choice
-  private checking = false
+  private checking?: 'pending' | 'subscribed'
   private deadline?: AbortSignal
 
   get pending() {
-    return this.checking && !this.deadline?.aborted
+    return this.checking === 'subscribed' || (this.checking === 'pending' && !this.deadline?.aborted)
   }
 
-  update(choice: Choice | 'pending' | undefined) {
-    this.current = choice === 'pending' ? undefined : choice
-    this.checking = choice === 'pending'
+  update(choice: Choice | 'pending' | 'subscribed' | undefined) {
+    this.current = typeof choice === 'object' ? choice : undefined
+    this.checking = typeof choice === 'string' ? choice : undefined
     if (!this.checking) {
       this.deadline = undefined
       this.dispatchEvent(new Event('change'))
     }
   }
 
-  /** Refreshes and quality switches share one wait budget from the first break.
-   * An eventual decision is still useful after this deadline. */
+  /** Only an unknown benefit uses the short grace period. Once subscribed,
+   * wait for the bounded account request or cancellation of this HLS read. */
   async wait(signal: AbortSignal) {
-    if (!this.pending) return
-    signal.throwIfAborted()
-    const stop = new AbortController()
-    this.deadline ??= AbortSignal.timeout(4500)
-    const until = AbortSignal.any([signal, stop.signal, this.deadline])
-    await new Promise<void>(resolve => {
-      const done = () => resolve()
-      this.addEventListener('change', done, { signal: until })
-      until.addEventListener('abort', done, { once: true })
-    })
-    stop.abort()
+    while (this.pending) {
+      signal.throwIfAborted()
+      const stop = new AbortController()
+      const signals = [signal, stop.signal]
+      if (this.checking === 'pending') signals.push(this.deadline ??= AbortSignal.timeout(4500))
+      const until = AbortSignal.any(signals)
+      await new Promise<void>(resolve => {
+        const done = () => resolve()
+        this.addEventListener('change', done, { signal: until })
+        until.addEventListener('abort', done, { once: true })
+      })
+      stop.abort()
+    }
     signal.throwIfAborted()
   }
 }

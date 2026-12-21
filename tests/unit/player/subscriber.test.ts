@@ -62,6 +62,31 @@ it('keeps using the confirmed subscriber rendition after a temporary network int
   }
 })
 
+it('never inserts a public break after two interrupted member reads', async () => {
+  const { request, use, load } = refresh()
+  use(master)
+  const interrupted = new MediaError(new Response(null, { status: 503 }))
+  request.mockRejectedValueOnce(interrupted).mockRejectedValueOnce(interrupted)
+  await expect(load()).rejects.toBe(interrupted)
+  expect((await load()).url).toBe(member)
+  expect(request.mock.calls.map(([url]) => url)).toEqual([member, member, member])
+})
+
+it('discards a public response overtaken by a subscriber decision even after the initial wait expired', async () => {
+  const playback = new ViewerPlayback()
+  const controller = new AbortController()
+  const guestResponse = Promise.withResolvers<{ url: string, response: Response }>()
+  const request = vi.fn(async (url: string) => url === guest ? guestResponse.promise : { url, response: new Response('#EXTM3U') })
+  const viewer = viewerLevels(request, playback)
+  const late = viewer.read(guest, controller.signal)
+  const response = new Response('#EXTM3U\n#EXTINF:2,commercial\n1.ts')
+  viewer.use(levels, master, controller.signal)
+  playback.update({ master, signal: controller.signal })
+  guestResponse.resolve({ url: guest, response })
+  expect((await late).url).toBe(member)
+  expect(response.bodyUsed).toBe(true)
+})
+
 it('starts clean video immediately but protects a break on the next refresh while the benefit is pending', async () => {
   const playback = new ViewerPlayback()
   playback.update('pending')
@@ -130,5 +155,27 @@ it('an unresolved startup check releases on its deadline, on refusal or when the
     const third = check.wait(page.signal)
     page.abort()
     await expect(third).rejects.toMatchObject({ name: 'AbortError' })
+  } finally { clock.mockRestore() }
+})
+
+it('a benefit confirmed during a marked playlist read survives the original deadline and another quality', async () => {
+  const playback = new ViewerPlayback()
+  const timer = new AbortController()
+  const clock = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timer.signal)
+  try {
+    const page = new AbortController()
+    const released = vi.fn()
+    playback.update('pending')
+    const first = playback.wait(page.signal).then(released)
+    playback.update('subscribed')
+    timer.abort()
+    const second = playback.wait(page.signal).then(released)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(released).not.toHaveBeenCalled()
+    expect(clock).toHaveBeenCalledOnce()
+    playback.update({ master, signal: page.signal })
+    await Promise.all([first, second])
+    expect(released).toHaveBeenCalledTimes(2)
+    expect(playback.pending).toBe(false)
   } finally { clock.mockRestore() }
 })

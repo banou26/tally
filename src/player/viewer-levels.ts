@@ -29,15 +29,18 @@ export const viewerLevels = (request: ReturnType<typeof mediaRequest>, playback?
   const read: typeof request = async (address, signal, range) => {
     // The first break can arrive on a later refresh or another quality.
     // Hold only marked playlists before HLS starts buffering their fragments.
-    if (playback?.pending && !range && !variants.has(address) && URL.parse(address)?.hostname.endsWith('.playlist.ttvnw.net')) {
+    if (playback && !range && !variants.has(address) && URL.parse(address)?.hostname.endsWith('.playlist.ttvnw.net')) {
       const original = await request(address, signal)
-      try {
-        const bytes = await readBytes(original.response.clone(), signal, 2 * 1024 * 1024)
-        if (/^#EXT-X-DATERANGE:.*CLASS="twitch-stitched-ad"/m.test(new TextDecoder().decode(bytes))) await playback.wait(signal)
-      } catch (error) {
-        void original.response.body?.cancel().catch(() => {})
-        throw error
+      if (playback.pending && !variants.has(address)) {
+        try {
+          const bytes = await readBytes(original.response.clone(), signal, 2 * 1024 * 1024)
+          if (/^#EXT-X-DATERANGE:.*CLASS="twitch-stitched-ad"/m.test(new TextDecoder().decode(bytes))) await playback.wait(signal)
+        } catch (error) {
+          void original.response.body?.cancel().catch(() => {})
+          throw error
+        }
       }
+      // A grant can arrive during the network read even after the initial grace period.
       if (!variants.has(address)) return original
       void original.response.body?.cancel().catch(() => {})
     }
@@ -60,6 +63,9 @@ export const viewerLevels = (request: ReturnType<typeof mediaRequest>, playback?
             current.delete(address)
             break
           }
+          // Let HLS retry a temporary interruption on the same timeline.
+          // A public refresh here can insert a whole break into the member buffer.
+          if (attempt === 1) throw error
         }
       }
     }

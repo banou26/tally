@@ -641,6 +641,10 @@ const media = async (address, init) => {
             .replace('tiles.mp4', url(index < kept ? 'live' : state))).join(''))
     }
     const preview = pathname.startsWith('/preview/')
+    if (pathname.startsWith('/member/') && window.memberInterruptions > 0) {
+      window.memberInterruptions--
+      return new Response(null, { status: 503 })
+    }
     const text = await (await fetch(preview ? '/fixture/preview.m3u8' : '/fixture/tiles.m3u8', init)).text()
     if (hostname === 'region.playlist.ttvnw.net') {
       if (window.subscriberMidroll && !preview) {
