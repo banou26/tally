@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Session } from './auth'
-import { availableSearch, catalog, clipDetails, expandCatalog, languageCatalog, mergeCatalog, shortcuts, videoDetails } from './catalog'
+import { availableSearch, catalog, clipDetails, expandCatalog, languageCatalog, mergeCatalog, videoDetails } from './catalog'
 import type { Catalog, MediaDetails, Selection } from './catalog'
 import type { Target } from './routes'
 import type { Channel, Listing, FollowingTab } from './twitch'
@@ -58,7 +58,7 @@ export const enrich = (rows: Channel[], extra: Channel[]) => {
   })
 }
 
-const empty: Catalog = { channels: [], games: [], shortcuts: [] }
+const empty: Catalog = { channels: [], games: [] }
 const freshFor = 30_000
 type Page = {
   key: string, owner?: Session, data?: Catalog, following?: FollowingPage,
@@ -88,7 +88,8 @@ const useHomeCatalog = (visible: boolean) => {
     const stop = new AbortController()
     const data = catalog({ kind: 'home' }, stop.signal)
     pending.current = { at, stop, data }
-    void data.catch(() => { if (pending.current?.data === data) pending.current = undefined })
+    const forget = () => { if (pending.current?.data === data) pending.current = undefined }
+    void data.then(result => { if (result.liveUnavailable) forget() }, forget)
     return data
   }
 }
@@ -210,7 +211,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
           const extra = await (homeRead ?? publicPage())
           if (cancelled() || !extra) return
           if (selection.kind === 'home') setHome(extra)
-          const merged = enrich(rows, [...extra.channels, ...extra.shortcuts])
+          const merged = enrich(rows, extra.channels)
           show({ data: { ...extra, channels: merged } })
           if (listing.kind === 'live') remember(rail, { live: merged })
         } catch { /* The attached list remains usable if public metadata is unavailable. */ }
@@ -254,7 +255,6 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
   const pending = matches ? !selected && !matches.length : !!view && !present
   // The first read supplies both the sidebar and local suggestions. Keep known rows on later reads.
   const loadingLists = restoring || (pending && !data && !lists && (!!session || (!home && view?.kind !== 'following')))
-  const guest = home?.shortcuts?.length ? home.shortcuts : loadingLists ? [] : shortcuts
   const rail = session ? { live: lists?.live, following: lists?.following, members: lists?.members } : { live: home?.channels }
   const following = present?.following
   const members = [...lists?.following ?? [], ...lists?.members ?? []]
@@ -328,7 +328,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
     })
   }
   return {
-    data, rail, guest, following, avatar: lists?.avatar, reconcile, hydrateAccount, languages, setLanguages,
+    data, rail, following, avatar: lists?.avatar, reconcile, hydrateAccount, languages, setLanguages,
     collaborations: home?.collaborations,
     stories: lists?.stories,
     clearStoryHint: () => setAccount(old => old?.stories ? { ...old, stories: undefined } : old),
@@ -345,7 +345,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
     hasMore, expanding: isExpanding, expandError, expand,
     retry: () => filter ? setLanguages([...filter]) : setRequest({}),
     games: [...new Map([...following?.games ?? [], ...data?.games ?? [], ...home?.games ?? []].map(game => [game.slug, game])).values()],
-    known: [...members, ...matches ?? [], ...lists?.live ?? [], ...visible?.data?.channels ?? [], ...guest, ...home?.channels ?? []],
+    known: [...members, ...matches ?? [], ...lists?.live ?? [], ...visible?.data?.channels ?? [], ...home?.channels ?? []],
   }
 }
 

@@ -39,6 +39,8 @@ const connect = async (page: Page) => {
 
 test('the signed-in rail uses compact rows and independent followed and live sections', async ({ page }) => {
   const { rail, followed, channels } = await connect(page)
+  await expect(rail.getByText('Channel shortcuts')).toHaveCount(0, { timeout: 900 })
+  await expect(rail.locator('[href="#/live/turtlesandchill"]')).toHaveCount(0)
   await expect(rail.locator('a[href="#/following"]')).toHaveCount(0)
   await expect(page.locator('header.topbar a[href="#/following"]')).toBeVisible()
   await expect(followed.getByRole('heading')).toHaveText('Live now')

@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { serve } from './fixture'
+import { serve, serveChannels } from './fixture'
 
 const prepare = async (page: Page) => {
-  await serve(page, 'dist')
+  await serveChannels(page, 'dist')
   await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
   await page.goto('/#/live/twitchdev')
   const surface = page.getByRole('region', { name: 'Tally player' })

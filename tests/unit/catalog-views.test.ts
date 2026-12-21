@@ -29,12 +29,12 @@ it('uses the published directory and rejects unsafe images, malformed logins and
       { ...stream, type: 'rerun', broadcaster: { login: 'rerun' } },
       { ...stream, isMature: true, broadcaster: { login: 'exclude' } }].map(node => ({ node })) },
     games: { edges: [{ node: game }, { node: { ...game, boxArtURL: 'https://example.com/file' } }] },
-    users: [{ ...person, profileImageURL: 'https://static-cdn.jtvnw.net.bad.test/image' }],
+    user: { ...person, profileImageURL: 'https://static-cdn.jtvnw.net.bad.test/image' },
   })
   expect(data.channels).toHaveLength(1)
   expect(data.channels[0]).toMatchObject({ verified: true, viewers: '2087 viewers', gameSlug: 'art', tags: ['Drawing'], color: '#ff81fc' })
   expect(data.games).toEqual([{ name: 'Art', slug: 'art', viewers: '21800 viewers', cover: cdn + 'art.jpg', tags: [] }])
-  expect(data.shortcuts[0]).toMatchObject({ avatar: '', live: false, viewers: '' })
+  expect(data.profile).toMatchObject({ avatar: '', live: false, viewers: '' })
   expect(compactCount('21800 viewers')).toBe('21.8K')
   expect(compactCount('1.2K viewers')).toBe('1.2K')
 })

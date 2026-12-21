@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { serve } from './fixture'
+import { serveChannels } from './fixture'
 import { open as openRoom, writes } from './chat-fixture'
 
 const dock = (page: Page) => page.getByRole('complementary', { name: 'Mini player' })
@@ -8,7 +8,7 @@ const rect = async (element: Locator) => (await element.boundingBox())!
 const layout = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('tally.prefs') || '{}').dock)
 const open = async (page: Page, target = 'live/twitchdev') => {
   await page.setViewportSize({ width: 1280, height: 800 })
-  await serve(page, 'dist')
+  await serveChannels(page, 'dist')
   await page.addInitScript(() => Object.assign(window, { channelPage: true, mediaPage: true }))
   await page.goto('/#/' + target)
   const video = page.locator('.main-video')

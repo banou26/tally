@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { serve } from './fixture'
+import { serveChannels } from './fixture'
 
 const video = (page: Page) => page.locator('.player video')
 const player = (page: Page) => page.getByRole('region', { name: 'Tally player' })
@@ -13,7 +13,7 @@ const choose = async (page: Page, login: string) => {
 }
 
 test.beforeEach(async ({ page }) => {
-  await serve(page, 'dist')
+  await serveChannels(page, 'dist')
   await page.addInitScript(() => {
     Reflect.set(window, 'channelPage', true)
     const starts: { volume: number, muted: boolean }[] = []

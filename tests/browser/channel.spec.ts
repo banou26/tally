@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { serve } from './fixture'
+import { serve, serveChannels } from './fixture'
 
 const channel = (page: Page, login: string) =>
   page.getByRole('navigation', { name: 'Channels' }).locator('a[href="/' + login + '"], a[href="#/live/' + login + '"]')
@@ -15,10 +15,14 @@ const requests = (page: Page) => page.evaluate(() => Reflect.get(window, 'mediaV
 
 for (const dir of ['build', 'dist']) {
   test(dir + ' starts the selected Twitch broadcast from a single click, without a video link or player frame', async ({ page }) => {
-    await serve(page, dir)
+    await serveChannels(page, dir)
     await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
     const direct: string[] = []
     page.on('request', req => {
+      if (req.url() === 'https://gql.twitch.tv/gql') {
+        const query = req.postDataJSON()?.query
+        if (query?.startsWith('query Tally') && !/PlaybackAccessToken|isForbidden/i.test(query)) return
+      }
       if (/^(gql\.twitch\.tv|player\.twitch\.tv|.+\.ttvnw\.net)$/.test(new URL(req.url()).hostname)) direct.push(req.resourceType())
     })
     await page.goto('/')
@@ -59,7 +63,7 @@ for (const dir of ['build', 'dist']) {
 }
 
 const autoplay = async (page: Page, policy: 'muted' | 'gesture') => {
-  await serve(page)
+  await serveChannels(page)
   await page.addInitScript(rule => {
     Reflect.set(window, 'channelPage', true)
     const attempts: boolean[] = []
@@ -137,7 +141,7 @@ test('a browser that denies both autoplay attempts can still start with a gestur
 })
 
 test('switching channels while Twitch is responding cancels the old public lookup', async ({ page }) => {
-  await serve(page)
+  await serveChannels(page)
   await page.addInitScript(() => {
     Reflect.set(window, 'channelPage', true)
     Reflect.set(window, 'waitingChannel', 'twitchdev')
@@ -153,7 +157,7 @@ test('switching channels while Twitch is responding cancels the old public looku
 })
 
 test('one click recovers a temporary playback lookup failure and opens the playlist only once', async ({ page }) => {
-  await serve(page, 'dist')
+  await serveChannels(page, 'dist')
   await page.addInitScript(() => {
     Reflect.set(window, 'channelPage', true)
     Reflect.set(window, 'lookupFailures', [503])

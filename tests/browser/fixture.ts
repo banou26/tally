@@ -60,3 +60,19 @@ export const expandSidebar = async (page: Page) => {
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click()
   await page.getByRole('button', { name: 'Show sidebar', exact: true }).click()
 }
+
+/** Provide switchable channels through the public directory for playback journeys. */
+export const serveChannels = async (page: Page, dir = 'build') => {
+  await serve(page, dir)
+  await page.addInitScript(() => Reflect.set(window, 'catalogPage', true))
+  await page.route('https://gql.twitch.tv/gql', route => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Client-ID, Content-Type' }
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    const { query, variables } = route.request().postDataJSON()
+    if (!/query TallyHome\b/.test(query) && !(/query TallyChannel\b/.test(query) && variables.rail)) return route.fallback()
+    const edges = ['twitchdev', 'bobross', 'turtlesandchill'].map(login => ({
+      node: { type: 'live', broadcaster: { login }, title: login },
+    }))
+    return route.fulfill({ headers, json: { data: { streams: { edges } } } })
+  })
+}

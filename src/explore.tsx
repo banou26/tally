@@ -4,7 +4,7 @@ import type { View, useDirectory } from './directory'
 import { compactCount, smallerRooms, type Category } from './catalog'
 import { collection, useCollection } from './collection'
 import type { Channel } from './twitch'
-import { Categories, Channels, Featured, usePreviewFallback, useSpotlight } from './featured'
+import { Categories, Channels, Featured, useSpotlight } from './featured'
 import { Genres, inGroup, relatedCategories, roomInGroup, type Genre } from './genres'
 import { Density, FilterField, Language, matchesLanguage, ordered, roomHeading, smallRoom, Sort, type SortOrder } from './discovery-filters'
 import { SearchResults } from './discovery-search'
@@ -14,36 +14,24 @@ type Directory = ReturnType<typeof useDirectory>
 type Props = {
   view: Exclude<View, { kind: 'following' | 'clips' }>
   directory: Directory
-  connected: boolean
   openSearch?: () => void
 }
 
-const Home = ({ directory, connected }: Omit<Props, 'view'>) => {
-  const { data, failed, retry, pending } = directory
+const Home = ({ directory }: { directory: Directory }) => {
+  const { data, failed, pending } = directory
   const { hidden } = useCollection()
-  const fallback = usePreviewFallback(!!failed && !connected)
-  const visible = (row: Channel) => !hidden.includes(row.login)
-  const channels = (data?.channels ?? fallback).filter(visible)
+  const channels = data?.channels.filter(row => !hidden.includes(row.login)) ?? []
   const live = channels.filter(row => row.live)
-  const chosen = data?.shortcuts.filter(row => row.live && row.thumbnail && visible(row)) ?? []
-  const picks = chosen.length >= 5 ? chosen : live.length > 1 ? live : channels
-  const spotlight = useSpotlight(picks.length > 1 ? picks : [])
+  const spotlight = useSpotlight(live.length > 1 ? live : [])
   const rows = channels.filter(row => row.login !== spotlight.current?.login)
-  const games = data?.games ?? []
   if (pending && !data) return <Loading label="Loading channels" kind="home" />
-  if (failed && connected) return <DirectoryError directory={directory} />
+  if (failed || !data) return <DirectoryError directory={directory} />
   return <>
     <Featured {...spotlight} home />
-    {data ? <>
-      {!!rows.length && <Channels rows={rows.slice(0, 12)} shelf heading={<a href="#/directory/all">Live on Twitch</a>} />}
-      {!channels.length && <p class="no-results">No live channels.</p>}
-      {!!games.length && <Categories games={games} shelf />}
-      {rows.length > 12 && <Channels rows={rows.slice(12)} heading={<>More <a href="#/directory/all">live channels</a></>} />}
-    </> : <>
-      {failed && <p class="no-results" role="status">Couldn’t load live directory. <button type="button" onClick={retry}>Retry</button></p>}
-      <h1 class="small">Channels to explore</h1>
-      <Channels rows={rows} />
-    </>}
+    {!!rows.length && <Channels rows={rows.slice(0, 12)} shelf heading={<a href="#/directory/all">Live on Twitch</a>} />}
+    {!channels.length && (data.liveUnavailable ? <DirectoryError directory={directory} /> : <p class="no-results">No live channels.</p>)}
+    {!!data.games.length && <Categories games={data.games} shelf />}
+    {rows.length > 12 && <Channels rows={rows.slice(12)} heading={<>More <a href="#/directory/all">live channels</a></>} />}
   </>
 }
 
@@ -123,7 +111,7 @@ const Game = ({ game }: { game?: Category }) => {
 }
 
 /** Public categories and the connected viewer's own lists use the same cards and keyboard links. */
-export const Explore = ({ view, directory, connected, openSearch }: Props) => {
+export const Explore = ({ view, directory, openSearch }: Props) => {
   const { data, failed, pending, languages, setLanguages } = directory
   const { hidden, pins, categories: followed } = useCollection()
   const [sort, setSort] = useState<SortOrder>('')
@@ -132,7 +120,7 @@ export const Explore = ({ view, directory, connected, openSearch }: Props) => {
   const [asList, setList] = useState(false)
   const loading = pending && (!data || !!languages.length)
   if (view.kind === 'home') return <main class="directory discovery">
-    <Home directory={directory} connected={connected} />
+    <Home directory={directory} />
   </main>
   if (view.kind === 'search') return <main class="directory">
     <SearchResults query={view.query} data={data} retrySearch={directory.retry} pending={loading} languages={languages} choose={setLanguages} edit={openSearch} />

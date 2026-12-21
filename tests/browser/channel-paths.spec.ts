@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
-import { serve } from './fixture'
+import { serveChannels } from './fixture'
 
 const setup = async (page: Page) => {
-  await serve(page)
+  await serveChannels(page)
   await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
 }
 const lookups = (page: Page) => page.evaluate(() => Reflect.get(window, 'playbackLookups') ?? [])

@@ -26,7 +26,7 @@ Home, Browse, public search and public channel pages work as a guest. A channel 
 - A verified marker belongs to the creator. When Twitch confirms a co-stream, open the audience count to see the main broadcaster and up to five co-streamers. The displayed total is the organizer’s combined audience.
 - Scroll to **About** for the follower total, social profiles and informational cards provided by the creator. The framed app lets you copy supported profile links. Public panels stay visible even when a broadcast carries a mature label. Tally can display standalone art without activating an unknown link. Interactive widgets open on the channel’s Twitch About page.
 
-Tally reads public directory data, badges and images directly from Twitch in the browser. The current channel refreshes while the tab is visible. If the public directory is unavailable, Home can still show channel shortcuts and live previews confirmed by the thumbnail service.
+Tally reads public directory data, badges and images directly from Twitch in the browser. The current channel refreshes while the tab is visible. Home and the sidebar only list channels from the directory or the viewer’s own lists. If a live shelf fails, Home keeps available categories and offers Retry.
 
 ## Connect Twitch
 

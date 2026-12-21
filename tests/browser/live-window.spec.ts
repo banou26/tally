@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { serve } from './fixture'
+import { serve, serveChannels } from './fixture'
 
 const media = readFileSync('tests/fixtures/media/tiles.m3u8', 'utf8')
 const [header, ...segments] = media.replace('#EXT-X-ENDLIST', '').split(/(?=#EXTINF:)/)
@@ -53,7 +53,7 @@ for (const moving of [true, false]) {
 }
 
 test('switching away from a frozen channel cancels its pending automatic recovery', async ({ page }) => {
-  await serve(page)
+  await serveChannels(page)
   await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
   await page.goto('/#/live/twitchdev')
   await expect(page.locator('.edge')).toBeVisible()

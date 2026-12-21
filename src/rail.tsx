@@ -4,7 +4,7 @@ import { createPortal } from 'preact/compat'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import {
   ArrowDownAZ, ArrowDownWideNarrow, PanelLeftClose, PanelLeftOpen, Moon, Pin, SlidersHorizontal,
-  ArrowUpDown, Check, History, Sparkles, Star, Video,
+  ArrowUpDown, Check, History, Sparkles, Video,
 } from 'lucide-preact'
 import { useCollection } from './collection'
 import { channelHref } from './routes'
@@ -30,7 +30,6 @@ type Props = {
   surface: HTMLDivElement | null
   groups: ReadonlyMap<string, Together>
   lists: Partial<Record<'following' | 'live' | 'members', Channel[]>>
-  shortcuts: Channel[]
   followOrder?: FollowOrder
   onFollowOrder?: (order: FollowOrder) => void
   reselect?: () => void
@@ -116,7 +115,7 @@ const orderKeys: Record<FollowOrder, Order> = {
 }
 
 /** The rail stays mounted on channel changes so a manual width and its scroll position survive. */
-export const Rail = ({ connected, loading, stories, openStories, current, currentProfile, theater, surface, groups, lists, shortcuts, followOrder, onFollowOrder, reselect }: Props) => {
+export const Rail = ({ connected, loading, stories, openStories, current, currentProfile, theater, surface, groups, lists, followOrder, onFollowOrder, reselect }: Props) => {
   const { pins, hidden, settings } = useCollection()
   const bar = useRef<HTMLElement>(null)
   const [override, setOverride] = useState<Partial<Record<'browse' | 'watch' | 'theater', 'wide' | 'compact' | 'hidden'>>>({})
@@ -197,9 +196,8 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
   const groupNow = current?.kind === 'live' && groups.get(current.id)
   const watching: Row | undefined = (connected || groupNow) && current?.kind === 'live' && index < 0
     ? currentProfile?.login === current.id ? currentProfile : { login: current.id } : undefined
-  const picks = shortcuts.filter(row => visible(row) && row.login !== watching?.login && !listed.some(c => row.login === c.login))
   const preview = width > 820 && hint && (watching?.login === hint.login ? watching :
-    [...listed, ...picks].find(row => row.login === hint.login))
+    listed.find(row => row.login === hint.login))
   useLayoutEffect(() => {
     const rail = bar.current
     if (!connected || !rail?.clientHeight) return
@@ -278,7 +276,7 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
       </button>}
     </>
   }
-  const group = (title: string, url: string, entries: Channel[], Icon: typeof Star, limit?: number) =>
+  const group = (title: string, url: string, entries: Channel[], Icon: typeof Video, limit?: number) =>
     <section aria-label={title}>
       <div class="rail-section-head">
         <h3><a href={url} aria-label={title} title={title}>
@@ -287,7 +285,7 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
       </div>
       {list(title, entries, limit)}
     </section>
-  const title = connected ? 'My channels' : live.length ? 'Live Channels' : 'Channel shortcuts'
+  const title = connected ? 'My channels' : 'Live Channels'
   return <nav ref={bar} class="channel-rail" aria-label="Channels" data-collapsed={!expanded || undefined}
     data-connected={connected || undefined} onScroll={alignHint}
     onKeyDown={event => {
@@ -323,10 +321,7 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
       {Array.from({ length: 6 }, (_, i) => <div class="loading-rail" key={i}>
         <span class="shimmer loading-avatar" /><span class="shimmer" />
       </div>)}
-    </div> : <>
-      {!connected && list(title, live.length ? live : picks)}
-      {(connected || !!live.length) && !!picks.length && group('Channel shortcuts', '#/', picks, Star)}
-    </>}
+    </div> : !connected && list(title, live)}
     {connected && <StoryButton hint={stories} expanded={expanded} open={openStories} />}
     {connected && !expanded && <a class="rail-videos" href="#/following/videos" title="Followed videos"
       aria-label="Followed videos"><History size={18} /></a>}

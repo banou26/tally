@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import origins from '../../src/origins.json' with { type: 'json' }
-import { expandSidebar, serve } from './fixture'
+import { expandSidebar, serve, serveChannels } from './fixture'
 import { expectTallyLink } from './share'
 
 for (const dir of ['build', 'dist']) {
@@ -41,13 +41,13 @@ test('the shipped FKN client loads in a browser without starting sign-in', async
 })
 
 test('browse guest previews and switch between the channel sidebar and chat', async ({ page }) => {
-  await serve(page, 'dist')
+  await serveChannels(page, 'dist')
   await page.route('https://static-cdn.jtvnw.net/previews-ttv/**', r => r.fulfill({
     contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"/>',
     headers: { 'Access-Control-Allow-Origin': '*' },
   }))
   await page.goto('/')
-  await expect(page.locator('.preview img')).toHaveCount(8)
+  await expect(page.locator('.preview img')).toHaveCount(3)
   await expect.poll(() => page.locator('.cover img').evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(640)
   const rail = page.getByRole('navigation', { name: 'Channels' })
   await rail.getByRole('button', { name: 'Collapse sidebar' }).click()
@@ -70,7 +70,7 @@ test('browse guest previews and switch between the channel sidebar and chat', as
 })
 
 test('a delayed preview never changes the channel the viewer selected', async ({ page }) => {
-  await serve(page)
+  await serveChannels(page)
   let release!: () => void
   const slow = new Promise<void>(resolve => { release = resolve })
   await page.route('https://static-cdn.jtvnw.net/previews-ttv/**', async r => {
@@ -79,12 +79,13 @@ test('a delayed preview never changes the channel the viewer selected', async ({
       headers: { 'Access-Control-Allow-Origin': '*' } })
   })
   await page.goto('/')
-  await expect(page.locator('.preview img')).toHaveCount(7)
+  const delayed = page.locator('.preview img[src*="turtlesandchill"]')
+  await expect(delayed).toHaveJSProperty('complete', false)
   await page.getByRole('button', { name: 'Next channel' }).click()
   const feature = page.locator('.feature')
   const selected = await feature.getAttribute('href')
   release()
-  await expect(page.locator('.preview img')).toHaveCount(8)
+  await expect(delayed).toHaveJSProperty('complete', true)
   await expect(feature).toHaveAttribute('href', selected!)
 })
 
@@ -273,7 +274,8 @@ test('disconnect discards a pending directory request', async ({ page }) => {
   await page.getByRole('button', { name: 'User menu' }).click()
   await page.getByRole('button', { name: 'Log Out' }).click()
   await expect(page.getByTitle('Twitch directory')).toHaveCount(0)
-  await expect(page.getByRole('heading', { name: 'Channels to explore' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true }).first()).toBeVisible()
+  await expect(page.locator('.rail-row, .streams .tile')).toHaveCount(0)
 })
 
 test('chat renders emotes, honors moderation, and switches to anonymous mode', async ({ page }) => {

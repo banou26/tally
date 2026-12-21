@@ -59,7 +59,7 @@ it('public recording lookups cannot inherit a private directory login or the vie
   const attached = { ...data, channels: enrich([room('private', '800')], data.channels) }
   expect(attached.channels.map(row => row.login)).toEqual(['private'])
   expect(attached.publicMatches?.map(row => row.login)).toEqual(['public'])
-  expect(parseCatalog({ users: [{ login: 'shortcut' }] }).publicMatches).toBeUndefined()
+  expect(parseCatalog({ user: { login: 'studio' } }).publicMatches).toBeUndefined()
 })
 
 it('keeps live search markers from the connected page even without public channel metadata', async () => {

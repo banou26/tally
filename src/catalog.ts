@@ -8,7 +8,7 @@ import type { BroadcastRef } from './stream-together'
 /** Public catalog metadata. Playback and account access remain separate. */
 export type Category = { name: string, slug: string, cover: string, viewers: string, tags: string[] }
 export type Catalog = {
-  channels: Channel[], games: Category[], shortcuts: Channel[]
+  channels: Channel[], games: Category[], liveUnavailable?: boolean
   /** Only public catalog rows may supply logins for recording shelves. */
   publicMatches?: Channel[]
   limited?: boolean
@@ -46,15 +46,6 @@ export type MediaDetails = {
 export type Selection = { kind: 'home' } | { kind: 'game', slug: string } | { kind: 'search', query: string }
   | { kind: 'channel', login: string, badges: boolean, rail: boolean }
 
-/** Keep these stable when recommendations refresh or the public directory cannot load. */
-export const shortcuts: Channel[] = [
-  ['TwitchDev', 'Software and Game Development'], ['TurtlesAndChill', 'Aquariums'], ['BobRoss', 'Art'],
-  ['Monstercat', 'Music'], ['GamesDoneQuick', 'Speedrunning'], ['MarineMammalRescue', 'Marine wildlife'],
-  ['CritterVision', 'Wildlife'], ['AdamsOneStopFishShop', 'Aquariums'], ['AlveusSanctuary', 'Animal sanctuary'],
-].map(([name, game]) => ({
-  login: name!.toLowerCase(), name: name!, game: game!, thumbnail: '', live: false, title: '', viewers: '',
-}))
-
 /** Use only channel logins with Twitch's public thumbnail CDN. */
 export const previewURL = (login: string, width = 640) =>
   'https://static-cdn.jtvnw.net/previews-ttv/live_user_' + login + '-' + width + 'x' + width * 9 / 16 + '.jpg'
@@ -67,14 +58,13 @@ const live = `edges { node { ${stream} collaborationViewersCount broadcaster { i
 const details = `${profile} stream { ${stream} }`
 const badgeFields = 'setID version title imageURL(size: DOUBLE)'
 const views = {
-  home: `query TallyHome($logins: [String!]!) {
+  home: `query TallyHome {
     streams(first: 30) { ${live} }
     games(first: 30) { edges { node { ${cover} } } pageInfo { hasNextPage } }
     art: game(slug: "art") { ${cover} }
     music: game(slug: "music") { ${cover} }
     makers: game(slug: "makers-and-crafting") { ${cover} }
     dj: game(slug: "djs") { ${cover} }
-    users(logins: $logins) { ${details} }
   }`,
   game: `query TallyCategory($slug: String!) {
     game(slug: $slug) { ${cover} streams(first: 30) { ${live} } }
@@ -86,14 +76,13 @@ const views = {
       games { edges { item { ... on Game { ${cover} } } } }
     }
   }`,
-  channel: `query TallyChannel($login: String!, $badges: Boolean!, $global: Boolean!, $rail: Boolean!, $logins: [String!]!) {
+  channel: `query TallyChannel($login: String!, $badges: Boolean!, $global: Boolean!, $rail: Boolean!) {
     user(login: $login) {
       id ${profile} bannerImageURL offlineImageURL stream { ${stream} collaborationViewersCount ${coStreamFields} }
       broadcastBadges @include(if: $badges) { ${badgeFields} }
     }
     badges @include(if: $global) { ${badgeFields} }
     streams(first: 12) @include(if: $rail) { ${live} }
-    users(logins: $logins) @include(if: $rail) { ${details} }
   }`,
 }
 
@@ -115,7 +104,7 @@ type Stream = {
 }
 type Rows<T> = { edges?: { node?: T, item?: T }[], pageInfo?: { hasNextPage?: boolean } }
 type Directory = {
-  streams?: Rows<Stream>, games?: Rows<Game>, users?: Broadcaster[], game?: Game & { streams?: Rows<Stream> },
+  streams?: Rows<Stream>, games?: Rows<Game>, game?: Game & { streams?: Rows<Stream> },
   art?: Game, music?: Game, makers?: Game, dj?: Game
   searchFor?: { channels?: Rows<Broadcaster>, games?: Rows<Game> }
   badges?: Badge[]
@@ -231,7 +220,6 @@ export const parseCatalog = (data: Directory): Catalog => {
     publicMatches: users ? channels : undefined,
     related: data.game ? data.games?.edges?.flatMap(row => category(row?.node)) : undefined,
     games: [...new Map(games.map(g => [g.slug, g])).values()],
-    shortcuts: data.users?.flatMap(u => channel(u)) ?? [],
     // A verified channel keeps its identity when the broadcast isn't eligible for a listing.
     // Discard the listing fields, including its title, image, tags and description.
     profile: data.user ? channel(data.user)[0] ?? channel({
@@ -419,9 +407,8 @@ let globalBadges: Badge[] | undefined
 
 /** Keep a partial category response usable when the public service omits its live shelf. */
 export const catalog = async (view: Selection, cancel: AbortSignal): Promise<Catalog> => {
-  const logins = shortcuts.map(s => s.login)
-  const variables = view.kind === 'home' ? { logins } : view.kind === 'channel'
-    ? { login: view.login, badges: view.badges, global: view.badges && !globalBadges, rail: view.rail, logins }
+  const variables = view.kind === 'home' ? {} : view.kind === 'channel'
+    ? { login: view.login, badges: view.badges, global: view.badges && !globalBadges, rail: view.rail }
     : view.kind === 'game' ? { slug: view.slug } : { query: view.query }
   const data = await publicQuery<Directory>(views[view.kind], variables, cancel)
   if (view.kind === 'channel' && data.user?.login?.toLowerCase() !== view.login) delete data.user
@@ -430,9 +417,9 @@ export const catalog = async (view: Selection, cancel: AbortSignal): Promise<Cat
     else data.badges = globalBadges
   }
   const result = parseCatalog(data)
-  if (view.kind === 'home' && !result.channels.length) {
-    result.channels = result.shortcuts.filter(c => c.live)
-    if (!result.channels.length) throw Error('Directory unavailable.')
+  if (view.kind === 'home' && !data.streams?.edges) {
+    if (!result.games.length) throw Error('Directory unavailable.')
+    result.liveUnavailable = true
   }
   if ((view.kind === 'game' && !data.game?.streams) || (view.kind === 'search' && !data.searchFor)) {
     throw Error('Directory unavailable.')
@@ -448,12 +435,12 @@ export const availableSearch = async (query: string, home: Catalog | undefined, 
   const term = text.replace(/^@/, '')
   const login = /^[a-z0-9_]{1,25}$/.test(term) && targetOf(term)?.kind === 'live' ? term : undefined
   const matches = (value: string) => !!term && value.toLowerCase().includes(term)
-  const known = home && [...home.channels, ...home.shortcuts].find(row => row.login === login)
+  const known = home?.channels.find(row => row.login === login)
   signal.throwIfAborted()
   const [directory, direct] = await Promise.all([
     home ?? catalog({ kind: 'home' }, signal).catch(() => undefined),
     login && !known ? publicQuery<Directory>(views.channel, {
-      login, global: false, badges: false, rail: false, logins: [],
+      login, global: false, badges: false, rail: false,
     }, signal).catch(() => undefined) : undefined,
   ])
   signal.throwIfAborted()
@@ -462,7 +449,7 @@ export const availableSearch = async (query: string, home: Catalog | undefined, 
   const channels = new Map<string, Channel>()
   if (exact) channels.set(exact.login, exact)
   const peopleOnly = text.startsWith('@')
-  for (const row of [...directory?.channels ?? [], ...directory?.shortcuts ?? []]) {
+  for (const row of directory?.channels ?? []) {
     if (channels.has(row.login)) continue
     if (matches(row.login) || matches(row.name) ||
       !peopleOnly && (matches(row.title) || matches(row.game) || row.tags?.some(matches))) channels.set(row.login, row)
@@ -470,7 +457,7 @@ export const availableSearch = async (query: string, home: Catalog | undefined, 
   const games = peopleOnly ? [] : directory?.games.filter(game =>
     matches(game.name) || matches(game.slug) || game.tags.some(matches)) ?? []
   return {
-    channels: [...channels.values()], games, shortcuts: [], limited: true,
+    channels: [...channels.values()], games, limited: true,
     publicMatches: [...channels.values()].filter(row => matches(row.login) || matches(row.name)),
   }
 }

@@ -611,7 +611,7 @@ const App = () => {
         groups={groups} theater={!!selected && prefs.theater} surface={selected && !compact ? videoWrap : null}
         openStories={openStories} stories={directory.stories}
         followOrder={railOrder} onFollowOrder={updateRailOrder}
-        lists={rail} shortcuts={current?.shortcuts.length ? current.shortcuts : directory.guest} reselect={archive ? returnLive : undefined} />}
+        lists={rail} reselect={archive ? returnLive : undefined} />}
       <div class="content" style={compact && view?.kind === 'clips' ? {
         '--clips-left': dock && dock.x < .5 ? dock.width + 16 + 'px' : '0px',
         '--clips-right': !dock || dock.x >= .5 ? (dock ?? defaultDock).width + 16 + 'px' : '0px',
@@ -628,7 +628,7 @@ const App = () => {
               onDownload={(item, title) => setDownload({ target: item.target, title })} /> : <main class="directory">
             <h1>Following</h1>
             <button class="primary" {...chatSignIn}>Sign in to see followed channels</button>
-          </main> : view && <Explore key={hash} openSearch={() => setSearch(n => n + 1)} view={view} directory={directory} connected={!!session} />}
+          </main> : view && <Explore key={hash} openSearch={() => setSearch(n => n + 1)} view={view} directory={directory} />}
         {selected && <div ref={watchPage} class={watchClass} role={compact ? 'complementary' : 'main'} aria-label={compact ? 'Mini player' : undefined}>
           <article>
             <div class="video-wrap" ref={setVideoWrap}>

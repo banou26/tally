@@ -93,12 +93,11 @@ test('desktop shelves expand and carry channel details into watch, theater and t
   await expect(page.locator('.player video')).toHaveCount(0)
 })
 
-test('a partial home response falls back to live channel cards without inventing audience numbers', async ({ page }) => {
+test('a partial home response keeps real categories without adding unrelated channels', async ({ page }) => {
   await directory(page, '/', true)
-  await expect(page.locator('.streams .tile')).toHaveCount(1)
-  await expect(page.locator('.streams .tile')).toContainText('Studio5')
   await expect(page.locator('.games .category').first()).toBeVisible()
-  await expect(page.getByText('No live channels.')).toHaveCount(0)
+  await expect(page.locator('.streams .tile, .rail-row')).toHaveCount(0, { timeout: 900 })
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible()
 })
 
 const delayCatalog = async (page: Page) => {
@@ -395,9 +394,8 @@ test('a failed Home refresh cannot keep stale live markers on cached cards or th
     contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="18"/>',
   }))
   await page.getByRole('link', { name: 'Tally home' }).click()
-  await expect(page.locator('.streams .tile')).toHaveCount(1)
-  await expect(page.locator('.streams .tile')).toContainText('BobRoss')
-  await expect(page.locator('.rail-row[href="#/live/studio0"]')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible()
+  await expect(page.locator('.streams .tile, .rail-row, .feature')).toHaveCount(0, { timeout: 900 })
 })
 
 test('card menus in a package offer an internal channel and a copyable Tally address', async ({ page }) => {
@@ -610,7 +608,7 @@ test('mobile views receive Twitch desktop pages and guest home offers retry when
   await page.setViewportSize({ width: 390, height: 844 })
   await page.addInitScript(() => Reflect.set(window, 'mobileRedirect', true))
   await directory(page, '/', false, true)
-  await expect(page.getByRole('heading', { name: 'Channels to explore' })).toBeVisible()
+  await expect(page.locator('.rail-row, .streams .tile')).toHaveCount(0)
   const retry = page.getByRole('button', { name: 'Retry' })
   await expect(retry).toBeVisible()
   await retry.click()

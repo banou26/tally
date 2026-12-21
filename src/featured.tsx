@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact'
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Heart, Play, Radio } from 'lucide-preact'
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { compactCount, previewURL, shortcuts, type Category } from './catalog'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { compactCount, type Category } from './catalog'
 import type { Channel } from './twitch'
 import { channelHref } from './routes'
 import { categoryLink, searchLink } from './directory'
@@ -10,36 +10,6 @@ import { Avatar } from './ui'
 import { FeaturedPreview } from './player/preview'
 import { BookmarkButton, CardName, LiveBadges, streamEntry, VideoCard } from './discovery-video'
 import './featured.css'
-
-/** If the catalog is down, the thumbnail CDN can still confirm that a familiar channel is live. */
-export const usePreviewFallback = (enabled: boolean) => {
-  const [images, setImages] = useState<Record<string, string>>({})
-  useEffect(() => {
-    if (!enabled) return
-    setImages({})
-    const controller = new AbortController()
-    const urls: string[] = []
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)])
-    for (const { login } of shortcuts.slice(1)) {
-      void fetch(previewURL(login), { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal })
-        .then(async response => {
-          if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) return
-          const blob = await response.blob()
-          if (!blob.size || signal.aborted) return
-          const src = URL.createObjectURL(blob)
-          urls.push(src)
-          setImages(old => ({ ...old, [login]: src }))
-        }).catch(() => {})
-    }
-    return () => {
-      controller.abort()
-      for (const url of urls) URL.revokeObjectURL(url)
-    }
-  }, [enabled])
-  const rows = shortcuts.slice(1)
-  if (!enabled || !Object.keys(images).length) return rows
-  return rows.filter(row => images[row.login]).map(row => ({ ...row, live: true, thumbnail: images[row.login]! }))
-}
 
 /** Search links for visible, already validated card tags. */
 export const Tags = ({ tags }: { tags?: string[] }) => !tags?.length ? null : <div class="tags">

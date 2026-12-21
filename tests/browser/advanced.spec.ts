@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { serve } from './fixture'
+import { serve, serveChannels } from './fixture'
 
 const start = async (page: Page, path = 'live/twitchdev') => {
-  await serve(page, 'dist')
+  await serveChannels(page, 'dist')
   await page.addInitScript(() => Reflect.set(window, 'mediaPage', true))
   await page.goto('/#/' + path)
   const video = page.locator('.player video')
