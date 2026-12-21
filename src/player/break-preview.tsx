@@ -19,7 +19,7 @@ type Props = {
 }
 
 const needsPreview = (main: HTMLVideoElement, stream: StreamControls, audio: PlayerAudio) => {
-  if (!document.hidden || (document.pictureInPictureElement && main.parentElement?.contains(document.pictureInPictureElement))) return true
+  if (!main.ownerDocument.hidden || (document.pictureInPictureElement && main.parentElement?.contains(document.pictureInPictureElement))) return true
   // The primary element is temporarily muted during preparation and while the live feed owns the sound.
   const output = audio.output(main)
   if (output.muted || !output.volume) return false

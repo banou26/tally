@@ -46,13 +46,13 @@ const Activity = ({ social, target, info, video, party, auto, sharing }: {
     setState('off')
   }
   useLayoutEffect(() => {
-    const ended = (event: Event) => {
-      if (event.target instanceof HTMLVideoElement && event.target.matches('.player > .main-video')) clear()
-    }
-    document.addEventListener('ended', ended, true)
+    // The primary video can move into a different document during playback.
+    video?.addEventListener('ended', clear)
+    return () => video?.removeEventListener('ended', clear)
+  }, [video])
+  useLayoutEffect(() => {
     window.addEventListener('pagehide', clear)
     return () => {
-      document.removeEventListener('ended', ended, true)
       window.removeEventListener('pagehide', clear)
       controller.current?.stop()
       sharing(false)

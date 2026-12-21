@@ -251,6 +251,44 @@ test('a rolling break preserves the full player quality and live timeline throug
 const pipButton = (page: Page) => page.getByRole('button', { name: 'Picture in picture', exact: true })
 const floating = (page: Page) => page.evaluate(() => document.pictureInPictureElement?.className ?? '')
 
+test('the floating chat window keeps the large live picture across a break, Browse and return', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Document Picture-in-Picture needs desktop Chromium')
+  await openBreak(page, pod(20, 2))
+  await page.getByRole('button', { name: 'Over-screen chat messages', exact: true }).click()
+  await main(page).evaluate((v: HTMLVideoElement) => { v.currentTime = 16 })
+  await main(page).hover()
+  const [pip] = await Promise.all([page.context().waitForEvent('page', { timeout: 4500 }), pipButton(page).click()])
+  try {
+    await expect(main(pip)).toBeVisible()
+    await page.getByRole('link', { name: 'Browse', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Return to channel' })).toBeVisible()
+    await expect(pip.locator('.over-screen')).toBeVisible()
+    await expect(page.locator('.watch.mini aside.chat')).toBeHidden({ timeout: 1000 })
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await main(pip).evaluate((v: HTMLVideoElement) => { v.currentTime = 20.1 })
+    await expect(companion(pip)).toHaveAttribute('data-size', 'large', { timeout: 3100 })
+    await expect(companion(pip)).toBeVisible()
+    await expect(main(pip)).not.toBeVisible()
+    await expect.poll(() => companion(pip).evaluate((v: HTMLVideoElement) => !v.paused && v.videoWidth > 0)).toBe(true)
+    await main(pip).evaluate((v: HTMLVideoElement) => { v.currentTime = 22.1 })
+    await expect(main(pip)).toBeVisible()
+    await expect(companion(pip)).toHaveCount(0)
+    await page.evaluate(() => {
+      Reflect.deleteProperty(document, 'hidden')
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await page.getByRole('button', { name: 'Return to channel' }).click()
+    await expect(pip.locator('.over-screen')).toBeVisible()
+    await pip.close()
+    await expect(main(page)).toHaveJSProperty('paused', false)
+    await expect(page.locator('.player .over-screen')).toBeVisible()
+    expect((await requests(page)).watch).toEqual(['twitchdev'])
+  } finally { if (!pip.isClosed()) await pip.close() }
+})
+
 test('browsing with a native PiP window keeps its live picture until the viewer closes the window', async ({ page }) => {
   await openBreak(page, pod(0, 24))
   await expect(companion(page)).toHaveAttribute('data-size', 'large')

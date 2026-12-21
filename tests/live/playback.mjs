@@ -480,6 +480,29 @@ const check = async (page, path) => {
     await button('Over-screen chat messages').click()
     await expect(player.locator('.over-screen')).toHaveAttribute('aria-hidden', 'true')
     await expect.poll(() => player.locator('.screen-message').count(), { timeout: 30_000 }).toBeGreaterThan(0)
+    if (mode !== '--fkn' && await page.evaluate(() => !!window.documentPictureInPicture)) {
+      await player.hover()
+      const [pip] = await Promise.all([
+        page.context().waitForEvent('page', { timeout: 6000 }),
+        button('Picture in picture').click(),
+      ])
+      try {
+        const picture = pip.locator('.main-video')
+        await expect(picture).toHaveJSProperty('paused', false)
+        await expect(pip.locator('.over-screen')).toHaveCSS('position', 'absolute')
+        const frames = () => picture.evaluate(v => v.getVideoPlaybackQuality().totalVideoFrames)
+        const first = await frames()
+        await expect.poll(() => pip.locator('.screen-message:visible').count(), { timeout: 25_000 }).toBeGreaterThan(0)
+        await expect.poll(frames, { timeout: 8000 }).toBeGreaterThan(first + 24)
+        await expect(pip.locator('.chat, [contenteditable=true], textarea')).toHaveCount(0)
+        console.log('Live PiP with chat, additional frames', await frames() - first)
+        await picture.hover()
+        await pip.getByRole('button', { name: 'Return video to tab' }).click()
+      } finally { if (!pip.isClosed()) await pip.close() }
+      await expect(video).toHaveJSProperty('paused', false)
+      expect(await original.evaluate(v => v.isConnected && v.ownerDocument === document)).toBe(true)
+      await expect(local).toHaveValue('Keep this draft local')
+    }
     const fullscreen = await player.evaluate(el => el.ownerDocument.fullscreenEnabled)
     if (fullscreen) {
       await player.hover()

@@ -1,0 +1,27 @@
+.video-wrap > .picture-return {
+  display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; min-height: 150px;
+  max-height: calc(100dvh - var(--header) - 82px); background: #08080e; color: white; border-radius: 0;
+}
+.watch:is(.mini, .theater) .picture-return { height: 100%; min-height: 0; max-height: none }
+.picture-window, .picture-window body {
+  margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000;
+}
+.picture-window body > .player {
+  width: 100%; height: 100%; min-height: 0; max-height: none;
+  --transport-height: 43px;
+  --under-video: 0px;
+  --picture-gap: 0px;
+}
+.picture-window .player > :is(.watch-actions, .stream-overlay, .chat, .swap-pictures, .idle-progress),
+.picture-window .player:has(.break-preview[data-size=large]) > .main-video,
+.picture-window .player > .break-preview:not([data-size=large]) { visibility: hidden; pointer-events: none }
+.picture-window .player > .controls {
+  z-index: 3; background: linear-gradient(transparent, #0009); grid-template-rows: 0 auto;
+}
+.picture-window .player .controls > :not(.control-row),
+.picture-window .player .control-row > :not(:first-child, .volume-control, .spacer, .pip, .toggle-captions) { display: none }
+.picture-window .player .control-row { gap: 4px; padding-inline: 6px }
+.picture-window .player .control-row :is(.pip, .toggle-captions) { display: flex }
+.picture-window .player:has(.controls:not([data-quiet])) > .over-screen .screen-lanes {
+  top: 6px; bottom: 45px;
+}

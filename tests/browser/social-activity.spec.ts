@@ -100,6 +100,31 @@ test('VOD live activity sends rich metadata, Watch on Tally button, and pause st
   expect(afterPause.at(-1)).toMatchObject({ playback: { paused: true } })
 })
 
+test('ending a recording in the floating chat window stops activity sharing', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Document Picture-in-Picture needs desktop Chromium')
+  await serve(page, 'dist')
+  await stubSocial(page)
+  await page.addInitScript(() => {
+    localStorage.setItem('tally.prefs', JSON.stringify({ overScreen: { enabled: true } }))
+    Object.assign(window, { catalogPage: true, mediaPage: true })
+  })
+  await mockVodGql(page)
+  await page.goto('/#/video/321')
+  await expect(page.locator('.player .over-screen')).toBeAttached()
+  await page.getByRole('button', { name: 'Watch together' }).click()
+  await page.getByRole('button', { name: 'Show this on Social' }).click()
+  await expect(page.getByText('Stop sharing activity')).toBeVisible()
+  await page.keyboard.press('Escape')
+  const [pip] = await Promise.all([
+    page.context().waitForEvent('page', { timeout: 4500 }),
+    page.getByRole('button', { name: 'Picture in picture', exact: true }).click(),
+  ])
+  try {
+    await pip.locator('.main-video').evaluate((v: HTMLVideoElement) => { v.currentTime = v.duration - .2 })
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'socialCalls').at(-1).type), { timeout: 2000 }).toBe('end')
+  } finally { if (!pip.isClosed()) await pip.close() }
+})
+
 test('Share via Social loads lazily on menu open, sends timestamped VOD URL, and reports blocked popups', async ({ page }) => {
   await serve(page, 'dist')
   const distLoads = await stubSocial(page)

@@ -166,7 +166,7 @@ test('VOD pages load rich metadata, sync chat replay with seeks, and jump on tim
   }
 })
 
-test('replay over-screen messages follow playback, skip history and reappear only on replay', async ({ page }) => {
+test('replay over-screen messages follow playback, skip history and reappear only on replay', async ({ page, browserName }) => {
   await serve(page, 'dist')
   await page.addInitScript(() => {
     localStorage.setItem('tally.prefs', JSON.stringify({ overScreen: { enabled: true, textAnimation: 'none' } }))
@@ -201,6 +201,22 @@ test('replay over-screen messages follow playback, skip history and reappear onl
   await expect(lines).toHaveCount(0)
   await expect(lines).toContainText('At second 4')
   await expect(lines).toHaveCount(1)
+  if (browserName === 'chromium') {
+    await video.hover()
+    const [pip] = await Promise.all([
+      page.context().waitForEvent('page', { timeout: 4500 }),
+      page.getByRole('button', { name: 'Picture in picture', exact: true }).click(),
+    ])
+    try {
+      const picture = pip.locator('.main-video')
+      await picture.evaluate((v: HTMLVideoElement) => { v.currentTime = 9.25 })
+      await expect(pip.locator('.screen-message')).toContainText('At second 10')
+      await expect(pip.locator('.screen-message')).not.toContainText('At second 18')
+      await picture.hover()
+      await pip.getByRole('button', { name: 'Return video to tab' }).click()
+      await expect(video).toHaveJSProperty('paused', false)
+    } finally { if (!pip.isClosed()) await pip.close() }
+  }
 })
 
 test('clip pages display curator and broadcaster metadata', async ({ page }) => {

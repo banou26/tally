@@ -67,7 +67,7 @@ const load = async () => (await import('../platform')).default.fetch
 export const Player = (props: Props) => <SharedPlayer.Provider><WatchPlayer {...props} /></SharedPlayer.Provider>
 
 const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, recordingSession, signInForRecording, restoring, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
-  storyboardUrl, chapters, mediaMeta, onPhase, onVideo, onStream, onStoryboard, onPublished, watchTools, fullscreenChat, openOverlay, minimize, restore, handoff,
+  storyboardUrl, chapters, mediaMeta, onPhase, onVideo, onStream, onStoryboard, onPublished, watchTools, fullscreenChat, openOverlay, minimize, restore, handoff, onChatWindow,
   lowLatency = true, onLowLatency, preferredQuality, onQuality, playbackRate = 1, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
   const player = usePlayer()
@@ -556,7 +556,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
       {seekBadge.delta > 0 ? '+' : ''}{seekBadge.delta}s
     </span>}
     {boosting && <span class="speed-boost-pill" role="status" aria-live="polite">2× speed</span>}
-    {phase === 'active' && live && (!restore || floating) && !storiesOpen && prefs.liveDuringBreaks && stream && source?.preview &&
+    {phase === 'active' && live && (!restore || floating || element.current?.ownerDocument !== document) && !storiesOpen && prefs.liveDuringBreaks && stream && source?.preview &&
       <BreakPreview main={element.current!} stream={stream} resolve={source.preview} channel={target.id}
         audio={audio} onPicture={setPicture} gestures={gestures} />}
     {overlay}
@@ -566,7 +566,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
         return current instanceof HTMLVideoElement ? current : undefined
       }} />}
     {phase === 'active' && stream && <Controls video={element.current!} stream={stream} audio={audio} recording={target.kind === 'video'}
-      fullscreenChat={fullscreenChat} openOverlay={openOverlay}
+      fullscreenChat={fullscreenChat} openOverlay={openOverlay} onChatWindow={onChatWindow}
       watchTools={share ? watchTools : undefined} title={mediaMeta?.title}
       picture={picture} hasPreview={live && !!source?.preview} allowAutomaticMusic={!!share && !restore && !storiesOpen}
       storyboard={board} chapters={chapters}

@@ -242,3 +242,25 @@ test('a remote appearance change cannot unmute video that the browser started mu
   await expect(video).toHaveJSProperty('muted', true)
   await expect(video).toHaveJSProperty('paused', false)
 })
+
+test('a synced volume change reaches the floating video and stays on return', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Document Picture-in-Picture needs desktop Chromium')
+  const overScreen = { enabled: true }
+  const store = cloud(file({ overScreen }))
+  await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
+  await store.attach(page)
+  await page.evaluate(() => { location.hash = '#/live/twitchdev' })
+  await expect(page.locator('.player > .over-screen')).toBeAttached()
+  await page.locator('.player').hover()
+  const [pip] = await Promise.all([
+    page.context().waitForEvent('page', { timeout: 4500 }),
+    page.getByRole('button', { name: 'Picture in picture', exact: true }).click(),
+  ])
+  try {
+    await expect(pip.locator('.main-video')).toHaveJSProperty('paused', false)
+    store.set(file({ overScreen, volume: .46 }))
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect(pip.locator('.main-video')).toHaveJSProperty('volume', .46, { timeout: 2000 })
+  } finally { if (!pip.isClosed()) await pip.close() }
+  await expect(page.locator('.main-video')).toHaveJSProperty('volume', .46)
+})

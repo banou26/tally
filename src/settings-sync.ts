@@ -224,9 +224,11 @@ export const syncSettings = (initial: StoredPreferences, apply: (value: StoredPr
 export const useSettingsSync = (stored: { current: StoredPreferences }, apply: (value: StoredPreferences) => void) => {
   const [state, setState] = useState<Status>('checking')
   const sync = useRef<ReturnType<typeof syncSettings> | undefined>(undefined)
+  const latest = useRef(apply)
+  latest.current = apply
   useLayoutEffect(() => {
     const link = syncSettings(stored.current, next => {
-      apply(next)
+      latest.current(next)
       collection.configure(next.feed)
     }, setState)
     sync.current = link

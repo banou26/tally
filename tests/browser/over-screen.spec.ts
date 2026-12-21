@@ -91,6 +91,118 @@ test('over-screen chat projects only new, visible messages and removes them on m
   expect(await writes(page)).toEqual([])
 })
 
+test('picture in picture carries the same live player, moderated overlay and draft through a hidden tab', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Document Picture-in-Picture needs desktop Chromium')
+  const { push, draft } = await open(page)
+  await draft.fill('Keep in the original tab')
+  await button(page, 'Over-screen chat messages').click()
+  const movie = page.locator('video.main-video')
+  const before = await movie.evaluate((video: HTMLVideoElement) => {
+    Reflect.set(window, 'sameMovie', video)
+    return video.currentTime
+  })
+  await movie.hover()
+  const [pip] = await Promise.all([
+    page.context().waitForEvent('page', { timeout: 3600 }),
+    button(page, 'Picture in picture').click(),
+  ])
+  try {
+    await expect(pip.locator('.player video.main-video')).toBeVisible()
+    await expect(overlay(pip)).toHaveCSS('position', 'absolute', { timeout: 1500 })
+    await expect(pip.locator('.player .watch-actions')).toBeHidden()
+    await expect(pip.locator('.chat, .compose')).toHaveCount(0)
+    await expect(button(page, 'Return video to tab')).toBeVisible()
+    const visible = (hidden: boolean) => page.evaluate(hidden => {
+      Object.defineProperty(document, 'hidden', { value: hidden, configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, hidden)
+    await visible(true)
+    push('@id=pipmsg;user-id=8 :artist!s PRIVMSG #lake :Here in the window')
+    await expect(messages(pip)).toHaveCount(1)
+    await expect(messages(pip).first()).toContainText('Here in the window')
+    await expect(messages(pip).first()).toBeInViewport()
+    push('@target-msg-id=pipmsg :tmi.twitch.tv CLEARMSG #lake :Gone')
+    await expect(messages(pip)).toHaveCount(0)
+    await expect.poll(() => pip.locator('.main-video').evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(before + .3)
+    await pip.locator('.main-video').hover()
+    await button(pip, 'Pause').click()
+    await expect(pip.locator('.main-video')).toHaveJSProperty('paused', true)
+    await button(pip, 'Play').click()
+    await visible(false)
+    await button(page, 'Return video to tab').click()
+    await expect.poll(() => pip.isClosed()).toBe(true)
+    await expect(movie).toHaveJSProperty('paused', false)
+    expect(await movie.evaluate(node => node === Reflect.get(window, 'sameMovie'))).toBe(true)
+    await expect(draft).toHaveValue('Keep in the original tab')
+    push('@id=back;user-id=8 :artist!s PRIVMSG #lake :Back here')
+    await expect(messages(page)).toContainText('Back here')
+    expect(await writes(page)).toEqual([])
+  } finally { if (!pip.isClosed()) await pip.close() }
+})
+
+test('a declined document window still allows ordinary video PiP with chat kept on the page', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Native PiP requires Chromium in this suite')
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'documentPictureInPicture', {
+      value: { requestWindow: async () => { throw new DOMException('Declined', 'NotAllowedError') } },
+    })
+  })
+  await open(page)
+  await button(page, 'Over-screen chat messages').click()
+  await button(page, 'Picture in picture').click()
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.className)).toBe('main-video')
+  await expect(overlay(page)).toBeVisible()
+  await page.evaluate(() => document.exitPictureInPicture())
+})
+
+test('changing the channel closes the floating chat window and leaves only the new player', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Document Picture-in-Picture needs desktop Chromium')
+  await open(page)
+  await button(page, 'Over-screen chat messages').click()
+  const [pip] = await Promise.all([
+    page.context().waitForEvent('page', { timeout: 4500 }),
+    button(page, 'Picture in picture').click(),
+  ])
+  try {
+    await expect(pip.locator('.main-video')).toBeVisible()
+    await page.evaluate(() => { location.hash = '#/live/studio' })
+    await expect.poll(() => pip.isClosed()).toBe(true)
+    await expect(page.locator('.main-video')).toHaveCount(1)
+    await expect(page.locator('.picture-return')).toHaveCount(0)
+    await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+  } finally { if (!pip.isClosed()) await pip.close() }
+})
+
+test('opening picture in picture from fullscreen leaves the composer on the page', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Document Picture-in-Picture needs desktop Chromium')
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.name))
+  const { draft, push } = await open(page)
+  await draft.fill('An unsent draft')
+  await button(page, 'Over-screen chat messages').click()
+  await button(page, 'Fullscreen').click()
+  await button(page, 'Show fullscreen chat').click()
+  await expect(page.locator('.player .chat')).toBeVisible()
+  const [pip] = await Promise.all([
+    page.context().waitForEvent('page', { timeout: 4500 }),
+    button(page, 'Picture in picture').click(),
+  ])
+  try {
+    await expect(pip.locator('.main-video')).toBeVisible()
+    await expect(pip.locator('aside.chat, .compose')).toHaveCount(0)
+    await expect(draft).toHaveValue('An unsent draft')
+    push('@id=hello;user-id=8 :artist!s PRIVMSG #lake :From fullscreen')
+    await expect(messages(pip)).toContainText('From fullscreen')
+    await pip.locator('.player').press('k')
+    await expect(pip.locator('.main-video')).toHaveJSProperty('paused', true)
+    await pip.locator('.player').press('k')
+    await expect(pip.locator('.main-video')).toHaveJSProperty('paused', false)
+  } finally { if (!pip.isClosed()) await pip.close() }
+  await expect(page.locator('.player video.main-video')).toHaveJSProperty('paused', false)
+  await expect(draft).toHaveValue('An unsent draft')
+  expect(errors).toEqual([])
+})
+
 test('over-screen identity badges use the chat roles without adding an avatar or a placeholder', async ({ page }) => {
   const { push } = await open(page)
   await configure(page)

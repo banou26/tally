@@ -129,14 +129,14 @@ export const OverScreen = ({ projection, timeline, visible, held, emotes, hideEm
     const stop = new AbortController()
     const options = { signal: stop.signal }
     for (const type of ['pause', 'seeking', 'ended', 'emptied']) video.addEventListener(type, clear, options)
-    document.addEventListener('visibilitychange', clear, options)
+    document.addEventListener('visibilitychange', () => { if (video.ownerDocument === document) clear() }, options)
     return () => stop.abort()
   }, [video, settings, held, hideEmotes])
 
   useLayoutEffect(() => {
     const previous = seen.current
     seen.current = new Set(timeline.map(row => row.id))
-    if (!previous || held || video.paused || video.seeking || video.ended || document.hidden) return
+    if (!previous || held || video.paused || video.seeking || video.ended || video.ownerDocument.hidden) return
     const allowed = new Set(visible.filter(row => !row.removed).map(row => row.id))
     const next = items.filter(item => allowed.has(item.id))
     const now = performance.now()
@@ -157,13 +157,14 @@ export const OverScreen = ({ projection, timeline, visible, held, emotes, hideEm
 
   useLayoutEffect(() => {
     if (!items.length) return
+    const view = video.ownerDocument.defaultView ?? window
     const end = Math.min(...items.map(item => item.ends))
-    const timer = window.setTimeout(() => {
+    const timer = view.setTimeout(() => {
       const now = performance.now()
       setItems(old => old.filter(item => item.ends > now))
     }, Math.ceil(end - performance.now()))
-    return () => clearTimeout(timer)
-  }, [items])
+    return () => view.clearTimeout(timer)
+  }, [items, video.ownerDocument])
 
   return video.parentElement && createPortal(<MessageStage items={items} settings={settings} badges={badges}
     discard={rejected => {

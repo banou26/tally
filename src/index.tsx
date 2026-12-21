@@ -188,6 +188,8 @@ const App = () => {
   const [watchInfo, setWatchInfo] = useState<{ key: string | number, info: WatchDetails }>()
   const [playback, setPlayback] = useState<{ phase: PlayerPhase, key?: string | number, restricted?: string | number }>({ phase: 'resolving' })
   const [playerVideo, setPlayerVideo] = useState<HTMLVideoElement>()
+  const [floatingVideo, setFloatingVideo] = useState<HTMLVideoElement>()
+  const inChatWindow = !!floatingVideo && floatingVideo === playerVideo
   const [playing, setPlaying] = useState<string | number>()
   const [archiveLabel, setArchiveLabel] = useState<Recording>()
   const { session, controls, restoring, prompt, chatSignIn, disconnect, reSignIn, logOut, leaving } = useAccount(() => {
@@ -411,7 +413,7 @@ const App = () => {
       setError('')
     }
     const openChannel = (event: MouseEvent) => {
-      if (stored.current.closeMiniOnHome && !document.pictureInPictureElement &&
+      if (stored.current.closeMiniOnHome && !document.pictureInPictureElement && !inChatWindow &&
         !event.defaultPrevented && !event.button && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey &&
         event.target instanceof Element && event.target.closest('.topbar a.brand')) setMini(undefined)
       const next = clickedChannel(event)
@@ -429,7 +431,7 @@ const App = () => {
       window.removeEventListener('popstate', change)
       document.removeEventListener('click', openChannel)
     }
-  }, [keepPlaying])
+  }, [keepPlaying, inChatWindow])
   const recordingTitle = target?.kind === 'video' ? media?.title || details.title : undefined
   useLayoutEffect(() => {
     if (view || section) lastDirectory.current = hash || '#/'
@@ -496,7 +498,7 @@ const App = () => {
     setRailOrder(next.railOrder)
     setPrefs(old => ({ ...next.chat, trackedUsers: old.trackedUsers, theater: old.theater }))
     if (before.volume !== next.volume || before.muted !== next.muted || before.audible !== next.audible) {
-      audio.sync(next, document.querySelector<HTMLVideoElement>('.player .main-video') ?? undefined)
+      audio.sync(next, playerVideo)
     }
   })
   useEffect(() => {
@@ -530,18 +532,20 @@ const App = () => {
   const openOverlay = (channel || vodChat) && !compact && !chatOnly ? () => setEditingOverlay(true) : undefined
   const canPreview = previews.enabled && !feed.reduce && !compact && !full && !stories && !chatSignIn.disabled &&
     !panel && !purchase && !editingOverlay && !download && !clipRange
-  const projection = overScreen.enabled && active && playerVideo && !compact && !stories && !purchase && !leaving
-    ? { settings: overScreen, video: playerVideo, broadcaster: owner } : undefined
+  const overlayChannel = channel ?? (compact && inChatWindow ? playingChannel : undefined)
+  const liveChat = live || inChatWindow && !!playingChannel
+  const projection = overScreen.enabled && active && playerVideo && (!compact || inChatWindow) && !stories && !purchase && !leaving
+    ? { settings: overScreen, video: playerVideo, broadcaster: owner ?? overlayChannel } : undefined
   const room = {
-    ...extras.room, hidden: !chatVisible, fullscreen: full && chatVisible ? document.fullscreenElement : undefined, projection,
+    ...extras.room, hidden: compact || !chatVisible, fullscreen: full && chatVisible ? document.fullscreenElement : undefined, projection,
     resize: { width: prefs.columnWidth, change: (columnWidth: number) => updateChat({ columnWidth }) },
     overlay: openOverlay && { enabled: overScreen.enabled, toggle: () => updateOverlay({ enabled: !overScreen.enabled }), open: openOverlay },
   }
-  const streamChat = channel && <Chat key={channel} login={channel} session={session} signIn={chatSignIn} bonuses={bonuses}
+  const streamChat = overlayChannel && <Chat key={overlayChannel} login={overlayChannel} session={session} signIn={chatSignIn} bonuses={bonuses}
     shared={together?.shared}
     dockDraft={selected?.kind === 'live' ? dockDraft : undefined}
-    stream={live ? playingStream : undefined} room={chatOnly ? undefined : room}
-    liveVideo={live && (chatVisible || projection) && !compact && !stories && !purchase && !leaving ? playerVideo : undefined}
+    stream={liveChat ? playingStream : undefined} room={chatOnly ? undefined : room}
+    liveVideo={liveChat && (projection || chatVisible && !compact) && !stories && !purchase && !leaving ? playerVideo : undefined}
     avatar={directory.avatar} snapshot={actions.chatData} saveChat={actions.saveChat}
     buyBits={session ? () => openPurchase({ kind: 'bits' }) : undefined}
     badges={current?.badges} hide={chatOnly ? undefined : () => showRoom(false)} prefs={prefs} change={updateChat} />
@@ -647,7 +651,7 @@ const App = () => {
                   album: details.game || 'Twitch',
                   artwork: details.avatar,
                 } : undefined}
-                ambient={compact ? ambientDefaults : ambient} onAmbient={updateAmbient}
+                ambient={compact || inChatWindow ? ambientDefaults : ambient} onAmbient={updateAmbient}
                 minimize={minimize} restore={restore}
                 lowLatency={lowLatency} onLowLatency={updateLowLatency}
                 preferredQuality={quality} onQuality={updateQuality}
@@ -657,6 +661,7 @@ const App = () => {
                 handoff={video => { playable.current = video && target ? { video, target } : undefined }}
                 prefs={prefs} change={updateChat}
                 openOverlay={openOverlay}
+                onChatWindow={projection && (overlayChannel || vodChat) ? setFloatingVideo : undefined}
                 fullscreenChat={full && (channel || vodChat) ? { shown: chatVisible, toggle: () => {
                   if (!chatVisible) room.select('chat')
                   showRoom(!chatVisible)
@@ -701,7 +706,7 @@ const App = () => {
           }} live={mini.kind === 'live'} restore={restore} close={() => setMini(undefined)}
             title={entry?.title || info?.title || details.name || mini.id}
             byline={entry?.name || info?.name || (mini.kind === 'live' ? mini.id : mini.kind === 'clip' ? 'Clip' : 'Past broadcast')} />}
-          {!channel && vodChat && !compact && <VodChat key={selected.id} videoId={selected.id} ownerId={media?.ownerId}
+          {!channel && vodChat && (!compact || inChatWindow) && <VodChat key={selected.id} videoId={selected.id} ownerId={media?.ownerId}
             login={details.login} room={room} stream={playingStream}
             initialOffset={target?.kind === 'video' ? target.seconds : 0}
             video={playerVideo} badges={media?.badges} hide={() => showRoom(false)} prefs={prefs} change={updateChat} />}

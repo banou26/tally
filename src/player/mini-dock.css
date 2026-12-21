@@ -13,6 +13,7 @@
   --transport-height: 0px;
 }
 .watch.mini > article { height: calc(100% - 76px) }
+.watch.mini > .chat { display: none }
 .watch.mini .video-wrap, .watch.mini .player { height: 100%; width: 100%; min-height: 0; max-height: none }
 .watch.mini .player { border-radius: 12px 12px 0 0 }
 /* While native PiP is open the small dock mirrors only the selected picture. */

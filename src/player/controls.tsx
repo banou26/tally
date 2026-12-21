@@ -12,6 +12,7 @@ import { SLEEP_PRESETS, formatSleepRemaining, sleepLabel } from './sleep-timer'
 import type { VodStoryboard } from './storyboard'
 import { SeekBar, type Scrub } from './seek-bar'
 import { useVolumeHint } from './volume-hint'
+import { usePictureWindow } from './picture-window'
 import { VideoStats } from './video-stats'
 import { AmbientSettings, type AmbientOptions } from './ambient'
 import { IdentifyMusic, useAutomaticMusic } from './identify-music'
@@ -96,6 +97,7 @@ const choices = {
 type Options = Pick<Preferences, keyof typeof choices | 'theater' | 'liveDuringBreaks'>
 /** Playback preferences owned by the current app tab. */
 export type PlayerSettings = {
+  onChatWindow?: (video?: HTMLVideoElement) => void
   chapters?: Chapter[]
   fullscreenChat?: { shown: boolean, toggle: () => void }
   openOverlay?: () => void
@@ -128,8 +130,9 @@ type Props = PlayerSettings & {
 
 /** Keep the main watch page independent of playback events. All clock and control state stays here. */
 export const Controls = ({ video, picture, stream, recording, audio, prefs, change, ambient, onAmbient, minimize, restore, hasPreview, allowAutomaticMusic,
-  storyboard, chapters, title, watchTools, fullscreenChat, openOverlay, onLowLatency, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
-  usePictureInsets(picture ?? video, !!restore)
+  storyboard, chapters, title, watchTools, fullscreenChat, openOverlay, onLowLatency, onPlaybackRate, keepPlaying, onKeepPlaying, onChatWindow }: Props) => {
+  const pip = usePictureWindow(video, picture, onChatWindow)
+  usePictureInsets(picture ?? video, !!restore && !pip.child)
   const mini = useRef(minimize)
   mini.current = restore ?? minimize
   const player = usePlayer()
@@ -230,11 +233,6 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
   }
   const mute = () => audio.toggle(video)
   const fullscreen = () => { void player.toggleFullscreen().catch(() => {}) }
-  const pip = () => {
-    const floating = document.pictureInPictureElement
-    if (floating && video.parentElement?.contains(floating)) void document.exitPictureInPicture().catch(() => {})
-    else void (picture ?? video).requestPictureInPicture().catch(() => {})
-  }
   const fromSettings = (open?: () => void) => {
     button.current?.focus({ preventScroll: true })
     setOptions(undefined)
@@ -293,6 +291,7 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
     }
     const key = (e: KeyboardEvent) => {
       const lower = e.key.toLowerCase()
+      if (pip.child && (e.currentTarget === document || ['i', 'f', 's', 'b'].includes(lower))) return
       const target = e.target as Element
       if (lower === 'i' && mini.current && !e.defaultPrevented && !e.isComposing && !e.repeat &&
         !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !document.fullscreenElement &&
@@ -360,6 +359,7 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
     const events = ['volumechange', 'durationchange', 'timeupdate', 'progress', 'seeked', 'loadedmetadata', 'ended']
     for (const name of events) video.addEventListener(name, refresh)
     document.addEventListener('keydown', key)
+    pip.child?.document.addEventListener('keydown', key)
     volumeControl.addEventListener('wheel', wheel, { passive: false })
     refresh()
     refreshTracks()
@@ -369,9 +369,10 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
       for (const event of trackEvents) video.textTracks.removeEventListener(event, refreshTracks)
       for (const name of events) video.removeEventListener(name, refresh)
       document.removeEventListener('keydown', key)
+      pip.child?.document.removeEventListener('keydown', key)
       volumeControl.removeEventListener('wheel', wheel)
     }
-  }, [video, stream, audio, player, recording])
+  }, [video, stream, audio, player, recording, pip.child])
 
   useLayoutEffect(() => {
     if (restore) {
@@ -540,9 +541,9 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
           setOptions(undefined)
           setMusicOpen(true)
         }}><Music size={16} />Identify music</button>
-        {document.pictureInPictureEnabled && <button type="button" class="compact-action pip-action" onClick={() => {
+        {pip.available && <button type="button" class="compact-action pip-action" onClick={() => {
           setOptions(undefined)
-          pip()
+          pip.toggle()
         }}><PictureInPicture2 size={16} />Picture in picture</button>}
         {minimize && !full && <button type="button" class="compact-action mini-action" onClick={minimize}>
           <Minimize2 size={16} />Open mini player
@@ -644,8 +645,8 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
         {!restore && <button ref={button} aria-label="Player settings" title="Player settings"
           aria-expanded={!!options} onClick={() => { setMusicOpen(false); setOptions(options ? undefined : 'main') }}><Settings /></button>}
         {minimize && !full && <button class="mini-mode" title="Mini player (I)" aria-label="Mini player" onClick={minimize}><Minimize2 /></button>}
-        {document.pictureInPictureEnabled && <button class="pip" title="Picture in picture" aria-label="Picture in picture"
-          onClick={pip}><PictureInPicture2 /></button>}
+        {pip.available && <button class="pip" title={pip.child ? 'Return video to tab' : 'Picture in picture'}
+          aria-label={pip.child ? 'Return video to tab' : 'Picture in picture'} onClick={pip.toggle}><PictureInPicture2 /></button>}
         {!restore && !full && <button class="theater-toggle" aria-label="Theater mode" title="Theater mode (Alt + T)" aria-pressed={prefs.theater}
           onClick={() => change({ theater: !prefs.theater })}><RectangleHorizontal /></button>}
         {full && fullscreenChat && <button type="button" class="fullscreen-chat-toggle" aria-expanded={fullscreenChat.shown}
