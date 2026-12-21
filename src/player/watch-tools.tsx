@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { BookmarkCheck, Check, Circle, Compass, FastForward, Play, Rewind } from 'lucide-preact'
+import { BookmarkCheck, Check, Circle, FastForward, Play, Rewind } from 'lucide-preact'
 import { Avatar, Verified } from '../ui'
 import { OptionSwitch } from '../feed-settings'
 import { Sheet } from '../sheet'
@@ -8,7 +8,6 @@ import type { Chapter } from '../catalog'
 import type { VodStoryboard } from './storyboard'
 import { MomentPicture } from '../moments'
 import { clock } from '../replay'
-import type { CoStream } from '../co-stream'
 import type { Channel } from '../twitch'
 import type { StreamControls, TrackSetting } from './engine'
 import './watch-tools.css'
@@ -17,9 +16,7 @@ import './watch-tools.css'
 export type WatchTools = {
   login?: string
   badge?: ComponentChildren
-  channels?: Channel[]
-  pinned?: string[]
-  coStream?: CoStream
+  viewpoints?: { rooms: Room[], expires: number }
   previous?: { login: string, name: string }
   switchTo?: (login: string, broadcast?: number) => void
   resumeAt?: number
@@ -132,46 +129,28 @@ export const SwitchChannels = ({ video, stream, tools, delayed, close }: {
   video: HTMLVideoElement, stream: StreamControls, tools: WatchTools, delayed: boolean, close: () => void,
 }) => {
   const [linked, setLinked] = useState(false)
-  const { channels = [], previous, pinned = [], coStream, login } = tools
-  const available = new Map(channels.filter(room => room.live).map(room => [room.login, room]))
-  const related = coStream && coStream.login === login && coStream.expires > Date.now()
-    ? [coStream.main, ...coStream.guests].filter(member => member.link) : []
+  const { viewpoints, login } = tools
+  if (!viewpoints) return null
   const broadcastTime = () => stream.broadcast?.kind !== 'break' ? stream.program?.broadcast(video.currentTime) : undefined
-  const eligible = related.some(room => room.login !== login)
-  const row = (room: Room, viewpoint = false) => {
+  const row = (room: Room) => {
     const current = room.login === login
-    const hide = viewpoint && delayed
     return <button type="button" key={room.login} class="switch-room" disabled={current}
       aria-label={current ? room.name + ', current channel' : 'Switch to ' + room.name}
       onClick={() => {
-        const broadcast = viewpoint && linked && coStream && coStream.expires > Date.now() ? broadcastTime() : undefined
         close()
-        tools.switchTo?.(room.login, broadcast)
+        if (viewpoints.expires > Date.now()) tools.switchTo?.(room.login, linked ? broadcastTime() : undefined)
       }}>
-      <RoomPicture room={room} delayed={hide} />
+      <RoomPicture room={room} delayed={delayed} />
       <span><b>{room.name}{room.verified && <Verified />}</b>
-        {!hide && (room.title || room.game) && <small>{room.title || room.game}</small>}
+        {!delayed && (room.title || room.game) && <small>{room.title || room.game}</small>}
       </span>
       {current ? <small>Here</small> : <Play size={15} />}
     </button>
   }
-  const others = [...available.values()].filter(room => room.login !== login && !related.some(member => member.login === room.login))
-  const pins = others.filter(room => pinned.includes(room.login))
-    .sort((a, b) => pinned.indexOf(a.login) - pinned.indexOf(b.login))
-  const alsoLive = others.filter(room => room.login !== previous?.login && !pinned.includes(room.login))
-  const returnTo = previous && !pins.some(room => room.login === previous.login) && !related.some(member => member.login === previous.login)
-    ? available.get(previous.login) ?? previous : undefined
   return <Sheet title="Switch channels" close={close} wide>
-    {eligible && <>
-      <h3>Event and co-streams</h3>
-      {related.map(room => row(available.get(room.login) ?? room, true))}
-      <OptionSwitch label="Keep the same delay" description="When both streams have a broadcast clock"
-        checked={linked} toggle={() => setLinked(!linked)} />
-    </>}
-    {returnTo && <><h3>Previous channel</h3>{row(returnTo)}</>}
-    {!!pins.length && <><h3>Pinned</h3>{pins.map(room => row(room))}</>}
-    {!!alsoLive.length && <><h3>Also live</h3>{alsoLive.map(room => row(room))}</>}
-    <a href="#/directory/all" class="sheet-link" onClick={close}><Compass size={18} />Browse all</a>
+    {viewpoints.rooms.map(row)}
+    <OptionSwitch label="Keep the same delay" description="When both streams have a broadcast clock"
+      checked={linked} toggle={() => setLinked(!linked)} />
   </Sheet>
 }
 

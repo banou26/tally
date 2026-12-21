@@ -117,12 +117,49 @@ test('a named moment freezes at the original time and stays hidden while the pic
   expect(await page.evaluate(() => Object.values(localStorage).join())).not.toContain('The cabin lights up')
 })
 
+test('the controls let full-page lighting through without a second dark strip behind them', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('tally.prefs', JSON.stringify({
+    ambient: { area: 'full-page', enabled: true },
+  })))
+  await openLive(page)
+  await expect(page.locator('.ambient-layer[data-lit]')).toHaveCount(1)
+  const controls = player(page).locator('.controls')
+  for (const theme of ['dark', 'light']) {
+    await page.evaluate(theme => { document.documentElement.dataset.theme = theme }, theme)
+    await player(page).hover()
+    await expect(controls).toHaveCSS('opacity', '1')
+    await expect(controls).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(controls).toHaveCSS('background-image', 'none')
+    expect(await player(page).evaluate(el => {
+      const under = getComputedStyle(el, '::before')
+      return under.content === 'none' || under.backgroundColor === 'rgba(0, 0, 0, 0)'
+    })).toBe(true)
+    await expect(button(page, 'Pause')).toBeEnabled()
+    const ink = await button(page, 'Pause').evaluate(el => getComputedStyle(el).color)
+    expect(ink).toBe(theme === 'light' ? 'rgb(25, 25, 31)' : 'rgb(247, 247, 249)')
+  }
+})
+
+test('a solo channel has no switch dialog even when other channels are live', async ({ page }) => {
+  await serve(page, 'dist')
+  await page.addInitScript(() => Object.assign(window, { catalogPage: true, channelPage: true }))
+  await page.goto('/#/live/studio')
+  await expect(button(page, 'Pause')).toBeVisible()
+  await expect(button(page, 'Switch channels')).toHaveCount(0)
+  await player(page).press('s')
+  await expect(page.getByRole('dialog', { name: 'Switch channels' })).toHaveCount(0)
+})
+
 test('switching co-streams maps the shared frame once, with a single player and an immediate return', async ({ page }) => {
   await openLive(page)
   await pauseAt(page, 12)
   const previous = await main(page).elementHandle()
   await player(page).press('s')
   const dialog = page.getByRole('dialog', { name: 'Switch channels' })
+  await expect(dialog.getByRole('button', { name: /Switch to / })).toHaveCount(5)
+  await expect(dialog.getByRole('button', { name: 'Studio, current channel' })).toBeDisabled()
+  await expect(dialog.getByRole('link')).toHaveCount(0)
+  await expect(dialog.getByRole('heading', { name: /Also live|Previous channel|Pinned/ })).toHaveCount(0)
   await dialog.getByRole('switch', { name: 'Keep the same delay' }).click()
   await dialog.getByRole('button', { name: 'Switch to Painter0' }).click()
   await expect(page).toHaveURL(/#\/live\/painter0$/)
@@ -157,7 +194,7 @@ test('live ranges use the retained window with no file or publish action', async
   expect(await page.evaluate(() => Reflect.get(window, 'downloadedSegments') ?? [])).toEqual([])
 })
 
-const recording = async (page: Page, direct = false) => {
+const playRecording = async (page: Page, url = '/#/video/321') => {
   await serve(page, 'dist', false, 'tests/fixtures/media/rolling')
   await page.addInitScript(() => {
     Object.assign(window, {
@@ -179,8 +216,66 @@ const recording = async (page: Page, direct = false) => {
     }
     return request.fulfill({ headers, json: { data: query.includes('query TallyVideo(') ? { video, badges: [] } : {} } })
   })
-  await page.goto('/#/video/321')
+  await page.goto(url)
   await expect.poll(() => position(page)).toBeGreaterThan(.2)
+}
+
+test('the recording title follows the active tab and clears on navigation', async ({ page }) => {
+  await playRecording(page)
+  await expect(page).toHaveTitle('Morning Sketch · Tally')
+  await page.goto('/#/video/322')
+  await expect(page).toHaveTitle('322 · Tally')
+  await page.goto('/#/live/studio')
+  await expect(page).toHaveTitle('studio · Tally')
+})
+
+test('reload resumes this recording without changing its URL or saving a watch list', async ({ page }) => {
+  await playRecording(page, '/#/video/321?t=7s')
+  await pauseAt(page, 42)
+  const url = page.url()
+  // Playwright's Firefox page.reload() starts a new navigation and discards
+  // the entry's state. Use the document's reload action in every browser.
+  await Promise.all([
+    page.waitForEvent('framenavigated', frame => frame === page.mainFrame()),
+    page.evaluate(() => location.reload()),
+  ])
+  await page.waitForLoadState('domcontentloaded')
+  expect(await page.evaluate(() => (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).type)).toBe('reload')
+  await expect.poll(() => position(page)).toBeGreaterThanOrEqual(41.9)
+  expect(await position(page)).toBeLessThan(46)
+  await expect(page).toHaveURL(url)
+  expect(await page.evaluate(() => [Object.keys(localStorage), Object.keys(sessionStorage)])).toEqual([[], []])
+  await page.goto('/#/video/321?t=15s')
+  await expect.poll(() => position(page)).toBeLessThan(20)
+  expect(await position(page)).toBeGreaterThanOrEqual(14.9)
+  await pauseAt(page, 32)
+  await page.goto('/#/video/322?t=3s')
+  await expect.poll(() => position(page)).toBeLessThan(10)
+  await expect.poll(() => position(page)).toBeGreaterThanOrEqual(2.9)
+})
+
+test('recording arrows jump fifteen seconds on the picture and the focused scrubber, J and L keep ten', async ({ page }) => {
+  await playRecording(page)
+  await pauseAt(page, 42)
+  const range = player(page).getByLabel('Playback position')
+  for (const control of [player(page), range]) {
+    await control.press('ArrowRight')
+    await expect.poll(() => position(page)).toBeCloseTo(57, 1)
+    await control.press('ArrowLeft')
+    await expect.poll(() => position(page)).toBeCloseTo(42, 1)
+  }
+  await player(page).press('j')
+  await expect.poll(() => position(page)).toBeCloseTo(32, 1)
+  await player(page).press('l')
+  await expect.poll(() => position(page)).toBeCloseTo(42, 1)
+  await setTime(page, 8)
+  await range.press('ArrowLeft')
+  await expect.poll(() => position(page)).toBeLessThan(.2)
+  await expect(main(page)).toHaveJSProperty('paused', true)
+})
+
+const recording = async (page: Page, direct = false) => {
+  await playRecording(page)
   await pauseAt(page, 42)
   await page.evaluate(() => {
     const master = [

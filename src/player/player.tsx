@@ -558,7 +558,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
         const current = element.current && audio.output(element.current)
         return current instanceof HTMLVideoElement ? current : undefined
       }} />}
-    {phase === 'active' && stream && <Controls video={element.current!} stream={stream} audio={audio}
+    {phase === 'active' && stream && <Controls video={element.current!} stream={stream} audio={audio} recording={target.kind === 'video'}
       fullscreenChat={fullscreenChat} openOverlay={openOverlay}
       watchTools={share ? watchTools : undefined} title={mediaMeta?.title}
       picture={picture} hasPreview={live && !!source?.preview} allowAutomaticMusic={!!share && !restore && !storiesOpen}

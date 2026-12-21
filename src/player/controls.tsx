@@ -89,6 +89,7 @@ export type PlayerSettings = {
 
 type Props = PlayerSettings & {
   title?: string
+  recording: boolean
   video: HTMLVideoElement
   picture?: HTMLVideoElement
   stream: StreamControls
@@ -99,7 +100,7 @@ type Props = PlayerSettings & {
 }
 
 /** Keep the main watch page independent of playback events. All clock and control state stays here. */
-export const Controls = ({ video, picture, stream, audio, prefs, change, ambient, onAmbient, minimize, restore, hasPreview, allowAutomaticMusic,
+export const Controls = ({ video, picture, stream, recording, audio, prefs, change, ambient, onAmbient, minimize, restore, hasPreview, allowAutomaticMusic,
   storyboard, chapters, title, watchTools, fullscreenChat, openOverlay, onLowLatency, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
   const mini = useRef(minimize)
   mini.current = restore ?? minimize
@@ -116,6 +117,10 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
   const closeTool = () => setTool(undefined)
   const bookmark = useRef<HTMLButtonElement>(null)
   const switcher = useRef<HTMLButtonElement>(null)
+  const canSwitch = stream.live && !!watchTools?.viewpoints && !!watchTools.switchTo
+  useLayoutEffect(() => {
+    if (!canSwitch && tool === 'switch') closeTool()
+  }, [canSwitch, tool])
   const automatic = useAutomaticMusic(video, audio, stream, allowAutomaticMusic)
   const [stats, setStats] = useState(false)
   const backToAdvanced = useRef(false)
@@ -339,12 +344,16 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
           if (!switcher.current) return
           switcher.current.click()
           break
-        case 'j': case 'arrowleft': rewind(); break
+        case 'j': rewind(); break
+        case 'arrowleft':
+          if (recording) seek(video.currentTime - 15)
+          else rewind()
+          break
         case 'l':
           if (stream.live) goLive()
           else seek(video.currentTime + 10)
           break
-        case 'arrowright': seek(video.currentTime + 10); break
+        case 'arrowright': seek(video.currentTime + (recording ? 15 : 10)); break
         case 'arrowup': audio.step(video, 1); break
         case 'arrowdown': audio.step(video, -1); break
         default:
@@ -369,7 +378,7 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
       document.removeEventListener('keydown', key)
       volumeControl.removeEventListener('wheel', wheel)
     }
-  }, [video, stream, audio, player])
+  }, [video, stream, audio, player, recording])
 
   useLayoutEffect(() => {
     if (restore) {
@@ -467,7 +476,7 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
       </button>}
       {watchTools?.badge}
       <span class="spacer" />
-      {watchTools?.switchTo && stream.live && <button ref={switcher} class="switch-channels" type="button"
+      {canSwitch && <button ref={switcher} class="switch-channels" type="button"
         title="Switch channels (S)" aria-label="Switch channels" aria-haspopup="dialog" onClick={openFromButton(() => setTool('switch'))}>
         <ArrowRightLeft size={17} /><span>Switch</span>
       </button>}
@@ -709,6 +718,11 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
         onKeyDown={event => {
           if (event.key === 'Escape' && drag.current) finishDrag(drag.current.id)
           if (event.key.startsWith('Arrow') || ['Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) setKeyboardSeek(true)
+          if (recording && !drag.current && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+            (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+            event.preventDefault()
+            seek(video.currentTime + (event.key === 'ArrowRight' ? 15 : -15))
+          }
         }}
         onPointerCancel={event => finishDrag(event.pointerId)}
         onLostPointerCapture={event => finishDrag(event.pointerId)} />

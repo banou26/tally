@@ -182,7 +182,6 @@
   height: var(--transport-height);
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) var(--seek-height);
-  background: #101014;
 }
 /* A mouse click leaves focus on its button. Only keyboard focus should keep the
    toolbar up. The reserved row keeps the picture and chat still as it fades. */
@@ -190,14 +189,31 @@
   opacity: 0;
   &, & * { cursor: none }
 }
-/* Continue the channel surface behind the fading controls without moving the
-   picture, header or chat targets. Theater and fullscreen use the extra height. */
-.watch:not(.mini,.theater) .player:not(:fullscreen):has(.controls)::before {
-  content: '';
-  position: absolute;
-  inset: auto 0 0;
-  height: var(--transport-height);
-  background: var(--base);
+/* Only letterbox the picture. The reserved controls row shares the page's
+   background and ambient light even while the controls are visible. */
+.watch:not(.mini) .player:not(:fullscreen):has(.controls) {
+  background: transparent;
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 var(--under-video, var(--transport-height));
+    background: #000;
+  }
+  & .controls { color: var(--text) }
+  :root[data-theme=light] & .controls { color-scheme: light }
+  & .control-row button { color: inherit }
+  & .control-row button:is(:hover:not(:disabled), [aria-pressed=true], [aria-expanded=true]) { background: var(--subtle) }
+  & :is(.single-quality, .playtime span) { color: var(--muted) }
+  & .control-row .edge:not([data-live]) { background: var(--subtle); border-color: var(--line) }
+  & .control-row .edge b { color: var(--accent) }
+  & .control-row button:focus-visible { outline-color: var(--accent) }
+  & .volume-control input { accent-color: var(--accent) }
+  & .seek-track::before {
+    background: linear-gradient(to right, var(--accent) var(--played),
+      color-mix(in srgb, currentColor 52%, transparent) var(--played) var(--loaded),
+      color-mix(in srgb, currentColor 25%, transparent) var(--loaded));
+  }
+  & .seek-track::after { background: currentColor }
 }
 :is(.theater .player, .player:fullscreen):has(.controls[data-quiet]:not(:has(:focus-visible, :active, [data-seeking]))) {
   --under-video: 0px;

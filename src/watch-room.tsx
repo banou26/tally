@@ -27,7 +27,7 @@ type Props = {
 /** Coordinate timeline, chat and Library using one player. Never put a live playback timestamp in a route. */
 export const useWatchRoom = ({ target, entry, details, session, video, stream, board, badge, channels, coStream, compact,
   sync, starting, select, showChat, openSettings, openRange }: Props) => {
-  const { pins, hidden, moments } = useCollection()
+  const { hidden, moments } = useCollection()
   const key = target && entryKey(target)
   const [tab, setTab] = useState<RoomTab>('chat')
   const [settingsRequest, request] = useState(0)
@@ -121,8 +121,12 @@ export const useWatchRoom = ({ target, entry, details, session, video, stream, b
       seek={seek} edit={mark => openRange({ start: mark.time, end: mark.end! })} />,
     channel: login ? <RoomChannel key={login} {...identity} login={login} /> : <p class="sheet-empty">Channel unavailable</p>,
   }
+  const views = coStream && [coStream.main, ...coStream.guests]
+    .filter(member => member.link && !hidden.includes(member.login))
+    .map(member => channels.find(room => room.live && room.login === member.login) ?? member)
   const tools: WatchTools | undefined = target && !compact ? {
-    login, channels: channels.filter(row => !hidden.includes(row.login)), pinned: pins, coStream, badge,
+    login, badge,
+    viewpoints: coStream && views?.some(room => room.login !== login) ? { rooms: views, expires: coStream.expires } : undefined,
     previous: target.kind === 'live' && previous?.login !== login ? previous : undefined,
     switchTo: (login, broadcast) => {
       resume.current = { login, broadcast }

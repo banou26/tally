@@ -17,6 +17,7 @@
 :is(.ambient-glow, .ambient-bars) canvas[data-lit] { visibility: visible }
 #app:has(> .ambient-surface) { isolation: isolate }
 #app:has(.ambient-layer[data-lit]) .player { background-color: transparent }
+#app:has(.ambient-layer[data-lit]) .player::before { content: none }
 #app:has(.ambient-layer[data-lit]) > header,
 #app:has(.ambient-layer[data-lit]) .channel-rail {
   background-color: color-mix(in srgb, var(--panel) 78%, transparent);
@@ -52,7 +53,6 @@
   @media (max-width: 820px) {
     & .watch > article > .channel-about:not([aria-hidden=true]) { padding: 12px }
   }
-  & .player .controls { background: #101014b8 }
   & .rail-row[aria-current] { background: var(--subtle) }
   /* Tint the fills only. Labels, focus rings and icons stay at full strength.
      Dialogs, account menus and popovers keep their own reading surfaces. */

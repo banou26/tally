@@ -15,6 +15,8 @@ import { SavedLibrary } from './saved-library'
 import { sectionOf } from './sections'
 import { collection, entryKey, useCollection, type LibraryEntry } from './collection'
 import { useWatchRoom } from './watch-room'
+import { useActiveCoStream } from './stream-audience'
+import { initialRoute, useRecordingProgress } from './watch-history'
 import { useVisibleViewport } from './viewport'
 import { clock, type SeekWindow } from './replay'
 import type { StreamControls } from './player/engine'
@@ -62,7 +64,7 @@ const Privacy = () => <main class="privacy">
   </div>)}</dl>
   <p>Twitch handles sign-in and purchases in its own pages. If you sign in with the FKN extension, they open with your browser’s Twitch session. If you sign in without it, they load through FKN, which keeps Twitch’s cookies in this browser, and other fkn.app apps use the same Twitch sign-in. Tally keeps to the way you signed in until you log out. With your permission, Tally reads your profile, channel lists, playback progress, follow status, notification settings and subscription status. Tally applies your follow and notification choices through the connected channel controls. Subscribe, Gift a Sub and Get Bits open Twitch’s own subscription and Bits pages inside an attached frame where Twitch handles payment details directly; Tally never reads or stores payment methods.</p>
   <p>If you enable earlier guest messages, Tally sends the channel name to recent-messages.robotty.de without cookies. You can turn this off in Chat settings.</p>
-  <p>This browser remembers your theme, player, chat and sidebar preferences locally. Bookmarks, history, saved moments and their thumbnails, reminders and channel choices clear on reload or sign-out. Feed layout, tracked chat names and activity stay in this tab and clear on reload.</p>
+  <p>This browser remembers your theme, player, chat and sidebar preferences locally. When you watch a recording, the current browser history entry keeps your position in seconds for a refresh. Bookmarks, Library history, saved moments and their thumbnails, reminders and channel choices clear on reload or sign-out. Feed layout, tracked chat names and activity stay in this tab and clear on reload.</p>
   <p>This browser remembers whether to check Twitch when you open Tally. Log Out clears that choice and your lists across Tally tabs. After a sign-in with the extension, it also logs you out of Twitch in this browser. After a sign-in without it, it removes Twitch’s cookies from FKN, which signs other fkn.app apps out of Twitch too. That does not tell Twitch and leaves twitch.tv in your browser as it was.</p>
   <p>My clips reads titles, thumbnails and clip links from your Creator Dashboard. Choosing a download uses Twitch’s own control for the selected format. Download links stay in the dashboard.</p>
   <p>Tally requests public playback data, playlists and video segments through FKN. With your permission, Tally checks live playback options on subscribed channels and uses your signed-in Twitch account for recordings that require access. When Twitch declines a recording playback token, Tally may read public archive playlists and video segments from Twitch’s CloudFront hosts through FKN. Playback links stay out of the address bar and room messages.</p>
@@ -104,7 +106,8 @@ const App = () => {
   const lastDirectory = useRef('#/')
   const [recording, setRecording] = useState<Recording>()
   const archive = recording?.target
-  const [hash, setHash] = useState(browserRoute)
+  const [{ hash, seconds }, setRoute] = useState(initialRoute)
+  const setHash = (hash: string) => setRoute({ hash })
   const selectedRoute = useRef(hash)
   // A recording with live chat keeps the channel address. Selecting it again returns to live.
   const returnLive = () => setRecording(undefined)
@@ -198,6 +201,7 @@ const App = () => {
   }, [session, hash])
   const [error, setError] = useState('')
   const target = fromRoute(hash)
+  if (target?.kind === 'video' && seconds !== undefined) target.seconds = seconds
   const chatOnly = chatRoute(hash)
   const view = direct ? undefined : viewOf(hash)
   const section = direct ? undefined : sectionOf(hash)
@@ -244,6 +248,7 @@ const App = () => {
   }, [feed.reduce])
   const channel = target?.kind === 'live' ? target.id : chatOnly
   const active = playing === playerKey && !!playerKey
+  useRecordingProgress(hash, active && target?.kind === 'video' && !archive ? playerVideo : undefined)
   const current = useChannel(channel ?? creator, !chatOnly && !directory.rail.live?.length)
   const offline = selected?.kind === 'live' && !compact && playback.key === playerKey &&
     (playback.phase === 'offline' || playback.phase === 'failed' && current?.offline === true)
@@ -295,6 +300,7 @@ const App = () => {
   // The mini player keeps the same decoder. Its playback subscription must
   // outlive the toolbar, including while another channel profile is open.
   const playingChannel = selected?.kind === 'live' ? selected.id : undefined
+  const coStream = useActiveCoStream(playingChannel, details.startedAt, current?.coStream)
   const actions = useChannelActions({
     session, login: playingChannel ?? owner, known: directory.isFollowing(playingChannel ?? owner), connecting: chatSignIn.disabled,
     livePlayback: !!playingChannel, mini: compact,
@@ -336,7 +342,7 @@ const App = () => {
   useLayoutEffect(() => setShowDetails(false), [playerKey, prefs.theater, full])
   const extras = useWatchRoom({
     target: publicTarget, entry, details, video: playerVideo, stream: playingStream, board, compact, session, select,
-    channels: [...followed, ...rail.live ?? []], coStream: current?.coStream,
+    channels: [...followed, ...rail.live ?? []], coStream,
     badge: <>
       <PartyBadge watch={watch} />
       {theaterDetails && <button type="button" aria-label="Channel details" title="Channel details" aria-expanded={showDetails}
@@ -354,7 +360,7 @@ const App = () => {
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
       setPrefs(old => ({ ...old, theater: false }))
     }}
-    coStream={current?.coStream}
+    coStream={coStream}
     openRange={entry && entry.target.kind !== 'clip' ? () => openRange() : undefined}
     entry={entry}
     target={selected.kind === 'direct' ? undefined : selected}
@@ -404,10 +410,12 @@ const App = () => {
       document.removeEventListener('click', openChannel)
     }
   }, [keepPlaying])
+  const recordingTitle = target?.kind === 'video' ? media?.title || details.title : undefined
   useLayoutEffect(() => {
     if (view || section) lastDirectory.current = hash || '#/'
-    document.title = chatOnly ? '#' + chatOnly + ' chat · Tally' : direct ? mediaTitle + ' · Tally' : target ? target.id + ' · Tally' : library ? 'Library · Tally' : creator ? creator + ' · Tally' : 'Tally'
-  }, [hash, direct])
+    const title = chatOnly ? '#' + chatOnly + ' chat' : direct ? mediaTitle : target ? recordingTitle || target.id : library ? 'Library' : creator
+    document.title = title ? title + ' · Tally' : 'Tally'
+  }, [hash, direct, recordingTitle])
   // A manual theater toggle lasts for this selection, including seeks and reconnects.
   useLayoutEffect(() => {
     if (playerKey) setPrefs(old => old.theater === old.autoTheater ? old : { ...old, theater: old.autoTheater })

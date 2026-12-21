@@ -7,7 +7,7 @@ import { Avatar, Menu } from './ui'
 import './stream-audience.css'
 
 type Props = {
-  login: string, viewers: string, startedAt?: string, game?: string, title?: string, coStream?: CoStream
+  login: string, viewers: string, game?: string, title?: string, coStream?: CoStream
 }
 
 const AudienceRow = ({ member, login }: { member: CoStream['main'], login: string }) => {
@@ -22,7 +22,8 @@ const AudienceRow = ({ member, login }: { member: CoStream['main'], login: strin
     : <div class="audience-row">{row}</div>
 }
 
-export const StreamAudience = ({ login, viewers, game, title, startedAt, coStream }: Props) => {
+/** The audience count and channel switcher share the same expiring broadcast membership. */
+export const useActiveCoStream = (login?: string, startedAt?: string, coStream?: CoStream) => {
   const [expired, setExpired] = useState<number>()
   const expires = coStream?.expires
   useEffect(() => {
@@ -31,8 +32,12 @@ export const StreamAudience = ({ login, viewers, game, title, startedAt, coStrea
     return () => clearTimeout(timer)
   }, [expires])
 
-  if (!coStream || coStream.login !== login || expires === expired || coStream.expires <= Date.now() ||
-    (startedAt && Date.parse(startedAt) !== coStream.start)) {
+  if (coStream && coStream.login === login && expires !== expired && coStream.expires > Date.now() &&
+    (!startedAt || Date.parse(startedAt) === coStream.start)) return coStream
+}
+
+export const StreamAudience = ({ login, viewers, game, title, coStream }: Props) => {
+  if (!coStream) {
     return viewers ? <span class="viewers" title="Viewers"><Eye size={15} />{compactCount(viewers.replaceAll(',', ''))}</span> : null
   }
   const total = coStream.total.toLocaleString('en-US')

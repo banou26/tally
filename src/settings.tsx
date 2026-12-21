@@ -11,7 +11,8 @@ import { channelHref } from './routes'
 import type { Channel } from './twitch'
 
 const commands = [
-  ['/', 'Search'], ['Space or K', 'Play or pause'], ['←, →, J, or L', 'Seek 10 seconds'], ['L', 'Go live during a broadcast'],
+  ['/', 'Search'], ['Space or K', 'Play or pause'], ['← or →', 'Seek 15 seconds in recordings, 10 seconds otherwise'],
+  ['J or L', 'Seek 10 seconds'], ['L', 'Go live during a broadcast'],
   ['0 to 9', 'Jump to percent in video'], ['↑ or ↓', 'Adjust volume'], ['M', 'Mute'], ['C', 'Captions'],
   ['B', 'Save this moment'], ['S', 'Switch channels'], ['I', 'Mini player'], ['T or Alt + T', 'Theater mode'],
   ['F', 'Fullscreen'], ['Esc', 'Close a panel, mini player or theater'],

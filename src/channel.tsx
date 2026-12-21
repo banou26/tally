@@ -129,7 +129,7 @@ export const ChannelInfo = ({ target, details, label, live, coStream, overlay, s
           </Heading>
           {!overlay && (live && login ? <>
             {!settings.hideCounts && <StreamAudience login={login} viewers={info ?? ''} game={details.game} title={details.title}
-              startedAt={details.startedAt} coStream={coStream} />}
+              coStream={coStream} />}
             {details.startedAt && <Uptime startedAt={details.startedAt} />}
           </> : target && target.kind !== 'live' && <small>{target.kind === 'video' ? 'Recording' : 'Clip'}</small>)}
         </div>

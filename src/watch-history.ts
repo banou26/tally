@@ -3,6 +3,48 @@ import { collection, entryKey, type LibraryEntry, type SavedMoment } from './col
 import { clock, seekWindow, type SeekWindow } from './replay'
 import type { StreamControls } from './player/engine'
 import { viewpointPosition } from './player/viewpoint'
+import { browserRoute, fromRoute } from './routes'
+
+/** Only a reload can override the time in a link. Fresh links, the mini
+ * player and history navigation continue to use the requested destination. */
+export const initialRoute = (): { hash: string, seconds?: number } => {
+  const hash = browserRoute()
+  const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
+  if (navigation?.type === 'reload' && fromRoute(hash)?.kind === 'video') {
+    const seconds = history.state?.tallySeconds
+    if (Number.isSafeInteger(seconds) && seconds >= 0 && seconds < 1e8) return { hash, seconds }
+  }
+  return { hash }
+}
+
+/** The page already identifies the recording. Keep just a whole number of
+ * seconds on that history entry, without changing the URL or adding a visit. */
+export const useRecordingProgress = (hash: string, video?: HTMLVideoElement) => {
+  useLayoutEffect(() => {
+    if (!video || fromRoute(hash)?.kind !== 'video') return
+    const events = new AbortController()
+    const { signal } = events
+    let last = -1
+    const save = () => {
+      if (location.hash !== hash || video.error || video.seeking || video.readyState < 2 || !Number.isFinite(video.currentTime)) return
+      const seconds = video.ended ? 0 : Math.floor(video.currentTime)
+      if (seconds === last || seconds < 0) return
+      last = seconds
+      try {
+        const state = history.state
+        if (state != null && (typeof state !== 'object' || Array.isArray(state))) return
+        history.replaceState({ ...state, tallySeconds: seconds }, '')
+      } catch { /* A host can restrict history writes. Playback still works. */ }
+    }
+    video.addEventListener('timeupdate', () => {
+      if (Math.abs(video.currentTime - last) >= 5) save()
+    }, { signal })
+    for (const name of ['pause', 'seeked', 'ended']) video.addEventListener(name, save, { signal })
+    window.addEventListener('pagehide', save, { signal })
+    document.addEventListener('visibilitychange', save, { signal })
+    return () => events.abort()
+  }, [hash, video])
+}
 
 /** Store recording positions on the canonical public destination only. Never attach a time to a live link. */
 export const atPosition = (entry: LibraryEntry, time: number, duration: number, ended: boolean) => {
