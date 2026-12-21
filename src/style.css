@@ -219,7 +219,14 @@ aside.chat {
   --theater-height: calc(100dvh - var(--top));
   --picture-height: var(--theater-height);
 }
-.watch.theater .video-wrap { height: var(--picture-height) }
+.watch.theater .video-wrap {
+  height: var(--theater-video, var(--picture-height));
+  margin-top: var(--theater-margin, 0px);
+}
+.watch.theater .video-wrap + .toolbar {
+  padding-block: 12px;
+  margin-bottom: var(--theater-margin, 0px);
+}
 .watch.theater .player { height: 100%; max-height: none; min-height: 0; aspect-ratio: auto }
 .watch.theater .chat { min-height: 0 }
 [role=alert] { background: #3b2820; color: #ffdac0; border-radius: 6px; padding: 10px 16px; margin: 12px auto; max-width: 560px }

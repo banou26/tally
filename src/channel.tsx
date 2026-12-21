@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { ShareAnswer, Social } from '@banou/social'
 import { Bookmark, BookmarkCheck, Download, Ellipsis, MessageSquare, RefreshCw, Scissors, Upload, UserRound } from 'lucide-preact'
 import { clock } from './replay'
@@ -17,6 +17,43 @@ import type { PurchaseIntent } from './purchase'
 import { StreamAudience, TogetherMenu } from './stream-audience'
 import type { Together } from './stream-together'
 import './channel.css'
+
+/** Share spare theater height with the channel toolbar only when it fits without scaling the video down. */
+export const useTheaterSpace = (surface: HTMLElement | null, video?: HTMLVideoElement) => {
+  useLayoutEffect(() => {
+    const info = surface?.nextElementSibling
+    const article = surface?.parentElement
+    if (!video || !surface || !article || !info?.classList.contains('toolbar')) return
+    const measure = () => {
+      const controls = parseFloat(getComputedStyle(surface).getPropertyValue('--under-video')) || 0
+      const infoHeight = info.getBoundingClientRect().height
+      const width = surface.getBoundingClientRect().width
+      const picture = video.videoWidth ? width * video.videoHeight / video.videoWidth + controls : Infinity
+      const top = parseFloat(getComputedStyle(surface).getPropertyValue('--fkn-inset-top')) || 0
+      const spare = innerHeight - top - picture - infoHeight
+      if (spare >= 0 && innerWidth > 820 && infoHeight > 0) {
+        article.style.setProperty('--theater-video', picture + 'px')
+        article.style.setProperty('--theater-margin', spare / 2 + 'px')
+      } else clear()
+    }
+    const clear = () => {
+      article.style.removeProperty('--theater-video')
+      article.style.removeProperty('--theater-margin')
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(surface)
+    observer.observe(info)
+    window.addEventListener('resize', measure)
+    video.addEventListener('resize', measure)
+    measure()
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', measure)
+      video.removeEventListener('resize', measure)
+      clear()
+    }
+  }, [surface, video])
+}
 
 const Uptime = ({ startedAt }: { startedAt: string }) => {
   const start = Date.parse(startedAt)

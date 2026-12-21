@@ -31,7 +31,7 @@ test('theater chat stays inside the decoded picture and the timeline touches it 
       const box = el.getBoundingClientRect()
       return box.left >= image.left - 1 && box.right <= image.right + 1 && box.top >= image.top - 1 && box.bottom <= image.bottom + 1
     })
-    return { vertical: y > 10, horizontal: x > 10, contained,
+    return { vertical: frame.top + y > 10, horizontal: x > 10, contained,
       gap: Math.abs(track.bottom - 2 - image.bottom),
       miss: Math.max(Math.abs(stage.left - image.left), Math.abs(stage.right - image.right),
         Math.abs(stage.top - image.top), Math.abs(stage.bottom - image.bottom)),

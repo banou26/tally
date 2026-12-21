@@ -22,7 +22,7 @@ import { useVisibleViewport } from './viewport'
 import { clock, type SeekWindow } from './replay'
 import type { StreamControls } from './player/engine'
 import type { VodStoryboard } from './player/storyboard'
-import { ChannelInfo } from './channel'
+import { ChannelInfo, useTheaterSpace } from './channel'
 import { ChannelAbout } from './channel-about'
 import { StoryViewer } from './story-viewer'
 import { PurchaseDialog } from './purchase-dialog'
@@ -262,6 +262,7 @@ const App = () => {
   }, [feed.reduce])
   const channel = target?.kind === 'live' ? target.id : chatOnly
   const active = playing === playerKey && !!playerKey
+  useTheaterSpace(videoWrap, prefs.theater && !compact && !full && active && !inChatWindow ? playerVideo : undefined)
   useRecordingProgress(hash, active && target?.kind === 'video' && !archive ? playerVideo : undefined)
   const current = useChannel(channel ?? creator, !chatOnly && !directory.rail.live?.length)
   const groups = useStreamTogether(channel, channel ? current?.collaborations : directory.collaborations, hidden)

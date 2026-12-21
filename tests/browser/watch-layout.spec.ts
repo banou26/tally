@@ -34,7 +34,8 @@ const open = async (page: Page, path = '#/live/studio', connected = false) => {
     const operation = /query (\w+)/.exec(query)?.[1]
     calls.push(operation ?? '')
     const user = { ...owner, description: 'A studio by the water.',
-      stream: { type: 'live', title: 'Last light at Pine Lake', viewersCount: 4362, game } }
+      stream: { type: 'live', title: 'Last light at Pine Lake', viewersCount: 4362, game,
+        createdAt: '2026-01-01T12:00:00Z', freeformTags: [{ name: 'Watercolor' }] } }
     const data = operation === 'TallyChannel' ? { user } :
       operation === 'TallySchedule' ? { user: { ...owner, channel: { schedule: { segments: [
         { title: 'Night skies', startAt: new Date(Date.now() + 7200000).toISOString() },
@@ -48,6 +49,37 @@ const open = async (page: Page, path = '#/live/studio', connected = false) => {
   await page.goto('/' + path)
   return calls
 }
+
+test('theater places channel information in unused vertical space without shrinking the picture', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 840 })
+  await open(page)
+  const video = player(page)
+  await expect(video).toHaveJSProperty('paused', false)
+  const original = await video.elementHandle()
+  await page.keyboard.press('Alt+t')
+  const info = page.locator('.toolbar .identity')
+  await expect(info).toBeInViewport({ ratio: 1, timeout: 1400 })
+  await expect(info.locator('.viewers')).toContainText('4.4K')
+  await expect(info.locator('time')).toBeVisible()
+  await expect(info).toContainText('Last light at Pine Lake')
+  await expect(info).toContainText('Watercolor')
+  await expect(info.getByRole('link', { name: 'Art', exact: true })).toBeVisible()
+  const measure = () => video.evaluate((v: HTMLVideoElement) => {
+    const frame = v.getBoundingClientRect()
+    const info = document.querySelector('.toolbar')!.getBoundingClientRect()
+    const actual = frame.width * v.videoHeight / v.videoWidth
+    return { fits: frame.height >= actual - 1, gap: Math.round(info.top - frame.bottom), bottom: info.bottom <= innerHeight + 1 }
+  })
+  await expect.poll(measure).toEqual({ fits: true, gap: 2, bottom: true })
+  await page.setViewportSize({ width: 1920, height: 680 })
+  await expect(info).not.toBeInViewport()
+  await expect.poll(async () => (await video.boundingBox())!.height).toBeCloseTo(678, 0)
+  await page.setViewportSize({ width: 1280, height: 1030 })
+  await expect.poll(measure).toEqual({ fits: true, gap: 2, bottom: true })
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.topbar')).toBeVisible()
+  expect(await original?.evaluate(el => el.isConnected)).toBe(true)
+})
 
 test('hovering a past broadcast below live playback preserves the main video, sound and draft', async ({ page }) => {
   await open(page)

@@ -70,7 +70,11 @@ for (const [width, height] of [[1440, 900], [1280, 1480]] as const) {
     await expect(player.getByRole('heading', { name: 'twitchdev', exact: true })).toBeVisible()
     await expect(player.getByRole('button', { name: 'Follow', exact: true })).toBeVisible()
     const box = (await player.boundingBox())!
-    expect(box).toMatchObject({ x: 0, y: 0, height })
+    const info = (await page.locator('.toolbar').boundingBox())!
+    expect(box.x).toBe(0)
+    expect(box.height).toBeCloseTo(box.width * 9 / 16 + 2, 0)
+    expect(info.y).toBeCloseTo(box.y + box.height, 0)
+    expect(info.y + info.height).toBeLessThanOrEqual(height + 1)
     expect(width - box.width).toBeCloseTo(Math.max(325, width * .247), 1)
     await page.getByRole('button', { name: 'Hide chat' }).click()
     await expect.poll(async () => (await player.boundingBox())?.width).toBe(width)
@@ -103,8 +107,16 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     await expect(page.getByRole('log')).toBeInViewport()
     await expect(page.getByRole('button', { name: 'Follow', exact: true })).toHaveCount(1)
     await page.mouse.move(100, 120)
+    // A wheel event can keep scrolling for more than one compositor frame.
+    // Finish the gesture before testing the separate Escape action.
+    await page.evaluate(() => {
+      Reflect.set(window, 'theaterScroll', new Promise<void>(resolve => {
+        window.addEventListener('scrollend', () => resolve(), { once: true })
+      }))
+    })
     await page.mouse.wheel(0, height)
     await expect(shelf).toBeInViewport()
+    await page.evaluate(() => Reflect.get(window, 'theaterScroll'))
     await expect(page.locator('.watch.theater')).toBeVisible()
     expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0)
     await page.keyboard.press('Escape')
