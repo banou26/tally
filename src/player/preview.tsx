@@ -66,11 +66,17 @@ export const FeaturedPreview = ({ target }: { target: ThumbnailTarget }) => {
     paused={paused.current === key} rememberPause={value => { paused.current = value ? key : undefined }} /> : null
 }
 
-const PreviewPlayer = ({ target, slot, exit, paused, rememberPause }: {
+/** The sidebar shares the directory's decoder slot but never interrupts watch audio. */
+export const SidebarPreview = ({ login }: { login: string }) => {
+  const slot = useContext(PreviewSlot)
+  return slot ? <PreviewPlayer key={login} target={{ kind: 'live', id: login }} slot={slot} sidebar /> : null
+}
+
+const PreviewPlayer = ({ target, slot, exit, paused, rememberPause, sidebar = false }: {
   target: ThumbnailTarget, slot: Slot, exit?: (event: TargetedPointerEvent<HTMLElement>) => void,
-  paused?: boolean, rememberPause?: (paused: boolean) => void,
+  paused?: boolean, rememberPause?: (paused: boolean) => void, sidebar?: boolean,
 }) => {
-  const card = !!exit
+  const card = !!exit || sidebar
   const automatic = !card && slot.options.autoplay
   const recordingAt = target.kind === 'video' ? target.seconds : undefined
   const layer = useRef<HTMLSpanElement>(null)
@@ -78,12 +84,12 @@ const PreviewPlayer = ({ target, slot, exit, paused, rememberPause }: {
   const pending = useRef<AbortController | undefined>(undefined)
   const manual = useRef(!!paused)
   const [phase, setPhase] = useState<'idle' | 'loading' | 'playing' | 'unavailable'>('idle')
-  const [muted, setMuted] = useState(!slot.options.sound)
+  const [muted, setMuted] = useState(sidebar || !slot.options.sound)
   const active = phase === 'loading' || phase === 'playing'
   const stop = () => {
     pending.current?.abort()
     setPhase('idle')
-    setMuted(!slot.options.sound)
+    setMuted(sidebar || !slot.options.sound)
   }
 
   useLayoutEffect(() => {
@@ -182,7 +188,7 @@ const PreviewPlayer = ({ target, slot, exit, paused, rememberPause }: {
       // A configured live provider has its own playlist labels.
       await startPlayback(video, source, send, 0, signal, play, fail, undefined, true, card ? 360 : undefined)
     }
-    video.muted = !slot.options.sound
+    video.muted = sidebar || !slot.options.sound
     setMuted(video.muted)
     video.addEventListener('error', fail, { signal })
     video.addEventListener('pause', stop, { signal })
@@ -203,7 +209,7 @@ const PreviewPlayer = ({ target, slot, exit, paused, rememberPause }: {
 
   const action = active ? 'Pause preview' : 'Play preview'
   const sound = (muted ? 'Unmute' : 'Mute') + (card ? ' card previews' : ' preview')
-  const art = card && phase === 'playing' && layer.current?.closest('.media-art')
+  const art = exit && phase === 'playing' && layer.current?.closest('.media-art')
   const speaker = <button type="button" class={card ? 'icon-button card-sound' : 'icon-button'}
     disabled={phase !== 'playing'} aria-label={sound} title={sound} onPointerLeave={exit} onClick={() => {
       slot.update({ sound: muted })

@@ -1,9 +1,19 @@
 import { fileURLToPath } from 'node:url'
+import { execFileSync } from 'node:child_process'
 import preact from '@preact/preset-vite'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
 import { defineConfig } from 'vite-plus'
 
+const sourceRevision = () => {
+  const deployed = process.env.CF_PAGES_COMMIT_SHA || process.env.GITHUB_SHA
+  if (deployed && /^[a-f0-9]{40}$/i.test(deployed)) return deployed
+  try {
+    return execFileSync('git', ['rev-parse', '--verify', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  } catch { return '' }
+}
+
 export default defineConfig(({ mode }) => ({
+  define: { 'import.meta.env.TALLY_REVISION': JSON.stringify(sourceRevision()) },
   // The public Player and usePlayer exports ship here too, without the file player's skin and decoders.
   resolve: { alias: [{
     find: /^@banou\/media-player$/,

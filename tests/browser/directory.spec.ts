@@ -201,6 +201,38 @@ test('loading categories reserve the new artwork aspect while the filters remain
   } finally { release() }
 })
 
+test('desktop search is centered in the compact header and notifications open beneath the bell', async ({ page }) => {
+  await directory(page)
+  const header = page.locator('header.topbar')
+  const search = header.getByRole('search')
+  const bell = header.getByRole('button', { name: 'My notifications' })
+  for (const width of [1920, 1440, 1100, 960, 820, 740]) {
+    await page.setViewportSize({ width, height: 780 })
+    const box = (await search.boundingBox())!
+    expect(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThan(1)
+    const nav = (await header.locator('.navigation').boundingBox())!
+    expect(nav.x + nav.width).toBeLessThanOrEqual(box.x)
+    expect((await header.getByRole('navigation').boundingBox())!.x).toBeGreaterThanOrEqual(box.x + box.width)
+    expect((await header.boundingBox())!.height).toBeLessThanOrEqual(52)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await bell.click()
+  const popup = page.getByRole('dialog', { name: 'Notifications' })
+  await expect(popup).toBeVisible()
+  for (const width of [1440, 1024, 760, 390]) {
+    await page.setViewportSize({ width, height: 690 })
+    const target = (await bell.boundingBox())!
+    const box = (await popup.boundingBox())!
+    expect(box.y).toBeGreaterThanOrEqual(target.y + target.height)
+    expect(box.y - target.y - target.height).toBeLessThan(20)
+    expect(box.x).toBeLessThan(target.x)
+    expect(box.x + box.width).toBeGreaterThan(target.x + target.width / 2)
+    await expect(popup).toBeInViewport({ ratio: .99 })
+  }
+  await page.keyboard.press('Escape')
+  await expect(bell).toBeFocused()
+})
+
 test.describe('phone search', () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 720 } })
   test('the folded FKN bar adds no header padding while search and the Docked bar stay usable', async ({ page }) => {
@@ -211,7 +243,7 @@ test.describe('phone search', () => {
     const input = search.getByRole('combobox')
     const button = search.getByRole('button', { name: 'Search', exact: true })
     const header = page.locator('.topbar')
-    await expect(header).toHaveCSS('height', '51px')
+    await expect(header).toHaveCSS('height', '48px')
     await page.evaluate(() => {
       const handle = document.createElement('div')
       handle.id = 'folded-bar'
@@ -221,7 +253,7 @@ test.describe('phone search', () => {
     for (const [width, cover] of [[320, 24], [390, 24], [591, 24], [1024, 16], [1440, 18]] as const) {
       await page.setViewportSize({ width, height: 720 })
       await root.evaluate((el, height) => el.style.setProperty('--fkn-cover-height', height + 'px'), cover)
-      await expect(header).toHaveCSS('height', width < 740 ? '51px' : '58px')
+      await expect(header).toHaveCSS('height', width < 740 ? '48px' : '52px')
       await expect(header).toHaveCSS('padding-top', '0px')
       if (width < 740) {
         const hit = await button.evaluate(node => {
@@ -242,13 +274,13 @@ test.describe('phone search', () => {
       el.style.setProperty('--fkn-inset-top', '48px')
       el.style.marginTop = '48px'
     })
-    await expect(header).toHaveCSS('height', '58px')
+    await expect(header).toHaveCSS('height', '52px')
     expect((await header.boundingBox())!.y).toBe(48)
     const rail = page.getByRole('navigation', { name: 'Channels' })
-    expect((await rail.boundingBox())!.y).toBe(106)
+    expect((await rail.boundingBox())!.y).toBe(100)
     await root.evaluate(el => { el.style.removeProperty('--fkn-inset-top'); el.style.removeProperty('margin-top') })
     expect((await header.boundingBox())!.y).toBe(0)
-    expect((await rail.boundingBox())!.y).toBe(58)
+    expect((await rail.boundingBox())!.y).toBe(52)
   })
 
   test('a visible button opens the field and a second tap can edit the current query', async ({ page }) => {

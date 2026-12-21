@@ -71,7 +71,7 @@ export const Settings = ({ page, show, prefs, change, light, toggleTheme, keepPl
   const { settings } = useCollection()
   const [levels, setLevels] = useState(false)
   const close = () => show()
-  if (page === 'Notifications') return <Sheet title={page} close={close}>
+  if (page === 'Notifications') return <Sheet title={page} close={close} belowHeader>
     <Notifications channels={channels} connected={connected} close={close} />
   </Sheet>
   if (page === 'Keyboard shortcuts') return <Sheet title={page} close={close} wide>

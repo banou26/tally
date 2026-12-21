@@ -7,6 +7,11 @@ dialog.app-sheet {
 dialog.app-sheet.wide { width: min(492px, 100vw - 30px) }
 dialog.app-sheet[open] { display: flex; flex-direction: column }
 dialog.app-sheet::backdrop { background: #03030888 }
+dialog.app-sheet[data-below-header] {
+  margin: 0; inset: calc(var(--top) + 5px) 12px auto auto; width: min(390px, 100vw - 24px);
+  max-height: min(620px, 100dvh - var(--top) - 18px); border-radius: 12px;
+}
+dialog.app-sheet[data-below-header]::backdrop { background: transparent }
 .sheet-heading {
   min-height: 60px; flex: none; border-bottom: 1px solid var(--line); padding: 12px 14px 12px 21px;
   display: flex; align-items: center; justify-content: space-between; gap: 12px;

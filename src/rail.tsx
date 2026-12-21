@@ -7,13 +7,15 @@ import {
 } from 'lucide-preact'
 import { useCollection } from './collection'
 import { channelHref } from './routes'
-import { compactCount, viewerCount } from './catalog'
+import { compactCount, previewURL, viewerCount } from './catalog'
+import { SidebarPreview } from './player/preview'
 import { Avatar, Menu } from './ui'
 import type { StoryHint } from './stories'
 import type { FollowOrder } from './preferences'
 import { StoryButton } from './story-viewer'
-import { version } from '../package.json'
 import './rail.css'
+
+const revision: string = import.meta.env.TALLY_REVISION
 
 type Props = {
   connected: boolean
@@ -112,7 +114,9 @@ const orderKeys: Record<FollowOrder, Order> = {
 export const Rail = ({ connected, loading, stories, openStories, current, currentProfile, lists, shortcuts, followOrder, onFollowOrder, reselect }: Props) => {
   const { pins, hidden, settings } = useCollection()
   const bar = useRef<HTMLElement>(null)
-  const [override, setOverride] = useState<Partial<Record<'browse' | 'watch', boolean>>>({})
+  const [override, setOverride] = useState<Partial<Record<'browse' | 'watch', 'wide' | 'compact' | 'hidden'>>>({})
+  const toggle = useRef<HTMLButtonElement>(null)
+  const restoring = useRef(false)
   const [width, setWidth] = useState(window.innerWidth)
   const [more, setMore] = useState<Record<string, boolean>>({})
   const [localOrder, setLocalOrder] = useState<FollowOrder>('recommended')
@@ -122,9 +126,18 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
     setLocalOrder(next)
     onFollowOrder?.(next)
   }
-  const [hint, setHint] = useState<{ login: string, y: number }>()
+  const [hint, setHint] = useState<{ login: string, y: number, hover: boolean }>()
   const mode = current ? 'watch' : 'browse'
-  const expanded = override[mode] ?? (!current && width >= 1061)
+  const size = override[mode] ?? (!current && width >= 1061 ? 'wide' : 'compact')
+  const expanded = size === 'wide'
+  const changeSize = (next: typeof size) => {
+    restoring.current = true
+    setOverride(old => ({ ...old, [mode]: next }))
+  }
+  useLayoutEffect(() => {
+    if (restoring.current) toggle.current?.focus({ preventScroll: true })
+    restoring.current = false
+  }, [size])
   const alignHint = () => setHint(old => {
     const rail = bar.current
     if (!old || !rail) return
@@ -140,7 +153,7 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
     window.addEventListener('resize', resize)
     return () => window.removeEventListener('resize', resize)
   }, [])
-  useLayoutEffect(() => { setHint(undefined) }, [current?.id, expanded])
+  useLayoutEffect(() => { setHint(undefined) }, [current?.id, size])
   useEffect(() => {
     setMore({})
     setHint(undefined)
@@ -167,31 +180,33 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
   const watching: Row | undefined = connected && current?.kind === 'live' && index < 0
     ? currentProfile?.login === current.id ? currentProfile : { login: current.id } : undefined
   const picks = shortcuts.filter(row => visible(row) && row.login !== watching?.login && !listed.some(c => row.login === c.login))
-  const preview = !expanded && hint && (watching?.login === hint.login ? watching :
+  const preview = width > 820 && hint && (watching?.login === hint.login ? watching :
     [...listed, ...picks].find(row => row.login === hint.login))
   useLayoutEffect(() => {
     const rail = bar.current
     if (!connected || !rail?.clientHeight) return
     const active = rail.querySelector<HTMLElement>('.rail-row[aria-current]')
     if (active) revealRow(rail, active)
-  }, [connected, current?.id, expanded, index])
+  }, [connected, current?.id, size, index])
+  if (size === 'hidden') return <button type="button" ref={toggle} class="icon-button show-sidebar"
+    aria-label="Show sidebar" title="Show sidebar" onClick={() => changeSize('wide')}><PanelLeftOpen size={18} /></button>
   const row = (item: Row) => {
     const name = item.name || item.login
     const active = selected(item)
     const detail = [name, item.game, item.live && (!settings.hideCounts && item.viewers || 'Live')].filter(Boolean).join(' · ')
-    const show = (link: HTMLAnchorElement) => {
-      if (expanded) return
+    const show = (link: HTMLAnchorElement, hover = false) => {
+      if (expanded && !hover) return
       const rect = link.getBoundingClientRect()
-      setHint({ login: item.login, y: rect.top + rect.height / 2 })
+      setHint({ login: item.login, y: rect.top + rect.height / 2, hover })
     }
     const dismiss = () => setHint(old => old?.login === item.login ? undefined : old)
     // Collapsing under the pointer can keep the same link hovered. In that
     // case the next mouse move arrives without another pointerenter.
     const hover = (event: PointerEvent & { currentTarget: HTMLAnchorElement }) => {
-      if (event.pointerType === 'mouse' && !event.buttons && hint?.login !== item.login) show(event.currentTarget)
+      if (event.pointerType === 'mouse' && !event.buttons && (!hint?.hover || hint.login !== item.login)) show(event.currentTarget, true)
     }
     return <a key={item.login} class="rail-row" href={channelHref(item.login)}
-      aria-current={active ? 'page' : undefined} aria-label={detail} title={expanded ? detail : undefined}
+      aria-current={active ? 'page' : undefined} aria-label={detail}
       data-live={item.live || undefined}
       aria-describedby={preview && preview.login === item.login ? 'channel-hint' : undefined}
       onPointerEnter={hover} onPointerMove={hover}
@@ -251,8 +266,10 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
     }}>
     <div class="rail-heading">
       {expanded && (loading ? <span class="shimmer loading-heading" aria-hidden="true" /> : <h2>{title}</h2>)}
-      <button type="button" class="icon-button" aria-label={label} title={label} aria-expanded={expanded}
-        onClick={() => setOverride(old => ({ ...old, [mode]: !expanded }))}>
+      {!expanded && <button type="button" class="icon-button" aria-label="Hide sidebar" title="Hide sidebar"
+        onClick={() => changeSize('hidden')}><PanelLeftClose size={17} /></button>}
+      <button type="button" ref={toggle} class="icon-button" aria-label={label} title={label} aria-expanded={expanded}
+        onClick={() => changeSize(expanded ? 'compact' : 'wide')}>
         {expanded ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}
       </button>
     </div>
@@ -282,8 +299,12 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
     {connected && <a class="manage-rail" href="#/following/channels" title="Manage channels" aria-label="Manage channels">
       <SlidersHorizontal size={16} />{expanded && 'Manage channels'}
     </a>}
-    <small class="rail-version" data-app-version={version} title={'Tally v' + version}>v{version}</small>
-    {preview && <div id="channel-hint" role="tooltip" style={{ '--y': hint.y + 'px' }}>
+    {revision && <small class="rail-version" title={revision}>{revision.slice(0, 7)}</small>}
+    {hint && preview && <div id="channel-hint" role="tooltip" style={{ '--y': hint.y + 'px' }}>
+      {hint.hover && preview.live && <div class="rail-picture">
+        <img src={preview.thumbnail || previewURL(preview.login)} alt="" referrerPolicy="no-referrer" />
+        {!selected(preview) && <SidebarPreview login={preview.login} />}
+      </div>}
       <div><strong>{preview.name || preview.login}</strong>
         {preview.live && <span class="live-dot">{!settings.hideCounts && preview.viewers || 'Live'}</span>}</div>
       {preview.title && <p>{preview.title}</p>}

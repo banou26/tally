@@ -12,8 +12,8 @@ export const openFromButton = (open: () => void) => (event: { currentTarget: HTM
 }
 
 /** Center a single app sheet, or use the lower edge on phones. Its opener regains focus on dismissal. */
-export const Sheet = ({ title, label = title, close, children, wide = false, busy = false }: {
-  title: string, label?: string, close: () => void, children: ComponentChildren, wide?: boolean, busy?: boolean
+export const Sheet = ({ title, label = title, close, children, wide = false, busy = false, belowHeader = false }: {
+  title: string, label?: string, close: () => void, children: ComponentChildren, wide?: boolean, busy?: boolean, belowHeader?: boolean
 }) => {
   const root = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
@@ -25,7 +25,7 @@ export const Sheet = ({ title, label = title, close, children, wide = false, bus
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true })
     }
   }, [])
-  return createPortal(<dialog ref={root} class={'app-sheet' + (wide ? ' wide' : '')} aria-label={label}
+  return createPortal(<dialog ref={root} class={'app-sheet' + (wide ? ' wide' : '')} data-below-header={belowHeader || undefined} aria-label={label}
     onCancel={event => { event.preventDefault(); close() }}
     onClick={event => {
       if (busy || event.target !== event.currentTarget) return

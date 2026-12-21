@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { serve } from './fixture'
-import pkg from '../../package.json' with { type: 'json' }
+import { execFileSync } from 'node:child_process'
 
 const card = (login: string, name: string, viewers: string, game = 'Art') => `<article>
   <a data-a-target="preview-card-image-link" href="/${login}">
@@ -200,6 +200,57 @@ test('a pointer still over the selected avatar can reveal a hint after the sideb
   await expect(rail.getByRole('tooltip')).toContainText('Paint')
   await page.keyboard.press('Escape')
   await expect(rail.getByRole('tooltip')).toHaveCount(0)
+})
+
+test('a sidebar can disappear completely and reopen over the same playing video', async ({ page }) => {
+  const { rail } = await connect(page)
+  await rail.getByRole('button', { name: 'Collapse sidebar' }).click()
+  await expect(rail).toHaveCSS('width', '68px')
+  await rail.getByRole('button', { name: 'Hide sidebar' }).click()
+  await expect(rail).toHaveCount(0)
+  const reveal = page.getByRole('button', { name: 'Show sidebar' })
+  await expect(reveal).toBeFocused()
+  await expect(page.locator('.content')).toHaveCSS('width', '1574px')
+  await reveal.press('Enter')
+  await expect(rail).toHaveCSS('width', '219px')
+  await expect(rail.getByRole('button', { name: 'Collapse sidebar' })).toBeFocused()
+  await page.goto('/#/live/paint')
+  const main = page.locator('.main-video')
+  await expect(main).toHaveJSProperty('paused', false)
+  const before = await main.elementHandle()
+  await rail.getByRole('button', { name: 'Hide sidebar' }).click()
+  await expect(rail).toHaveCount(0)
+  const button = (await reveal.boundingBox())!
+  const picture = (await page.locator('.player').boundingBox())!
+  expect(button.x).toBeGreaterThanOrEqual(picture.x)
+  expect(button.y).toBeGreaterThanOrEqual(picture.y)
+  expect(button.y + button.height).toBeLessThan(picture.y + picture.height)
+  await reveal.click()
+  await expect(rail).toHaveCSS('width', '219px')
+  expect(await before!.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
+})
+
+test('hovering a live row previews the room at either width and releases it on exit', async ({ page }) => {
+  const { rail, followed } = await connect(page)
+  await page.evaluate(() => { location.hash = '#/following/live' })
+  const row = followed.locator('.rail-row').first()
+  await expect(row).toHaveAccessibleName(/Paint/)
+  for (const compact of [false, true]) {
+    if (compact) await rail.getByRole('button', { name: 'Collapse sidebar' }).click()
+    await row.hover()
+    const hint = rail.getByRole('tooltip')
+    await expect(hint).toContainText('Paint')
+    const preview = hint.locator('video')
+    await expect(preview).toHaveAttribute('data-playing', 'true')
+    await expect(preview).toHaveJSProperty('muted', true)
+    await expect(hint).toBeInViewport({ ratio: 1 })
+    expect((await hint.boundingBox())!.x).toBeGreaterThanOrEqual((await rail.boundingBox())!.width)
+    const old = await preview.elementHandle()
+    await page.mouse.move(4, 4)
+    await expect(hint).toHaveCount(0)
+    expect(await old!.evaluate(v => !v.isConnected && (v as HTMLVideoElement).paused)).toBe(true)
+  }
+  expect(await page.evaluate(() => Reflect.get(window, 'livePlayerTypes'))).toEqual(['animated_thumbnails', 'animated_thumbnails'])
 })
 
 test('keyboard focus keeps its channel hint while the compact rail scrolls', async ({ page }) => {
@@ -445,14 +496,14 @@ test('opening a channel far down the list keeps the sort control and selected ch
   await expect.poll(reachable).toBe(true)
 })
 
-test('the sidebar footer shows the version of this build at both widths', async ({ page }) => {
-  const { version } = pkg
+test('the sidebar footer shows the source revision at both widths', async ({ page }) => {
+  const revision = process.env.CF_PAGES_COMMIT_SHA || process.env.GITHUB_SHA || execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
   const { rail } = await connect(page)
-  const number = rail.locator('[data-app-version]')
+  const number = rail.locator('.rail-version')
   for (const collapsed of [false, true]) {
     if (collapsed) await rail.locator('.rail-heading button').click()
-    await expect(number).toHaveText('v' + version)
-    await expect(number).toHaveAttribute('data-app-version', version)
+    await expect(number).toHaveText(revision.slice(0, 7))
+    await expect(number).toHaveAttribute('title', revision)
     await number.scrollIntoViewIfNeeded()
     await expect(number).toBeInViewport()
     expect(await rail.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)

@@ -32,7 +32,7 @@
   --live: #ff6269;
   --shadow: 0 12px 56px #07070d66, 0 0 0 1px #ffffff0d;
   --space: clamp(18px, 2.2vw, 36px);
-  --header: 58px;
+  --header: 52px;
   --top: calc(var(--header) + var(--fkn-inset-top, 0px));
   --bottom: 0px;
 }
@@ -100,14 +100,14 @@ button.primary:hover:not(:disabled), a.primary:hover { background: var(--primary
   z-index: 15;
   display: flex;
   align-items: center;
-  gap: 28px;
-  padding: 0 22px;
+  gap: 14px;
+  padding: 0 14px;
   height: var(--header);
   border-bottom: 1px solid var(--line);
   background: var(--base);
 }
 .topbar > nav, .navigation, .open, .brand, .party, .dialog-heading, .shortcut { display: flex; align-items: center }
-.navigation { height: 100%; gap: 23px; flex: none }
+.navigation { height: 100%; gap: 18px; flex: none }
 .brand { color: var(--text); gap: 8px; font-size: 24px; letter-spacing: -.061em; text-decoration: none }
 .brand b { font-weight: 775 }
 .navigation .brand { margin-inline-end: 5px }
@@ -135,11 +135,13 @@ button.primary:hover:not(:disabled), a.primary:hover { background: var(--primary
   content: ''; position: absolute; right: 5px; top: 5px; width: 7px; height: 7px;
   border: 1px solid var(--base); border-radius: 50%; background: var(--live);
 }
-.open { position: relative; min-width: 0; width: clamp(230px,28vw,485px); margin-left: clamp(6px,5vw,180px) }
+.open { position: relative; min-width: 0 }
 /* Only the search field sits under the folded handle. Use the space
    already inside the header and leave navigation and content in place. */
 @media (min-width: 740px) {
-  .topbar .open { top: clamp(0px, var(--fkn-cover-height, 0px) - 10px, 10px) }
+  .topbar { display: grid; grid-template-columns: 1fr clamp(188px, 28vw, 485px) 1fr }
+  .topbar .open { top: clamp(0px, var(--fkn-cover-height, 0px) - 8px, 10px) }
+  .topbar .search-box input { height: 33px }
 }
 .search-box { flex: 1; min-width: 0; position: relative }
 .search-box input {
@@ -251,9 +253,8 @@ output { color: var(--accent); font-size: 24px; letter-spacing: 2px }
 .catalog-source { position: fixed; top: 0; left: 0; width: 1280px; height: 900px; opacity: 0; pointer-events: none }
 
 @media (max-width: 1119px) {
-  .topbar { gap: 19px; padding-inline: 15px }
-  .navigation { gap: 17px }
-  .open { margin-left: 0 }
+  .topbar { gap: 10px; padding-inline: 12px }
+  .navigation { gap: 13px }
   .topbar > nav { gap: 4px }
 }
 @media (max-width: 987px) {
@@ -264,7 +265,7 @@ output { color: var(--accent); font-size: 24px; letter-spacing: 2px }
   .open { flex: 1 }
 }
 @media (max-width: 739px) {
-  :root { --header: 51px; --bottom: calc(50px + max(6px,env(safe-area-inset-bottom))); --space: 15px }
+  :root { --header: 48px; --bottom: calc(50px + max(6px,env(safe-area-inset-bottom))); --space: 15px }
   #app:has(.watch.theater), #app:has(.standalone-chat) { --bottom: 0px }
   .topbar { padding-inline: 13px; gap: 10px }
   .navigation .brand b { display: block; font-size: 21px }
@@ -279,7 +280,7 @@ output { color: var(--accent); font-size: 24px; letter-spacing: 2px }
     padding: max(0px, var(--fkn-cover-height, 0px) - 7px) 6px 0; background: var(--base); z-index: 2;
   }
   .open:not(.searching) :is(.search-box,.search-submit) { display: none }
-  .open:not(.searching) .start-search { display: grid }
+  .open:not(.searching) .start-search { display: grid; margin-top: max(0px, var(--fkn-cover-height, 0px) - 19px) }
   .open.searching .cancel-search { display: grid; margin-right: 4px }
   .open.searching .search-submit { left: 41px }
   .suggestions { max-height: 55dvh; width: 100%; left: 0 }

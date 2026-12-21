@@ -574,6 +574,7 @@ const App = () => {
       close={() => setDownload(undefined)} />}
     {clipRange && playerVideo && playingStream?.live && <LiveRangeDialog video={playerVideo} stream={playingStream}
       title={entry?.title} initialRange={clipRange.initialRange} close={() => setClipRange(undefined)} {...extras.range} />}
+    <DirectoryPreviews enabled={canPreview} options={previews} update={updatePreviews}>
     <div class="layout">
       {hash !== '#/privacy' && !(selected && prefs.theater) && <Rail loading={directory.loadingLists} connected={!!session} current={target} currentProfile={extra}
         openStories={openStories} stories={directory.stories}
@@ -583,7 +584,6 @@ const App = () => {
         '--clips-left': dock && dock.x < .5 ? dock.width + 16 + 'px' : '0px',
         '--clips-right': !dock || dock.x >= .5 ? (dock ?? defaultDock).width + 16 + 'px' : '0px',
       } : undefined}>
-        <DirectoryPreviews enabled={canPreview} options={previews} update={updatePreviews}>
           {library ? <SavedLibrary tab={section.tab} session={session} restoring={restoring} expire={disconnect} revoke={revoke}
             moments={extras.marks} {...mediaActions} /> :
             section?.kind === 'creator' ? <CreatorPage key={section.login} login={section.login} tab={section.tab}
@@ -677,7 +677,6 @@ const App = () => {
             initialOffset={target?.kind === 'video' ? target.seconds : 0}
             video={playerVideo} badges={media?.badges} hide={() => showRoom(false)} prefs={prefs} change={updateChat} />}
         </div>}
-        </DirectoryPreviews>
         {hash === '#/privacy' && <Privacy />}
         {!view && !section && !selected && hash !== '#/privacy' && <main class="home">
           <h1>Link unavailable</h1>
@@ -685,6 +684,7 @@ const App = () => {
         </main>}
       </div>
     </div>
+    </DirectoryPreviews>
     {!(selected && prefs.theater) && <PhoneNav view={view} library={library} watching={!!selected && !compact}
       watch={publicTarget ? route(publicTarget) : recent[0] ? route(recent[0].target) : undefined} />}
     {error && <div role="alert">{error}</div>}
