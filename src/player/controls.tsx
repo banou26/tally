@@ -11,6 +11,7 @@ import { clock, replayTargets, seekWindow } from '../replay'
 import { SLEEP_PRESETS, formatSleepRemaining, sleepLabel } from './sleep-timer'
 import type { VodStoryboard } from './storyboard'
 import { SeekBar, type Scrub } from './seek-bar'
+import { useVolumeHint } from './volume-hint'
 import { VideoStats } from './video-stats'
 import { AmbientSettings, type AmbientOptions } from './ambient'
 import { IdentifyMusic, useAutomaticMusic } from './identify-music'
@@ -137,6 +138,7 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
     playbackRate: state.playbackRate, userActive: state.userActive,
   }))
   const [state, setState] = useState(() => snapshot(video, stream, audio))
+  const volumeHint = useVolumeHint(state.muted ? 0 : state.volume)
   const [options, setOptions] = useState<'main' | 'advanced'>()
   const [musicOpen, setMusicOpen] = useState(false)
   const [tool, setTool] = useState<'switch' | 'quality' | 'moment' | 'timing' | 'chapters'>()
@@ -286,6 +288,7 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
         distance = 0
       }
       audio.step(video, -Math.sign(e.deltaY))
+      volumeHint.reveal()
       show()
     }
     const key = (e: KeyboardEvent) => {
@@ -344,8 +347,8 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
           else seek(video.currentTime + 10)
           break
         case 'arrowright': seek(video.currentTime + (recording ? 15 : 10)); break
-        case 'arrowup': audio.step(video, 1); break
-        case 'arrowdown': audio.step(video, -1); break
+        case 'arrowup': audio.step(video, 1); volumeHint.reveal(); break
+        case 'arrowdown': audio.step(video, -1); volumeHint.reveal(); break
         default:
           if (!/^[0-9]$/.test(lower) || stream.live || !Number.isFinite(video.duration) || video.duration <= 0) return
           seek(video.duration * (Number(lower) / 10))
@@ -438,6 +441,7 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
     (!paused || matchMedia('(hover: hover)').matches)
   return <>
     {waiting && <span class="buffering" role="status" aria-label="Buffering" />}
+    {volumeHint.hint}
     {sleepNotice && <span class="sleep-notice" role="status">Sleep timer paused playback</span>}
     {bezel && <span key={bezel.id} class="player-bezel" aria-hidden="true">
       {bezel.kind === 'play' ? <Play fill="currentColor" /> :
@@ -608,7 +612,8 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
             {silent ? <VolumeX /> : state.volume < 0.5 ? <Volume1 /> : <Volume2 />}
           </button>
           <input type="range" aria-label="Volume" min="0" max="1" step="0.01" value={silent ? 0 : state.volume}
-            onInput={event => audio.set(video, event.currentTarget.valueAsNumber)} />
+            aria-valuetext={Math.round((silent ? 0 : state.volume) * 100) + '%'}
+            onInput={event => { audio.set(video, event.currentTarget.valueAsNumber); volumeHint.reveal() }} />
         </div>
         {stream.live && preview === undefined ? <button class="edge" data-live={!state.behind || undefined}
           disabled={state.behind ? state.live === undefined : !!restore}

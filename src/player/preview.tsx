@@ -4,6 +4,7 @@ import { createPortal } from 'preact/compat'
 import { useContext, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { PreviewOptions } from '../preferences'
 import { startPlayback } from './engine'
+import { useVolumeHint } from './volume-hint'
 import { thumbnailSource, type ThumbnailTarget } from './source'
 import './preview.css'
 
@@ -86,6 +87,8 @@ const PreviewPlayer = ({ target, slot, exit, paused, rememberPause, sidebar = fa
   const [phase, setPhase] = useState<'idle' | 'loading' | 'playing' | 'unavailable'>('idle')
   const [muted, setMuted] = useState(sidebar || !slot.options.sound)
   const [volume, setVolume] = useState(slot.options.volume)
+  const level = muted ? 0 : volume
+  const volumeHint = useVolumeHint(level)
   const active = phase === 'loading' || phase === 'playing'
   const stop = () => {
     pending.current?.abort()
@@ -225,6 +228,7 @@ const PreviewPlayer = ({ target, slot, exit, paused, rememberPause, sidebar = fa
     }
     video.muted = !level
     setMuted(!level)
+    volumeHint.reveal()
     slot.update({ sound: !!level, volume: level || volume })
   }
   const speaker = <span class={'preview-sound' + (card ? ' card-sound' : '')} onPointerLeave={exit}
@@ -233,14 +237,14 @@ const PreviewPlayer = ({ target, slot, exit, paused, rememberPause, sidebar = fa
         Math.abs(event.deltaX) > Math.abs(event.deltaY) || phase !== 'playing') return
       event.preventDefault()
       event.stopPropagation()
-      adjust((muted ? 0 : volume) - Math.sign(event.deltaY) * .05)
+      adjust(level - Math.sign(event.deltaY) * .05)
     }}>
     <button type="button" class="icon-button" disabled={phase !== 'playing'} aria-label={sound} title={sound}
       onClick={() => adjust(muted ? volume : 0)}>
       {muted ? <VolumeX size={card ? 17 : 20} /> : <Volume2 size={card ? 17 : 20} />}
     </button>
-    {phase === 'playing' && <input type="range" aria-label="Preview volume" aria-orientation="vertical"
-      min="0" max="1" step=".01" value={muted ? 0 : volume} aria-valuetext={Math.round((muted ? 0 : volume) * 100) + '%'}
+    {phase === 'playing' && <input type="range" aria-label="Preview volume"
+      min="0" max="1" step=".01" value={level} aria-valuetext={Math.round(level * 100) + '%'}
       onInput={event => adjust(event.currentTarget.valueAsNumber)} />}
   </span>
   return <span class="live-preview" ref={layer} data-recording={recordingAt != null || undefined}>
@@ -248,6 +252,7 @@ const PreviewPlayer = ({ target, slot, exit, paused, rememberPause, sidebar = fa
       disablePictureInPicture={card} data-playing={phase === 'playing' || undefined} />}
     {card && phase === 'loading' && <LoaderCircle class="preview-loading" size={24} aria-hidden="true" />}
     {card && phase === 'unavailable' && <span role="status">Preview unavailable</span>}
+    {phase === 'playing' && volumeHint.hint}
     {art && createPortal(speaker, art)}
     {!card && <span class="preview-controls" role="group" aria-label={recordingAt == null ? 'Live preview' : 'Replay preview'}>
       <button type="button" class="icon-button" aria-label={action} title={action} onClick={() => {

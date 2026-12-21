@@ -59,6 +59,8 @@ test('the floating player keeps the title, time, volume and playback on one deco
   await volume.hover()
   await page.mouse.wheel(0, -100)
   await expect(picture).toHaveJSProperty('volume', .5)
+  await expect(mini.locator('.volume-hint')).toHaveText('50%')
+  await expect(mini.locator('.volume-hint')).toBeInViewport({ ratio: 1 })
   await button(page, 'Play').click()
   await expect(picture).toHaveJSProperty('paused', false)
   await picture.click({ position: { x: 75, y: 90 } })

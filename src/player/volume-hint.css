@@ -1,0 +1,12 @@
+.volume-hint {
+  position: absolute; z-index: 3; pointer-events: none;
+  top: var(--picture-center, 50%); left: calc(var(--space-left, 0px) + var(--screen-width, 100%) / 2);
+  transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 7px;
+  padding: 8px 13px; border-radius: 9px; background: #08080bd1; color: white;
+  font-size: 16px; font-weight: 650; line-height: 20px; font-variant-numeric: tabular-nums;
+}
+.live-preview .volume-hint, .mini .volume-hint {
+  gap: 4px; font-size: 13px; padding: 4px 8px; border-radius: 6px;
+}
+.live-preview .volume-hint svg, .mini .volume-hint svg { width: 15px; height: 15px }
+.mini .volume-hint { top: 28% }
