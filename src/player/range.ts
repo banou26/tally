@@ -35,8 +35,8 @@ export const resizeRange = (bounds: SeekWindow, start: number, duration: number)
   rangeAt(bounds, start + duration, duration)
 
 /** Center shorter recording selections in a stable editing window with space on each side. */
-export const zoomRange = (bounds: SeekWindow, cut: SeekWindow) => {
-  const span = Math.min(bounds.end - bounds.start, Math.max(110, Math.ceil((cut.end - cut.start) * 2.5)))
+export const zoomRange = (bounds: SeekWindow, cut: SeekWindow, minimum = 110) => {
+  const span = Math.min(bounds.end - bounds.start, Math.max(minimum, Math.ceil((cut.end - cut.start) * 2.5)))
   const start = Math.max(bounds.start, Math.min(bounds.end - span, Math.round((cut.start + cut.end - span) / 2)))
   return { start, end: start + span }
 }

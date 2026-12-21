@@ -4,6 +4,23 @@ import { storyboardFrameAt, type StoryboardFrame, type VodStoryboard } from './s
 
 const sampleInterval = 3
 const sampleLimit = 120
+const liveImages = new WeakMap<HTMLVideoElement, Map<number, string>>()
+
+/** Reuse a decoded live sample from the displayed interval without seeking the player or fetching media. */
+export const liveSample = (video: HTMLVideoElement, start: number, end: number) => {
+  const images = liveImages.get(video)
+  if (!images) return
+  const middle = (start + end) / 2
+  let distance = Infinity
+  let image: string | undefined
+  for (const [index, url] of images) {
+    const time = index * sampleInterval
+    if (time >= end || time + sampleInterval <= start) continue
+    const offset = Math.abs(time + sampleInterval / 2 - middle)
+    if (offset < distance) { distance = offset; image = url }
+  }
+  return image
+}
 
 /** A recording has a sprite sheet. A live channel only has frames already decoded in this player. */
 export const useSeekImages = (video: HTMLVideoElement, stream: StreamControls, board?: VodStoryboard, mini = false) => {
@@ -16,6 +33,7 @@ export const useSeekImages = (video: HTMLVideoElement, stream: StreamControls, b
     canvas.height = 108
     const context = canvas.getContext('2d', { alpha: false })
     if (!context) return
+    liveImages.set(video, images)
     let closed = false
     let pending = false
     const sample = () => {
@@ -48,6 +66,7 @@ export const useSeekImages = (video: HTMLVideoElement, stream: StreamControls, b
     sample()
     return () => {
       closed = true
+      liveImages.delete(video)
       video.removeEventListener('timeupdate', sample)
       for (const url of images.values()) URL.revokeObjectURL(url)
       images.clear()

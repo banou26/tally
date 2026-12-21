@@ -22,8 +22,15 @@
 .download-quality { display: flex; align-items: center; justify-content: space-between; gap: 10px }
 .download-quality select { width: auto; max-width: 75%; padding-block: 8px; font-size: 13px; text-overflow: ellipsis }
 .range-editor { min-width: 0; font-variant-numeric: tabular-nums }
+.range-picture { position: relative; overflow: hidden; border-radius: 8px; margin-bottom: 6px; background: black }
+.range-picture canvas { display: block; width: 100%; max-height: min(28dvh, 265px); object-fit: contain; aspect-ratio: 16 / 9 }
+.range-picture time {
+  position: absolute; bottom: 8px; right: 8px; padding: 3px 6px; background: #000c; color: white;
+  font-size: 12px; border-radius: 4px;
+}
 .range-zoom, .range-presets, .download-time-row { display: flex; align-items: center; justify-content: space-between; gap: 6px }
-.range-zoom { padding-bottom: 6px; min-height: 32px; font-size: 12px; color: var(--muted) }
+.range-zoom { flex-wrap: wrap; padding-bottom: 6px; min-height: 32px; font-size: 12px; color: var(--muted) }
+.range-zoom > span { margin-right: auto }
 .range-zoom button, .download-time-row button, .selection-actions button, .download-actions button, .download-summary strong {
   display: inline-flex;
   align-items: center;
@@ -55,6 +62,7 @@
 .range-strip .strip-frame { position: absolute; left: 50%; transform: translateX(-50%); height: 100%; overflow: hidden }
 .range-strip img { position: absolute; left: 0; top: 0; max-width: none; max-height: none }
 .range-strip i { position: absolute; inset-block: 0; min-width: 2px; border: 2px solid var(--primary); box-shadow: 0 0 0 100vw #07070a80 }
+.range-playhead { position: absolute; inset-block: 0; transform: translateX(-1px); width: 2px; background: white; box-shadow: 0 0 2px black }
 .range-handles { display: grid; margin: -11px -7px 4px; position: relative }
 .range-handles input[type=range] {
   appearance: none;
@@ -131,4 +139,12 @@
   .download-field input { padding: 7px 4px }
   .selection-actions button { font-size: 12px; padding-inline: 4px }
   .selection-actions button:first-child:not(:last-child) { flex: .75 }
+}
+@media (max-height: 720px) {
+  .app-sheet:has(.range-picture) .sheet-heading { min-height: 44px; padding-block: 4px }
+  .app-sheet:has(.range-picture) .sheet-body { padding-block: 4px }
+  .download-panel:has(.range-picture) { gap: 6px }
+  .range-picture canvas { max-height: clamp(84px, 100dvh - 468px, 24dvh) }
+  .range-editor:has(.range-picture) .range-presets { margin-top: 8px }
+  .download-panel:has(.range-picture) .download-summary { padding-top: 6px }
 }

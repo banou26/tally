@@ -1,8 +1,10 @@
-import { Bookmark, Minus, Play, Plus, ZoomIn, ZoomOut } from 'lucide-preact'
-import { useState } from 'preact/hooks'
+import { Bookmark, ChevronDown, ChevronUp, Minus, Play, Plus, Square, ZoomIn, ZoomOut } from 'lucide-preact'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { clock, type SeekWindow } from '../replay'
 import { storyboardFrameAt, type VodStoryboard } from './storyboard'
 import { rangeDraft, resizeRange, zoomRange, type RangeDraft } from './range'
+import { previewSelection } from '../watch-history'
+import { liveSample } from './seek-images'
 
 type EditorProps = {
   bounds: SeekWindow
@@ -13,17 +15,74 @@ type EditorProps = {
   disabled?: boolean
   playhead?: () => number
   storyboard?: VodStoryboard
+  video?: HTMLVideoElement
+  preview?: ReturnType<typeof useRangePreview>
 }
 
-const Filmstrip = ({ storyboard, span, cut }: Pick<EditorProps, 'storyboard' | 'cut'> & { span: SeekWindow }) => {
+/** The preview borrows playback only on request. Changing either endpoint ends that preview. */
+export const useRangePreview = (video?: HTMLVideoElement, cut?: SeekWindow) => {
+  const [shown, setShown] = useState(true)
+  const [playing, setPlaying] = useState(false)
+  const [time, setTime] = useState(video?.currentTime)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const cancel = useRef<(() => void) | undefined>(undefined)
+  const stop = () => {
+    if (!cancel.current) return
+    cancel.current()
+    cancel.current = undefined
+    video?.pause()
+    setPlaying(false)
+  }
+  useLayoutEffect(() => stop, [video, cut?.start, cut?.end])
+  useLayoutEffect(() => {
+    if (!video || !shown) return
+    const node = canvas.current
+    const context = node?.getContext('2d')
+    if (!node || !context) return
+    const draw = () => {
+      if (video.readyState < 2 || video.seeking || !video.videoWidth || !video.videoHeight) return
+      const scale = Math.min(node.width / video.videoWidth, node.height / video.videoHeight)
+      const width = video.videoWidth * scale, height = video.videoHeight * scale
+      context.clearRect(0, 0, node.width, node.height)
+      context.drawImage(video, (node.width - width) / 2, (node.height - height) / 2, width, height)
+    }
+    const tick = () => { setTime(video.currentTime); draw() }
+    const events = ['loadeddata', 'seeked', 'timeupdate', 'pause', 'resize']
+    for (const name of events) video.addEventListener(name, tick)
+    tick()
+    let id: number | undefined
+    const frame = () => { draw(); id = video.requestVideoFrameCallback(frame) }
+    if (playing && video.requestVideoFrameCallback) id = video.requestVideoFrameCallback(frame)
+    return () => {
+      if (id !== undefined) video.cancelVideoFrameCallback(id)
+      for (const name of events) video.removeEventListener(name, tick)
+    }
+  }, [video, shown, playing, !!cut])
+  const play = () => {
+    if (!video || !cut) return
+    if (playing) return stop()
+    setShown(true)
+    setPlaying(true)
+    cancel.current = previewSelection(video, cut, () => {
+      cancel.current = undefined
+      setPlaying(false)
+    })
+  }
+  return video ? { shown, playing, canvas, time, play, toggle: () => { stop(); setShown(!shown) } } : undefined
+}
+
+const Filmstrip = ({ storyboard, video, span, cut, time: playhead }:
+  Pick<EditorProps, 'storyboard' | 'cut' | 'video'> & { span: SeekWindow, time?: number }) => {
   const [missing, setMissing] = useState(false)
   const length = span.end - span.start
   const percent = (time: number) => 100 * (time - span.start) / length + '%'
-  const count = storyboard && !missing ? 7 : 4
+  const count = (storyboard || video) && !missing ? 7 : 4
   return <div class="range-strip" aria-hidden="true">
     {Array.from({ length: count }, (_, index) => {
       const time = span.start + length * index / count
-      const frame = storyboard && !missing && storyboardFrameAt(storyboard, time)
+      const sample = video && liveSample(video, time, time + length / count)
+      const frame = !missing && (sample ? { url: sample, width: 192, height: 108, cols: 1, rows: 1, col: 0, row: 0 }
+        : storyboard && storyboardFrameAt(storyboard, time))
       return <span key={index}>{frame ? <b class="strip-frame" style={{ aspectRatio: frame.width + ' / ' + frame.height }}>
         <img alt="" referrerPolicy="no-referrer" src={frame.url}
         onError={() => setMissing(true)}
@@ -34,14 +93,16 @@ const Filmstrip = ({ storyboard, span, cut }: Pick<EditorProps, 'storyboard' | '
         }} /></b> : clock(time)}</span>
     })}
     {cut && <i style={{ left: percent(cut.start), width: 100 * (cut.end - cut.start) / length + '%' }} />}
+    {playhead !== undefined && playhead >= span.start && playhead <= span.end &&
+      <b class="range-playhead" style={{ left: percent(playhead) }} />}
   </div>
 }
 
 /** One selection for the handles, typed times, playhead shortcuts and presets. Never start a file transfer here. */
-export const RangeEditor = ({ bounds, draft, change, cut, live, disabled, playhead, storyboard }: EditorProps) => {
-  const [full, setFull] = useState(false)
+export const RangeEditor = ({ bounds, draft, change, cut, live, disabled, playhead, storyboard, video, preview }: EditorProps) => {
+  const [full, setFull] = useState(!!live)
   const [drag, setDrag] = useState<SeekWindow>()
-  const zoom = !live && cut ? zoomRange(bounds, cut) : bounds
+  const zoom = cut ? zoomRange(bounds, cut, live ? 10 : undefined) : bounds
   const span = drag ?? (full ? bounds : zoom)
   const handles = cut ?? bounds
   const adjust = (side: keyof SeekWindow, value: number) => {
@@ -53,13 +114,22 @@ export const RangeEditor = ({ bounds, draft, change, cut, live, disabled, playhe
   const duration = bounds.end - bounds.start
   const sides = ['start', 'end'] as const
   return <div class="range-editor">
+    {preview?.shown && <div class="range-picture">
+      <canvas width={640} height={360} ref={preview.canvas} role="img" aria-label="Selection preview" />
+      <time>{clock(preview.time ?? 0)}</time>
+    </div>}
     <div class="range-zoom">
       <span>{clock(span.start)} to {clock(span.end)}</span>
-      {!live && zoom.end - zoom.start < duration && <button type="button" disabled={disabled} onClick={() => setFull(!full)}>
+      {zoom.end - zoom.start < duration && <button type="button" disabled={disabled}
+        onClick={() => setFull(!full)}>
         {full ? <><ZoomIn size={15} />Zoom in</> : <><ZoomOut size={15} />Full timeline</>}
       </button>}
+      {preview && <button type="button" aria-expanded={preview.shown} onClick={preview.toggle}>
+        {preview.shown ? <><ChevronUp size={15} />Hide preview</> : <><ChevronDown size={15} />Show preview</>}
+      </button>}
     </div>
-    <Filmstrip span={span} cut={cut} storyboard={storyboard} />
+    <Filmstrip span={span} cut={cut} storyboard={storyboard} video={live ? video : undefined}
+      time={preview?.shown ? preview.time : undefined} />
     <div class="range-handles">
       {sides.map(side => <input type="range" key={side} aria-label={side === 'start' ? 'Start of selection' : 'End of selection'}
         min={span.start} max={span.end} step={1} disabled={disabled} value={handles[side]} aria-valuetext={clock(handles[side])}
@@ -100,15 +170,14 @@ export const RangeEditor = ({ bounds, draft, change, cut, live, disabled, playhe
 /** Preview uses the page's existing decoder. Saving creates an in-memory marker independent of file downloads. */
 export type RangeActions = {
   initialRange?: SeekWindow
-  onPreview?: (start: number, end: number) => void
   saveSelection?: (name: string, start: number, end: number) => void
 }
 
 /** Offer actions only when the calling page can resolve this exact media timeline. */
-export const SelectionActions = ({ cut, onPreview, saveSelection }: RangeActions & { cut?: SeekWindow }) =>
-  onPreview || saveSelection ? <div class="selection-actions">
-    {onPreview && <button type="button" disabled={!cut} onClick={() => cut && onPreview(cut.start, cut.end)}>
-      <Play size={16} fill="currentColor" />Preview
+export const SelectionActions = ({ cut, preview, saveSelection }: RangeActions & Pick<EditorProps, 'cut' | 'preview'>) =>
+  preview || saveSelection ? <div class="selection-actions">
+    {preview && <button type="button" disabled={!cut} onClick={preview.play}>
+      {preview.playing ? <><Square size={15} fill="currentColor" />Stop preview</> : <><Play size={16} fill="currentColor" />Preview</>}
     </button>}
     {saveSelection && <button type="button" class="primary" disabled={!cut}
       onClick={() => cut && saveSelection(clock(cut.start) + ' to ' + clock(cut.end), cut.start, cut.end)}>

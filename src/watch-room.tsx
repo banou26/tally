@@ -141,7 +141,7 @@ export const useWatchRoom = ({ target, entry, details, session, video, stream, b
   } : undefined
   return {
     room, tools,
-    range: entry && stream && video ? { saveSelection, onPreview: (start: number, end: number) => setPreview({ start, end }) } : undefined,
+    range: entry && stream && video ? { saveSelection } : undefined,
     openChat: () => { reveal('chat'); request(n => n + 1) },
     marks: <SavedMoments items={items} jump={jump} />,
     index: !compact && target?.kind === 'live' && (save || starting) && <StreamIndex items={visible} save={save} jump={visit} open={() => reveal('moments')} />,

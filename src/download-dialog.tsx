@@ -12,7 +12,7 @@ import {
 import type { StreamControls } from './player/engine'
 import type { VodStoryboard } from './player/storyboard'
 import { bufferedWindow, rangeAt, rangeBytes, rangeDraft, readRange, recordingBounds, type RangeDraft } from './player/range'
-import { RangeEditor, SelectionActions, type RangeActions } from './player/range-editor'
+import { RangeEditor, SelectionActions, useRangePreview, type RangeActions } from './player/range-editor'
 import { clock } from './replay'
 import { Sheet } from './sheet'
 import type { Target } from './routes'
@@ -53,7 +53,7 @@ const RangePanel = ({ heading, label, title, close, busy, children }: {
 </Sheet>
 
 /** Trim a private moment from this player's live buffer. A live timestamp never identifies a download. */
-export const LiveRangeDialog = ({ video, stream, title, close, initialRange, saveSelection, onPreview }: RangeProps & {
+export const LiveRangeDialog = ({ video, stream, title, close, initialRange, saveSelection }: RangeProps & {
   video: HTMLVideoElement
   stream: StreamControls
 }) => {
@@ -74,26 +74,26 @@ export const LiveRangeDialog = ({ video, stream, title, close, initialRange, sav
     }
   }, [video, stream])
   const { cut, error } = bounds && draft ? readRange(draft, bounds) : {}
+  const preview = useRangePreview(bounds && draft ? video : undefined, cut)
   const accept = (start: number, end: number, action: () => void) => {
     const current = bufferedWindow(video, stream)
     if (!current || start < current.start || end > current.end) return setBounds(current)
-    close()
     action()
   }
   return <RangePanel label="Clip a moment" heading="Clip a moment" title={title} close={close}>
     {bounds && draft ? <>
-      <RangeEditor live bounds={bounds} draft={draft} cut={cut} change={setDraft} playhead={() => video.currentTime} />
+      <RangeEditor live bounds={bounds} draft={draft} cut={cut} change={setDraft} playhead={() => video.currentTime}
+        video={video} preview={preview} />
       {error && <p class="download-error" role="alert">{error}</p>}
       {cut && <div class="download-summary"><strong><Scissors size={17} />{clock(cut.end - cut.start)}</strong></div>}
-      <SelectionActions cut={cut}
-        onPreview={onPreview && ((start, end) => accept(start, end, () => onPreview(start, end)))}
-        saveSelection={saveSelection && ((name, start, end) => accept(start, end, () => saveSelection(name, start, end)))} />
+      <SelectionActions cut={cut} preview={preview && { ...preview, play: () => cut && accept(cut.start, cut.end, preview.play) }}
+        saveSelection={saveSelection && ((name, start, end) => accept(start, end, () => { close(); saveSelection(name, start, end) }))} />
     </> : <p role="status">No rewind available yet.</p>}
   </RangePanel>
 }
 
 /** Download VODs, highlights, clips, resolved CDN archives, or a live channel's latest recording. */
-export const DownloadDialog = ({ target, archive, title, currentTime, video, storyboard, close, initialRange, saveSelection, onPreview }: RangeProps & {
+export const DownloadDialog = ({ target, archive, title, currentTime, video, storyboard, close, initialRange, saveSelection }: RangeProps & {
   target: Target
   archive?: CdnArchive
   currentTime?: () => number
@@ -224,6 +224,7 @@ export const DownloadDialog = ({ target, archive, title, currentTime, video, sto
   const estimatedBytes = selection && rangeBytes(selection.duration, selectedVariant?.bandwidth)
   const isFullRange = cut?.start === 0 && cut.end === bounds.end
   const locked = phase === 'downloading' || phase === 'switching'
+  const preview = useRangePreview(options?.kind === 'video' && playlist && !locked && phase === 'ready' ? video : undefined, cut)
 
   const startDownload = async () => {
     if (locked || !options || !resolved || (options.kind === 'video' && (!playlist || !selection?.segments.length))) return
@@ -300,7 +301,7 @@ export const DownloadDialog = ({ target, archive, title, currentTime, video, sto
       {options.kind === 'video' && playlist && <>
         <small class="download-length">Recording · {clock(bounds.end)}</small>
         <RangeEditor bounds={bounds} draft={draft} cut={cut} change={setDraft} playhead={playhead}
-          storyboard={storyboard} disabled={locked} />
+          storyboard={storyboard} preview={preview} disabled={locked} />
       </>}
       {(rangeError || error) && <p class="download-error" role="alert">{rangeError || error}</p>}
       <label class="download-field download-quality">Quality
@@ -322,8 +323,7 @@ export const DownloadDialog = ({ target, archive, title, currentTime, video, sto
             {(Math.abs(cut.start - selection.start) > .01 || Math.abs(cut.end - selection.end) > .01) &&
               ' · File from ' + clock(selection.start) + ' to ' + clock(selection.end)}</small>
         </div>
-        {!locked && <SelectionActions cut={cut}
-          onPreview={onPreview && ((start, end) => { close(); onPreview(start, end) })}
+        {!locked && <SelectionActions cut={cut} preview={preview}
           saveSelection={saveSelection && ((name, start, end) => { close(); saveSelection(name, start, end) })} />}
       </>}
       {phase === 'downloading' && progress && <div class="download-progress">
