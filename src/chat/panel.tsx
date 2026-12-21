@@ -541,7 +541,10 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
           {canClaim && (liveVideo || bonus.enabled || bonus.stopped) && <label class="toggle"
             onClickCapture={event => { if (!event.isTrusted) event.preventDefault() }}>
             <input type="checkbox" checked={bonus.enabled} onClick={event => {
-              if (event.isTrusted) bonus.toggle(event.currentTarget.checked)
+              if (!event.isTrusted) return
+              const autoClaim = event.currentTarget.checked
+              bonus.toggle(autoClaim)
+              change({ ...prefs, autoClaim })
             }} />Auto-claim free bonuses across channels</label>}
           {settingsGroups.map(group => <div key={group.heading}>
             <h3 class="chat-group">{group.heading}</h3>

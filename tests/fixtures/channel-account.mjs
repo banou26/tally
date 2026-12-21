@@ -135,6 +135,10 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
     const result = await config.handle?.(name, variables)
     if (result !== undefined) return { data: result }
     switch (name) {
+      case 'TallyBonus':
+        return { data: { currentUser: { id: me.id }, user: { id: channelID,
+          channel: { ...channel, self: { communityPoints: { availableClaim: null } } },
+        } } }
       case 'TallyPlaybackBenefit':
         return { data: { currentUser: { id: me.id }, user: { login, self: { subscriptionBenefit: self.subscriptionBenefit } } } }
       case 'TallyChat':

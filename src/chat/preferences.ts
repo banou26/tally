@@ -32,6 +32,7 @@ export const defaults = {
   theater: false,
   autoTheater: false,
   autoModView: false,
+  autoClaim: true,
   clickVideo: true,
   liveDuringBreaks: true,
   anonymous: false,

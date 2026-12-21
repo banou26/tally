@@ -36,16 +36,16 @@ export type BonusGuard = {
   stop: () => void
 }
 
-/** The room may unmount before a claim settles. Keep the choice in the tab so
- * a failed response can stop that opt-in, but never affect a newer one. */
-export const useBonusSession = (session?: Session) => {
+/** A late response can stop this viewer's checks even after the room unmounts.
+ * Never transfer attempted claim IDs or a stopped check to another account. */
+export const useBonusSession = (session: Session | undefined, automatic: boolean) => {
   const rooms = useMemo(() => new Map<string, BonusGuard['attempts']>(), [session])
   const [choice, setChoice] = useState<{ rooms: typeof rooms, viewer: string, stopped: boolean }>()
   useLayoutEffect(() => setChoice(undefined), [rooms])
-  return { rooms, choice: choice?.rooms === rooms ? choice : undefined, setChoice }
+  return { rooms, choice: choice?.rooms === rooms ? choice : undefined, setChoice, automatic: !!session && automatic }
 }
 
-/** The same signed-in viewer shares one opt-in across eligible live channels. */
+/** The same signed-in viewer shares one claim guard across eligible live channels. */
 export type BonusSession = ReturnType<typeof useBonusSession>
 
 const availableBonus = async (account: ChatAccount, viewer: ChatViewer) => {
@@ -94,15 +94,15 @@ export const collectBonus = async (account: ChatAccount, viewer: ChatViewer, id:
   }
 }
 
-/** Follow eligible rooms for the selected viewer. Neither settings sync nor a sign-in can opt in. */
+/** Only a visible, playing stream for the verified viewer can claim a free offer. */
 export const useFreeBonuses = (account: ChatAccount | undefined, viewer: ChatViewer | undefined,
   video: HTMLVideoElement | undefined, onBalance: (balance: number) => void, session: BonusSession) => {
-  const { rooms, choice, setChoice } = session
+  const { rooms, choice, setChoice, automatic } = session
   const attempts = useMemo(() => (viewer && rooms.get(viewer.channelID)) ||
     { ids: new Set<string>(), pending: false }, [rooms, account, viewer?.id, viewer?.channelID])
   const active = useRef<typeof attempts | undefined>(undefined)
   const selected = viewer && choice?.viewer === viewer.id ? choice : undefined
-  const enabled = !!selected && !selected.stopped
+  const enabled = automatic && !!selected && !selected.stopped
   const guard = useMemo(() => ({
     attempts,
     confirmed: (balance: number) => { if (active.current === attempts) onBalance(balance) },
@@ -110,13 +110,13 @@ export const useFreeBonuses = (account: ChatAccount | undefined, viewer: ChatVie
   }), [attempts, selected, onBalance, setChoice])
   useLayoutEffect(() => {
     active.current = attempts
-    if (viewer && choice && !selected) {
-      rooms.clear()
-      setChoice(undefined)
+    if (account && viewer && automatic && !selected) {
+      if (choice) rooms.clear()
+      setChoice({ rooms, viewer: viewer.id, stopped: !!choice })
     }
     if (enabled && viewer) rooms.set(viewer.channelID, attempts)
     return () => { active.current = undefined }
-  }, [attempts, choice, selected, enabled, rooms, viewer?.id, viewer?.channelID])
+  }, [account, attempts, choice, selected, enabled, automatic, rooms, viewer?.id, viewer?.channelID])
   useLayoutEffect(() => {
     if (!enabled || !account || !viewer || !video) return
     const stop = new AbortController()

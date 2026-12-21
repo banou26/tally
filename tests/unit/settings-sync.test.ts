@@ -43,6 +43,13 @@ test('only sync a music service or explicit off, never recognition results or in
   for (const autoMusic of ['other', {}, true, null, '']) expect(preferenceValues(parsePreferences({ autoMusic }))).toEqual({})
 })
 
+test('free bonuses default on and a saved opt-out stays off without recording viewer or offer IDs', () => {
+  expect(storedDefaults().chat.autoClaim).toBe(true)
+  const off = parsePreferences({ chat: { autoClaim: false, viewer: 'private', claimID: 'private' } })
+  expect(preferenceValues(off)).toEqual({ chat: { autoClaim: false } })
+  expect(mergePreferences(storedDefaults(), off, parsePreferences({ light: true })).chat.autoClaim).toBe(false)
+})
+
 test('a three-way merge resets individual overrides, keeps independent edits and treats the speaker as a unit', () => {
   const base = parsePreferences({
     quality: 720, volume: .4, dock: { width: 320, x: 0, y: 1 }, previews: { sound: true, volume: .4 },

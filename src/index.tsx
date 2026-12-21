@@ -72,7 +72,7 @@ const Privacy = () => <main class="privacy">
   <p>This browser remembers whether to check Twitch when you open Tally. Log Out clears that choice and your lists across Tally tabs. After a sign-in with the extension, it also logs you out of Twitch in this browser. After a sign-in without it, it removes Twitch’s cookies from FKN, which signs other fkn.app apps out of Twitch too. That does not tell Twitch and leaves twitch.tv in your browser as it was.</p>
   <p>My clips reads titles, thumbnails and clip links from your Creator Dashboard. Choosing a download uses Twitch’s own control for the selected format. Download links stay in the dashboard.</p>
   <p>Tally requests public playback data, playlists and video segments through FKN. With your permission, Tally checks live playback options on subscribed channels and uses your signed-in Twitch account for recordings that require access. When Twitch declines a recording playback token, Tally may read public archive playlists and video segments from Twitch’s CloudFront hosts through FKN. Playback links stay out of the address bar and room messages.</p>
-  <p>Chat reads public messages over a guest connection. With your permission, Tally uses your Twitch session in the account directory for earlier messages, chat identity, emotes, room permissions, balances and rewards. Twitch receives the messages, actions, votes, predictions and redemptions you confirm. If you turn on automatic bonuses, Tally checks for and claims free Channel Points bonuses while you watch this room. Chat history, drafts and muted names stay in this tab until you leave the room. Auto-claim follows your current Twitch connection across live channels and clears on reload or sign-out.</p>
+  <p>Chat reads public messages over a guest connection. With your permission, Tally uses your Twitch session in the account directory for earlier messages, chat identity, emotes, room permissions, balances and rewards. Twitch receives the messages, actions, votes, predictions and redemptions you confirm. Tally checks for and claims free Channel Points bonuses by default during visible live playback. Turn off Auto-claim in Chat settings to stop. Chat history, drafts and muted names stay in this tab until you leave the room. Claim history stays in this Twitch session.</p>
   <p>When you open Tally inside magni.fkn.app, choosing Share 8 seconds sends a short audio clip from the current player to Magni for one song search. Identify music starts with All services selected. When you choose Listen, Magni sends an 8-second fingerprint to Shazam and audio clips to Google and AudD. You can select a single service first.</p>
   <p>Auto-identify starts on public videos if Magni is already installed for Tally, unless you turn it off. Tally checks the player’s audio locally and sends likely songs through Magni to your selected services at most once every 90 seconds. A sample can include speech or other sounds. Muting, pausing or hiding the tab suspends these checks. Changing videos discards the current sample. Tally syncs only your automatic recognition choice and service. Tally does not use your microphone or save samples or song history.</p>
   <p>Watch Together shares the leader’s Twitch link, position, speed and pause state with the room through FKN. Live streams use broadcast timestamps when available. Entered media links and their timing stay private. If you share activity, Social can display the title, artwork, playback status and link on Discord. With automatic Watch Together enabled, that link invites viewers to your party. Anyone with it can join.</p>
@@ -198,7 +198,6 @@ const App = () => {
     collection.reset()
   })
   const [stories, setStories] = useState<typeof session>()
-  const bonuses = useBonusSession(prefs.anonymous ? undefined : session)
   const [purchase, setPurchase] = useState<{ owner: typeof session, intent: PurchaseIntent }>()
   const [download, setDownload] = useState<{ target: Target, archive?: CdnArchive, title?: string, initialRange?: SeekWindow }>()
   const [clipRange, setClipRange] = useState<{ initialRange?: SeekWindow }>()
@@ -534,6 +533,7 @@ const App = () => {
   const openOverlay = (channel || vodChat) && !compact && !chatOnly ? () => setEditingOverlay(true) : undefined
   const canPreview = previews.enabled && !feed.reduce && !compact && !full && !stories && !chatSignIn.disabled &&
     !panel && !purchase && !editingOverlay && !download && !clipRange
+  const bonuses = useBonusSession(session, prefs.autoClaim && !prefs.anonymous && sync.state !== 'checking' && sync.state !== 'locked')
   const overlayChannel = channel ?? (compact && inChatWindow ? playingChannel : undefined)
   const liveChat = live || inChatWindow && !!playingChannel
   const projection = overScreen.enabled && active && playerVideo && (!compact || inChatWindow) && !stories && !purchase && !leaving

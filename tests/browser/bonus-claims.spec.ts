@@ -27,7 +27,10 @@ test('bonus claims refresh the authoritative balance inside the Channel Points p
 })
 
 const autoClaim = 'Auto-claim free bonuses'
-const offerBonus = async (page: Page) => {
+const offerBonus = async (page: Page, defaults = false) => {
+  if (!defaults) await page.addInitScript(() => {
+    if (window === top) localStorage.setItem('tally.prefs', JSON.stringify({ chat: { autoClaim: false } }))
+  })
   const room = await open(page)
   await page.evaluate(() => {
     Reflect.set(window, 'bonusId', 'first')
@@ -74,11 +77,12 @@ const offerBonus = async (page: Page) => {
   return { ...room, toggle, checks, visit }
 }
 
-test('automatic bonuses are off by default and only claim the current free offer once', async ({ page }) => {
-  const { toggle, checks, draft } = await offerBonus(page)
+test('automatic bonuses start on and only claim the current free offer once', async ({ page }) => {
+  const { toggle, checks, draft } = await offerBonus(page, true)
   await draft.fill('Local draft')
-  expect(await checks()).toBe(0)
-  await toggle(true)
+  await button(page, 'Chat settings').click()
+  await expect(page.getByLabel(autoClaim)).toBeChecked()
+  await button(page, 'Done').click()
   await expect.poll(() => writes(page)).toEqual([{ name: 'TallyClaimBonus', write: true, cookies: 'native',
     variables: { input: { channelID: '1', claimID: 'first' } } }])
   await expect(button(page, 'Channel Points balance')).toContainText('6.2K')
@@ -89,6 +93,7 @@ test('automatic bonuses are off by default and only claim the current free offer
   await expect.poll(checks).toBeGreaterThan(1)
   await toggle(false)
   expect(await writes(page)).toHaveLength(1)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tally.prefs')!).chat.autoClaim)).toBe(false)
 })
 
 test('automatic bonuses never redeem rewards when no claim is offered', async ({ page }) => {
@@ -310,7 +315,7 @@ test('automatic bonuses stop pending approval on buffer loss and keep an unsent 
   await expect.poll(() => writes(page)).toMatchObject([{ name: 'TallyClaimBonus', variables: { input: { claimID: 'first' } } }])
 })
 
-test('automatic bonuses forget the opt-in in anonymous chat and decline without rearming', async ({ page }) => {
+test('a declined bonus stays stopped after switching into and out of anonymous chat', async ({ page }) => {
   const { toggle, checks } = await offerBonus(page)
   await page.evaluate(() => Reflect.set(window, 'denyChatWrite', true))
   await toggle(true)
