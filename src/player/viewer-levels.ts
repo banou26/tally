@@ -68,6 +68,9 @@ export const viewerLevels = (request: ReturnType<typeof mediaRequest>, playback?
           if (attempt === 1) throw error
         }
       }
+      // An account change can retire this read before the next playlist arrives.
+      // Recheck the current selection and the startup guard before using public video.
+      if (variants !== current || playback?.pending) return read(address, signal)
     }
     return request(address, signal, range)
   }

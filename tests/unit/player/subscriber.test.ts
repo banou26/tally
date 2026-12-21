@@ -116,20 +116,47 @@ it('never retries a denied or rate-limited member request immediately', async ()
   }
 })
 
-it('a delayed failure or cancellation of one playback selection cannot remove a newer rendition', async () => {
+for (const end of ['failure', 'success']) it('a delayed ' + end + ' during renewal can only use the new subscriber rendition', async () => {
   const { request, use, controller, viewer, load } = refresh()
   use(master)
   const pending = Promise.withResolvers<{ url: string, response: Response }>()
   request.mockImplementationOnce(() => pending.promise)
   const late = load()
   const newer = new AbortController()
-  viewer.use(levels, master, newer.signal)
+  const replacement = media + 'renewed.m3u8'
+  viewer.use(levels, master.replace(member, replacement), newer.signal)
   controller.abort()
-  pending.reject(new TypeError('Disconnected'))
-  expect((await late).url).toBe(guest)
-  expect((await load()).url).toBe(member)
+  const old = new Response('#EXTM3U')
+  if (end === 'failure') pending.reject(new TypeError('Disconnected'))
+  else pending.resolve({ url: member, response: old })
+  expect((await late).url).toBe(replacement)
+  if (end === 'success') expect(old.bodyUsed).toBe(true)
+  expect((await load()).url).toBe(replacement)
+  expect(request.mock.calls.map(([url]) => url)).toEqual([member, replacement, replacement])
   newer.abort()
   expect((await load()).url).toBe(guest)
+})
+
+it('keeps a marked public playlist out while a replacement subscription check is pending', async () => {
+  const playback = new ViewerPlayback()
+  const previous = new AbortController()
+  const next = new AbortController()
+  const request = vi.fn(async (url: string) => ({ url, response: new Response(url === guest
+    ? '#EXTM3U\n#EXT-X-DATERANGE:ID="break",CLASS="twitch-stitched-ad"\n#EXTINF:2,commercial\n2.ts'
+    : '#EXTM3U') }))
+  const viewer = viewerLevels(request, playback)
+  viewer.use(levels, master, previous.signal)
+  const read = viewer.read(guest, next.signal)
+  previous.abort()
+  playback.update('subscribed')
+  const replacement = media + 'renewed.m3u8'
+  vi.spyOn(playback, 'wait').mockImplementationOnce(async () => {
+    const offer = master.replace(member, replacement)
+    viewer.use(levels, offer, next.signal)
+    playback.update({ master: offer, signal: next.signal })
+  })
+  expect((await read).url).toBe(replacement)
+  expect(request.mock.calls.map(([url]) => url)).toEqual([member, guest, replacement])
 })
 
 it('an unresolved startup check releases on its deadline, on refusal or when the viewer leaves', async () => {
