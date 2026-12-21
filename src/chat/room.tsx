@@ -177,7 +177,7 @@ export const RoomSearch = ({ query, change, count, thread, mentions, close, trig
   return <div class="chat-search">
     <label>
       <Search size={16} aria-hidden="true" />
-      <input ref={field} type="search" aria-label="Search messages" placeholder={thread ? 'Search this thread' : 'Find in chat'}
+      <input ref={field} type="search" aria-label={thread ? 'Search thread' : 'Search messages'} placeholder={thread ? 'Search this thread' : 'Find in chat'}
         value={query} onInput={event => change(event.currentTarget.value)}
         onKeyDown={event => {
           if (event.key !== 'Escape' || event.isComposing) return

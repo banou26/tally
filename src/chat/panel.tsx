@@ -18,6 +18,7 @@ import { chatError, type ChatSnapshot, type SaveChat } from './account'
 import { useChatAccount } from './use-account'
 import { useChatScroll } from './scroll'
 import { ChatPanel } from './chat-panel'
+import { ReplyThread } from './reply-thread'
 import { ReadingSettings, RoomSearch, RoomShell, RoomTools, useRequestedSettings, withoutMentions, type Room } from './room'
 import { CatchUp } from './catch-up'
 import { useChatTiming } from './timing'
@@ -145,7 +146,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const [viewChoice, setViewChoice] = useState<boolean>()
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
-  const [thread, setThread] = useState<{ id: string, search?: string }>()
+  const [thread, setThread] = useState<{ id: string, trigger: HTMLButtonElement }>()
   const searchButton = useRef<HTMLButtonElement>(null)
   const audio = useRef<AudioContext | undefined>(undefined)
   const [accepted, setAccepted] = useState<string>()
@@ -206,7 +207,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
     setAccepted(undefined)
     setPanel(old => old?.kind === 'settings' ? old : undefined)
     setSearchQuery(withoutMentions)
-    setThread(old => old?.search ? { ...old, search: withoutMentions(old.search) } : old)
+    setThread(undefined)
   }, [account])
   const requiresAccount = panel && ['identity', 'rewards', 'moderation', 'cheer', 'rules', 'people'].includes(panel.kind)
   useEffect(() => {
@@ -320,7 +321,6 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const find = (query: string) => {
     watch?.select('chat')
     setPanel(undefined)
-    setThread(undefined)
     setSearchOpen(true)
     setSearchQuery(query)
   }
@@ -346,13 +346,13 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
     if (panel?.kind === 'viewer' && !viewer) setPanel(undefined)
   }, [panel, viewer])
   const threadRows = thread ? threadMessages(visible, thread.id) : undefined
-  const backToChat = () => {
-    setSearchQuery(thread?.search ?? '')
-    setSearchOpen(!!thread?.search)
+  const closeThread = () => {
     setThread(undefined)
+    const target = thread?.trigger.isConnected ? thread.trigger : feed.current
+    target?.focus({ preventScroll: true })
   }
   useLayoutEffect(() => {
-    if (thread && !threadRows?.length) backToChat()
+    if (thread && !threadRows?.length) setThread(undefined)
   }, [thread, threadRows?.length])
   const inspect = useCallback((login: string, trigger: HTMLButtonElement, id?: string) => {
     setPanel({ kind: 'viewer', login, id, trigger })
@@ -360,16 +360,13 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const toggleMark = useCallback((id: string) => {
     setReadMarkId(old => old === id ? undefined : id)
   }, [])
-  const openThread = useCallback((id: string) => {
-    setThread({ id, search: searchQuery || undefined })
-    setSearchOpen(false)
-    setSearchQuery('')
-  }, [searchQuery])
+  const openThread = useCallback((id: string, trigger: HTMLButtonElement) => {
+    setThread(previous => previous?.trigger === trigger ? undefined : { id, trigger })
+  }, [])
   const pinned = prefs.pinned && visible.findLast(row => !row.earlier && !row.removed && classify(row, prefs) === 'highlight')
   const parents = visible.some(row => row.replyTo) ? new Map(visible.map(row => [row.id, row])) : undefined
-  const scope = threadRows?.length ? threadRows : visible
   const filtered = searchQuery.trim()
-    ? scope.filter(row => !row.removed && matchesSearch(row, searchQuery, self, row.replyTo ? parents?.get(row.replyTo) : undefined)) : scope
+    ? visible.filter(row => !row.removed && matchesSearch(row, searchQuery, self, row.replyTo ? parents?.get(row.replyTo) : undefined)) : visible
   const ordered = prefs.reverse ? filtered.toReversed() : filtered
   const groups = prefs.groupConsecutive ? messageGroups(ordered, prefs.reverse, readMarkId) : undefined
   const order = prefs.reverse ? 'Show newest at bottom' : 'Show newest at top'
@@ -391,6 +388,16 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
     setPanel({ kind: 'moderation', id: row.id, trigger })
   }, [])
   const participant = self?.mod ? selected : undefined
+  const message = (row: Row, inThread: boolean) => {
+    const group = inThread ? undefined : groups?.get(row.id)
+    return <Message key={row.id} row={row} viewer={self?.login} prefs={prefs} emotes={emotes} badges={badges}
+      inspect={inspect} offset={offset(row)} seekStamp={timing.seek} parent={row.replyTo ? parents?.get(row.replyTo) : undefined}
+      group={group?.position} groupSize={group?.size} tracked={isTracked(row.login, prefs)} marked={row.id === readMarkId} striped={stripes?.get(row.id)}
+      onReply={auth ? replyTo : undefined} onDelete={self && canDelete(self, row) ? remove : undefined}
+      onModerate={modView && !row.shared && row.userId && row.userId !== self.id &&
+        row.userId !== self.channelID ? moderate : undefined}
+      onMark={toggleMark} onThread={!inThread && row.replyTo ? openThread : undefined} />
+  }
   const applied = (event?: Moderation) => {
     if (event) {
       recordModeration(event)
@@ -590,55 +597,47 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
         </div>}
         {showActivity && <ActivityFeed items={currentActivity} prefs={prefs} muted={muted} />}
         {searchOpen && <RoomSearch query={searchQuery} change={setSearchQuery} count={filtered.length}
-          thread={!!threadRows?.length} mentions={!!self} close={closeSearch} trigger={searchButton} />}
-        {threadRows && threadRows.length > 0 && <div class="chat-thread-bar">
-          <span>Thread ({threadRows.length})</span>
-          <button type="button" onClick={backToChat}>{thread?.search ? 'Back to search' : 'Back to all chat'}</button>
-        </div>}
+          mentions={!!self} close={closeSearch} trigger={searchButton} />}
         {pinned && !searchOpen && <div class="pin"><Pin size={16} aria-label="Pinned" /><Message key={pinned.id} row={pinned} viewer={self?.login} prefs={prefs} emotes={emotes} badges={badges}
           inspect={inspect} offset={offset(pinned)} seekStamp={timing.seek} parent={pinned.replyTo ? parents?.get(pinned.replyTo) : undefined} /></div>}
-        <div class="chat-feed">
-          <div class="messages live-log" ref={feed} role="log" tabIndex={0} style={{ fontSize: prefs.fontSize }}
-            onPointerEnter={event => { if (event.pointerType === 'mouse') setHovering(true) }}
-            onPointerLeave={() => setHovering(false)}
-            aria-label="Messages" aria-keyshortcuts="Enter" onKeyDown={event => messageActionsKeyDown(event, prefs.reverse)}
-            onScroll={onScroll}>
-            {ordered.flatMap(row => {
-              const group = groups?.get(row.id)
-              const marked = row.id === readMarkId
-              const node = <Message key={row.id} row={row} viewer={self?.login} prefs={prefs} emotes={emotes} badges={badges}
-                inspect={inspect} offset={offset(row)} seekStamp={timing.seek} parent={row.replyTo ? parents?.get(row.replyTo) : undefined}
-                group={group?.position} groupSize={group?.size} tracked={isTracked(row.login, prefs)} marked={marked} striped={stripes?.get(row.id)}
-                onReply={auth ? replyTo : undefined} onDelete={self && canDelete(self, row) ? remove : undefined}
-                onModerate={modView && !row.shared && row.userId && row.userId !== self.id &&
-                  row.userId !== self.channelID ? moderate : undefined}
-                onMark={toggleMark} onThread={!thread && row.replyTo ? openThread : undefined} />
-              if (!marked) return [node]
-              const divider = <div key={'mark:' + row.id} class="read-mark" role="separator" aria-label="Read up to here">
-                <span>Read up to here</span>
-                <button type="button" class="read-mark-clear" aria-label="Clear read mark" title="Clear read mark"
-                  onClick={() => setReadMarkId(undefined)}><X size={13} /></button>
-              </div>
-              return prefs.reverse ? [divider, node] : [node, divider]
-            })}
-          </div>
-          {!filtered.length && searchQuery.trim() && <p class="chat-empty">No matching messages</p>}
-          {(timing.held || !follow || timing.delayed && pending > 0 && timing.frame?.live != null || timing.away) &&
-            <div class={'jump-group' + (prefs.reverse ? ' top' : '')}>
-              {timing.held || !follow ? <button type="button" class="jump-chat" onClick={timing.held ? togglePause : jump}>
-                {prefs.reverse ? <ArrowUp size={16} /> : <ArrowDown size={16} />}
-                {timing.held ? 'Resume chat' : 'Jump to latest'}
-              </button> : <>
-                {timing.away && catchUp && <button type="button" class="jump-chat" title="While you were away"
-                  onClick={event => catchUp(event.currentTarget)}>
-                  <History size={15} />Catch up
-                </button>}
-                {timing.delayed && pending > 0 && timing.frame?.live != null &&
-                  <button type="button" class="jump-chat" onClick={timing.goLive}>
-                    <FastForward size={13} />{pending} newer · Go live
+        <div class="chat-panes">
+          <div class="chat-feed">
+            <div class="messages live-log" ref={feed} role="log" tabIndex={0} style={{ fontSize: prefs.fontSize }}
+              onPointerEnter={event => { if (event.pointerType === 'mouse') setHovering(true) }}
+              onPointerLeave={() => setHovering(false)}
+              aria-label="Messages" aria-keyshortcuts="Enter" onKeyDown={event => messageActionsKeyDown(event, prefs.reverse)}
+              onScroll={onScroll}>
+              {ordered.flatMap(row => {
+                const node = message(row, false)
+                if (row.id !== readMarkId) return [node]
+                const divider = <div key={'mark:' + row.id} class="read-mark" role="separator" aria-label="Read up to here">
+                  <span>Read up to here</span>
+                  <button type="button" class="read-mark-clear" aria-label="Clear read mark" title="Clear read mark"
+                    onClick={() => setReadMarkId(undefined)}><X size={13} /></button>
+                </div>
+                return prefs.reverse ? [divider, node] : [node, divider]
+              })}
+            </div>
+            {!filtered.length && searchQuery.trim() && <p class="chat-empty">No matching messages</p>}
+            {(timing.held || !follow || timing.delayed && pending > 0 && timing.frame?.live != null || timing.away) &&
+              <div class={'jump-group' + (prefs.reverse ? ' top' : '')}>
+                {timing.held || !follow ? <button type="button" class="jump-chat" onClick={timing.held ? togglePause : jump}>
+                  {prefs.reverse ? <ArrowUp size={16} /> : <ArrowDown size={16} />}
+                  {timing.held ? 'Resume chat' : 'Jump to latest'}
+                </button> : <>
+                  {timing.away && catchUp && <button type="button" class="jump-chat" title="While you were away"
+                    onClick={event => catchUp(event.currentTarget)}>
+                    <History size={15} />Catch up
                   </button>}
-              </>}
-            </div>}
+                  {timing.delayed && pending > 0 && timing.frame?.live != null &&
+                    <button type="button" class="jump-chat" onClick={timing.goLive}>
+                      <FastForward size={13} />{pending} newer · Go live
+                    </button>}
+                </>}
+              </div>}
+          </div>
+          {thread && !!threadRows?.length && <ReplyThread key={thread.id} rows={threadRows} viewer={self}
+            render={row => message(row, true)} close={closeThread} size={prefs.fontSize} />}
         </div>
         {notice && <p role="status">{notice}</p>}
         {bonus.stopped && <p role="status">Auto-claim stopped. Check your points.</p>}

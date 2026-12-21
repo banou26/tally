@@ -267,7 +267,7 @@ export const Message = memo(({
   parent?: Row, prefs: Preferences, emotes: EmoteMap, badges?: ChatBadges, inspect: Inspect,
   offset?: number, seek?: (seconds: number) => void, seekStamp?: (sentAt: number) => void,
   group?: 'start' | 'middle' | 'end', groupSize?: number, tracked?: boolean, marked?: boolean, striped?: boolean, viewer?: string,
-  onMark?: (id: string) => void, onThread?: (id: string) => void,
+  onMark?: (id: string) => void, onThread?: (id: string, trigger: HTMLButtonElement) => void,
 }) => {
   const notice = !row.removed ? row.notice : undefined
   const kind = row.removed ? 'removed' : classify(row, prefs)
@@ -294,7 +294,7 @@ export const Message = memo(({
   const quote = parent && !parent.removed && <>Replying to @<bdi>{parent.displayName}</bdi>: {previewText(parent.text)}</>
   const replyPreview = !row.removed && row.replyTo && (onThread ?
     <button type="button" class="reply-preview" title="View conversation thread"
-      onClick={event => { event.stopPropagation(); onThread(row.replyRoot ?? row.replyTo!) }}>
+      onClick={event => { event.stopPropagation(); onThread(row.replyRoot ?? row.replyTo!, event.currentTarget) }}>
       <MessageSquareReply size={15} aria-hidden="true" />{quote || 'View thread'}
     </button> :
     quote && <div class="reply-preview">
