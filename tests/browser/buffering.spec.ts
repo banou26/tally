@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test'
 import { serve } from './fixture'
 
-for (const type of ['hls', 'mp4']) {
+for (const type of ['hls', 'hls with a queued seeked event', 'mp4']) {
   test(type + ' keeps a paused frame, loads a new seek target, and resumes reading on Play', async ({ page }) => {
     await serve(page)
-    const hls = type === 'hls'
+    const hls = type !== 'mp4'
     if (!hls) await page.addInitScript(() => Reflect.set(window, 'largeFile', true))
     else await page.addInitScript(() => Reflect.set(window, 'published', {
       markup: '<video src="https://vod-secure.twitch.tv/demo/tiles.m3u8"></video>',
@@ -37,6 +37,17 @@ for (const type of ['hls', 'mp4']) {
     }
     const before = reads.length
     const at = hls ? 17 : 55
+    if (type === 'hls with a queued seeked event') await player.evaluate((v: HTMLVideoElement) => {
+      // The decoder can clear seeking before the browser dispatches seeked.
+      // Keep the native media reads and seek, only vary that ordering.
+      const seeking = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'seeking')!.get!
+      Object.defineProperty(v, 'seeking', { configurable: true, get() {
+        for (let i = 0; i < v.buffered.length; i++) {
+          if (v.buffered.start(i) <= v.currentTime && v.buffered.end(i) > v.currentTime) return false
+        }
+        return seeking.call(v)
+      } })
+    })
     await page.getByLabel('Playback position').fill(String(at))
     await expect.poll(async () => {
       const after = await state()
@@ -44,6 +55,7 @@ for (const type of ['hls', 'mp4']) {
     }).toBe(true)
     const paused = await state()
     expect(reads.slice(before)).toHaveLength(1)
+    if (hls) expect(reads[before]).toBe('bytes=9666-10686')
     await play.click()
     await expect.poll(async () => (await state()).frames).toBeGreaterThan(paused.frames + 4)
     await expect.poll(() => reads.length).toBeGreaterThan(before + 1)

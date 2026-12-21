@@ -153,7 +153,6 @@ export const startHls = (
     }
     return false
   }
-  // hls.js schedules the next segment before seeked. Stop reads as soon as the paused target is buffered.
   const buffer = () => {
     const sync = hls.liveTarget
     if (hls.hasEnoughToStart && sync != null && hls.latestLevelDetails?.live) balance(sync - video.currentTime)
@@ -164,7 +163,9 @@ export const startHls = (
     video.addEventListener(event, buffer, { signal })
   }
   hls.on(Hls.Events.BUFFER_APPENDED, () => {
-    if (video.paused && video.seeking) buffer()
+    // The decoder can clear seeking before dispatching seeked. hls.js
+    // schedules another read in that gap unless we check the actual buffer.
+    if (video.paused) buffer()
   })
   hls.on(Hls.Events.ERROR, (_, data) => {
     if (!data.fatal || signal.aborted) return
