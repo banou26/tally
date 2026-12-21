@@ -55,9 +55,9 @@ test('Browse fits six categories and four streams at the measured desktop size',
   expect(await firstRow(streams)).toBe(4)
   const card = streams.first()
   const avatar = (await card.locator('.avatar').boundingBox())!
-  expect(avatar.width).toBe(33)
+  expect(avatar.width).toBeCloseTo(33, 3)
   for (const selector of ['.card-copy strong', '.video-owner', '.game-link']) {
-    expect((await card.locator(selector).first().boundingBox())!.x).toBe(avatar.x + 43)
+    expect((await card.locator(selector).first().boundingBox())!.x).toBeCloseTo(avatar.x + 43, 3)
   }
   await expect(card.locator('.video-owner')).toHaveCSS('font-size', '13px')
   await expect(card.locator('.game-link')).toHaveCSS('font-size', '12.5px')
