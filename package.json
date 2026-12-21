@@ -36,7 +36,7 @@
     "hls.js": "1.7.5",
     "lucide-preact": "^1.91.0",
     "mp4box": "2.6.0",
-    "preact": "11.0.0-beta.0"
+    "preact": "11.3.0"
   },
   "devDependencies": {
     "@fkn/package-manifest": "0.1.18",
