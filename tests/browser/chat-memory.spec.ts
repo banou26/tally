@@ -20,8 +20,7 @@ test('messages that left a busy chat also leave memory', async ({ page }) => {
     return metrics.find(metric => metric.name === 'Nodes')!.value
   }
   const full = await fill()
-  // The row above the messages asks for polls and pins on its own timer. When it draws itself again,
-  // the room of that moment must not stay behind.
+  // The page around the messages draws itself again on its own timers. The room of that moment must not stay behind.
   for (let round = 0; round < 3; round++) {
     await page.clock.runFor(60_000)
     expect(await fill()).toBeLessThan(full * 1.5)
