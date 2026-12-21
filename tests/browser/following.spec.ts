@@ -88,6 +88,105 @@ test('a return to a recent Following tab shows its last results while a fresh re
   expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain('recording')
 })
 
+test('Following Videos can close and restore Continue watching without forgetting its saved position', async ({ page }) => {
+  await setup(page, '/#/following/videos')
+  const main = page.locator('main')
+  const before = await visits(page)
+  const heading = main.getByRole('heading', { name: 'Continue watching' })
+  await expect(heading).toBeVisible()
+  await main.getByRole('button', { name: 'Hide Continue watching' }).click()
+  await expect(heading).toHaveCount(0)
+  await expect(main.getByRole('heading', { name: 'Latest videos' })).toBeVisible()
+  await expect(main.locator('a[href="#/video/100?t=10s"]')).toHaveCount(0)
+  const show = main.getByRole('button', { name: 'Show Continue watching' })
+  await expect(show).toBeFocused()
+  await show.press('Enter')
+  await expect(heading).toBeVisible()
+  await expect(main.locator('.tile[href="#/video/100?t=10s"]')).toBeVisible()
+  expect(await visits(page)).toEqual(before)
+  await main.getByRole('button', { name: 'Hide Continue watching' }).click()
+  await tabs(page).getByText('Live').click()
+  await tabs(page).getByText('Videos').click()
+  await expect(show).toBeVisible()
+  await main.getByRole('button', { name: 'Customize' }).click()
+  await page.getByRole('switch', { name: 'Continue watching' }).click()
+  await page.keyboard.press('Escape')
+  await expect(heading).toBeVisible()
+})
+
+test('the recording timeline groups local dates, keeps undated entries and filters without another account read', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 21, 15, 0))
+  const dated = (id: number, when: string, title: string) => video(id, '', title).replace('2 days ago', when)
+  const cards = [
+    dated(12, 'hier', 'Evening sky'), dated(13, 'il y a 5 heures', 'Clouds'),
+    dated(14, 'il y a 2 minutes', 'Blue sky'), dated(15, 'date unknown', 'Winter'),
+    dated(16, '2026-12-17T08:00:00Z', 'Riverbank'), dated(17, 'avant-hier', 'Night sky'),
+  ]
+  await setup(page, '/#/following/videos', { '/directory/following/videos': cards.join('') })
+  const main = page.locator('main')
+  const timeline = main.getByRole('button', { name: 'Timeline view' })
+  await expect(main.locator('.media-title')).toHaveCount(6)
+  const before = await visits(page)
+  await timeline.click()
+  await expect(timeline).toHaveAttribute('aria-pressed', 'true')
+  const groups = main.locator('[data-day]')
+  await expect(groups).toHaveCount(5)
+  await expect(groups.first().getByRole('heading')).toHaveText('Today')
+  await expect(groups.first()).toContainText('Estimated')
+  await expect(groups.first().locator('.media-title')).toHaveText(['Blue sky', 'Clouds'])
+  await expect(groups.nth(1).getByRole('heading')).toHaveText('Yesterday')
+  await expect(groups.last()).toContainText('Date unavailable')
+  await main.getByLabel('Sort recordings').selectOption('oldest')
+  await expect(groups.first()).toContainText('Riverbank')
+  await expect(groups.first()).not.toContainText('Estimated')
+  await expect(groups.last()).toContainText('Winter')
+  const search = main.getByLabel('Search recordings')
+  await search.fill('sky')
+  await expect(main.locator('.media-title')).toHaveText(['Night sky', 'Evening sky', 'Blue sky'])
+  await main.getByRole('button', { name: 'Date range' }).click()
+  await main.getByLabel('From', { exact: true }).fill('2026-12-20')
+  await main.getByLabel('To', { exact: true }).fill('2026-12-20')
+  await expect(main.locator('.media-title')).toHaveText(['Evening sky'])
+  await main.getByLabel('To', { exact: true }).fill('2026-12-19')
+  await expect(main.getByRole('alert')).toBeVisible()
+  await main.getByRole('button', { name: 'Clear dates' }).click()
+  await search.fill('no matches')
+  await expect(main.getByText('No matching recordings.')).toBeVisible()
+  await main.getByRole('button', { name: 'Clear filters' }).click()
+  await expect(main.locator('.media-title')).toHaveCount(6)
+  for (const width of [970, 740, 390, 320, 280]) {
+    await page.setViewportSize({ width, height: 800 })
+    expect(await main.evaluate(el => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    expect((await main.locator('.recording-toolbar').boundingBox())!.height).toBeLessThan(100)
+    await expect(main.getByLabel('From', { exact: true })).toBeInViewport({ ratio: 1 })
+  }
+  await main.getByRole('button', { name: 'Grid view' }).click()
+  await expect(groups).toHaveCount(0)
+  await expect(main.locator('.media-title').first()).toHaveText('Evening sky')
+  expect(await visits(page)).toEqual(before)
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain('sky')
+})
+
+test('the timeline merges a replay from both shelves and prefers its exact publication time', async ({ page }) => {
+  const date = '<time datetime="2026-11-05T12:00:00.000Z">Yesterday</time>'
+  const item = video(304, '').replace('</article>', date + '</article>')
+  const source = '<section><header><h3 data-a-target="followed-videos-continue-watching-header">Continue Watching</h3></header>' +
+    '<div>' + video(304, '50') + '</div><header><h3 data-a-target="followed-videos-header">Latest</h3></header>' +
+    '<div>' + item + video(305, '') + '</div></section>'
+  await setup(page, '/#/following/videos', { '/directory/following/videos': source })
+  await page.getByRole('button', { name: 'Timeline view' }).click()
+  await page.getByRole('button', { name: 'Hide Continue watching' }).click()
+  const day = page.locator('[data-day="2026-11-05"]')
+  await expect(day).not.toContainText('Estimated')
+  await expect(day.locator('.tile')).toHaveAttribute('href', '#/video/304?t=10s')
+  await expect(day.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50')
+  await expect(page.locator('.media-title').filter({ hasText: 'Cloud study 304' })).toHaveCount(1)
+  await day.locator('.tile').hover()
+  await expect(day.locator('video')).toHaveAttribute('data-playing', 'true')
+  await day.locator('.tile').click()
+  await expect(page).toHaveURL(/#\/video\/304\?t=10s$/)
+})
+
 test('leaving a partially painted list cannot cache it or leak it after logout', async ({ page }) => {
   const list = '/directory/following/videos'
   const contents = Array.from({ length: 10 }, (_, i) => video(600 + i, '50')).join('')

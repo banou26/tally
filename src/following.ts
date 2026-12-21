@@ -107,12 +107,15 @@ const recording = async (card: Card): Promise<FollowedVideo | undefined> => {
   const stats = link.locator('.tw-media-card-stat')
   const statCount = Math.min(3, await stats.count())
   const bar = '[role="progressbar"][aria-valuemin="0"]'
-  const [label, login, photo, picture, position, total, labels] = await Promise.all([
+  const [label, login, photo, picture, position, total, labels, timestamp] = await Promise.all([
     channelLabel(card, author, 60), attribute(card, author, 'href'), attribute(card, '.preview-card-avatar img', 'src'),
     attribute(link, 'img', 'src'), attribute(link, bar, 'aria-valuenow'), attribute(link, bar, 'aria-valuemax'),
     Promise.all(Array.from({ length: statCount }, (_, i) => stats.nth(i).textContent(readOptions))),
+    attribute(card, 'time[datetime]', 'datetime'),
   ])
-  const [duration = '', views = '', date = ''] = labels.map(value => value.trim().slice(0, 54))
+  const [duration = '', views = '', age = ''] = labels.map(value => value.trim().slice(0, 54))
+  const date = timestamp && /^\d{4}-\d\d-\d\dT/.test(timestamp) && Number.isFinite(Date.parse(timestamp))
+    ? new Date(timestamp).toISOString() : age
   const owner = target(login)
   const cue = resumeCue(duration, position, total)
   return {

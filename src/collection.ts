@@ -36,6 +36,7 @@ export type Reminder = { key: string, login: string, name: string, title: string
 /** Nonidentifying presentation choices for the current tab. Null means all categories. */
 export type FeedOptions = {
   resume: boolean
+  timeline: boolean
   hideCounts: boolean
   compact: boolean
   reduce: boolean
@@ -61,7 +62,7 @@ export const entryKey = (target: Target) => target.kind + '/' + target.id
 
 const initial = (): Shelf => ({
   pins: [], hidden: [], categories: [], saved: [], history: [], resume: [], dismissed: [], moments: [], reminders: [],
-  settings: { resume: true, hideCounts: false, compact: false, reduce: false, interests: null, autopreview: true },
+  settings: { resume: true, timeline: false, hideCounts: false, compact: false, reduce: false, interests: null, autopreview: true },
 })
 
 const toggle = (values: string[], value: string) =>

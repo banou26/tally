@@ -6,8 +6,8 @@ import { collection, continueWatching, useCollection, type LibraryEntry } from '
 import { enrich, type useDirectory } from './directory'
 import { Density, Language, matchesLanguage, ordered, roomHeading, Sort, type SortOrder } from './discovery-filters'
 import { People, useManage } from './discovery-manage'
-import { VideoCard } from './discovery-video'
-import { Categories, Channels, Featured, GameLink, useSpotlight } from './featured'
+import { RecordingShelves, Shelf } from './recording-shelves'
+import { Categories, Channels, Featured, useSpotlight } from './featured'
 import { FeedSettings, interests } from './feed-settings'
 import { Genres, roomInGroup, type Genre } from './genres'
 import { Loading } from './loading'
@@ -66,28 +66,6 @@ const Customize = () => {
 const empty: Record<FollowingTab, string> = {
   overview: 'No updates from followed channels.', live: 'No followed channels are live.',
   games: 'No followed categories.', channels: 'No followed channels.', videos: 'No videos from followed channels.',
-}
-
-const recording = (entry: LibraryEntry): Recording | undefined => entry.target.kind === 'live' ? undefined :
-  { ...entry, target: entry.target, duration: entry.duration ?? '' }
-
-const Shelf = ({ title, entries, compact, remember, onDownload }: {
-  title: string, entries: (LibraryEntry & { gameSlug?: string })[], compact?: boolean,
-} & Pick<Props, 'remember' | 'onDownload'>) => {
-  const { settings } = useCollection()
-  if (!entries.length) return null
-  return <section class={compact ? 'resume-panel' : 'recording-shelf'}>
-    <div class="section-heading">
-      <h2>{title}</h2>
-      {compact && <a class="more-link" href="#/library">All<ChevronRight size={15} /></a>}
-    </div>
-    <div class={'following-videos' + (compact ? ' resume-list' : ' media-grid') + (settings.compact ? ' dense' : '')}>
-      {entries.map(entry => <VideoCard key={entry.target.id} entry={entry} compact={compact}
-        category={entry.game && <GameLink row={{ game: entry.game, gameSlug: entry.gameSlug }} />}
-        remember={row => { const item = recording(row); if (item) remember(item) }}
-        onDownload={onDownload && (row => { const item = recording(row); if (item) onDownload(item, item.title) })} />)}
-    </div>
-  </section>
 }
 
 const LiveShelf = ({ directory, rows, overview, onAlerts, children }: {
@@ -193,8 +171,8 @@ export const Following = (props: Props) => {
           <Avatar name="Stories" src={stories.image} size={50} />
         </button>}
       </section>}
-      {tab === 'videos' && <Shelf {...shelf} title="Continue watching" entries={resume} />}
-      {(overview || tab === 'videos') && <Shelf {...shelf} title="Latest videos" entries={latest} />}
+      {tab === 'videos' && <RecordingShelves {...shelf} resume={resume} latest={latest} videos={following.videos.filter(shown)} />}
+      {overview && <Shelf {...shelf} title="Latest videos" entries={latest} />}
       {overview && !!recommended.length && <Channels rows={recommended} heading="Recommended channels" />}
       {tab === 'games' && !!games.length && <>
         <div class="section-heading"><h2>Followed categories</h2></div>

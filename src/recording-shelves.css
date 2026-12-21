@@ -1,0 +1,45 @@
+.recording-toolbar, .recording-dates, .recording-view, .recording-view button, .recording-dates label {
+  display: flex; align-items: center; gap: 9px;
+}
+.recording-toolbar, .recording-dates { flex-wrap: wrap; margin: 18px 0 }
+.recording-view { background: var(--soft); border-radius: 10px; padding: 3px; gap: 3px }
+.recording-view button {
+  min-height: 32px; gap: 7px; font-size: 13px; font-weight: 580; background: none;
+  color: var(--muted); padding: 6px 12px; border-radius: 8px;
+}
+.recording-view button[aria-pressed=true] { color: var(--text); background: var(--hover) }
+.recording-toolbar .filter-field { margin-left: auto; width: min(280px, 28%); flex: 0 1 280px }
+.recording-toolbar .sorting { min-height: 36px }
+.recording-toolbar .feed-button[aria-expanded=true] { color: var(--accent) }
+.recording-dates { justify-content: flex-end; margin-top: -5px; gap: 12px }
+.recording-dates label { font-size: 13px; color: var(--muted); font-weight: 520; min-width: 0 }
+.recording-dates input { font-size: 13px; color: var(--text); min-height: 36px; font-variant-numeric: tabular-nums }
+.recording-shelf[data-day] .section-heading { justify-content: start; gap: 12px; flex-wrap: nowrap }
+.recording-shelf[data-day] .section-heading::after { content: ''; height: 1px; flex: 1; background: var(--line) }
+.recording-shelf[data-day] .section-heading small { color: var(--muted); font-size: 12px }
+.recording-shelf .section-heading .icon-button { border-radius: 8px; color: var(--muted) }
+.following .resume-open { padding: 7px 9px; color: var(--accent); background: transparent }
+@media (max-width: 940px) {
+  .recording-toolbar .filter-field { order: 1; flex: 1 1 100% }
+  .recording-toolbar .sorting { margin-left: auto }
+}
+@media (max-width: 560px) {
+  .recording-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px }
+  .recording-toolbar .recording-view { width: max-content }
+  .recording-toolbar .filter-field { width: 100%; grid-column: 1; grid-row: 2 }
+  .recording-toolbar .filter-field input { font-size: 16px }
+  .recording-toolbar :is(.feed-button, .sorting) { margin: 0; justify-content: center; padding-inline: 8px }
+  .recording-toolbar .feed-button { grid-column: 2; grid-row: 2 }
+  .recording-dates { justify-content: flex-start; gap: 9px }
+  .recording-dates label { flex-direction: column; flex: 1 1 115px; align-items: flex-start; gap: 3px }
+  .recording-dates input { width: 100%; padding: 5px; font-size: 12px }
+  .recording-shelf[data-day] .section-heading { gap: 8px }
+  .recording-shelf[data-day] h2 { font-size: 17px }
+}
+@media (max-width: 370px) {
+  .recording-view button { padding-inline: 8px }
+  .recording-view svg, .recording-toolbar .sorting svg:first-child, .recording-toolbar .feed-button svg { display: none }
+  .recording-toolbar .filter-field { gap: 4px; padding-inline: 7px }
+  .recording-toolbar .filter-field input { font-size: 14px }
+  .recording-toolbar .feed-button { font-size: 12px }
+}
