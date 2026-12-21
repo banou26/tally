@@ -1,6 +1,42 @@
 import { expect, test } from '@playwright/test'
 import { serve } from './fixture'
 
+test('live previews use decoded frames only, fall back to time for unseen video and release their images', async ({ page }) => {
+  await serve(page)
+  await page.addInitScript(() => Reflect.set(window, 'livePlaylist', true))
+  await page.goto('/#/live/twitchdev')
+  const video = page.locator('.main-video')
+  const slider = page.getByLabel('Playback position')
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(13)
+  await video.hover()
+  await page.getByRole('button', { name: 'Pause', exact: true }).click()
+  const at = await video.evaluate((v: HTMLVideoElement) => v.currentTime)
+  const before = await page.evaluate(() => Reflect.get(window, 'playbackLookups'))
+  const seek = await slider.evaluate((el: HTMLInputElement) => ({
+    start: Number(el.min), end: Number(el.max), x: el.getBoundingClientRect().x,
+    y: el.getBoundingClientRect().y + el.offsetHeight / 2, width: el.offsetWidth,
+  }))
+  const x = seek.x + (at - seek.start) / (seek.end - seek.start) * seek.width
+  const image = page.locator('.seek-thumb img')
+  await expect.poll(async () => {
+    await page.mouse.move(seek.x + 1, seek.y)
+    await page.mouse.move(x, seek.y)
+    return image.isVisible()
+  }).toBe(true)
+  await expect(image).toHaveAttribute('src', /^blob:/)
+  const url = await image.evaluate(async (img: HTMLImageElement) => {
+    await img.decode()
+    return img.currentSrc
+  })
+  await page.mouse.move(seek.x + 1, seek.y)
+  await expect(page.locator('.hover-time')).toBeVisible()
+  await expect(image).toHaveCount(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(before)
+  expect(await video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBe(at)
+  await page.evaluate(() => { location.hash = '#/live/studio' })
+  await expect.poll(() => page.evaluate(src => fetch(src).then(r => r.ok, () => false), url)).toBe(false)
+})
+
 test('a pointer drag previews the playhead and issues a single seek on release', async ({ page }) => {
   await serve(page, 'dist')
   await page.addInitScript(() => Reflect.set(window, 'largeFile', true))

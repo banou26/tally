@@ -1,8 +1,20 @@
 import { expect, it, vi } from 'vite-plus/test'
 import type { MediaFetch } from '../../../src/player/request'
 import { loadVodStoryboard, parseVodStoryboards, storyboardFrameAt } from '../../../src/player/storyboard'
+import { filmstripWindow } from '../../../src/player/seek-images'
 
 const infoUrl = 'https://d2nvs31859zcd8.cloudfront.net/stream/storyboards/2957868608-info.json'
+
+it('centers a small filmstrip on a long recording and clamps both ends to available frames', () => {
+  const middle = filmstripWindow(22000, 0, 90000, 10, 1000, 100, 0, 9000)
+  expect(middle).toHaveLength(13)
+  expect(middle[6]).toEqual({ position: 22000, x: 450 })
+  expect(middle.at(-1)).toEqual({ position: 22060, x: 1050 })
+  const end = filmstripWindow(85, 0, 90, 10, 400, 100, 0, 9)
+  expect(end.at(-1)?.position).toBe(80)
+  const live = filmstripWindow(110, 107, 119, 3, 400, 100, 0)
+  expect(live.map(tile => tile.position)).toEqual([107, 108, 111, 114, 117])
+})
 
 it('picks the highest resolution valid tier and resolves same-origin sprite sheets', () => {
   const board = parseVodStoryboards([

@@ -1,0 +1,68 @@
+.player :is(.hover-time, .seek-preview, .seek-filmstrip) {
+  position: absolute;
+  bottom: calc(100% + 9px);
+  z-index: 3;
+  pointer-events: none;
+}
+.player :is(.hover-time, .seek-preview) { transform: translateX(-50%) }
+.player :is(.hover-time, .seek-preview-time) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: min(204px, 100cqw - 16px);
+  padding: 4px 9px;
+  color: white;
+  background: #09090ad9;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.player :is(.hover-time, .seek-preview-time) b {
+  text-overflow: ellipsis; overflow: hidden; font-weight: 520;
+}
+.player .seek-preview { display: grid; justify-items: center; gap: 7px }
+.player .seek-thumb {
+  overflow: hidden;
+  border-radius: 4px;
+  outline: 2px solid #fff;
+  background: #0e0e10;
+  box-shadow: 0 4px 12px #000a;
+}
+.player :is(.seek-thumb, .filmstrip-tile) img {
+  display: block; max-width: none; max-height: none; height: auto; pointer-events: none; user-select: none;
+}
+.player .seek-filmstrip {
+  display: grid;
+  inset: auto 0 7px;
+  justify-items: center;
+  gap: 9px;
+  pointer-events: auto;
+  padding-top: 14px;
+  background: linear-gradient(transparent, #0008);
+}
+.player .filmstrip-close {
+  position: absolute; top: 10px; right: 8px; display: grid; place-items: center;
+  width: 31px; height: 31px; padding: 0; color: white; background: #101012de; border-radius: 50%;
+}
+.player .filmstrip-close:hover { background: #34343e }
+.player .filmstrip-track {
+  position: relative; width: 100%; min-width: 0; overflow: hidden;
+  touch-action: none; user-select: none; background: #09090aeb;
+  box-shadow: 0 0 0 2px #fff4; cursor: grab;
+}
+.player button.filmstrip-tile {
+  position: absolute; top: 0; height: 100%; overflow: hidden; padding: 0; border: none;
+  color: #ddd; background: #19191c; font-size: 12px; cursor: inherit; border-radius: 0;
+}
+.player .filmstrip-track:active { cursor: grabbing }
+.player .filmstrip-tile:is(:hover, :focus-visible) { outline: 2px solid #fff; outline-offset: -2px; z-index: 1 }
+.player .filmstrip-playhead {
+  position: absolute; inset: 0 auto 0 50%; width: 2px; transform: translateX(-50%);
+  background: white; box-shadow: 0 0 4px #000d; z-index: 2; pointer-events: none;
+}
+@container (max-width: 480px) {
+  .player :is(.hover-time, .seek-preview-time) { font-size: 12px; padding: 3px 6px }
+  .player .seek-filmstrip .seek-preview-time { max-width: calc(100cqw - 86px) }
+}

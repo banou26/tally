@@ -10,7 +10,7 @@ import { openFromButton } from '../sheet'
 import { clock, replayTargets, seekWindow } from '../replay'
 import { SLEEP_PRESETS, formatSleepRemaining, sleepLabel } from './sleep-timer'
 import type { VodStoryboard } from './storyboard'
-import { storyboardFrameAt } from './storyboard'
+import { SeekBar, type Scrub } from './seek-bar'
 import { VideoStats } from './video-stats'
 import { AmbientSettings, type AmbientOptions } from './ambient'
 import { IdentifyMusic, useAutomaticMusic } from './identify-music'
@@ -130,12 +130,9 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
   const volume = useRef<HTMLDivElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const [tracks, setTracks] = useState<TrackSetting[]>([])
-  const drag = useRef<{ id: number, start: number, end: number, left: number, width: number } | undefined>(undefined)
-  const [preview, setPreview] = useState<number>()
-  const [hover, setHover] = useState<number>()
-  const [keyboardSeek, setKeyboardSeek] = useState(false)
+  const [scrub, setScrub] = useState<Scrub>()
+  const preview = scrub?.time
   const wakePress = useRef(false)
-  const [brokenSprite, setBrokenSprite] = useState('')
   const [sleepMinutes, setSleepMinutes] = useState(0)
   const [sleepEnd, setSleepEnd] = useState<number>()
   const [sleepRemaining, setSleepRemaining] = useState(0)
@@ -143,7 +140,6 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
   const [bezel, setBezel] = useState<{ kind: 'play' | 'pause' | 'muted' | 'unmuted', id: number }>()
   const bezelTimer = useRef<number | undefined>(undefined)
   const bezelSeq = useRef(0)
-  useEffect(() => setBrokenSprite(''), [storyboard])
   useEffect(() => {
     const clearNotice = () => setSleepNotice(false)
     video.addEventListener('play', clearNotice)
@@ -192,39 +188,6 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
     clearTimeout(bezelTimer.current)
     setBezel({ kind, id: ++bezelSeq.current })
     bezelTimer.current = window.setTimeout(() => setBezel(undefined), 450)
-  }
-  const markerAt = (position: number, start: number, end: number, width: number) => {
-    const x = width * (position - start) / (end - start)
-    let nearest
-    let limit = 5
-    for (const point of sections) {
-      const distance = Math.abs(x - width * (point.time - start) / (end - start))
-      if (distance <= limit) {
-        nearest = { name: point.label, position: point.time }
-        limit = distance
-      }
-    }
-    for (const mark of markers) {
-      const left = clamp(width * (mark.position - start) / (end - start), 10, width - 10)
-      const distance = Math.abs(x - left)
-      if (distance <= limit) {
-        nearest = mark
-        limit = distance
-      }
-    }
-    return nearest
-  }
-  const pointerTime = (x: number) => {
-    const { left, width, start, end } = drag.current!
-    const time = start + clamp((x - left) / width, 0, 1) * (end - start)
-    if (time === start || time === end) return time
-    return markerAt(time, start, end, width)?.position ?? time
-  }
-  const finishDrag = (id: number, value?: number) => {
-    if (drag.current?.id !== id) return
-    drag.current = undefined
-    setPreview(undefined)
-    if (value !== undefined) seek(value)
   }
   const refreshTracks = () => {
     const available = stream.settings?.() ?? []
@@ -425,7 +388,7 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
   const silent = state.muted || state.volume === 0
   const icon = paused ? <Play fill="currentColor" /> : <Pause fill="currentColor" />
   const label = paused ? 'Play' : 'Pause'
-  const { start, end } = drag.current ?? state
+  const { start, end } = scrub ?? state
   const sections = !stream.live && !restore && end > start
     ? chapters?.filter(point => point.time >= start && point.time < end) ?? [] : []
   const chapter = sections.findLast(point => point.time <= state.pos)
@@ -442,16 +405,6 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
   const delay = end - (preview ?? state.pos)
   const time = stream.live ? delay >= 1 ? '-' + clock(delay) : 'Live'
     : clock(pos - start) + ' / ' + clock(end - start)
-  const tip = preview === undefined ? hover : played / 100
-  const marker = tip !== undefined && markers.length ? markerAt(start + tip * (end - start), start, end, video.parentElement!.clientWidth) : undefined
-  const instant = marker?.position ?? start + (tip ?? 0) * (end - start)
-  const pointName = marker?.name ?? sections.findLast(point => point.time <= instant)?.label
-  const hoverLabel = stream.live ? end - instant < 1 ? 'Live' : '-' + clock(end - instant) : clock(instant - start)
-  const frame = !stream.live && tip !== undefined && end > start && storyboard
-    ? storyboardFrameAt(storyboard, instant - start) : undefined
-  const scale = frame ? Math.min(1, 176 / frame.width) : 0
-  const thumbWidth = frame ? frame.width * scale : 0
-  const thumbHeight = frame ? frame.height * scale : 0
   // A stationary mouse should fade even when paused. Keep the touch controls
   // available on a paused frame, as well as any open panel or active scrub.
   const quiet = !restore && !userActive && !options && !musicOpen && !tool && preview === undefined &&
@@ -670,62 +623,9 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
         {document.fullscreenEnabled && !restore && <button aria-label={full ? 'Exit fullscreen' : 'Fullscreen'} onClick={fullscreen}>
           {full ? <Minimize /> : <Maximize />}</button>}
       </div>
-      {tip !== undefined && !options && end > start && (frame && frame.url !== brokenSprite ? <div aria-hidden="true" class="seek-preview"
-        style={{ left: 'clamp(96px, ' + tip * 100 + '%, 100% - 96px)' }}>
-        <div class="seek-thumb" style={{ width: thumbWidth + 'px', height: thumbHeight + 'px' }}>
-          <img alt="" referrerPolicy="no-referrer" src={frame.url}
-            style={{
-              width: frame.cols * thumbWidth + 'px',
-              height: 'auto',
-              transform: 'translate(' + -(frame.col * thumbWidth) + 'px, ' + -(frame.row * thumbHeight) + 'px)',
-            }}
-            onError={() => setBrokenSprite(frame.url)} />
-        </div>
-        <span class="seek-preview-time">{pointName && <b>{pointName} · </b>}{hoverLabel}</span>
-      </div> : <span aria-hidden="true" class="hover-time"
-        style={{ left: pointName ? 'clamp(38%, ' + tip * 100 + '%, 62%)' : 'clamp(50px, ' + tip * 100 + '%, 100% - 50px)' }}>
-        {pointName && <b>{pointName} · </b>}{hoverLabel}</span>)}
-      <input type="range" aria-label="Playback position" aria-valuetext={time} min={start} max={end} step="0.1"
-        disabled={end <= start} value={pos}
-        data-seeking={preview !== undefined ? 'drag' : keyboardSeek ? 'keyboard' : undefined}
-        onPointerDown={event => {
-          if (!event.isPrimary || event.button !== 0 || drag.current) return
-          const input = event.currentTarget
-          const { left, width } = input.getBoundingClientRect()
-          if (!width) return
-          event.preventDefault()
-          input.focus({ preventScroll: true })
-          // Hold the scale still while the live playlist moves. Recheck its bounds on release.
-          drag.current = { id: event.pointerId, start, end, left, width }
-          input.setPointerCapture(event.pointerId)
-          setKeyboardSeek(false)
-          setHover(undefined)
-          setPreview(pointerTime(event.clientX))
-        }}
-        onPointerMove={event => {
-          if (drag.current?.id === event.pointerId) setPreview(pointerTime(event.clientX))
-          else if (event.pointerType === 'mouse') {
-            const { left, width } = event.currentTarget.getBoundingClientRect()
-            if (width) setHover(clamp((event.clientX - left) / width, 0, 1))
-          }
-        }}
-        onPointerLeave={() => setHover(undefined)}
-        onPointerUp={event => {
-          if (drag.current?.id === event.pointerId) finishDrag(event.pointerId, pointerTime(event.clientX))
-        }}
-        onInput={event => { if (!drag.current) seek(event.currentTarget.valueAsNumber) }}
-        onBlur={() => setKeyboardSeek(false)}
-        onKeyDown={event => {
-          if (event.key === 'Escape' && drag.current) finishDrag(drag.current.id)
-          if (event.key.startsWith('Arrow') || ['Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) setKeyboardSeek(true)
-          if (recording && !drag.current && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
-            (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
-            event.preventDefault()
-            seek(video.currentTime + (event.key === 'ArrowRight' ? 15 : -15))
-          }
-        }}
-        onPointerCancel={event => finishDrag(event.pointerId)}
-        onLostPointerCapture={event => finishDrag(event.pointerId)} />
+      <SeekBar video={video} stream={stream} recording={recording} mini={!!restore} blocked={!!(options || musicOpen || tool)}
+        storyboard={storyboard} sections={sections} markers={markers} start={start} end={end}
+        time={time} pos={pos} preview={preview} update={setScrub} seek={seek} />
       <span class="seek-track" aria-hidden="true" style={{ '--played': played + '%', '--loaded': state.loaded + '%' }}>
         {breaks()}
         {markers.map((mark, index) => <i key={index} title={mark.name}

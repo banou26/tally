@@ -234,62 +234,6 @@
   --picture-center: 50%;
 }
 .watch:not(.mini) .player:has(.controls[data-quiet]):not(:has(:focus-visible)) video { cursor: none }
-.player .hover-time {
-  position: absolute;
-  bottom: calc(var(--transport-height) + 6px);
-  z-index: 2;
-  padding: 4px 7px;
-  color: #101014;
-  background: #fff;
-  border-radius: 4px;
-  transform: translateX(-50%);
-  font-size: 13px;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
-}
-.player :is(.hover-time, .seek-preview-time) b {
-  display: inline-block;
-  max-width: min(120px, 24cqw);
-  vertical-align: bottom;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.player .seek-preview {
-  position: absolute;
-  bottom: calc(var(--transport-height) + 6px);
-  z-index: 2;
-  transform: translateX(-50%);
-  display: grid;
-  justify-items: center;
-  gap: 5px;
-  pointer-events: none;
-}
-.player .seek-thumb {
-  overflow: hidden;
-  border-radius: 4px;
-  border: 2px solid #fff;
-  background: #0e0e10;
-  box-shadow: 0 4px 12px #000a;
-}
-.player .seek-thumb img {
-  display: block;
-  max-width: none;
-  max-height: none;
-}
-.player .seek-preview-time {
-  padding: 3px 7px;
-  color: #101014;
-  background: #fff;
-  border-radius: 4px;
-  font-size: 13px;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-}
-@container (max-width: 480px) {
-  .player .seek-thumb { display: none }
-}
 .player .control-row, .player .control-row button { display: flex; align-items: center; justify-content: center; gap: 5px }
 .player .control-row { grid-row: 2; position: relative; z-index: 1; padding: 0 12px 2px; pointer-events: none }
 .player .control-row :is(button, .volume-control) { pointer-events: auto }
@@ -545,7 +489,7 @@
   .player-message { gap: 8px }
 }
 @container (max-width: 475px) {
-  .player:has(.hover-time) .center-play:not(:focus) { visibility: hidden }
+  .player:has(.hover-time, .seek-preview, .seek-filmstrip) .center-play:not(:focus) { visibility: hidden }
   .player .player-settings {
     padding: 5px 9px; gap: 0; bottom: 58px; max-height: calc(100% - 66px);
   }
@@ -614,7 +558,7 @@
     max-width: calc(100% - 20px);
     padding: 4px 8px;
   }
-  .player .controls:has(.hover-time) .now-playing { visibility: hidden }
+  .player .controls:has(.hover-time, .seek-preview, .seek-filmstrip) .now-playing { visibility: hidden }
 }
 .player .music-panel {
   z-index: 4;
