@@ -108,7 +108,14 @@ export const chatViewer = ({ currentUser: viewer, user }: ViewerData, login: str
   const restrictions = rawReasons?.filter(code => {
     if (code === 'SLOW_MODE' || code === 'EMOTE_ONLY' || code === 'R9K_MODE') return false
     if (code === 'SUBSCRIBERS_ONLY' || code === 'SUBS_ONLY') return chatSettings.isSubscribersOnlyModeEnabled !== false
-    if (code === 'FOLLOWERS_ONLY' || code === 'FOLLOWERS_ONLY_ZERO') return chatSettings.followersOnlyDurationMinutes !== null
+    if (code === 'FOLLOWERS_ONLY' || code === 'FOLLOWERS_ONLY_ZERO') {
+      const minutes = chatSettings.followersOnlyDurationMinutes
+      if (minutes === null) return false
+      const since = Date.parse(self?.follower?.followedAt ?? '')
+      // A follow button alone does not prove the minimum time has elapsed.
+      return minutes === undefined || !Number.isSafeInteger(minutes) || minutes < 0 ||
+        !Number.isFinite(since) || Date.now() - since < minutes * 60_000
+    }
     return true
   })
   const strike = self?.chatModeratorStrikeStatus

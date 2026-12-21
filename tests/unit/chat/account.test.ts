@@ -14,6 +14,28 @@ const data = {
   },
 }
 const viewer = chatViewer(data, 'lake')!
+
+test('followers-only eligibility uses Twitch follow time and the current room minimum', () => {
+  const now = Date.parse('2026-12-21T06:00:00Z')
+  vi.useFakeTimers()
+  vi.setSystemTime(now)
+  const restrictions = (minutes: number | null | undefined, followedAt?: string, other: string[] = []) =>
+    chatViewer({ ...data, user: {
+      ...data.user, chatSettings: { ...data.user.chatSettings, followersOnlyDurationMinutes: minutes },
+      self: { ...data.user.self, follower: followedAt ? { followedAt } : null,
+        chatRestrictedReasons: ['FOLLOWERS_ONLY', 'FOLLOWERS_ONLY_ZERO', ...other] },
+    } }, 'lake')!.restrictions
+  const blocked = ['FOLLOWERS_ONLY', 'FOLLOWERS_ONLY_ZERO']
+  expect(restrictions(0, new Date(now).toISOString())).toEqual([])
+  expect(restrictions(10, new Date(now - 600_000).toISOString())).toEqual([])
+  expect(restrictions(10, new Date(now - 599_999).toISOString())).toEqual(blocked)
+  expect(restrictions(10, new Date(now - 800_000).toISOString(), ['BANNED'])).toEqual(['BANNED'])
+  expect(restrictions(0)).toEqual(blocked)
+  expect(restrictions(0, new Date(now + 1000).toISOString())).toEqual(blocked)
+  expect(restrictions(0, 'invalid')).toEqual(blocked)
+  expect(restrictions(undefined, new Date(now - 800_000).toISOString())).toEqual(blocked)
+  expect(restrictions(null)).toEqual([])
+})
 const query = 'query TallyChat($login: String!) { user(login: $login) { id } }'
 const variables = { login: 'lake' }
 const signal = new AbortController().signal

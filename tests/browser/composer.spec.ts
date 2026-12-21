@@ -251,6 +251,26 @@ test('a failed account read leaves the same draft ready for an explicit retry', 
   expect(await writes(page)).toHaveLength(1)
 })
 
+test('an eligible follower can send once, and a fresh follow check protects the next draft', async ({ page }) => {
+  await page.addInitScript(() => Reflect.set(window, 'fixtureFollows', { twitchdev: 'always' }))
+  const input = await connect(page, { restrictions: ['FOLLOWERS_ONLY'], chatSettings: { followersOnlyDurationMinutes: 10 } })
+  await input.press('Enter')
+  await expect(input).toHaveValue('')
+  expect(await writes(page)).toHaveLength(1)
+  await page.evaluate(() => {
+    Reflect.get(window, 'accountOptions').chat.handle = (name: string) => name === 'TallyChatCheck' ? {
+      currentUser: { id: '42', login: 'viewer' },
+      user: { id: '1', login: 'twitchdev', chatSettings: { rules: [], followersOnlyDurationMinutes: 10 },
+        self: { follower: { followedAt: new Date().toISOString() }, chatRestrictedReasons: ['FOLLOWERS_ONLY'] } },
+    } : undefined
+  })
+  await input.fill('Keep this draft')
+  await input.press('Enter')
+  await expect(chat(page).getByText('Only eligible followers can chat.')).toBeVisible()
+  await expect(input).toHaveValue('Keep this draft')
+  expect(await writes(page)).toHaveLength(1)
+})
+
 test('inactive room modes in chatRestrictedReasons and null reasons still allow sending', async ({ page }) => {
   const input = await connect(page, {
     restrictions: ['SUBSCRIBERS_ONLY', 'SLOW_MODE'],
