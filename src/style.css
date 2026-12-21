@@ -219,13 +219,16 @@ aside.chat {
   --theater-height: calc(100dvh - var(--top));
   --picture-height: var(--theater-height);
 }
-.watch.theater .video-wrap {
-  height: var(--theater-video, var(--picture-height));
-  margin-top: var(--theater-margin, 0px);
-}
-.watch.theater .video-wrap + .toolbar {
-  padding-block: 12px;
-  margin-bottom: var(--theater-margin, 0px);
+.watch.theater .video-wrap { height: var(--picture-height) }
+@media (min-width: 821px) {
+  .watch.theater .video-wrap {
+    height: var(--theater-video, var(--picture-height));
+    margin-top: var(--theater-margin, 0px);
+  }
+  .watch.theater .video-wrap + .toolbar {
+    padding-block: 12px;
+    margin-bottom: var(--theater-margin, 0px);
+  }
 }
 .watch.theater .player { height: 100%; max-height: none; min-height: 0; aspect-ratio: auto }
 .watch.theater .chat { min-height: 0 }
