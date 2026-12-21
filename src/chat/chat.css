@@ -16,17 +16,16 @@
   isolation: isolate;
 }
 .chat-resize {
-  position: absolute; top: 0; bottom: 0; left: -5px; z-index: 4; width: 10px;
+  position: absolute; top: 0; bottom: 0; left: 0; z-index: 4; width: 7px;
   cursor: col-resize; touch-action: none; user-select: none; outline: none;
 }
-.left .chat-resize { left: auto; right: -5px }
+.left .chat-resize { left: auto; right: 0 }
 .chat-resize:is(:hover, :focus-visible, [data-resizing])::before {
-  content: ''; position: absolute; inset: 0 4px; background-color: var(--accent);
+  content: ''; position: absolute; inset: 0 auto 0 0; width: 2px; background-color: var(--accent);
 }
+.left .chat-resize::before { left: auto; right: 0 }
 @media (any-pointer: coarse) {
-  .chat-resize { width: 16px; left: -8px }
-  .left .chat-resize { right: -8px }
-  .chat-resize:is(:hover, :focus-visible, [data-resizing])::before { inset-inline: 7px }
+  .chat-resize { width: 10px }
 }
 @media (max-width: 559px), (max-width: 820px) and (orientation: portrait) {
   .watch > aside.chat > .chat-resize { display: none }

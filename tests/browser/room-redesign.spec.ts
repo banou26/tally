@@ -117,6 +117,9 @@ test('dragging either chat edge preserves playback and the draft, fits smaller w
   await draft.fill('Local draft')
   const drag = async (dx: number, cancel = false) => {
     const box = (await handle.boundingBox())!
+    const frame = (await chat.boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(frame.x)
+    expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width)
     await page.mouse.move(box.x + box.width / 2, box.y + 120)
     await page.mouse.down()
     await page.mouse.move(box.x + box.width / 2 + dx, box.y + 114, { steps: 5 })
