@@ -15,6 +15,25 @@
   container-type: size;
   isolation: isolate;
 }
+.chat-resize {
+  position: absolute; top: 0; bottom: 0; left: -5px; z-index: 4; width: 10px;
+  cursor: col-resize; touch-action: none; user-select: none; outline: none;
+}
+.left .chat-resize { left: auto; right: -5px }
+.chat-resize:is(:hover, :focus-visible, [data-resizing])::before {
+  content: ''; position: absolute; inset: 0 4px; background-color: var(--accent);
+}
+@media (any-pointer: coarse) {
+  .chat-resize { width: 16px; left: -8px }
+  .left .chat-resize { right: -8px }
+  .chat-resize:is(:hover, :focus-visible, [data-resizing])::before { inset-inline: 7px }
+}
+@media (max-width: 559px), (max-width: 820px) and (orientation: portrait) {
+  .watch > aside.chat > .chat-resize { display: none }
+}
+@media (max-width: 820px) and (orientation: portrait) {
+  .player:fullscreen .chat-resize { display: none }
+}
 .chat-head {
   display: flex;
   align-items: center;

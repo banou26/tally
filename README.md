@@ -136,6 +136,8 @@ Open **More chat tools** for **Pause chat**, search or **While you were away**. 
 
 Settings, viewer cards, moderation, emotes and commands open inside chat. **Escape** closes the current panel. On short phones, channel details follow chat so the composer stays in reach.
 
+Drag the edge between chat and the picture to resize the column. Focus that edge and press **Left** or **Right** for 10 px steps, or hold **Shift** for 40 px. **Home** and **End** choose the smallest and largest sizes. Double-click the edge or press **Enter** to reset. **Escape** cancels a drag. Tally remembers the width on this device and fits it to smaller windows. Stacked chat uses the full width.
+
 To watch only the conversation, use **Chat settings** > **Popout chat** or open [a Tally chat window](https://tally.fkn.app/#/chat/twitchdev). Paste a Twitch popout or embed chat link into the top search box to open that room in Tally. The original video and draft stay in place. The new window has its own draft.
 
 - Open **Activity feed** above chat to see recent subscriptions, gifts, raids, Cheers, announcements and moderation actions. The feed holds the last 50 events in this room.

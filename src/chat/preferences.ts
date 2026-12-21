@@ -11,6 +11,7 @@ export const defaults = {
   sync: true,
   mentions: true,
   fontSize: 14,
+  columnWidth: 0,
   pauseHover: false,
   readable: true,
   first: false,

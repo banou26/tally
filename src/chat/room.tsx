@@ -6,6 +6,7 @@ import {
 } from 'lucide-preact'
 import type { Preferences } from './preferences'
 import type { Projection } from './over-screen'
+import { ChatResize } from './resize'
 import { ChatSize } from './messages'
 import { searchesMentions } from './filters'
 
@@ -15,6 +16,7 @@ export type RoomTab = 'chat' | 'moments' | 'channel'
 /** Marker times use the current player's media timeline. Reveal later labels only on request. */
 export type Room = {
   fullscreen?: Element | null
+  resize?: { width: number, change: (width: number) => void }
   projection?: Projection
   overlay?: { enabled: boolean, toggle: () => void, open: () => void }
   tab: RoomTab
@@ -79,7 +81,8 @@ export const RoomShell = ({ room, heading, replay, hide, left, panel, toolsOpen,
   const selected = room?.tab ?? 'chat'
   const Close = left ? PanelLeftClose : PanelRightClose
   return <ChatHost replay={replay} fullscreen={room?.fullscreen}>
-    <div class="chat-surface">
+    {room?.resize && <ChatResize {...room.resize} left={left} fullscreen={room.fullscreen} controls={id + 'surface'} />}
+    <div class="chat-surface" id={id + 'surface'}>
       <div class="chat-head">
         {room ? <div role="tablist" aria-label="Watch panel" onKeyDown={event => {
           const index = tabs.indexOf(selected)

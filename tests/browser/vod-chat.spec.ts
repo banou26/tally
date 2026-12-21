@@ -96,6 +96,11 @@ test('VOD pages load rich metadata, sync chat replay with seeks, and jump on tim
   await expect(page.locator('.chapter-break')).toHaveCount(0)
 
   const replay = page.getByRole('complementary', { name: 'Chat replay' })
+  const resize = replay.getByRole('separator', { name: 'Resize chat' })
+  const replayWidth = async () => Math.round((await replay.boundingBox())!.width)
+  const initialWidth = await replayWidth()
+  await resize.press('ArrowLeft')
+  await expect.poll(replayWidth).toBe(initialWidth + 10)
   await expect(replay).toContainText('Opening wave')
   await expect(replay).not.toContainText('Midway brushstroke')
   await expect(replay.getByAltText('Kappa')).toBeVisible()
@@ -143,6 +148,13 @@ test('VOD pages load rich metadata, sync chat replay with seeks, and jump on tim
     await page.getByRole('button', { name: 'Fullscreen', exact: true }).click()
     await page.getByRole('button', { name: 'Show fullscreen chat' }).click()
     await expect(page.locator('.player').getByRole('complementary', { name: 'Chat replay' })).toContainText('Midway brushstroke')
+    await resize.press('ArrowLeft')
+    await expect.poll(replayWidth).toBe(initialWidth + 20)
+    await expect.poll(() => video.evaluate(node => {
+      const picture = node.getBoundingClientRect()
+      const chat = document.fullscreenElement!.querySelector('aside.chat')!.getBoundingClientRect()
+      return Math.max(Math.abs(picture.left), Math.abs(picture.right - chat.left), Math.abs(chat.right - innerWidth))
+    })).toBeLessThan(2)
   }
   await replay.getByRole('button', { name: '0:01' }).click()
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeLessThan(3)

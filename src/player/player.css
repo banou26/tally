@@ -16,7 +16,7 @@
 /* Keep the transport across the whole window. Both pictures and their
    controls use the remaining area, including when the chat is on the left. */
 .watch .player:fullscreen:has(> .chat) {
-  --side: min(55vw, clamp(278px, 30vw, var(--chat-width)));
+  --side: min(55vw, var(--custom-chat-width, clamp(278px, 30vw, var(--auto-chat-width))));
   --chat-floor: max(var(--transport-height), 100dvh - var(--visible-height, 100dvh));
   --space-left: 0px;
   --space-right: var(--side);
