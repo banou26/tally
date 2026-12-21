@@ -77,7 +77,8 @@
     --hover: light-dark(#e6e4ee, #323239);
   }
   & .watch > .chat {
-    & :is(.chat-panel, .chat-commands, .emote-picker, .mode-details, .flyout, .message-actions) {
+    & :is(.chat-panel, .chat-commands, .emote-picker, .mode-details, .flyout, .message-buttons:focus-within),
+    & .messages > div:hover .message-buttons {
       --button: var(--ambient-control);
       --hover: color-mix(in srgb, var(--accent) 14%, transparent);
       background-color: color-mix(in srgb, var(--panel) 78%, transparent);

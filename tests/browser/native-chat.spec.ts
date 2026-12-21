@@ -2,6 +2,27 @@ import { expect, test } from '@playwright/test'
 import { serve } from './fixture'
 import { button, open, writes } from './chat-fixture'
 
+test('full-page ambient chat only paints a reply menu when its buttons are showing', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.addInitScript(() => localStorage.setItem('tally.prefs', JSON.stringify({
+    ambient: { enabled: true, area: 'full-page' },
+  })))
+  const { log } = await open(page)
+  await page.mouse.move(2, 2)
+  await expect(page.locator('.ambient-layer[data-lit]').first()).toBeVisible()
+  const holder = log.locator('.message-actions').first()
+  const buttons = holder.locator('.message-buttons')
+  await expect(buttons).toHaveCSS('opacity', '0')
+  await expect(holder).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { timeout: 1200 })
+  await expect(holder).toHaveCSS('backdrop-filter', 'none')
+  await log.locator('.chat-text').first().hover()
+  await expect(buttons).toHaveCSS('opacity', '1')
+  await expect(buttons).toHaveCSS('backdrop-filter', 'blur(18px)')
+  await page.mouse.move(2, 2)
+  await expect(buttons).toHaveCSS('opacity', '0')
+  await expect(buttons).toHaveCSS('backdrop-filter', 'none')
+})
+
 test('joining and using chat never visits a Twitch chat page, including in the background', async ({ page }) => {
   await serve(page)
   await page.addInitScript(() => {
