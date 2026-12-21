@@ -1,6 +1,6 @@
 import type { RefObject, TargetedKeyboardEvent } from 'preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { ArrowLeftRight, Expand, GripVertical, X } from 'lucide-preact'
+import { Expand, GripVertical, X } from 'lucide-preact'
 import { defaultDock, dockBounds, dockRect, dragDock, edges, type DockLayout, type DockEdge } from './mini-layout'
 import './mini-dock.css'
 
@@ -172,8 +172,6 @@ export const MiniDock = ({ root, layout = defaultDock, change, restore, close, l
         <strong class="dock-title">{title}</strong>
         <span class="dock-byline">{byline}</span>
       </button>
-      <button type="button" class="icon-button swap-dock" onClick={() => change({ ...layout, x: layout.x < .5 ? 1 : 0 })}
-        aria-label="Swap sides" title="Swap sides"><ArrowLeftRight size={18} /></button>
     </div>
     {edges.map(edge => <span key={edge} class="dock-resize" data-resize={edge} onDblClick={resetSize}
       title="Drag to resize. Double-click to reset size."

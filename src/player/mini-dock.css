@@ -150,7 +150,7 @@
   .watch.mini .controls { left: min(34%, 140px); right: 80px; background: none }
   .watch.mini .control-row { justify-content: flex-start; padding: 0 0 0 6px; gap: 2px; color: var(--text) }
   .watch.mini .control-row :is(.edge,.playtime,.pip,.toggle-captions), .watch.mini .control-row .volume-control input,
-  .watch.mini :is(.dock-move,.swap-dock,.dock-resize) { display: none }
+  .watch.mini :is(.dock-move,.dock-resize) { display: none }
   .watch.mini .control-row button, .watch.mini .control-row > button:first-child {
     color: inherit; width: 38px; height: 38px; background: transparent;
   }
