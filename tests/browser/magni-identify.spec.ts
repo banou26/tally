@@ -327,6 +327,12 @@ test('a late recognition result cannot reach a different channel', async ({ page
   await expect(video).toHaveJSProperty('paused', false)
   await page.evaluate(() => Reflect.get(window, 'magniRelease')())
   await button(page, 'Identify music').click()
+  // The first manual request installed Magni, so the next channel starts in automatic mode.
+  const automatic = panel.getByLabel('Auto-identify songs')
+  await expect(automatic).toBeChecked()
+  await expect(panel.getByText('Waiting for music…')).toBeVisible()
+  await expect(page.getByText('Night Drive')).toHaveCount(0)
+  await automatic.uncheck()
   await expect(panel.getByRole('button', { name: 'Listen', exact: true })).toBeVisible()
   await expect(page.getByText('Night Drive')).toHaveCount(0)
 })
