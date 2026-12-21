@@ -76,6 +76,13 @@ export const startPreview = (
   let expected = -1
   let spare = -1
   let firstTime: number | undefined
+  // A seek can move the target after the hidden preview aligned but before
+  // it took over. Its previous frame can no longer prove synchronization.
+  main.addEventListener('seeking', () => {
+    if (presented) return
+    aligned = false
+    firstTime = undefined
+  }, { signal })
   signal.addEventListener('abort', () => {
     delete stream.previewLow
     hls.destroy()

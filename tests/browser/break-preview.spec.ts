@@ -306,10 +306,16 @@ test('browsing with a native PiP window keeps its live picture until the viewer 
 
 test('native PiP opened in the mini player still follows the live picture when a break starts', async ({ page }) => {
   await openBreak(page, pod(20, 4))
+  // Keep the main picture just before the break until the new mini player
+  // preview has fully aligned with it. A seek then changes that target.
+  await main(page).evaluate((v: HTMLVideoElement) => { v.playbackRate = .25; v.currentTime = 18.5 })
   await page.locator('.player').press('i')
   await expect(page.locator('.watch.mini')).toBeVisible()
   await pipButton(page).click()
   await expect.poll(() => floating(page)).toBe('main-video')
+  await expect.poll(() => companion(page).evaluate((v: HTMLVideoElement) =>
+    !v.seeking && v.readyState >= 3 && v.getVideoPlaybackQuality().totalVideoFrames > 4 && v.currentTime > 18.4
+  )).toBe(true)
   await main(page).evaluate((v: HTMLVideoElement) => { v.currentTime = 20.1 })
   await expect.poll(() => floating(page), { timeout: 3000 }).toBe('break-preview')
   await page.getByRole('button', { name: 'Return to channel' }).click()
