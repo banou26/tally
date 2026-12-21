@@ -187,6 +187,21 @@ test('an unlisted direct watch keeps one active row without labeling it as follo
   expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['fern'])
 })
 
+test('a pointer still over the selected avatar can reveal a hint after the sidebar collapses', async ({ page }) => {
+  const { rail, followed } = await connect(page)
+  await page.evaluate(() => { location.hash = '#/following/live' })
+  const row = followed.locator('.rail-row').first()
+  await expect(row).toContainText('Paint')
+  await row.click({ position: { x: 26, y: 24 } })
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+  await expect(rail).toHaveAttribute('data-collapsed', 'true')
+  const avatar = (await row.boundingBox())!
+  await page.mouse.move(avatar.x + 28, avatar.y + 22)
+  await expect(rail.getByRole('tooltip')).toContainText('Paint')
+  await page.keyboard.press('Escape')
+  await expect(rail.getByRole('tooltip')).toHaveCount(0)
+})
+
 test('keyboard focus keeps its channel hint while the compact rail scrolls', async ({ page }) => {
   const { rail, followed } = await connect(page)
   await page.evaluate(() => { location.hash = '#/following/live' })

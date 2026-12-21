@@ -131,7 +131,7 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
     window.addEventListener('resize', resize)
     return () => window.removeEventListener('resize', resize)
   }, [])
-  useEffect(() => { setHint(undefined) }, [current?.id, expanded])
+  useLayoutEffect(() => { setHint(undefined) }, [current?.id, expanded])
   useEffect(() => {
     setMore({})
     setHint(undefined)
@@ -180,11 +180,16 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
       setHint({ login: item.login, y: rect.top + rect.height / 2 })
     }
     const dismiss = () => setHint(old => old?.login === item.login ? undefined : old)
+    // Collapsing under the pointer can keep the same link hovered. In that
+    // case the next mouse move arrives without another pointerenter.
+    const hover = (event: PointerEvent & { currentTarget: HTMLAnchorElement }) => {
+      if (event.pointerType === 'mouse' && !event.buttons && hint?.login !== item.login) show(event.currentTarget)
+    }
     return <a key={item.login} class="rail-row" href={channelHref(item.login)}
       aria-current={active ? 'page' : undefined} aria-label={detail} title={expanded ? detail : undefined}
       data-live={item.live || undefined}
       aria-describedby={preview && preview.login === item.login ? 'channel-hint' : undefined}
-      onPointerEnter={event => { if (event.pointerType === 'mouse') show(event.currentTarget) }}
+      onPointerEnter={hover} onPointerMove={hover}
       onFocus={event => show(event.currentTarget)} onPointerLeave={dismiss} onBlur={dismiss}
       onClick={active && reselect ? e => {
         if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return
