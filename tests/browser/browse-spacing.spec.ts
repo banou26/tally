@@ -32,18 +32,21 @@ test('Browse fits six categories and four streams at the measured desktop size',
   await browse(page)
   const categories = page.locator('.category')
   expect(await firstRow(categories)).toBe(6)
+  const header = (await page.locator('.topbar').boundingBox())!
+  const top = header.y + header.height
+  expect(header.height).toBe(52)
   const title = (await page.getByRole('heading', { name: 'Browse' }).boundingBox())!
   expect(Math.round(title.x)).toBe(251)
-  expect(Math.round(title.y)).toBe(85)
+  expect(Math.round(title.y - top)).toBe(27)
   const games = (await page.getByRole('button', { name: 'Games', exact: true }).boundingBox())!
   expect(Math.round(games.height)).toBe(32)
-  expect(Math.round(games.y)).toBe(143)
+  expect(Math.round(games.y - top)).toBe(85)
   const live = page.getByRole('link', { name: 'Live Channels', exact: true })
-  expect(await page.locator('.filter-field').boundingBox()).toMatchObject({ y: 84, width: 285, height: 38 })
-  expect(await page.getByLabel('Sort by').boundingBox()).toMatchObject({ y: 142, height: 33 })
+  expect(await page.locator('.filter-field').boundingBox()).toMatchObject({ y: top + 26, width: 285, height: 38 })
+  expect(await page.getByLabel('Sort by').boundingBox()).toMatchObject({ y: top + 84, height: 33 })
   const cover = (await categories.first().locator('.box-art').boundingBox())!
   expect(Math.round(cover.x)).toBe(251)
-  expect(cover.y).toBe(195)
+  expect(cover.y - top).toBe(137)
   expect(cover.width / cover.height).toBeCloseTo(1.23)
   await expect(page.getByRole('heading', { name: 'Smaller live rooms' })).toBeInViewport()
   await live.click()

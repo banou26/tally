@@ -646,12 +646,13 @@ test('a wide account places the first resume entry beside the spotlight above th
   await setup(page)
   await expect(page.locator('.resume-card')).toBeVisible()
   await page.evaluate(() => document.fonts.ready.then(() => true))
-  await expect(page.locator('.topbar')).toHaveCSS('height', '58px')
+  const header = (await page.locator('.topbar').boundingBox())!
+  expect(header.height).toBe(52)
   await expect(page.locator('.profile-menu .avatar')).toHaveCSS('width', '32px')
   const spotlight = (await page.locator('.featured').boundingBox())!
   const shelf = (await page.locator('.resume-panel').boundingBox())!
   expect(Math.round(spotlight.x)).toBe(251)
-  expect(Math.round(spotlight.y)).toBe(198)
+  expect(Math.round(spotlight.y - header.y - header.height)).toBe(140)
   expect(Math.round(spotlight.height)).toBe(320)
   expect(Math.round(shelf.x - (spotlight.x + spotlight.width))).toBe(32)
   expect(shelf.y).toBe(spotlight.y)
