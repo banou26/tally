@@ -54,6 +54,12 @@ export type Selection = { kind: 'home' } | { kind: 'game', slug: string } | { ki
 export const previewURL = (login: string, width = 640) =>
   'https://static-cdn.jtvnw.net/previews-ttv/live_user_' + login + '-' + width + 'x' + width * 9 / 16 + '.jpg'
 
+/** Cards are at most about 300 pixels wide. Let the browser take the half as heavy picture unless the screen is sharper. */
+export const previewSizes = (thumbnail: string) => /\/live_user_\w+-640x360\.jpg$/.test(thumbnail) ? {
+  srcSet: thumbnail.replace(/640x360\.jpg$/, '440x248.jpg 440w, ') + thumbnail + ' 640w',
+  sizes: 'auto, (max-width: 560px) 100vw, 300px',
+} : undefined
+
 const profile = 'login displayName description profileImageURL(width: 70) primaryColorHex roles { isPartner isAffiliate }'
 const game = 'name displayName slug boxArtURL(width: 188, height: 250)'
 const cover = game + ' viewersCount tags(tagType: CONTENT) { localizedName }'

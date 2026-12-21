@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { Bell, Bookmark, BookmarkCheck, ChevronDown, Clapperboard, Download, EllipsisVertical, Eye, EyeOff, ListVideo, Play, Radio, UserRound, Video, X } from 'lucide-preact'
-import { compactCount, previewURL, videoDetails, type Chapter } from './catalog'
+import { compactCount, previewSizes, previewURL, videoDetails, type Chapter } from './catalog'
 import { collection, entryKey, useCollection, type LibraryEntry } from './collection'
 import { durationSeconds } from './media'
 import { clock } from './replay'
@@ -141,7 +141,8 @@ export const VideoCard = ({ entry, row, compact, remember, onDownload, onRemove,
       <a class="tile" href={targetLink} onClick={open} {...preview.events}>
         <span class="preview">
           {thumbnail && thumbnail !== failed
-            ? <img alt="" loading="lazy" referrerPolicy="no-referrer" src={thumbnail} onError={() => setFailed(thumbnail)} />
+            ? <img alt="" loading="lazy" referrerPolicy="no-referrer" {...previewSizes(thumbnail)} src={thumbnail}
+                onError={() => setFailed(thumbnail)} />
             : <Icon size={28} aria-hidden="true" />}
           <span class="announce">{play} {label}</span>
           {preview.picture}
