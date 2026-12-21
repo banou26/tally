@@ -170,6 +170,29 @@ test('the painted timeline itself reaches both sides and the lower edge', async 
   }
 })
 
+test('the bottom-edge playhead points at the selected moment and stays inside both ends', async ({ page }) => {
+  const player = await start(page, 'video/123?t=2s')
+  const slider = player.getByLabel('Playback position')
+  for (const ratio of [0, .4, 1]) {
+    const box = (await slider.boundingBox())!
+    await page.mouse.move(box.x + (box.width - 2) * ratio + 1, box.y + box.height - 3)
+    await page.mouse.down()
+    const marker = await player.locator('.seek-track').evaluate(line => {
+      const style = getComputedStyle(line, '::after')
+      const x = parseFloat(style.left)
+      const half = parseFloat(style.width) / 2
+      return { shape: style.clipPath, start: x - half, end: x + half, point: x, bottom: style.bottom }
+    })
+    expect(marker.shape).toContain('polygon(')
+    expect(marker.bottom).toBe('0px')
+    expect(marker.start).toBeGreaterThanOrEqual(-.1)
+    expect(marker.end).toBeLessThanOrEqual(box.width + .1)
+    if (ratio === .4) expect(Math.abs(marker.point / box.width - ratio)).toBeLessThan(.01)
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+  }
+})
+
 test('the controls disappear under a stationary pointer, including after a click, and wake only in the player', async ({ page }) => {
   await serve(page, 'dist')
   await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
