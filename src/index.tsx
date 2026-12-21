@@ -276,9 +276,12 @@ const App = () => {
   const saved = selected && archiveLabel?.target.kind === selected.kind &&
     archiveLabel.target.id === selected.id ? archiveLabel : undefined
   const offlineImage = extra?.offlineImage || match?.offlineImage
+  const game = current?.watchGame?.name || extra?.game || info?.game || match?.game
   const details = selected?.kind === 'live' ?
     { ...match, ...info, ...extra, name: extra?.name || info?.name || match?.name || selected.id,
-      title: extra?.title || info?.title || match?.title, game: extra?.game || info?.game || match?.game,
+      title: extra?.title || info?.title || match?.title, game,
+      gameSlug: current?.watchGame?.slug || extra?.gameSlug || (match?.game === game && match?.gameSlug) ||
+        directory.games.find(item => item.name === game)?.slug,
       avatar: extra?.avatar || info?.avatar || match?.avatar, viewers: extra?.viewers || info?.viewers || match?.viewers,
       description: extra?.description || info?.description || match?.description, offlineImage,
       subscribable: extra?.subscribable ?? match?.subscribable ?? (extra?.verified || match?.verified ? true : undefined) }

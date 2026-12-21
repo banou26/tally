@@ -136,11 +136,10 @@ button.primary:hover:not(:disabled), a.primary:hover { background: var(--primary
   border: 1px solid var(--base); border-radius: 50%; background: var(--live);
 }
 .open { position: relative; min-width: 0 }
-/* Only the search field sits under the folded handle. Use the space
-   already inside the header and leave navigation and content in place. */
+/* The desktop handle ends above the text line. Keep the field centered
+   on both axes, including when the handle is folded. */
 @media (min-width: 740px) {
   .topbar { display: grid; grid-template-columns: 1fr clamp(188px, 28vw, 485px) 1fr }
-  .topbar .open { top: clamp(0px, var(--fkn-cover-height, 0px) - 8px, 10px) }
   .topbar .search-box input { height: 33px }
 }
 .search-box { flex: 1; min-width: 0; position: relative }

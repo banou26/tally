@@ -16,6 +16,7 @@ export type Catalog = {
   badges?: ReadonlyMap<string, { url: string, title: string }>
   profile?: Channel
   offline?: boolean
+  watchGame?: { name: string, slug: string }
   coStream?: CoStream
   collaborations?: BroadcastRef[]
   moreStreams?: boolean
@@ -214,6 +215,10 @@ export const parseCatalog = (data: Directory): Catalog => {
   const byLogin = new Map((users ?? rows ?? []).map(c => [c.login, c]))
   const channels = [...byLogin.values()]
   const collaborations = collaboration(data.user)
+  const selected = data.user?.stream
+  const game = selected?.type === 'live' && eligible(selected.game) ? selected.game : undefined
+  const name = string(game?.displayName) || string(game?.name)
+  const slug = string(game?.slug)
   for (const row of data.streams?.edges ?? []) {
     const broadcaster = row?.node?.broadcaster
     if (broadcaster?.login && broadcaster.login !== data.user?.login && byLogin.has(broadcaster.login)) {
@@ -232,6 +237,8 @@ export const parseCatalog = (data: Directory): Catalog => {
       login: data.user.login, displayName: data.user.displayName, roles: data.user.roles,
     })[0] : undefined,
     offline: data.user ? !data.user.stream : undefined,
+    // Public shelf filters need not remove a safe category from a channel the viewer opened directly.
+    watchGame: name && slug && !/[/?#]/.test(slug) ? { name, slug } : undefined,
     coStream: readCoStream(data.user, eligible),
     collaborations: collaborations.length ? collaborations : undefined,
     badges,

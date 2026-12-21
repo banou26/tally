@@ -18,7 +18,7 @@ const stream = (i: number) => ({
 })
 const edges = (n: number) => Array.from({ length: n }, (_, i) => ({ node: stream(i) }))
 
-const directory = async (page: Page, initial = '/', partial = false, failFirst = false) => {
+const directory = async (page: Page, initial = '/', partial = false, failFirst = false, mature = false) => {
   await serve(page, 'dist')
   const calls: string[] = []
   const sizes: number[] = []
@@ -49,7 +49,7 @@ const directory = async (page: Page, initial = '/', partial = false, failFirst =
       : operation === 'TallySearch' ? { searchFor: { channels: { edges: [{ item: { ...person(7), stream: stream(7) } }] },
         games: { edges: [{ item: topics[0] }] } } }
       : operation === 'TallyChannel' ? {
-        user: { ...person(selected), stream: stream(selected) },
+        user: { ...person(selected), stream: { ...stream(selected), isMature: mature } },
         streams: variables.rail ? { edges: edges(6) } : undefined,
         users: variables.rail ? [{ ...person(7), stream: stream(7) }] : undefined,
       }
@@ -201,6 +201,17 @@ test('loading categories reserve the new artwork aspect while the filters remain
   } finally { release() }
 })
 
+test('a directly opened live channel links to its category even when excluded from public shelves', async ({ page }) => {
+  const { calls } = await directory(page, '/#/live/studio6', false, false, true)
+  const category = page.locator('.channel-info.toolbar .game-link')
+  await expect(category).toHaveText('Art')
+  await expect(category).toHaveAttribute('href', '#/directory/game/art')
+  await category.click()
+  await expect(page).toHaveURL(/#\/directory\/game\/art$/)
+  await expect(page.getByRole('heading', { name: 'Art', exact: true })).toBeVisible()
+  expect(calls).toContain('TallyCategory')
+})
+
 test('desktop search is centered in the compact header and notifications open beneath the bell', async ({ page }) => {
   await directory(page)
   const header = page.locator('header.topbar')
@@ -264,7 +275,14 @@ test.describe('phone search', () => {
         await button.tap()
         await expect(input).toBeFocused()
       }
-      expect((await input.boundingBox())!.y).toBeGreaterThanOrEqual(cover)
+      const field = (await input.boundingBox())!
+      if (width < 740) expect(field.y).toBeGreaterThanOrEqual(cover)
+      else {
+        const top = (await header.boundingBox())!
+        expect(Math.abs(field.y + field.height / 2 - top.y - top.height / 2)).toBeLessThan(1)
+        expect(Math.abs(field.x + field.width / 2 - width / 2)).toBeLessThan(1)
+        expect(field.y + field.height / 2 - 7).toBeGreaterThanOrEqual(cover)
+      }
       await input.tap()
       await expect(input).toBeFocused()
       await input.press('Escape')
