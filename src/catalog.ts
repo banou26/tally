@@ -218,6 +218,36 @@ export const parseCatalog = (data: Directory): Catalog => {
 let publicClient: string | undefined
 let pendingClient: Promise<string> | undefined
 
+// The public configuration arrives well before the end of Twitch's HTML.
+// Retain enough overlap for a split identifier, and stop the body as soon
+// as the complete quoted value is available.
+const clientFromPage = async (response: Response, signal: AbortSignal) => {
+  if (!response.body) throw Error('Directory unavailable.')
+  const reader = response.body.getReader()
+  const cancel = () => { void reader.cancel().catch(() => {}) }
+  signal.addEventListener('abort', cancel, { once: true })
+  const decoder = new TextDecoder()
+  let tail = ''
+  let size = 0
+  try {
+    signal.throwIfAborted()
+    while (size < 1024 * 1024) {
+      const { done, value } = await reader.read()
+      signal.throwIfAborted()
+      if (done || (size += value.byteLength) > 1024 * 1024) break
+      const chunk = tail + decoder.decode(value, { stream: true })
+      const id = /\bclientId\s*=\s*"([a-z0-9]{30})"/.exec(chunk)?.[1]
+      if (id) return id
+      tail = chunk.slice(-128)
+    }
+    throw Error('Directory unavailable.')
+  } finally {
+    signal.removeEventListener('abort', cancel)
+    cancel()
+    reader.releaseLock()
+  }
+}
+
 const loadClient = async (): Promise<string> => {
   const { default: transport } = await import('./platform')
   const url = desktopTwitch('https://www.twitch.tv/')
@@ -231,10 +261,7 @@ const loadClient = async (): Promise<string> => {
       void response.body?.cancel().catch(() => {})
       throw Error('Directory unavailable.')
     }
-    const doc = new TextDecoder().decode(await readBytes(response, deadline, 1024 * 1024))
-    const id = /\bclientId\s*=\s*"([a-z0-9]{30})"/.exec(doc)?.[1]
-    if (!id) throw Error('Directory unavailable.')
-    return id
+    return clientFromPage(response, deadline)
   }
   try {
     return publicClient = await attempt(false)

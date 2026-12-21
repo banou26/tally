@@ -105,24 +105,26 @@ const readCard = async (card: Card, view: Listing | Library): Promise<Channel | 
       ...(verified && { verified: true }),
     }
   }
-  const picture = anchor.locator('img')
-  const heading = view.kind === 'clips' ? picture : card.locator('h4')
-  const [src, title, stat] = await Promise.all([
-    await picture.count() ? picture.first().getAttribute('src', readOptions) : null,
-    await heading.count() ? heading.first().getAttribute(view.kind === 'clips' ? 'alt' : 'title', readOptions) : null,
+  const isRecording = view.kind === 'videos' || view.kind === 'clips'
+  if (!isRecording && destination.kind !== 'live') return
+  const fields = Promise.all([
+    attribute(anchor, 'img', 'src'),
+    view.kind === 'clips' ? attribute(anchor, 'img', 'alt') : attribute(card, 'h4', 'title'),
     text(anchor, '.tw-media-card-stat'),
   ])
-  const base = { title: title || '', thumbnail: image(src) }
-  if (view.kind === 'videos' || view.kind === 'clips') {
+  if (isRecording) {
+    const [src, title, stat] = await fields
     if (destination.kind === 'live' || (destination.kind === 'video') !== (view.kind === 'videos')) return
-    return { ...base, target: destination, duration: stat }
+    return { title: title || '', thumbnail: image(src), target: destination, duration: stat }
   }
-  if (destination.kind !== 'live') return
   // The outer link wraps both a heading and a nested channel name on signed-in pages.
-  const [label, game, href, pictureURL, labels] = await Promise.all([
+  const [[src, title, stat], label, game, href, pictureURL, labels] = await Promise.all([
+    fields,
     channelLabel(card, channelName, 60), text(card, gameName), attribute(card, gameName, 'href'),
     attribute(card, ':is([data-test-selector="preview-card-avatar"], .preview-card-avatar) img', 'src'), tags(card),
   ])
+  if (destination.kind !== 'live') return
+  const base = { title: title || '', thumbnail: image(src) }
   const slug = gameSlug(href)
   if (!eligible({ slug: slug || game }) || /\b18\s*\+/.test(base.title)) return
   return { ...base, login: destination.id, name: label.name || destination.id, viewers: stat, game, live: true,
@@ -130,7 +132,7 @@ const readCard = async (card: Card, view: Listing | Library): Promise<Channel | 
 }
 
 /** Read visible card fields with FKN's site-data permission, in small batches to bound bridge traffic. */
-export const readCards = async (frame: Frame, view: Listing | Library, signal: AbortSignal) => {
+export const readCards = async (frame: Frame, view: Listing | Library, signal: AbortSignal, first?: (rows: Channel[]) => void) => {
   signal.throwIfAborted()
   if (view.kind === 'clips') {
     // Portrait cards attach the image URL after entering the viewport. Never hold a list for offscreen rows.
@@ -141,16 +143,19 @@ export const readCards = async (frame: Frame, view: Listing | Library, signal: A
     }
   }
   const cards = frame.locator(cardSelector(view))
-  const { rows } = await batch(cards, signal, card => readCard(card, view))
+  const { rows } = await batch(cards, signal, card => readCard(card, view), 0, 24, first && (items => {
+    const channels = items.filter(row => 'login' in row)
+    if (channels.length) first([...new Map(channels.map(row => [row.login, row])).values()])
+  }))
   return [...new Map(rows.map(row => ['login' in row ? row.login : row.target.id, row])).values()]
 }
 
 /** Read live cards from one chosen shelf. Recommendations outside it remain separate. */
-export const streams = (cards: Card, signal: AbortSignal, offset: number, limit: number) =>
+export const streams = (cards: Card, signal: AbortSignal, offset: number, limit: number, first?: (rows: Channel[]) => void) =>
   batch(cards, signal, async card => {
     const row = await readCard(card, { kind: 'live' })
     return row && 'login' in row ? row : undefined
-  }, offset, limit)
+  }, offset, limit, first)
 
 /** Use one consented document per view. Return undefined only while Twitch is still mounting that view. */
 export const directoryPage = async <T>(
@@ -204,12 +209,24 @@ export const recordings = (session: Session, view: Library, signal: AbortSignal)
   })
 
 /** Read a connected directory without issuing a second navigation to load the sidebar. */
-export const channels = <T>(session: Session, view: Listing, signal: AbortSignal, sidebar: (frame: Frame, active: AbortSignal) => Promise<T>) =>
+export const channels = <T>(session: Session, view: Listing, signal: AbortSignal, sidebar: (frame: Frame, active: AbortSignal) => Promise<T>,
+  first?: (rows: Channel[]) => void, onSidebar?: (rail: T) => void) =>
   directoryPage(session, view, signal, async (frame, active, attempt) => {
-    const rows = await readCards(frame, view, active)
+    // Wait for the selected surface before reading its sidebar. Once the
+    // page exists, neither its cards nor its account menu depends on the other.
+    if (!await frame.locator(cardSelector(view)).count() &&
+      (view.kind === 'search' ? !await frame.locator(emptyList.search).count() : attempt < 12)) return
+    const [rows, account] = await Promise.all([
+      readCards(frame, view, active, first),
+      sidebar(frame, active).then(rail => {
+        active.throwIfAborted()
+        onSidebar?.(rail)
+        return rail
+      }),
+    ])
     if (!rows.length) {
       if (view.kind === 'search' ? !await frame.locator(emptyList.search).count() :
         attempt < 12 || !await frame.locator('main').count()) return
     }
-    return { channels: rows.filter(row => 'login' in row), account: await sidebar(frame, active) }
+    return { channels: rows.filter(row => 'login' in row), account }
   })

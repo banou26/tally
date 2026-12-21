@@ -153,17 +153,20 @@ export const Following = (props: Props) => {
   }
   const videos = following?.videos
   useLayoutEffect(() => {
-    if (videos && (overview || tab === 'videos')) {
+    if (videos && !directory.partial && (overview || tab === 'videos')) {
       collection.setResume(videos.filter(entry => entry.continueWatching && entry.target.seconds > 0))
     }
-  }, [videos, tab])
+  }, [videos, tab, directory.partial])
   const shown = (entry: LibraryEntry) => !entry.channel || !hidden.includes(entry.channel)
-  const resume = continueWatching(state).filter(shown)
+  // A first batch can contain only unfinished videos. Show them in this
+  // view without replacing the library's complete list with a partial one.
+  const resume = continueWatching(directory.partial && videos?.length
+    ? { ...state, resume: videos.filter(entry => entry.continueWatching) } : state).filter(shown)
   const latest = (videos ?? []).filter(entry => shown(entry) && (!entry.continueWatching || !entry.target.seconds))
   const recommended = following?.recommended?.filter(row =>
     !hidden.includes(row.login) && !rows.some(live => live.login === row.login)) ?? []
   const games = [...new Map([...categories, ...following?.games ?? []].map(game => [game.slug, game])).values()]
-  const blank = following && !following.next && (tab === 'games' ? !games.length : tab === 'channels' ? !rows.length :
+  const blank = following && !directory.partial && !following.next && (tab === 'games' ? !games.length : tab === 'channels' ? !rows.length :
     tab === 'videos' ? !resume.length && !latest.length : !rows.length &&
     (!overview || (!latest.length && !(settings.resume && resume.length) && !recommended.length)))
   const shelf = { remember, onDownload }

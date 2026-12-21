@@ -274,6 +274,48 @@ test.describe('phone search', () => {
   })
 })
 
+test('the catalog uses a client identifier split across chunks without waiting for the rest of the page', async ({ page }) => {
+  await page.addInitScript(() => Reflect.set(window, 'holdHomeTail', true))
+  const { calls } = await directory(page)
+  await expect(page.locator('.streams .tile').first()).toBeVisible({ timeout: 2500 })
+  expect(await page.evaluate(() => Reflect.get(window, 'homeReleased'))).toBe(true)
+  expect(calls).toEqual(['TallyHome'])
+})
+
+test('an account check does not block public Home or send a second catalog request when it finishes', async ({ page }) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem('tally.reconnect', '1')
+    Object.assign(window, { holdSessionCheck: true, fixtureReturning: true })
+  })
+  const { calls } = await directory(page)
+  await expect.poll(() => page.evaluate(() => Reflect.has(window, 'finishSessionCheck'))).toBe(true)
+  await expect(page.locator('.streams .tile').first()).toContainText('Studio1')
+  await expect(page.getByRole('link', { name: 'Following', exact: true })).toHaveCount(0)
+  await page.evaluate(() => Reflect.get(window, 'finishSessionCheck')())
+  await expect(page.getByRole('link', { name: 'Following', exact: true })).toBeVisible()
+  await expect(page.locator('main .stream-card .media-title').first()).toHaveText('Studio')
+  await expect(page.locator('.catalog-source')).toHaveCount(0)
+  expect(calls).toEqual(['TallyHome'])
+})
+
+test('Home, Browse and Live share a recent public response but refresh after it expires', async ({ page }) => {
+  await page.clock.install()
+  const { calls } = await directory(page)
+  const homes = () => calls.filter(name => name === 'TallyHome').length
+  await expect(page.locator('.streams .tile').first()).toBeVisible()
+  await page.getByRole('link', { name: 'Browse', exact: true }).click()
+  await expect(page.locator('.category').first()).toBeVisible()
+  await page.getByRole('link', { name: 'Live Channels', exact: true }).click()
+  await expect(page.getByLabel('Filter channels')).toBeVisible()
+  await page.getByRole('link', { name: 'Tally home' }).click()
+  await expect(page.locator('.featured')).toBeVisible()
+  await page.clock.fastForward(250)
+  expect(homes()).toBe(1)
+  await page.clock.fastForward(31_000)
+  await page.getByRole('link', { name: 'Browse', exact: true }).click()
+  await expect.poll(homes).toBe(2)
+})
+
 test('a failed Home refresh cannot keep stale live markers on cached cards or the sidebar', async ({ page }) => {
   await directory(page)
   await expect(page.locator('.streams .tile').first()).toContainText('Studio1')

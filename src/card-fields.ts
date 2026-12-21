@@ -119,6 +119,7 @@ export const channelLabel = async (scope: Card, selector?: string, max = 60): Pr
 /** Work in small batches so aborting a page change stops the remaining bridge calls. */
 export const batch = async <T>(
   cards: Card, signal: AbortSignal, read: (card: Card, index: number) => Promise<T | undefined>, offset = 0, limit = 24,
+  first?: (rows: T[]) => void,
 ) => {
   signal.throwIfAborted()
   const count = await cards.count()
@@ -137,6 +138,9 @@ export const batch = async <T>(
     const results = await Promise.all(page)
     signal.throwIfAborted()
     for (const result of results) if (result !== undefined) rows.push(result)
+    // Publish one immutable first screen. Later batches keep filling their
+    // own array, without making the page redraw after every card.
+    if (first && i === 0 && i + 6 < end && rows.length) first(rows.slice())
   }
   return { rows, next: end < count ? end : undefined }
 }

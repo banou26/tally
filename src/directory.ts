@@ -59,28 +59,63 @@ export const enrich = (rows: Channel[], extra: Channel[]) => {
 }
 
 const empty: Catalog = { channels: [], games: [], shortcuts: [] }
+const freshFor = 30_000
 type Page = {
   key: string, owner?: Session, data?: Catalog, following?: FollowingPage,
-  failed?: boolean, denied?: boolean, loadingMore?: boolean,
+  failed?: boolean, denied?: boolean, loadingMore?: boolean, partial?: boolean,
 }
 type AccountLists = {
   owner: Session, avatar?: string, live?: Channel[], following?: Channel[], members?: Channel[], stories?: AccountRail['stories'],
 }
 
+// Home, Browse and Live use the very same anonymous catalog. Share a pending
+// read as well as a fresh result. Leaving these views cancels the request,
+// and a failed read must never be reused by Retry.
+const useHomeCatalog = (visible: boolean) => {
+  const pending = useRef<{ at: number, stop: AbortController, data: Promise<Catalog> } | undefined>(undefined)
+  useLayoutEffect(() => {
+    if (!visible) return
+    return () => {
+      pending.current?.stop.abort()
+      pending.current = undefined
+    }
+  }, [visible])
+  return () => {
+    const previous = pending.current
+    const at = Date.now()
+    if (previous && at - previous.at < freshFor) return previous.data
+    previous?.stop.abort()
+    const stop = new AbortController()
+    const data = catalog({ kind: 'home' }, stop.signal)
+    pending.current = { at, stop, data }
+    void data.catch(() => { if (pending.current?.data === data) pending.current = undefined })
+    return data
+  }
+}
+
 /** A session owns its cards. Never expose the last viewer's rows while another view is loading. */
 export const useDirectory = (view: View | undefined, session: Session | undefined, expire: () => void, restoring = false) => {
+  const homeView = view?.kind === 'home' || view?.kind === 'browse' || (view?.kind === 'live' && !view.small)
+  const readHome = useHomeCatalog(homeView)
   const [home, setHome] = useState<Catalog>()
   const [page, setPage] = useState<Page>()
+  const recent = useRef(new Map<string, { at: number, page: Page }>())
   const [account, setAccount] = useState<AccountLists>()
   const [languages, setLanguages] = useState<string[]>([])
   const [shelf, setShelf] = useState<{ key: string, languages: string[], data?: Catalog }>()
-  const [request, setRequest] = useState<{ more?: number }>({})
+  const [request, setRequest] = useState<{ more?: number, key?: string }>({})
   const [expanding, setExpanding] = useState<{ key: string, loading?: boolean, failed?: boolean }>()
   const expandAbort = useRef<AbortController | undefined>(undefined)
+  const directoryAbort = useRef<AbortController | undefined>(undefined)
   const key = view && JSON.stringify(view)
   const expandKey = key ? (session ? '1:' : '0:') + key + ':' + languages.join(',') : ''
   const visible = page?.owner === session ? page : undefined
-  const present = visible?.key === key ? visible : undefined
+  // Use the last complete screen only while revalidating the same view and
+  // viewer. No search terms, partial lists or media addresses are cached.
+  const cached = key ? recent.current.get(key) : undefined
+  const retained = cached && cached.page.owner === session && !session?.signal.aborted &&
+    Date.now() - cached.at < freshFor ? cached.page : undefined
+  const present = visible?.key === key ? visible : retained
   const lists = account?.owner === session ? account : undefined
 
   useLayoutEffect(() => {
@@ -90,26 +125,45 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
   }, [expandKey])
 
   useLayoutEffect(() => {
+    recent.current.clear()
     setAccount(undefined)
     setPage(undefined)
   }, [session])
 
-  useEffect(() => {
-    if (restoring || !view || !key || (view.kind === 'following' && !session)) return
+  useLayoutEffect(() => {
+    if (!view || !key || (view.kind === 'following' && !session)) return
     const controller = new AbortController()
+    directoryAbort.current = controller
     const signal = controller.signal
     const cancelled = () => signal.aborted || session?.signal.aborted
-    const prior = request.more && present?.following?.next === request.more ? present.following : undefined
+    if (restoring) {
+      // The guest catalog needs no account data. Never start a search or
+      // render public rows in Following while Twitch is checking the viewer.
+      if (homeView) void readHome().then(data => { if (!cancelled()) setHome(data) }, () => {})
+      return () => controller.abort()
+    }
+    const prior = request.key === key && request.more && present?.following?.next === request.more ? present.following : undefined
     const show = (state: Omit<Page, 'key' | 'owner'>) => {
-      if (!cancelled()) setPage({ key, owner: session, ...state })
+      if (cancelled() || state.partial && retained) return
+      const next = { key, owner: session, ...state }
+      const cache = recent.current
+      if (state.failed) cache.delete(key)
+      else if (!state.partial && !state.loadingMore && view.kind !== 'search' &&
+        (view.kind === 'following' || view.kind === 'game' || session && (view.kind === 'home' || view.kind === 'live'))) {
+        cache.delete(key)
+        if (cache.size >= 8) cache.delete(cache.keys().next().value!)
+        cache.set(key, { at: Date.now(), page: next })
+      }
+      setPage(next)
     }
     const remember = (rail: AccountRail, patch: Partial<AccountLists>) => {
       if (!session || cancelled()) return
       setAccount(old => ({ ...(old?.owner === session ? old : undefined), owner: session, stories: rail.stories,
         ...(rail.avatar && { avatar: rail.avatar }), ...(rail.follows && { following: rail.follows }), ...patch }))
     }
+    const onRail = (rail: AccountRail) => remember(rail, {})
     if (prior) show({ following: prior, loadingMore: true })
-    else setPage(undefined)
+    else setPage(retained)
 
     const load = async () => {
       if (view.kind === 'live' && view.small) {
@@ -119,7 +173,8 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
       }
       if (view.kind === 'following') {
         if (!session) return
-        const next = await followingPage(session, view.tab, signal, prior?.next)
+        const next = await followingPage(session, view.tab, signal, prior?.next,
+          following => show({ following, partial: true }), onRail)
         if (cancelled()) return
         const data = prior ? appendFollowing(prior, next) : next
         const patch: Partial<AccountLists> = {}
@@ -135,21 +190,25 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
       const selection: Selection = view.kind === 'game' || view.kind === 'search' ? view : { kind: 'home' }
       const publicPage = async () => {
         try {
-          return await catalog(selection, signal)
+          return await (selection.kind === 'home' ? readHome() : catalog(selection, signal))
         } catch (error) {
           if (selection.kind !== 'search' || cancelled()) throw error
           return availableSearch(selection.query, home, signal)
         }
       }
       if (session && listing) {
-        const { channels: rows, account: rail } = await channels(session, listing, signal, accountRail)
+        // The public Home query contains no account data. Start it alongside
+        // the private list, keeping search behind the chosen account read.
+        const homeRead = listing.kind === 'live' ? publicPage().catch(() => undefined) : undefined
+        const { channels: rows, account: rail } = await channels(session, listing, signal, accountRail,
+          channels => show({ data: { ...empty, channels }, partial: true }), onRail)
         if (cancelled()) return
         remember(rail, listing.kind === 'live' ? { live: rows } : {})
         show({ data: { ...empty, channels: rows } })
         try {
           // Never add followed logins, private video history or account fields to the public query.
-          const extra = await publicPage()
-          if (cancelled()) return
+          const extra = await (homeRead ?? publicPage())
+          if (cancelled() || !extra) return
           if (selection.kind === 'home') setHome(extra)
           const merged = enrich(rows, [...extra.channels, ...extra.shortcuts])
           show({ data: { ...extra, channels: merged } })
@@ -166,7 +225,10 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
       if (cancelled()) return
       if (session && error?.status === 401) return expire()
       if (!session && (view.kind === 'home' || view.kind === 'live' || view.kind === 'browse')) setHome(undefined)
-      if (error?.status === 403) setAccount(undefined)
+      if (error?.status === 403) {
+        recent.current.clear()
+        setAccount(undefined)
+      }
       show({ failed: true, denied: error?.status === 403, following: error?.status === 403 ? undefined : prior })
     })
     return () => controller.abort()
@@ -219,6 +281,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
   // A channel-specific result supersedes a partial or stale directory, in both directions.
   const reconcile = (row: Channel, followed: boolean, reading?: AccountRail) => {
     if (!session || session.signal.aborted) return
+    recent.current.clear()
     setAccount(previous => {
       const old = previous?.owner === session ? previous : undefined
       const without = (rows: Channel[]) => rows.filter(item => item.login !== row.login)
@@ -268,11 +331,16 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
     data, rail, guest, following, avatar: lists?.avatar, reconcile, hydrateAccount, languages, setLanguages,
     stories: lists?.stories,
     clearStoryHint: () => setAccount(old => old?.stories ? { ...old, stories: undefined } : old),
-    revoke: () => { setAccount(undefined); setPage(undefined) },
+    revoke: () => {
+      directoryAbort.current?.abort()
+      recent.current.clear()
+      setAccount(undefined)
+      setPage(undefined)
+    },
     isFollowing: (login?: string) => !!login && members.some(row => row.login === login),
     pending, loadingLists,
     failed: matches ? !!selected && !selected.data && !matches.length : present?.failed, denied: present?.denied,
-    loadingMore: present?.loadingMore, more: () => setRequest({ more: following?.next }),
+    partial: present?.partial, loadingMore: present?.loadingMore, more: () => setRequest({ key, more: following?.next }),
     hasMore, expanding: isExpanding, expandError, expand,
     retry: () => filter ? setLanguages([...filter]) : setRequest({}),
     games: [...new Map([...following?.games ?? [], ...data?.games ?? [], ...home?.games ?? []].map(game => [game.slug, game])).values()],

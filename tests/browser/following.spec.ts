@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { serve } from './fixture'
-import { image, video, portrait, side, pages } from '../fixtures/following'
+import { image, live, video, portrait, side, pages } from '../fixtures/following'
 
 const setup = async (page: Page, start = '/#/following', overrides: Record<string, string> = {}) => {
   await serve(page, 'dist')
@@ -22,6 +22,92 @@ const setup = async (page: Page, start = '/#/following', overrides: Record<strin
 }
 const tabs = (page: Page) => page.getByRole('navigation', { name: 'Following views' })
 const visits = (page: Page) => page.evaluate(() => Reflect.get(window, 'twitchVisits').map(([url]: string[]) => new URL(url!).pathname))
+
+const waitForCard = async (page: Page) => {
+  await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, 'releaseCard'))).toBe('function')
+}
+const releaseCard = (page: Page, revoked = false) => page.evaluate(revoked => {
+  Reflect.set(window, 'cardRevoked', revoked)
+  Reflect.deleteProperty(window, 'holdCard')
+  Reflect.get(window, 'releaseCard')()
+}, revoked)
+
+test('a slow later card does not hold back the first live rows, their menus, or the account avatar', async ({ page }) => {
+  const content = Array.from({ length: 15 }, (_, i) => live('room' + i, 'Painting ' + i, 'Room' + i)).join('')
+  await page.addInitScript(() => Reflect.set(window, 'holdCard', '/room6'))
+  await setup(page, '/#/directory/all', { '/directory/all': content })
+  await waitForCard(page)
+  const rows = page.locator('main .stream-card')
+  await expect(rows).toHaveCount(6, { timeout: 1500 })
+  await expect(page.getByRole('button', { name: 'User menu' }).locator('img')).toHaveAttribute('src', image('me'))
+  const options = rows.first().getByRole('button', { name: 'More about Room0' })
+  await options.click()
+  const link = rows.first().getByRole('link', { name: 'View channel' })
+  await expect(link).toHaveAttribute('href', '#/channel/room0')
+  await releaseCard(page)
+  await expect(rows).toHaveCount(15)
+  await expect(link).toBeVisible()
+  await expect(page.locator('iframe.catalog-source')).toHaveCount(0)
+  expect(await visits(page)).toEqual(['/directory', '/directory/all'])
+})
+
+test('the first Following recordings are usable before the last batch, and revoked access discards them', async ({ page }) => {
+  const list = '/directory/following/videos'
+  const rows = Array.from({ length: 15 }, (_, i) => video(100 + i, '')).join('')
+  await page.addInitScript(() => Reflect.set(window, 'holdCard', '/videos/106'))
+  await setup(page, '/#/following/videos', { [list]: rows })
+  await waitForCard(page)
+  await expect(page.locator('main .following-video')).toHaveCount(6, { timeout: 1500 })
+  await expect(page.locator('main .media-title').first()).toHaveText('Cloud study 100')
+  await expect(page.locator('main .expand-row')).toHaveCount(0)
+  await releaseCard(page, true)
+  await expect(page.getByText('Twitch access declined.')).toBeVisible()
+  await expect(page.locator('.following-video,.profile-menu img,iframe.catalog-source')).toHaveCount(0)
+  await expect(page.locator('body')).not.toContainText('Cloud study 100')
+})
+
+test('a return to a recent Following tab shows its last results while a fresh read is pending', async ({ page }) => {
+  const list = '/directory/following/videos'
+  await setup(page, '/#/following/videos')
+  const cards = page.locator('main .following-video')
+  await expect(cards).toHaveCount(4)
+  await tabs(page).getByText('Categories').click()
+  await expect(page.locator('main .category')).toHaveCount(2)
+  await page.evaluate(({ list, next }) => {
+    Reflect.set(window, 'holdCard', '/videos/205')
+    Reflect.get(window, 'fixturePages')[list] = next
+  }, { list, next: video(205, '', 'New recording') })
+  await tabs(page).getByText('Videos').click()
+  await waitForCard(page)
+  await expect(cards).toHaveCount(4, { timeout: 1500 })
+  await expect(page.getByRole('status', { name: 'Loading Following' })).toHaveCount(0)
+  await releaseCard(page)
+  await expect(cards).toHaveCount(1)
+  await expect(cards).toContainText('New recording')
+  await expect(page.locator('body')).not.toContainText('Cloud study 100')
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain('recording')
+})
+
+test('leaving a partially painted list cannot cache it or leak it after logout', async ({ page }) => {
+  const list = '/directory/following/videos'
+  const contents = Array.from({ length: 10 }, (_, i) => video(600 + i, '50')).join('')
+  await page.addInitScript(() => Reflect.set(window, 'holdCard', '/videos/606'))
+  await setup(page, '/#/following/videos', { [list]: contents })
+  await waitForCard(page)
+  await expect(page.locator('.following-video')).toHaveCount(6)
+  await tabs(page).getByText('Categories').click()
+  await expect(page.locator('main .category')).toHaveCount(2)
+  await releaseCard(page)
+  await page.evaluate(() => Reflect.set(window, 'stalled', true))
+  await tabs(page).getByText('Videos').click()
+  await expect(page.getByRole('status', { name: 'Loading Following' })).toBeVisible()
+  await expect(page.locator('.following-video')).toHaveCount(0)
+  await page.getByRole('button', { name: 'User menu' }).click()
+  await page.getByRole('button', { name: 'Log Out' }).click()
+  await expect(page.getByText('Sign in to see followed channels')).toBeVisible()
+  await expect(page.locator('.profile-menu img, .catalog-source, .category')).toHaveCount(0)
+  await expect(page.locator('body')).not.toContainText('Cloud study')
+})
 
 test('the connected directory reads the actual name, avatar, tag, category and sidebar in one attachment', async ({ page }) => {
   await setup(page, '/#/directory/all')

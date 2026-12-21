@@ -64,11 +64,13 @@ const channelCard = async (card: Card, sidebar = false): Promise<Channel | undef
 
 /** Reuse only the marked following rows in the page the viewer has already permitted. */
 export const accountRail = async (frame: Frame, signal: AbortSignal): Promise<AccountRail> => {
-  const icon = avatar(await attribute(frame, '[data-a-target="user-menu-toggle"] img', 'src'))
-  const { rows } = await batch(frame.locator(side), signal, card => channelCard(card, true), 0, 12)
+  const [src, { rows }, stories] = await Promise.all([
+    attribute(frame, '[data-a-target="user-menu-toggle"] img', 'src'),
+    batch(frame.locator(side), signal, card => channelCard(card, true), 0, 12),
+    storyHint(frame).catch(() => undefined),
+  ])
   signal.throwIfAborted()
-  const stories = await storyHint(frame).catch(() => undefined)
-  return { avatar: icon, follows: rows.length ? rows : undefined, stories }
+  return { avatar: avatar(src), follows: rows.length ? rows : undefined, stories }
 }
 
 const category = async (card: Card): Promise<Category | undefined> => {
@@ -122,16 +124,17 @@ const recording = async (card: Card): Promise<FollowedVideo | undefined> => {
 }
 
 /** Read the active tab only. An overview can also contain unrelated recommendations. */
-export const followingPage = (session: Session, tab: FollowingTab, signal: AbortSignal, offset = 0) =>
+export const followingPage = (session: Session, tab: FollowingTab, signal: AbortSignal, offset = 0,
+  first?: (page: FollowingPage) => void, onSidebar?: (rail: AccountRail) => void) =>
   directoryPage<FollowingPage>(session, { kind: 'following', tab }, signal, async (frame, active, attempt) => {
     const page: FollowingPage = { channels: [], games: [], videos: [], account: {} }
     const overview = tab === 'overview'
     const selector = tab === 'live' ? 'main ' + online : tab === 'channels' ? 'main .user-card a:has(strong)'
       : tab === 'games' ? 'main .game-card:has([data-a-target="tw-box-art-card-link"])' : tab === 'videos' ? videoCards : liveShelf
     const cards = frame.locator(selector)
-    const count = await cards.count()
-    const hasVideos = overview && !!await frame.locator(videoCards).count()
-    const hasRecommendations = overview && !!await frame.locator(recommended).count()
+    const [count, hasVideos, hasRecommendations] = await Promise.all([
+      cards.count(), overview && frame.locator(videoCards).count(), overview && frame.locator(recommended).count(),
+    ])
     if (!count && !hasVideos && !hasRecommendations) {
       // Accounts following zero categories always render find-out-more-button on Overview before shelves finish hydrating.
       const emptySelector = overview
@@ -140,19 +143,36 @@ export const followingPage = (session: Session, tab: FollowingTab, signal: Abort
       const empty = await frame.locator(emptySelector).count()
       if (!empty && (attempt < 12 || !await frame.locator('main').count())) return
     }
-    if (count && (overview || tab === 'live')) {
-      const result = await streams(cards, active, offset, overview ? 8 : 24)
-      page.channels = unique(result.rows, row => row.login)
-      if (!overview) page.next = result.next
+    // These sections come from the same already authorized page. Publish the
+    // first usable group without waiting for recommendations or the sidebar.
+    let shown = false
+    const show = (patch: Partial<FollowingPage>) => {
+      if (shown || !first || offset || active.aborted) return
+      shown = true
+      first({ ...page, ...patch })
     }
-    if (hasRecommendations) {
-      const result = await streams(frame.locator(recommended), active, 0, 4)
-      const followed = new Set(page.channels.map(row => row.login))
-      page.recommended = unique(result.rows, row => row.login).filter(row => !followed.has(row.login))
+    const readMain = async () => {
+      if (count && (overview || tab === 'live')) {
+        const result = await streams(cards, active, offset, overview ? 8 : 24, rows => show({ channels: unique(rows, row => row.login) }))
+        page.channels = unique(result.rows, row => row.login)
+        if (!overview) page.next = result.next
+        if (overview && page.channels.length) show({ channels: page.channels })
+      } else if (tab === 'games') {
+        const result = await batch(cards, active, category, offset, 24, rows => show({ games: unique(rows, row => row.slug) }))
+        page.games = unique(result.rows, row => row.slug)
+        page.next = result.next
+      } else if (tab === 'channels') {
+        const result = await batch(cards, active, card => channelCard(card), offset, 24,
+          rows => show({ channels: unique(rows, row => row.login) }))
+        page.channels = unique(result.rows, row => row.login)
+        page.next = result.next
+      }
     }
-    if (hasVideos || tab === 'videos') {
+    const readVideos = async () => {
+      if (!hasVideos && tab !== 'videos') return
       const videos = frame.locator(videoCards)
-      // A recently published recording can have a progress bar without belonging to Continue Watching.
+      // A progress bar on a recently published recording does not by itself
+      // put it on Twitch's Continue Watching shelf.
       const [resume, latest, total] = await Promise.all([
         frame.locator(resumeRows).count(), frame.locator(latestRows).count(), videos.count(),
       ])
@@ -160,22 +180,27 @@ export const followingPage = (session: Session, tab: FollowingTab, signal: Abort
         const row = await recording(card)
         if (row && resume + latest === total) row.continueWatching = index < resume
         return row
-      }, offset, overview ? 8 : 24)
+      }, offset, overview ? 8 : 24, rows => show({ videos: unique(rows, videoKey) }))
       page.videos = unique(result.rows, videoKey)
       if (!overview) page.next = result.next
-    } else if (tab === 'games') {
-      const result = await batch(cards, active, category, offset)
-      page.games = unique(result.rows, row => row.slug)
-      page.next = result.next
-    } else if (tab === 'channels') {
-      const result = await batch(cards, active, card => channelCard(card), offset)
-      page.channels = unique(result.rows, row => row.login)
-      page.next = result.next
     }
-    page.account = await accountRail(frame, active).catch(error => {
-      if (active.aborted || isFatalFrameError(error)) throw error
-      return {}
-    })
+    const [rail, suggestions] = await Promise.all([
+      accountRail(frame, active).then(rail => {
+        active.throwIfAborted()
+        onSidebar?.(rail)
+        return rail
+      }).catch(error => {
+        if (active.aborted || isFatalFrameError(error)) throw error
+        return {}
+      }),
+      hasRecommendations ? streams(frame.locator(recommended), active, 0, 4) : undefined,
+      readMain(), readVideos(),
+    ])
+    page.account = rail
+    if (suggestions) {
+      const followed = new Set(page.channels.map(row => row.login))
+      page.recommended = unique(suggestions.rows, row => row.login).filter(row => !followed.has(row.login))
+    }
     return page
   })
 

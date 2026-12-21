@@ -49,7 +49,16 @@ const locator = (scope, selector) => {
       throw Error('Unexpected click')
     },
     isVisible: async () => !!matches()[n]?.getClientRects().length,
-    getAttribute: async key => matches()[n].getAttribute(key),
+    getAttribute: async key => {
+      const node = matches()[n]
+      const value = node.getAttribute(key)
+      if (key === 'href' && window.holdCard && value === window.holdCard &&
+        node.matches('[data-a-target="preview-card-image-link"]')) {
+        await new Promise(resolve => { window.releaseCard = resolve })
+        if (window.cardRevoked) throw Object.assign(Error('Twitch access declined.'), { status: 403 })
+      }
+      return value
+    },
     textContent: async () => matches()[n].textContent,
     locator: child => locator(() => matches()[n], child),
   })
@@ -377,6 +386,13 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
 const media = async (address, init) => {
   const { hostname, pathname, searchParams } = new URL(address)
   if (hostname === 'www.twitch.tv' && pathname === '/') {
+    if (window.holdHomeTail) return new Response(new ReadableStream({
+      start(reader) {
+        const bytes = new TextEncoder()
+        for (const part of ['<script>var clien', 'tId="', 'a'.repeat(29), 'a"</script>']) reader.enqueue(bytes.encode(part))
+      },
+      cancel() { window.homeReleased = true },
+    }))
     if (window.mobileRedirect && searchParams.get('no-mobile-redirect') !== 'true') {
       return Response.error()
     }
