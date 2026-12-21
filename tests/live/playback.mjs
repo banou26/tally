@@ -10,9 +10,9 @@ if (!['--local', '--site', '--fkn'].includes(mode)) throw Error('Choose --local,
 const liveTarget = path => /^(?:live|room|messages|together|click|history|phone|picture|ambient)\/[a-z0-9_]{1,25}$/.test(path)
 const accountFixtures = ['following', 'recheck', 'second-tab', 'chat', 'actions', 'stories', 'creator-clips']
 if (!targets.length || targets.some(path => !['sign-in', 'direct', 'cards', ...accountFixtures].includes(path) && !liveTarget(path)
-  && !/^recording-card\/[a-z0-9_]{1,25}\/\d{1,24}$/.test(path)
+  && !/^recording-card\/[a-z0-9_]{1,25}\/\d{1,24}$/.test(path) && !/^search\/[a-z0-9]{2,40}$/.test(path)
   && !/^(?:clip\/[\w-]+|(?:video|party)\/\d{1,24})$/.test(path))) {
-  throw Error('Pass cards, recording-card/channel/123, sign-in, following, recheck, second-tab, chat, actions, stories, creator-clips, direct, click/turtlesandchill, history/channel, phone/channel, picture/channel, ambient/channel, room/channel, messages/channel, together/channel, live/channel, video/123, party/123 or clip/slug')
+  throw Error('Pass cards, search/zelda, recording-card/channel/123, sign-in, following, recheck, second-tab, chat, actions, stories, creator-clips, direct, click/turtlesandchill, history/channel, phone/channel, picture/channel, ambient/channel, room/channel, messages/channel, together/channel, live/channel, video/123, party/123 or clip/slug')
 }
 
 const media = process.env.TALLY_TEST_MEDIA
@@ -353,6 +353,17 @@ const checkCards = async page => {
 const check = async (page, path) => {
   const [kind, id, recording] = path.split('/')
   if (kind === 'cards') return checkCards(page)
+  if (kind === 'search') {
+    // Twitch has closed a public search before without a word. A guest has to find all three kinds of result.
+    const app = await open(page, '')
+    await app.getByLabel('Channel or Twitch link').fill(id)
+    await app.getByRole('option', { name: 'Search for “' + id + '”' }).click()
+    const lists = { channels: '.channel-match', streams: '.streams .tile', categories: '.category' }
+    for (const list of Object.values(lists)) await expect(app.locator('main ' + list).first()).toBeVisible({ timeout: 20_000 })
+    await expect(app.getByText('Limited results')).toHaveCount(0)
+    console.log('Guest search for', id, 'first categories', await app.locator('main .category strong').allTextContents().then(names => names.slice(0, 4)))
+    return
+  }
   if (kind === 'recording-card') {
     const app = await open(page, '')
     await app.locator('.topbar').evaluate((node, login) => {

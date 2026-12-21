@@ -13,6 +13,8 @@ export type Catalog = {
   channels: Channel[], games: Category[], liveUnavailable?: boolean
   /** Only public catalog rows may supply logins for recording shelves. */
   publicMatches?: Channel[]
+  /** Live streams a search found by title, category or tag. The channel's name need not match. */
+  liveMatches?: Channel[]
   limited?: boolean
   related?: Category[]
   badges?: ReadonlyMap<string, { url: string, title: string }>
@@ -72,11 +74,12 @@ const views = {
     game(slug: $slug) { ${cover} streams(first: 30) { ${live} } }
     games(first: 30) { edges { node { ${cover} } } }
   }`,
-  search: `query TallySearch($query: String!) {
-    searchFor(userQuery: $query, platform: "web") {
-      channels { edges { item { ... on User { ${details} } } } }
-      games { edges { item { ... on Game { ${cover} } } } }
-    }
+  // Twitch declines its combined search for every reader without an account. These lists still answer.
+  search: `query TallySearch($query: String!, $tag: String!) {
+    searchUsers(userQuery: $query, first: 20) { edges { node { ${details} } } }
+    searchCategories(query: $query, first: 50) { edges { node { ${cover} } } }
+    searchStreams(userQuery: $query, first: 30) { ${live} }
+    tagged: streams(first: 30, options: { freeformTags: [$tag] }) { ${live} }
   }`,
   channel: `query TallyChannel($login: String!, $badges: Boolean!, $global: Boolean!, $rail: Boolean!) {
     user(login: $login) {
@@ -111,11 +114,12 @@ type Stream = {
   broadcaster?: Broadcaster, game?: Game, title?: string, viewersCount?: number, type?: string, isMature?: boolean,
   createdAt?: string, language?: string, freeformTags?: { name?: string }[]
 }
-type Rows<T> = { edges?: { node?: T, item?: T }[], pageInfo?: { hasNextPage?: boolean } }
+type Rows<T> = { edges?: { node?: T }[], pageInfo?: { hasNextPage?: boolean } }
 type Directory = {
   streams?: Rows<Stream>, games?: Rows<Game>, game?: Game & { streams?: Rows<Stream> },
   art?: Game, music?: Game, makers?: Game, dj?: Game
-  searchFor?: { channels?: Rows<Broadcaster>, games?: Rows<Game> }
+  searchUsers?: Rows<Broadcaster> | null, searchCategories?: Rows<Game> | null
+  searchStreams?: Rows<Stream> | null, tagged?: Rows<Stream> | null
   badges?: Badge[]
   user?: Broadcaster & { broadcastBadges?: Badge[] }
 }
@@ -216,11 +220,15 @@ const liveRecording = (user?: Broadcaster): LiveRecording | undefined => {
 
 /** Extract display fields only, omitting malformed cards and duplicate channels. */
 export const parseCatalog = (data: Directory): Catalog => {
-  const users = data.searchFor?.channels?.edges?.flatMap(row => channel(row?.item))
-  const streams = data.game?.streams ?? data.streams
-  const rows = streams?.edges?.flatMap(row => channel(row?.node?.broadcaster, row?.node)).filter(c => c.live)
+  const users = data.searchUsers?.edges?.flatMap(row => channel(row?.node))
+  const onAir = (list?: Rows<Stream> | null) =>
+    list?.edges?.flatMap(row => channel(row?.node?.broadcaster, row?.node)).filter(c => c.live)
+  const rows = onAir(data.game?.streams ?? data.streams)
+  // Twitch puts similar names first. Several games are called Chess, and nearly everyone watches one of them.
+  const found = data.searchCategories?.edges?.map(row => row?.node)
+    .sort((a, b) => (b?.viewersCount ?? 0) - (a?.viewersCount ?? 0))
   const games = data.game ? category(data.game)
-    : (data.searchFor?.games ?? data.games)?.edges?.flatMap(row => category(row?.node ?? row?.item)) ?? []
+    : (found ?? data.games?.edges?.map(row => row?.node))?.flatMap(item => category(item)) ?? []
   games.push(...[data.art, data.music, data.makers, data.dj].flatMap(category))
   const badges = badgeMap(data.badges, data.user?.broadcastBadges)
   const byLogin = new Map((users ?? rows ?? []).map(c => [c.login, c]))
@@ -239,6 +247,7 @@ export const parseCatalog = (data: Directory): Catalog => {
   return {
     channels,
     publicMatches: users ? channels : undefined,
+    liveMatches: data.searchStreams || data.tagged ? [...onAir(data.searchStreams) ?? [], ...onAir(data.tagged) ?? []] : undefined,
     related: data.game ? data.games?.edges?.flatMap(row => category(row?.node)) : undefined,
     games: [...new Map(games.map(g => [g.slug, g])).values()],
     // A verified channel keeps its identity when the broadcast isn't eligible for a listing.
@@ -256,7 +265,7 @@ export const parseCatalog = (data: Directory): Catalog => {
     collaborations: collaborations.length ? collaborations : undefined,
     badges,
     moreStreams: data.game?.streams?.pageInfo?.hasNextPage === true || undefined,
-    moreGames: !data.game && !data.searchFor ? data.games?.pageInfo?.hasNextPage === true || undefined : undefined,
+    moreGames: !data.game && data.games?.pageInfo?.hasNextPage === true || undefined,
   }
 }
 
@@ -427,11 +436,17 @@ export const expandCatalog = async (
 
 let globalBadges: Badge[] | undefined
 
+/** Twitch lists people without the @. A stream tag has no spaces, but Thai needs its vowel marks and some tags hold a middle dot. */
+const searchTerms = (text: string) => {
+  const query = text.trim().replace(/^@/, '')
+  return { query, tag: query.replace(/[^\p{L}\p{M}\p{N}・]/gu, '') || query }
+}
+
 /** Keep a partial category response usable when the public service omits its live shelf. */
 export const catalog = async (view: Selection, cancel: AbortSignal): Promise<Catalog> => {
   const variables = view.kind === 'home' ? {} : view.kind === 'channel'
     ? { login: view.login, badges: view.badges, global: view.badges && !globalBadges, rail: view.rail }
-    : view.kind === 'game' ? { slug: view.slug } : { query: view.query }
+    : view.kind === 'game' ? { slug: view.slug } : searchTerms(view.query)
   const data = await publicQuery<Directory>(views[view.kind], variables, cancel)
   if (view.kind === 'channel' && data.user?.login?.toLowerCase() !== view.login) delete data.user
   if (view.kind === 'channel' && view.badges) {
@@ -443,8 +458,12 @@ export const catalog = async (view: Selection, cancel: AbortSignal): Promise<Cat
     if (!result.games.length) throw Error('Directory unavailable.')
     result.liveUnavailable = true
   }
-  if ((view.kind === 'game' && !data.game?.streams) || (view.kind === 'search' && !data.searchFor)) {
-    throw Error('Directory unavailable.')
+  if (view.kind === 'game' && !data.game?.streams) throw Error('Directory unavailable.')
+  if (view.kind === 'search') {
+    const lists = [data.searchUsers, data.searchCategories, data.searchStreams, data.tagged]
+    if (!lists.some(list => list?.edges)) throw Error('Directory unavailable.')
+    // Twitch can decline one list and answer the others. Show those, and say that something is missing.
+    if (!lists.every(list => list?.edges)) result.limited = true
   }
   return result
 }

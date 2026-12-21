@@ -138,6 +138,7 @@
 }
 .box-art svg { position: absolute; top: 10px; right: 10px; filter: drop-shadow(0 1px 3px #000a) }
 .channel-matches { display: flex; gap: 18px; align-items: center; overflow-x: auto; padding: 4px; scrollbar-width: thin }
+.channel-matches.all { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)) }
 .channel-result { display: flex; flex: none; gap: 8px; align-items: center; max-width: 100% }
 .channel-result .icon-button { color: var(--muted); width: 30px; height: 30px }
 .channel-result .icon-button:hover { color: var(--accent) }

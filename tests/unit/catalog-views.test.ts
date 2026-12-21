@@ -57,7 +57,7 @@ it('uses the published directory and rejects unsafe images, malformed logins and
 it('separates channel and category results, preserving offline channels and validating badge URLs', () => {
   const icon = { setID: 'subscriber', version: '1', title: 'Default', imageURL: cdn + 'badges/v1/test/2' }
   const data = parseCatalog({
-    searchFor: { channels: { edges: [{ item: person }] }, games: { edges: [{ item: game }] } },
+    searchUsers: { edges: [{ node: person }] }, searchCategories: { edges: [{ node: game }] },
     user: { ...person, offlineImageURL: cdn + 'offline.jpg', stream, broadcastBadges: [{ ...icon, title: 'Studio badge' }] },
     badges: [icon, { ...icon, version: '2', imageURL: cdn + 'other/2' }],
   })
@@ -73,6 +73,22 @@ it('separates channel and category results, preserving offline channels and vali
   })
   expect(offline.offline).toBe(true)
   expect(offline.profile?.offlineImage).toBeUndefined()
+})
+
+it('puts the found games people watch first and keeps found streams apart from matching channel names', () => {
+  const chess = (slug: string, viewersCount?: number) => ({ node: { ...game, name: 'Chess', slug, viewersCount } })
+  const data = parseCatalog({
+    searchUsers: { edges: [{ node: person }] },
+    searchCategories: { edges: [chess('chess-1992'), chess('chess-2', 4), chess('chess', 55_535), chess('casino-chess', 90_000)] },
+    searchStreams: { edges: [{ ...stream, broadcaster: { login: 'lake' } }, { ...stream, type: 'rerun', broadcaster: { login: 'rerun' } },
+      { ...stream, isMature: true, broadcaster: { login: 'exclude' } }].map(node => ({ node })) },
+    tagged: { edges: [{ node: { ...stream, broadcaster: { login: 'river' } } }] },
+  })
+  expect(data.games.map(row => row.slug)).toEqual(['chess', 'chess-2', 'chess-1992'])
+  expect(data.channels.map(row => row.login)).toEqual(['studio'])
+  expect(data.publicMatches).toEqual(data.channels)
+  expect(data.liveMatches?.map(row => row.login)).toEqual(['lake', 'river'])
+  expect(data.moreGames).toBeUndefined()
 })
 
 it('parses rich video and clip details safely while filtering unsuitable entries', () => {

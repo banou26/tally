@@ -327,7 +327,8 @@ const publicDirectory = async (page: Page, start: string, signed = false) => {
         stream('fourth', 4), stream('fifth', 38), stream('sixth', 21, 'JA'),
         { node: { ...stream('omitted', 27).node, isMature: true } }, { node: { ...stream('missing', 43).node, game: null } },
       ] } },
-      TallySearch: { searchFor: { channels: { edges: [{ item: { ...channel.broadcaster, stream: channel } }] }, games: { edges: [{ item: art }] } } },
+      TallySearch: { searchUsers: { edges: [{ node: { ...channel.broadcaster, stream: channel } }] },
+        searchCategories: { edges: [{ node: art }] }, searchStreams: { edges: [] }, tagged: { edges: [] } },
       TallyBroadcasts: { user: { login: 'lakeradio', videos: { edges: [
         { node: recording }, { node: { ...recording, id: '501', resourceRestriction: { type: 'UNAVAILABLE' } } },
         { node: { ...recording, id: '502', isMature: true } },
@@ -404,7 +405,7 @@ test('search separates public replays, live cards and creator destinations witho
   await search.fill('A replay')
   await expect(page.getByRole('option', { name: /A replay of the lake/ })).toBeVisible()
   await search.press('Escape')
-  expect(calls).toEqual([{ name: 'TallySearch', variables: { query: 'Lake' } }, { name: 'TallyBroadcasts', variables: { login: 'lakeradio' } }])
+  expect(calls).toEqual([{ name: 'TallySearch', variables: { query: 'Lake', tag: 'Lake' } }, { name: 'TallyBroadcasts', variables: { login: 'lakeradio' } }])
   expect(await persisted(page)).not.toMatch(/lakeradio|Lake|500/)
 })
 
@@ -414,12 +415,12 @@ test('connected search never supplies an attached channel or follow list to publ
   await expect(page.locator('main .streams .tile')).toHaveAttribute('href', '#/live/privatefixture')
   await expect(page.locator('main .audience-count')).toHaveCount(0)
   await expect(page.locator('main .following-video')).toHaveCount(1)
-  expect(calls.map(call => call.variables)).toEqual([{ query: 'Lake' }, { login: 'lakeradio' }])
+  expect(calls.map(call => call.variables)).toEqual([{ query: 'Lake', tag: 'Lake' }, { login: 'lakeradio' }])
   expect(JSON.stringify(calls)).not.toContain('privatefixture')
   await expect(page.locator('video')).toHaveCount(0)
 })
 
-const partialSearch = async (page: Page, connected = false) => {
+const partialSearch = async (page: Page, connected = false, tagged: object[] = []) => {
   await serve(page, 'dist')
   await mockImages(page)
   await page.addInitScript(connected => {
@@ -444,8 +445,11 @@ const partialSearch = async (page: Page, connected = false) => {
     calls.push(name + (variables.login ? '/' + variables.login : ''))
     const response = (data: object) => route.fulfill({ headers, json: { data } })
     if (name === 'TallySearch') {
-      if (fails) return route.fulfill({ headers, json: { data: { searchFor: null }, errors: [{ message: 'failed integrity check' }] } })
-      return response({ searchFor: { channels: { edges: [{ item: { login: 'success' } }] } } })
+      if (fails) return route.fulfill({ headers, json: {
+        data: { searchUsers: null, searchCategories: null, searchStreams: null, tagged: { edges: tagged } }, errors: [{ message: 'failed integrity check' }],
+      } })
+      const none = { edges: [] }
+      return response({ searchUsers: { edges: [{ node: { login: 'success' } }] }, searchCategories: none, searchStreams: none, tagged: none })
     }
     if (name === 'TallyHome') return response({ games, streams: { edges: [stream('artroom', 410)] } })
     if (name === 'TallyChannel') {
@@ -462,11 +466,77 @@ const partialSearch = async (page: Page, connected = false) => {
   return { calls, recover: () => { fails = false } }
 }
 
+for (const signed of [false, true]) {
+  test('search puts watched games first and finds streams by title or tag for a ' + (signed ? 'connected viewer' : 'guest'), async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await publicDirectory(page, '/', signed)
+    const rows = <T,>(count: number, row: (i: number) => T) => ({ edges: Array.from({ length: count }, (_, i) => ({ node: row(i) })) })
+    await page.route('https://gql.twitch.tv/gql', route => {
+      const request = route.request()
+      if (request.method() === 'OPTIONS' || !/query TallySearch\b/.test(request.postDataJSON().query)) return route.fallback()
+      return route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, json: { data: {
+        searchUsers: rows(8, i => ({ login: 'lake' + i })),
+        searchCategories: rows(14, i => category('Lake ' + i, 'lake-' + i, 'Outdoors', i)),
+        searchStreams: rows(9, i => stream(i === 8 ? 'privatefixture' : 'painter' + i, 100 + i).node),
+        tagged: rows(3, i => stream(i ? 'tagged' + i : 'painter0', 100 + i).node),
+      } } })
+    })
+    await page.evaluate(() => { location.hash = '#/search?term=lake' })
+    const channels = page.locator('main .channel-match')
+    const streams = page.locator('main .streams .tile')
+    const found = page.locator('main .category')
+    const tab = (name: string) => page.getByRole('navigation', { name: 'Search results' }).getByText(name, { exact: true }).click()
+    // The overview stays short enough to reach every kind of result.
+    await expect(found.first()).toHaveAttribute('href', '#/directory/game/lake-13')
+    await expect(found).toHaveCount(12)
+    await expect(channels).toHaveCount(signed ? 1 : 8)
+    await expect(streams.first()).toHaveAttribute('href', signed ? '#/live/privatefixture' : '#/live/painter0')
+    // A connected row only has a name. The public lists fill in the rest of the same stream.
+    await expect(page.locator('main .stream-card').first()).toContainText('Summer at the lake')
+    await expect(button(page, 'Show more')).toHaveCount(1)
+    await expect(page.getByText('Limited results')).toHaveCount(0)
+    await tab('Live')
+    await expect(streams).toHaveCount(11)
+    await tab('Categories')
+    await expect(found).toHaveCount(14)
+    await tab('Channels')
+    await expect(found).toHaveCount(0)
+    await expect(channels).toHaveCount(signed ? 1 : 8)
+    expect(await page.locator('.channel-matches').evaluate(list => list.scrollWidth <= list.clientWidth)).toBe(true)
+  })
+}
+
+test('connected search keeps loading until the public lists answer when the account finds no channel', async ({ page }) => {
+  await publicDirectory(page, '/', true)
+  await expect(page.locator('main .stream-card').first()).toBeVisible()
+  let answer!: () => void
+  const held = new Promise<void>(resolve => { answer = resolve })
+  let asked = false
+  await page.route('https://gql.twitch.tv/gql', async route => {
+    if (route.request().method() === 'OPTIONS' || !/query TallySearch\b/.test(route.request().postDataJSON().query)) return route.fallback()
+    asked = true
+    await held
+    return route.fallback()
+  })
+  await page.evaluate(() => {
+    Reflect.get(window, 'fixturePages')['/search'] = '<div class="no-search-results">No results</div>'
+    location.hash = '#/search?term=lake'
+  })
+  await expect.poll(() => asked).toBe(true)
+  await expect(page.getByRole('status', { name: 'Loading channels' })).toBeVisible()
+  await expect(page.getByText('No matches here.')).toHaveCount(0)
+  answer()
+  await expect(page.locator('main .category')).toHaveCount(1)
+})
+
 test('guest search shows the exact public channel and recordings when search is declined, and can retry', async ({ page }) => {
-  const { calls, recover } = await partialSearch(page)
+  // The tag list is an ordinary listing. It keeps answering when Twitch declines every search.
+  const { calls, recover } = await partialSearch(page, false, [stream('taggedroom', 95)])
   await page.goto('/#/search?term=Studio')
   await expect(page.locator('.channel-match')).toHaveAttribute('href', '#/channel/studio')
-  await expect(page.locator('main .streams .tile')).toHaveAttribute('href', '#/live/studio')
+  await expect(page.locator('main .streams .tile')).toHaveCount(2)
+  await expect(page.locator('main .streams .tile').first()).toHaveAttribute('href', '#/live/studio')
+  await expect(page.locator('main .streams .tile').last()).toHaveAttribute('href', '#/live/taggedroom')
   await expect(page.locator('main .following-video .tile')).toHaveAttribute('href', '#/video/816')
   await expect(page.getByText('Limited results')).toBeVisible()
   await expect(page.locator('video, iframe.catalog-source')).toHaveCount(0)

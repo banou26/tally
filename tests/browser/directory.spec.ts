@@ -46,8 +46,8 @@ const directory = async (page: Page, initial = '/', partial = false, failFirst =
     for (const match of query.matchAll(/first:\s*(\d+)/g)) sizes.push(Number(match[1]))
     const selected = Number(/^studio(\d+)$/.exec(variables.login ?? '')?.[1] ?? 0)
     const data = operation === 'TallyCategory' ? { game: { ...topics.find(g => g.slug === variables.slug), streams: { edges: edges(3) } } }
-      : operation === 'TallySearch' ? { searchFor: { channels: { edges: [{ item: { ...person(7), stream: stream(7) } }] },
-        games: { edges: [{ item: topics[0] }] } } }
+      : operation === 'TallySearch' ? { searchUsers: { edges: [{ node: { ...person(7), stream: stream(7) } }] },
+        searchCategories: { edges: [{ node: topics[0] }] }, searchStreams: { edges: [] }, tagged: { edges: [] } }
       : operation === 'TallyChannel' ? {
         user: { ...person(selected), stream: { ...stream(selected), isMature: mature } },
         streams: variables.rail ? { edges: edges(6) } : undefined,

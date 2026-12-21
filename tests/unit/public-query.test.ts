@@ -48,3 +48,31 @@ it('requests Twitch desktop HTML, deduplicates concurrent lookups and retries tr
   expect(new URL(String(platformFetch.mock.calls[0]![0])).searchParams.get('no-mobile-redirect')).toBe('true')
   expect(new Headers((platformFetch.mock.calls[1]![1] as RequestInit)?.headers).has('X-Tally-Live-Second')).toBe(true)
 })
+
+it('shows the search lists Twitch answered, says when one is missing and fails only when all are declined', async () => {
+  platformFetch.mockImplementation(async () => validPage())
+  const { catalog } = await import('../../src/catalog')
+  const ask = vi.fn()
+  const search = (data: object, query = 'lake') => {
+    vi.stubGlobal('fetch', ask.mockImplementation(async () => Response.json({ data, errors: [{ message: 'failed integrity check' }] })))
+    return catalog({ kind: 'search', query }, new AbortController().signal)
+  }
+  const none = { edges: [] }
+  const searchUsers = { edges: [{ node: { login: 'lake' } }] }
+  const all = { searchUsers, searchCategories: none, searchStreams: none, tagged: none }
+  expect((await search(all)).limited).toBeUndefined()
+  // Twitch finds nobody under a leading @, and a tag never has spaces.
+  for (const [text, query, tag] of [['@lake', 'lake', 'lake'], ['No spoilers!', 'No spoilers!', 'Nospoilers'], ['日本 語', '日本 語', '日本語'], ['!!!', '!!!', '!!!'],
+    // Twitch's own Drops tags in Thai and Arabic.
+    ['ใช้Dropsได้', 'ใช้Dropsได้', 'ใช้Dropsได้'], ['تم・تمكين・Drops', 'تم・تمكين・Drops', 'تم・تمكين・Drops']] as const) {
+    await search(all, text)
+    expect(JSON.parse(ask.mock.lastCall![1].body).variables).toEqual({ query, tag })
+  }
+  await expect(search({ ...all, tagged: null })).resolves
+    .toMatchObject({ limited: true, channels: [{ login: 'lake' }] })
+  await expect(search({ searchUsers: null, searchCategories: null, searchStreams: null, tagged: null })).rejects.toThrow('Directory unavailable.')
+  // The tag list is an ordinary listing. It answers even when Twitch closes every search, and has no people in it.
+  const closed = await search({ searchUsers: null, searchCategories: null, searchStreams: null, tagged: none })
+  expect(closed).toMatchObject({ limited: true, channels: [] })
+  expect(closed.publicMatches).toBeUndefined()
+})

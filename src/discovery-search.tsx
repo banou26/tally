@@ -47,10 +47,14 @@ export const SearchResults = ({ query, data, retrySearch, languages, choose, edi
   const { settings, pins, hidden, history, saved, resume, dismissed } = useCollection()
   const { entries, pending: loadingVideos, failed, retry } = useBroadcasts(data)
   const show = (name: typeof tab) => tab === 'Top' || tab === name
+  // The first tab is an overview. Each of the others lists everything that was found.
+  const overview = tab === 'Top'
   const channels = show('Channels') ? data?.channels ?? [] : []
-  const live = show('Live') ? ordered((data?.channels ?? []).filter(row =>
-    row.live && !hidden.includes(row.login) && matchesLanguage(row, languages)), '', pins) : []
-  const games = show('Categories') ? data?.games ?? [] : []
+  // A connected list knows more about its channels, so it goes before the public rows.
+  const onAir = [...data?.channels ?? [], ...data?.liveMatches ?? []].filter(row => row.live)
+  const live = show('Live') ? ordered(onAir.filter((row, i) => onAir.findIndex(other => other.login === row.login) === i &&
+    !hidden.includes(row.login) && matchesLanguage(row, languages)), '', pins) : []
+  const games = show('Categories') ? (data?.games ?? []).slice(0, overview ? 12 : undefined) : []
   const term = query.trim().toLowerCase().replace(/^@/, '')
   const videos = new Map<string, LibraryEntry>()
   if (show('Videos')) {
@@ -81,7 +85,7 @@ export const SearchResults = ({ query, data, retrySearch, languages, choose, edi
     {pending ? <Loading kind="streams" label="Loading channels" heading /> : data && <>
       {!!channels.length && <>
         <div class="section-heading"><h2>Channels</h2></div>
-        <div class="channel-matches">
+        <div class={'channel-matches' + (overview ? '' : ' all')}>
           {channels.map(row => <div class="channel-result" key={row.login}>
             <a class="channel-match" href={'#/channel/' + row.login}>
               <Avatar name={row.name} src={row.avatar} size={55} />
@@ -93,7 +97,7 @@ export const SearchResults = ({ query, data, retrySearch, languages, choose, edi
           </div>)}
         </div>
       </>}
-      {!!live.length && <Channels rows={live} heading="Live" />}
+      {!!live.length && <Channels rows={live} heading="Live" shelf={overview} />}
       {!!games.length && <><div class="section-heading"><h2>Categories</h2></div><Categories games={games} /></>}
       {!!videos.size && <>
         <div class="section-heading"><h2>Videos</h2></div>

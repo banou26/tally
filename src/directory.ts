@@ -190,12 +190,13 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
         view.kind === 'live' || view.kind === 'home' ? { kind: 'live' } : undefined
       const selection: Selection = view.kind === 'game' || view.kind === 'search' ? view : { kind: 'home' }
       const publicPage = async () => {
-        try {
-          return await (selection.kind === 'home' ? readHome() : catalog(selection, signal))
-        } catch (error) {
-          if (selection.kind !== 'search' || cancelled()) throw error
-          return availableSearch(selection.query, home, signal)
-        }
+        if (selection.kind !== 'search') return selection.kind === 'home' ? readHome() : catalog(selection, signal)
+        const found = await catalog(selection, signal).catch(error => { if (cancelled()) throw error })
+        // Without its list of people, find the typed channel another way and keep whatever Twitch did answer.
+        if (found?.publicMatches) return found
+        const nearby = await availableSearch(selection.query, home, signal)
+        return { ...nearby, liveMatches: found?.liveMatches,
+          games: [...new Map([...found?.games ?? [], ...nearby.games].map(game => [game.slug, game])).values()] }
       }
       if (session && listing) {
         // The public Home query contains no account data. Start it alongside
@@ -205,13 +206,14 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
           channels => show({ data: { ...empty, channels }, partial: true }), onRail)
         if (cancelled()) return
         remember(rail, listing.kind === 'live' ? { live: rows } : {})
-        show({ data: { ...empty, channels: rows } })
+        // No connected match is not the answer to a search yet. The public lists can still find games and streams.
+        if (rows.length || listing.kind !== 'search') show({ data: { ...empty, channels: rows } })
         try {
           // Never add followed logins, private video history or account fields to the public query.
           const extra = await (homeRead ?? publicPage())
           if (cancelled() || !extra) return
           if (selection.kind === 'home') setHome(extra)
-          const merged = enrich(rows, extra.channels)
+          const merged = enrich(rows, [...extra.channels, ...extra.liveMatches ?? []])
           show({ data: { ...extra, channels: merged } })
           if (listing.kind === 'live') remember(rail, { live: merged })
         } catch { /* The attached list remains usable if public metadata is unavailable. */ }

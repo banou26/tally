@@ -55,7 +55,7 @@ it('uses the category label when no slug is available and ranks shared Twitch ta
 })
 
 it('public recording lookups cannot inherit a private directory login or the viewer list', () => {
-  const data = parseCatalog({ searchFor: { channels: { edges: [{ item: { login: 'public' } }, { item: { login: 'bad/' } }] } } })
+  const data = parseCatalog({ searchUsers: { edges: [{ node: { login: 'public' } }, { node: { login: 'bad/' } }] } })
   const attached = { ...data, channels: enrich([room('private', '800')], data.channels) }
   expect(attached.channels.map(row => row.login)).toEqual(['private'])
   expect(attached.publicMatches?.map(row => row.login)).toEqual(['public'])
