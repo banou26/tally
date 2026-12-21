@@ -84,7 +84,7 @@
 .channel-rail[data-connected] .rail-row:not([data-live]):not([aria-current]) .avatar { filter: grayscale(1) }
 .rail-section-head:has(.rail-sort) { position: sticky; top: 0; z-index: 2; background: var(--rail) }
 .rail-section-head:has(.rail-sort) ~ .rail-item .rail-row { scroll-margin-top: 36px }
-.channel-rail[data-collapsed] .rail-section-head:has(.rail-sort) ~ .rail-item .rail-row { scroll-margin-top: 80px }
+.channel-rail[data-collapsed] .rail-section-head:has(.rail-sort) ~ .rail-item .rail-row { scroll-margin-top: 40px }
 .channel-rail:not([data-collapsed]) .rail-section-head:has(.rail-sort .icon-button:is(:hover, :focus-visible, [aria-expanded=true])) { background: var(--button) }
 .channel-rail:not([data-collapsed]) .rail-sort .icon-button:is(:hover, [aria-expanded=true]) { background: transparent }
 .channel-rail[data-collapsed] .rail-section-head:has(.rail-sort) { display: block; height: auto }
@@ -94,7 +94,7 @@
 .rail-sort .flyout:not([data-above]) { top: calc(100% - 3px) }
 /* The menu opens beside the rail, so the shared above/below height limit does not apply. */
 .channel-rail[data-collapsed] .rail-sort .flyout.right {
-  position: fixed; inset: max(calc(var(--top) + 6px), var(--sort-top, 0px)) auto auto 73px;
+  position: fixed; inset: max(var(--top), var(--sort-top, 0px)) auto auto 73px;
   max-height: calc(100dvh - var(--top) - 12px) !important;
 }
 .rail-sort .flyout > strong { display: block; font-size: 14px; line-height: 20px; padding: 6px }

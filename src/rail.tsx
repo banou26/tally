@@ -1,10 +1,9 @@
 import type { Channel } from './twitch'
 import type { Target } from './routes'
-import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import {
-  ArrowDownAZ, ArrowDownWideNarrow, PanelLeftClose, PanelLeftOpen, Moon, Pin, Radio, SlidersHorizontal,
-  ArrowUpDown, Check, Heart, History, Sparkles, Star, Video,
+  ArrowDownAZ, ArrowDownWideNarrow, PanelLeftClose, PanelLeftOpen, Moon, Pin, SlidersHorizontal,
+  ArrowUpDown, Check, History, Sparkles, Star, Video,
 } from 'lucide-preact'
 import { useCollection } from './collection'
 import { channelHref } from './routes'
@@ -215,14 +214,12 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
       </button>}
     </>
   }
-  const sort = <FollowSort order={order} choose={chooseOrder} />
-  const group = (title: string, url: string, entries: Channel[], Icon: typeof Heart, limit?: number, tools?: ComponentChildren) =>
+  const group = (title: string, url: string, entries: Channel[], Icon: typeof Star, limit?: number) =>
     <section aria-label={title}>
       <div class="rail-section-head">
         <h3><a href={url} aria-label={title} title={title}>
-          <Icon size={15} />{expanded && (title === 'Followed Channels' ? compare ? 'Followed' : 'Live now' : title)}
+          <Icon size={15} />{expanded && title}
         </a></h3>
-        {tools}
       </div>
       {list(title, entries, limit)}
     </section>
@@ -248,7 +245,13 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
     {connected && <>
       {watching && row(watching)}
       {!!pinned.length && group('Pinned', '#/following/channels', pinned, Pin, pinned.length)}
-      {group('Followed Channels', '#/following', follows, compare ? Heart : Radio, 12, sort)}
+      <section aria-label="Followed Channels">
+        <div class="rail-section-head">
+          {expanded && <h3>{compare ? 'Followed' : 'Live now'}</h3>}
+          <FollowSort order={order} choose={chooseOrder} />
+        </div>
+        {list('Followed Channels', follows, 12)}
+      </section>
       {!loading && (!expanded || !!live.length) && group('Live Channels', '#/directory/all', live, Video, 6)}
     </>}
     {loading ? expanded && <div aria-hidden="true">

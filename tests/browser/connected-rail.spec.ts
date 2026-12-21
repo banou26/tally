@@ -39,7 +39,9 @@ const connect = async (page: Page) => {
 
 test('the signed-in rail uses compact rows and independent followed and live sections', async ({ page }) => {
   const { rail, followed, channels } = await connect(page)
-  await expect(followed.getByRole('link', { name: 'Followed Channels' })).toHaveAttribute('href', '#/following')
+  await expect(rail.locator('a[href="#/following"]')).toHaveCount(0)
+  await expect(page.locator('header.topbar a[href="#/following"]')).toBeVisible()
+  await expect(followed.getByRole('heading')).toHaveText('Live now')
   await expect(followed.locator('.rail-row')).toHaveCount(0)
   await page.evaluate(() => { location.hash = '#/following/live' })
   const rows = followed.locator('.rail-row')
@@ -137,7 +139,9 @@ test('wide signed-in watch opens compact, keeps a separate browse choice and sup
   await first.click()
   await expect(rail).toHaveCSS('width', '68px', { timeout: 1600 })
   await expect(rail.getByRole('link', { name: 'Followed videos' })).toHaveAttribute('href', '#/following/videos')
-  await expect(followed.getByRole('link', { name: 'Followed Channels' })).toHaveAttribute('href', '#/following')
+  await expect(rail.locator('a[href="#/following"]')).toHaveCount(0)
+  await expect(followed.getByRole('button', { name: 'Sort followed channels' })).toBeVisible()
+  await expect(followed.locator('.rail-section-head')).toHaveCSS('height', '40px')
   await expect(channels.getByRole('link', { name: 'Live Channels' })).toHaveAttribute('href', '#/directory/all')
   expect(await first.boundingBox()).toMatchObject({ width: 67, height: 50 })
   await expect(first).toHaveAccessibleName(/Paint.*Art.*110 viewers/)
