@@ -39,6 +39,15 @@ const orders = {
 type Order = keyof typeof orders
 type Row = Pick<Channel, 'login'> & Partial<Channel>
 
+// Keep the entire avatar clear of the sticky sort control. Scroll only this
+// list so arrow navigation never moves the video or chat on the page.
+const revealRow = (rail: HTMLElement, row: HTMLElement) => {
+  const top = row.offsetTop - parseFloat(getComputedStyle(row).scrollMarginTop)
+  const bottom = row.offsetTop + row.offsetHeight
+  if (top < rail.scrollTop) rail.scrollTop = top
+  else if (bottom > rail.scrollTop + rail.clientHeight) rail.scrollTop = bottom - rail.clientHeight
+}
+
 // The compact picker sits outside the scrollport. Follow its button while the rail scrolls.
 const alignSort = (heading: HTMLElement | null) => {
   if (!heading) return
@@ -164,11 +173,7 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
     const rail = bar.current
     if (!connected || !rail?.clientHeight) return
     const active = rail.querySelector<HTMLElement>('.rail-row[aria-current]')
-    if (!active) return
-    const top = active.offsetTop - parseFloat(getComputedStyle(active).scrollMarginTop)
-    const bottom = active.offsetTop + active.offsetHeight
-    if (top < rail.scrollTop) rail.scrollTop = top
-    else if (bottom > rail.scrollTop + rail.clientHeight) rail.scrollTop = bottom - rail.clientHeight
+    if (active) revealRow(rail, active)
   }, [connected, current?.id, expanded, index])
   const row = (item: Row) => {
     const name = item.name || item.login
@@ -238,7 +243,11 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
       if (!move) return
       event.preventDefault()
       const rows = Array.from(event.currentTarget.querySelectorAll<HTMLAnchorElement>('.rail-row'))
-      rows[rows.indexOf(event.target) + move]?.focus()
+      const next = rows[rows.indexOf(event.target) + move]
+      if (next) {
+        revealRow(event.currentTarget, next)
+        next.focus({ preventScroll: true })
+      }
     }}>
     <div class="rail-heading">
       {expanded && (loading ? <span class="shimmer loading-heading" aria-hidden="true" /> : <h2>{title}</h2>)}
