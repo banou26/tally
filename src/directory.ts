@@ -389,9 +389,9 @@ export const useMediaDetails = (target?: Target) => {
     if (!target || target.kind === 'live' || !key) return
     const controller = new AbortController()
     const request = target.kind === 'video' ? videoDetails(target.id, controller.signal) : clipDetails(target.id, controller.signal)
-    void request.then(data => {
-      if (!controller.signal.aborted && data) setResult({ key, data })
-    }, () => {})
+    // Nothing public to show is an answer too.
+    const show = (data: MediaDetails = {}) => { if (!controller.signal.aborted) setResult({ key, data }) }
+    void request.then(show, () => show())
     return () => controller.abort()
   }, [key])
   return key && result?.key === key ? result.data : undefined

@@ -1,4 +1,4 @@
-import { seedPublicClient } from '../catalog'
+import { knownClient, seedPublicClient } from '../catalog'
 import type { ArchiveLocation } from './cdn-archive'
 import type { MediaFetch } from './request'
 import type { Source } from './source'
@@ -24,6 +24,9 @@ export class RecordingRestricted extends Error {
   }
 }
 
+/** Twitch answered and said no. Asking again in other words would not change that. */
+export class PlaybackRefused extends Error {}
+
 /** Give time-sensitive reads the same FKN cache key within one second. */
 export const currentRead = (init: RequestInit) => {
   const headers = new Headers(init.headers)
@@ -48,7 +51,12 @@ const playbackRequest = (markup: string) => {
   }
 }
 
-// Ask for an explicit access decision on recordings and clips as well as live channels.
+// Ask for an explicit access decision on live channels, recordings and clips.
+const live = `query PlaybackAccessToken_Template($login: String!, $playerType: String!, $platform: String!) {
+  streamPlaybackAccessToken(channelName: $login, params: {platform: $platform, playerBackend: "mediaplayer", playerType: $playerType}) {
+    authorization { isForbidden } signature value
+  }
+}`
 const recording = `query PlaybackAccessToken_Template($vodID: ID!, $playerType: String!, $platform: String!) {
   videoPlaybackAccessToken(id: $vodID, params: {platform: $platform, playerBackend: "mediaplayer", playerType: $playerType}) {
     authorization { isForbidden } signature value
@@ -91,10 +99,19 @@ export const twitchSource = async (
   if (playerType === 'animated_thumbnails' &&
     (target.kind !== 'live' || !/\bstreamPlaybackAccessToken\([^)]*\bplayerType\s*:\s*\$playerType\b/.test(request.query))) return
   seedPublicClient(request.client)
-  const { kind, id } = target
-  const valid = kind === 'live' ? /^[a-z0-9_]{1,25}$/ : kind === 'video' ? /^\d{1,24}$/ : /^[\w-]{1,128}$/
-  if (!valid.test(id)) return
+  if (!valid(target)) return
   return resolvePlayback(target, request, send, signal, playerType)
+}
+
+const valid = ({ kind, id }: Target) =>
+  (kind === 'live' ? /^[a-z0-9_]{1,25}$/ : kind === 'video' ? /^\d{1,24}$/ : /^[\w-]{1,128}$/).test(id)
+
+/** Ask with the request Twitch's page is known to make, without downloading that page first. */
+export const directSource = async (
+  target: Target, send: MediaFetch, signal: AbortSignal, playerType: 'site' | 'animated_thumbnails' = 'site',
+): Promise<Source | undefined> => {
+  const client = knownClient()
+  if (client && valid(target)) return resolvePlayback(target, { client, query: live }, send, signal, playerType)
 }
 
 const resolvePlayback = async (
@@ -129,6 +146,7 @@ const resolvePlayback = async (
   if (!reply?.errors?.length && kind === 'video' && playback?.authorization?.isForbidden === true) {
     throw new RecordingRestricted('Playback unavailable.', { clientId: request.client })
   }
+  if (!reply?.errors?.length && playback?.authorization?.isForbidden === true) throw new PlaybackRefused('Playback unavailable.')
   if (reply?.errors?.length || playback?.authorization?.isForbidden !== false) throw Error('Playback unavailable.')
   const { value, signature } = playback
   if (typeof value !== 'string' || !value || typeof signature !== 'string' || !signature) throw Error('Incomplete playback data.')

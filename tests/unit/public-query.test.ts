@@ -29,7 +29,20 @@ it('still bounds decoded catalog data independently of the wire length', async (
   await expect(read('x'.repeat(1024 * 1024))).rejects.toThrow('too large')
 })
 
-it('requests Twitch desktop HTML, deduplicates concurrent lookups and retries transient home failures', async () => {
+const sentId = (init?: RequestInit) => new Headers(init?.headers).get('client-id')
+
+it('asks at once with the public ID of Twitch\u2019s website, without reading a page first', async () => {
+  const ask = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ data: { ok: true } }))
+  vi.stubGlobal('fetch', ask)
+  const { publicQuery } = await import('../../src/catalog')
+  await expect(publicQuery('query First { ok }', {}, new AbortController().signal)).resolves.toEqual({ ok: true })
+  expect(ask).toHaveBeenCalledOnce()
+  expect(ask.mock.calls[0]![1]).toMatchObject({ credentials: 'omit', redirect: 'error', method: 'POST' })
+  expect(sentId(ask.mock.calls[0]![1])).toMatch(/^[a-z0-9]{30}$/)
+  expect(platformFetch).not.toHaveBeenCalled()
+})
+
+it('reads the current ID from Twitch\u2019s desktop page once after a rejection, sharing it and retrying a transient failure', async () => {
   platformFetch.mockImplementation(async (address: string) => {
     const url = new URL(address)
     if (url.searchParams.get('no-mobile-redirect') !== 'true') {
@@ -37,16 +50,34 @@ it('requests Twitch desktop HTML, deduplicates concurrent lookups and retries tr
     }
     return platformFetch.mock.calls.length === 1 ? new Response(null, { status: 503 }) : validPage()
   })
-  vi.stubGlobal('fetch', async () => Response.json({ data: { ok: true } }))
+  const current = 'a'.repeat(30)
+  const ask = vi.fn(async (_url: string, init?: RequestInit) =>
+    sentId(init) === current ? Response.json({ data: { ok: true } }) : new Response(null, { status: 400 }))
+  vi.stubGlobal('fetch', ask)
   const { publicQuery } = await import('../../src/catalog')
-  const controller = new AbortController()
-  await expect(Promise.all([
-    publicQuery('query First { ok }', {}, controller.signal),
-    publicQuery('query Second { ok }', {}, controller.signal),
-  ])).resolves.toEqual([{ ok: true }, { ok: true }])
+  const { signal } = new AbortController()
+  await expect(Promise.all([publicQuery('query First { ok }', {}, signal), publicQuery('query Second { ok }', {}, signal)]))
+    .resolves.toEqual([{ ok: true }, { ok: true }])
   expect(platformFetch).toHaveBeenCalledTimes(2)
   expect(new URL(String(platformFetch.mock.calls[0]![0])).searchParams.get('no-mobile-redirect')).toBe('true')
   expect(new Headers((platformFetch.mock.calls[1]![1] as RequestInit)?.headers).has('X-Tally-Live-Second')).toBe(true)
+  // The new ID stays in use. Nothing reads the page again.
+  ask.mockClear()
+  await publicQuery('query Third { ok }', {}, signal)
+  expect(ask.mock.calls.map(([, init]) => sentId(init))).toEqual([current])
+  expect(platformFetch).toHaveBeenCalledTimes(2)
+})
+
+it('a question Twitch rejects under its current ID fails without asking in a loop', async () => {
+  const ask = vi.fn(async (_url: string, _init?: RequestInit) => new Response(null, { status: 400 }))
+  vi.stubGlobal('fetch', ask)
+  const { knownClient, publicQuery } = await import('../../src/catalog')
+  const id = knownClient()!
+  platformFetch.mockImplementation(async () => new Response('<script>var clientId="' + id + '"</script>'))
+  await expect(publicQuery('query Broken { nope }', {}, new AbortController().signal)).rejects.toThrow('Directory unavailable.')
+  expect(ask).toHaveBeenCalledOnce()
+  expect(platformFetch).toHaveBeenCalledOnce()
+  expect(knownClient()).toBe(id)
 })
 
 it('shows the search lists Twitch answered, says when one is missing and fails only when all are declined', async () => {

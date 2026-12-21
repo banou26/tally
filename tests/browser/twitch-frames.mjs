@@ -435,7 +435,9 @@ const media = async (address, init) => {
   if (hostname === 'gql.twitch.tv') {
     const { operationName, variables, query } = JSON.parse(init.body)
     if (init.method !== 'POST' || pathname !== '/gql' || !query.includes('isForbidden') ||
-      headers.get('client-id') !== 'a'.repeat(30)) throw Error('Unexpected playback request')
+      !/^[a-z0-9]{30}$/.test(headers.get('client-id'))) throw Error('Unexpected playback request')
+    // Without a Twitch page in this fixture nothing understands the question, so Tally reads the published page.
+    if (!window.channelPage && !window.mediaPage) return Response.json({ errors: [{ message: 'Unknown question' }] })
     window.playbackLookups ??= []
     const authorization = { isForbidden: !!window.forbidden }
     if (operationName === 'VideoAccessToken_Clip') {
@@ -525,6 +527,7 @@ const media = async (address, init) => {
     return new Response('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=98000,RESOLUTION=192x108\nhttps://region.playlist.ttvnw.net/live/tiles.m3u8\n')
   }
   if (hostname === 'www.twitch.tv' || hostname === 'clips.twitch.tv') {
+    if (window.pageDelay) await new Promise(resolve => setTimeout(resolve, window.pageDelay))
     if (window.published) return new Response(window.published.markup || '<title>Twitch</title>', {
       headers: { Link: window.published.header },
     })
@@ -543,7 +546,7 @@ const media = async (address, init) => {
       "var query='query PlaybackAccessToken_Template($login: String!, $playerType: String!) { streamPlaybackAccessToken(channelName: $login, params: {playerType: $playerType}) { signature value authorization { isForbidden } } }'</script>",
     )
     const file = window.largeFile ? 'seek.mp4' : hostname === 'clips.twitch.tv' || pathname.startsWith('/clip/') ? 'tiles.mp4' : 'master.m3u8'
-    return new Response('<meta property="og:video" content="https://vod-secure.twitch.tv/demo/' + file + '">')
+    return new Response('<meta property="og:title" content="Fixture broadcast - Twitch"><meta property="og:video" content="https://vod-secure.twitch.tv/demo/' + file + '">')
   }
   if (pathname === '/cover.png') {
     const png = atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+VfZkAAAAASUVORK5CYII=')

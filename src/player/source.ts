@@ -5,7 +5,7 @@ import type { MediaFetch } from './request'
 import { watchDetails, type WatchDetails } from './details'
 import { extractArchiveLocation, isRecordingHost, rewriteMutedPlaylist, type ArchiveLocation } from './cdn-archive'
 import { MediaError, mediaRequest, readBytes } from './request'
-import { currentRead, liveRequest, liveRoot, recordingRoot, RecordingRestricted, twitchSource } from './twitch'
+import { currentRead, directSource, liveRequest, liveRoot, PlaybackRefused, recordingRoot, RecordingRestricted, twitchSource } from './twitch'
 import origins from '../origins.json'
 
 /** A media resource to play in this tab. Keep the address out of navigation, parties and logs. */
@@ -225,9 +225,9 @@ export const watchPageArchiveHint = (markup: string, vodId?: string): ArchiveLoc
   return extractArchiveLocation(urls, vodId)
 }
 
-const selectionPage = async (target: Target, send: MediaFetch, signal: AbortSignal) => {
+const publicReads = (target: Target, send: MediaFetch, signal: AbortSignal) => {
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(12_000)])
-  // One retry across both public reads, within the original deadline. HLS manages its own loads.
+  // One retry across every public read, within the original deadline. HLS manages its own loads.
   let retried = false
   const lookup = async <T>(read: () => Promise<T>) => {
     try { return await read() } catch (error) {
@@ -240,9 +240,12 @@ const selectionPage = async (target: Target, send: MediaFetch, signal: AbortSign
   // The first watch page is shared. Retrying the identical request can return the cached failure.
   const request = mediaRequest((url, init) => send(url, retried ? currentRead(init) : init), url => watchHosts.has(url.hostname))
   const page = desktopTwitch(target.kind === 'clip' ? 'https://www.twitch.tv/clip/' + target.id : twitchLink(target))
-  const { response, url } = await lookup(() => request(page, deadline))
-  return { page, response, url, deadline, lookup }
+  return { page, deadline, lookup, open: () => lookup(() => request(page, deadline)) }
 }
+
+// Twitch can change what its own page asks. Only an answer Tally cannot read sends it back to that page.
+const unreadable = (error: unknown) => !(error instanceof PlaybackRefused || error instanceof RecordingRestricted ||
+  error instanceof MediaError && error.status !== 400)
 
 /** A thumbnail can request a listed live channel or a public recording. */
 export type ThumbnailTarget = Exclude<Target, { kind: 'clip' }>
@@ -254,35 +257,65 @@ export const thumbnailSource = async (item: ThumbnailTarget, send: MediaFetch, s
   if (!(target.kind === 'live' ? /^[a-z0-9_]{1,25}$/ : /^\d{1,24}$/).test(target.id)) return
   const configured = import.meta.env.VITE_TALLY_MEDIA_ORIGIN
   if (configured) return channelSource(target, configured)
-  const { page, response, url, deadline, lookup } = await selectionPage(target, send, signal)
+  const { page, deadline, lookup, open } = publicReads(target, send, signal)
+  const playerType = target.kind === 'live' ? 'animated_thumbnails' : 'site'
+  try {
+    const source = await lookup(() => directSource(target, send, deadline, playerType))
+    if (source) return source
+  } catch (error) {
+    if (deadline.aborted || !unreadable(error)) throw error
+  }
+  const { response, url } = await open()
   if (url !== page) {
     void response.body?.cancel().catch(() => {})
     return
   }
   const markup = new TextDecoder().decode(await readBytes(response, deadline, 1024 * 1024))
-  return lookup(() => twitchSource(target, markup, send, deadline, target.kind === 'live' ? 'animated_thumbnails' : 'site'))
+  return lookup(() => twitchSource(target, markup, send, deadline, playerType))
 }
 
-/** Resolve playback and optionally report public details from the same watch document. */
+/** Read only the public title, picture and description from the watch document. Playback never waits for this. */
+export const pageInfo = async (target: Target, send: MediaFetch, signal: AbortSignal) => {
+  const { page, deadline, open } = publicReads(target, send, signal)
+  const { response, url } = await open()
+  if (url === page) return pageDetails(target, watchPage(new TextDecoder().decode(await readBytes(response, deadline, 1024 * 1024))))
+  void response.body?.cancel().catch(() => {})
+}
+
+/** Resolve playback directly, or from the watch document, which can also report public details. */
 export const watchSource = async (
   target: Target, send: MediaFetch, signal: AbortSignal, onDetails?: (details: WatchDetails) => void,
 ):
   Promise<{ source?: Source, poster?: string, autoplay?: boolean, archiveHint?: ArchiveLocation, clientId?: string }> => {
   const configured = import.meta.env.VITE_TALLY_MEDIA_ORIGIN
   if (configured) return { source: channelSource(target, configured), poster: undefined }
-  const { page, response, url, deadline, lookup } = await selectionPage(target, send, signal)
+  const { page, deadline, lookup, open } = publicReads(target, send, signal)
+  let restricted: RecordingRestricted | undefined
+  try {
+    const source = await lookup(() => directSource(target, send, deadline))
+    if (source) return { source, poster: undefined, autoplay: true }
+  } catch (error) {
+    if (deadline.aborted) throw error
+    // The watch document can still name the recording's public archive folder.
+    if (error instanceof RecordingRestricted) restricted = error
+    else if (!unreadable(error)) throw error
+  }
+  // A refusal stays the answer, whatever happens to the page that could have named the archive.
+  const keep = (error: unknown): never => { throw signal.aborted ? error : restricted ?? error }
+  const { response, url } = await open().catch(keep)
   const source = alternate(response.headers.get('link'), url)
   if (source) {
     void response.body?.cancel().catch(() => {})
     return { source, poster: undefined }
   }
-  const data = await readBytes(response, deadline, 1024 * 1024)
+  const data = await readBytes(response, deadline, 1024 * 1024).catch(keep)
   const markup = new TextDecoder().decode(data)
   let doc: DocumentFragment | undefined
   if (url === page) {
     const archiveHint = target.kind === 'video' ? watchPageArchiveHint(markup, target.id) : undefined
     const clientId = target.kind === 'video' ? /\bclientId\s*=\s*"([a-z0-9]{30})"/.exec(markup)?.[1] : undefined
-    const playback = lookup(() => twitchSource(target, markup, send, deadline))
+    const playback = restricted ? Promise.reject<undefined>(restricted) : lookup(() => twitchSource(target, markup, send, deadline))
+    playback.catch(() => {})
     if (onDetails && !deadline.aborted) {
       try {
         doc = watchPage(markup)
@@ -302,6 +335,7 @@ export const watchSource = async (
       throw error
     }
   }
+  if (restricted) throw restricted
   return publishedSource(doc ?? watchPage(markup), url)
 }
 

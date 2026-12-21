@@ -36,10 +36,11 @@ for (const dir of ['build', 'dist']) {
     await expect(page.locator('iframe, .player-message, .center-play')).toHaveCount(0)
     expect(await lookups(page)).toEqual(['turtlesandchill'])
     const reads = await requests(page)
-    expect(reads.slice(0, 4).map(item => item.hostname + item.pathname)).toEqual([
-      'www.twitch.tv/turtlesandchill', 'gql.twitch.tv/gql', 'usher.ttvnw.net/api/channel/hls/turtlesandchill.m3u8',
-      'region.playlist.ttvnw.net/live/tiles.m3u8',
+    expect(reads.slice(0, 3).map(item => item.hostname + item.pathname)).toEqual([
+      'gql.twitch.tv/gql', 'usher.ttvnw.net/api/channel/hls/turtlesandchill.m3u8', 'region.playlist.ttvnw.net/live/tiles.m3u8',
     ])
+    // Twitch's page is large and says nothing the channel listing has not said.
+    expect(reads.filter(item => item.hostname === 'www.twitch.tv')).toEqual([])
     expect(reads.some(item => item.hostname === 'edge.region.hls.ttvnw.net' && item.pathname === '/live/tiles.mp4')).toBe(true)
     if (dir === 'dist') {
       const sites: string[] = JSON.parse(readFileSync('dist/package.json', 'utf8')).fkn.network
@@ -167,7 +168,7 @@ test('one click recovers a temporary playback lookup failure and opens the playl
   await expect.poll(() => frames(page)).toBeGreaterThan(5)
   expect(await lookups(page)).toEqual(['twitchdev', 'twitchdev'])
   const sent = await requests(page)
-  expect(sent.filter(r => r.hostname === 'www.twitch.tv')).toHaveLength(1)
+  expect(sent.filter(r => r.hostname === 'www.twitch.tv')).toHaveLength(0)
   expect(sent.filter(r => r.hostname === 'usher.ttvnw.net')).toHaveLength(1)
   await expect(page.locator('iframe, .player-message, .center-play')).toHaveCount(0)
 })

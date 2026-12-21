@@ -269,8 +269,9 @@ export const parseCatalog = (data: Directory): Catalog => {
   }
 }
 
-// One anonymous web client identifier for this page. No cookies or viewer credentials accompany catalog reads.
-let publicClient: string | undefined
+// Twitch's own website sends this public ID for every guest. It names the web app, never a viewer, and
+// no cookies or credentials accompany catalog reads. Starting with it saves reading Twitch's page first.
+let publicClient: string | undefined = 'kimne78kx3ncx6brgo4mv6wki5h1ko'
 let pendingClient: Promise<string> | undefined
 
 // The public configuration arrives well before the end of Twitch's HTML.
@@ -346,19 +347,26 @@ const client = (signal: AbortSignal): Promise<string> => {
 
 /** Twitch permits the browser to read its public catalog directly. Only the web page requires FKN. */
 export const publicQuery = async <T>(query: string, variables: Record<string, unknown>, cancel: AbortSignal): Promise<T> => {
-  const id = await client(cancel)
-  cancel.throwIfAborted()
-  const signal = AbortSignal.any([cancel, AbortSignal.timeout(12_000)])
-  const response = await fetch('https://gql.twitch.tv/gql', {
-    method: 'POST', signal, credentials: 'omit', redirect: 'error',
-    headers: { 'Client-ID': id, 'Content-Type': 'text/plain;charset=UTF-8' },
-    body: JSON.stringify({ query, variables }),
-  })
-  if (!response.ok) {
-    if (response.status === 400 || response.status === 401) publicClient = undefined
-    void response.body?.cancel().catch(() => {})
-    throw Error('Directory unavailable.')
+  const send = async (id: string) => {
+    cancel.throwIfAborted()
+    const signal = AbortSignal.any([cancel, AbortSignal.timeout(12_000)])
+    const response = await fetch('https://gql.twitch.tv/gql', {
+      method: 'POST', signal, credentials: 'omit', redirect: 'error',
+      headers: { 'Client-ID': id, 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify({ query, variables }),
+    })
+    if (!response.ok) void response.body?.cancel().catch(() => {})
+    return { response, signal }
   }
+  const id = await client(cancel)
+  let { response, signal } = await send(id)
+  if (response.status === 400 || response.status === 401) {
+    // Twitch may have replaced the ID. Read the current one from its page and ask once more.
+    if (publicClient === id) publicClient = undefined
+    const current = await client(cancel)
+    if (current !== id) ({ response, signal } = await send(current))
+  }
+  if (!response.ok) throw Error('Directory unavailable.')
   // CORS can expose the compressed length but hide Content-Encoding. Bound the decoded bytes directly.
   const bytes = await readBytes(new Response(response.body), signal, 1024 * 1024)
   const { data } = JSON.parse(new TextDecoder().decode(bytes))
@@ -638,6 +646,9 @@ export const parseClipDetails = (data: {
 export const seedPublicClient = (id: string) => {
   if (/^[a-z0-9]{30}$/.test(id)) publicClient = id
 }
+
+/** The ID in use, unless Twitch rejected it and its page has not been read yet. */
+export const knownClient = () => publicClient
 
 /** Public archive preview fields used to derive a VOD's CloudFront folder without probing. */
 export type VideoArchiveInfo = {

@@ -8,7 +8,7 @@ const sample = (page: Page) => page.locator('.player video').evaluate((video: HT
 }))
 
 const requests = (page: Page) => page.evaluate(() =>
-  Reflect.get(window, 'mediaVisits') as { hostname: string, pathname: string, range: string | null }[])
+  (Reflect.get(window, 'mediaVisits') ?? []) as { hostname: string, pathname: string, range: string | null }[])
 
 const start = async (page: Page) => {
   await page.getByRole('button', { name: 'Play', exact: true }).click()
@@ -26,14 +26,16 @@ for (const dir of ['build', 'dist']) {
     const direct: string[] = []
     const errors: string[] = []
     page.on('pageerror', error => errors.push(error.name))
+    // The public catalog and chat answer the browser itself. Pages and video only ever go through FKN.
     page.on('request', req => {
-      if (new URL(req.url()).hostname.endsWith('twitch.tv') && req.resourceType() !== 'websocket') direct.push(req.resourceType())
+      const { hostname } = new URL(req.url())
+      if (hostname.endsWith('twitch.tv') && hostname !== 'gql.twitch.tv' && req.resourceType() !== 'websocket') direct.push(req.url())
     })
     await page.goto('/#/video/123?t=6s')
     await start(page)
     await expect.poll(async () => (await sample(page)).seconds).toBeGreaterThanOrEqual(6)
     const log = await requests(page)
-    expect(log[0]?.pathname).toBe('/videos/123')
+    expect(log.slice(0, 2).map(row => row.pathname)).toEqual(['/gql', '/videos/123'])
     expect(log.some(row => row.pathname.endsWith('/master.m3u8'))).toBe(true)
     expect(log.some(row => row.pathname.endsWith('/tiles.mp4') && row.range === 'bytes=0-820')).toBe(true)
     expect(log.filter(row => row.pathname.endsWith('/tiles.mp4') && row.range)).toHaveLength(
@@ -122,7 +124,7 @@ test('leaving a slow watch page aborts its pending read', async ({ page }) => {
   await serve(page)
   await page.addInitScript(() => Reflect.set(window, 'slowSource', true))
   await page.goto('/#/live/twitchdev')
-  await expect.poll(() => requests(page)).toHaveLength(1)
+  await expect.poll(async () => (await requests(page)).map(row => row.pathname)).toEqual(['/gql', '/twitchdev'])
   await page.getByRole('link', { name: 'Tally home' }).click()
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'readCancelled'))).toBe(true)
 })
@@ -163,7 +165,7 @@ test('Retry refreshes an expired published address and uses the new media withou
   await page.getByRole('button', { name: 'Retry', exact: true }).click()
   await expect.poll(async () => (await sample(page)).frames).toBeGreaterThan(4)
   expect((await sample(page)).seconds).toBeGreaterThanOrEqual(6)
-  expect((await requests(page)).slice(failed.length).map(row => row.pathname)).toEqual(['/videos/123', '/replacement/tiles.mp4'])
+  expect((await requests(page)).slice(failed.length).map(row => row.pathname)).toEqual(['/gql', '/videos/123', '/replacement/tiles.mp4'])
   await expect(page.locator('.player video')).toHaveCount(1)
 })
 
@@ -203,7 +205,7 @@ test('structured video data is inert, poster requests precede playback, and auxi
   await page.addInitScript(() => Reflect.set(window, 'structured', true))
   await page.goto('/#/video/123')
   await expect(page.locator('.player video')).toHaveAttribute('poster', /^blob:/)
-  expect((await requests(page)).map(row => row.pathname)).toEqual(['/videos/123', '/cover.png'])
+  expect((await requests(page)).map(row => row.pathname)).toEqual(['/gql', '/videos/123', '/cover.png'])
   expect(extra).toEqual([])
   await start(page)
   await expect(page.locator('.player video')).not.toHaveAttribute('poster', /^blob:/)

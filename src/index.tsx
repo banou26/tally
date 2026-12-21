@@ -47,6 +47,7 @@ import { loadStored, type FollowOrder, type PreviewOptions, type StoredChatPrefe
 import { useSettingsSync } from './settings-sync'
 import type { Recording } from './twitch'
 import { recordingPosition } from './media'
+import { usePageDetails } from './page-details'
 import { Player, type DirectVideo, type PlayerPhase } from './player/player'
 import { MiniDock } from './player/mini-dock'
 import { DirectoryPreviews } from './player/preview'
@@ -316,7 +317,18 @@ const App = () => {
     },
     onDownload: (entry: LibraryEntry) => setDownload({ target: entry.target, title: entry.title }),
   }
-  const label = target ? (target.kind === 'video' ? 'Video ' : target.kind === 'clip' ? 'Clip ' : '') + target.id : mediaTitle
+  // The mini player has no listing of its own. Keep what the channel page knew for the media controls and shared activity.
+  // A stream that ended no longer describes its channel.
+  useLayoutEffect(() => {
+    if (offline) setWatchInfo(old => old && { ...old,
+      info: { ...old.info, title: undefined, game: undefined, viewers: undefined, startedAt: undefined, tags: undefined } })
+    else if (pageTarget?.kind === 'live' && extra?.title) setWatchInfo({ key: 'live/' + extra.login, info: extra })
+  }, [pageTarget?.kind, extra, offline])
+  // A title known from before can belong to an earlier stream. While the listing calls the channel live, only its own title counts.
+  const knownTitle = pageTarget?.kind === 'live' && !compact && !current?.offline ? extra?.title : details.title
+  usePageDetails(active && !rewind && !knownTitle ? publicTarget : undefined, !!current || !!media, setWatchInfo)
+  const named = target ?? publicTarget
+  const label = named ? (named.kind === 'video' ? 'Video ' : named.kind === 'clip' ? 'Clip ' : '') + named.id : mediaTitle
   const minimize = target && !archive ? () => {
     setMini(target)
     if (prefs.theater) setPrefs(old => ({ ...old, theater: false }))

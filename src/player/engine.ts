@@ -71,6 +71,14 @@ export const preferredLevelIndex = (levels: readonly { height?: number, bitrate?
   return exactIndex >= 0 ? exactIndex : fallbackIndex
 }
 
+// One function per decoder. In a single condition the bundler joins both imports, and a clip fetches the HLS files too.
+const decoders = { mp4: () => import('./mp4'), hls: () => import('./hls') }
+
+/** Load the decoder while Twitch answers, so neither waits for the other. A failure is reported once playback starts. */
+export const prepareDecoder = (type: Source['type']) => {
+  void decoders[type]().catch(() => {})
+}
+
 /** Only a temporary blob or MediaSource reaches the video element. The caller owns cancellation. */
 export const startPlayback = async (
   video: HTMLVideoElement, source: Source, send: MediaFetch, position: number, signal: AbortSignal,
@@ -80,12 +88,12 @@ export const startPlayback = async (
   signal.throwIfAborted()
   const request = sourceRequest(send, source)
   if (source.type === 'hls') {
-    const { startHls } = await import('./hls')
+    const { startHls } = await decoders.hls()
     signal.throwIfAborted()
     startHls(video, source.url, request, position, signal, ready, fail, stalledAt, lowLatency, preferredQuality, onQuality, viewer)
     return
   }
-  const { attachMp4 } = await import('./mp4')
+  const { attachMp4 } = await decoders.mp4()
   signal.throwIfAborted()
   video.addEventListener('loadedmetadata', () => {
     ready({ live: false, window: () => undefined })

@@ -18,7 +18,7 @@ import { attachMediaSession, type MediaSessionInfo } from './media-session'
 import { createSpeedBoostController } from './speed-boost'
 import { attachLiveCatchUp } from './live-catchup'
 import { loadVodStoryboard, type VodStoryboard } from './storyboard'
-import { startPlayback } from './engine'
+import { prepareDecoder, startPlayback } from './engine'
 import { sourceLink, watchPoster, watchSource } from './source'
 import { MagniShare } from './magni'
 import { Controls, type PlayerSettings } from './controls'
@@ -206,6 +206,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
     setRefusal(undefined)
     archiveHintRef.current = {}
     setPhase('resolving')
+    prepareDecoder(target.kind === 'clip' ? 'mp4' : 'hls')
     void load().then(async send => {
       signal.throwIfAborted()
       const item = await watchSource(target, send, signal, info => { if (!signal.aborted) details(info) })
@@ -296,6 +297,13 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
     activity(phase === 'active')
     onPhase?.(phase, restricted)
   }, [phase, restricted])
+  // The first commercial break should find the code for its second picture already here.
+  const hasPreview = phase === 'active' && live && prefs.liveDuringBreaks && !!source?.preview
+  useEffect(() => {
+    if (!hasPreview) return
+    const timer = window.setTimeout(() => void import('./picture-hls').catch(() => {}), 3000)
+    return () => clearTimeout(timer)
+  }, [hasPreview])
   const board = storyboardUrl && storyboard?.url === storyboardUrl ? storyboard.board : undefined
   const hasBoard = !!board
   useLayoutEffect(() => {

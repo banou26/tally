@@ -28,7 +28,9 @@ for (const dir of ['dist', 'build']) {
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['123', 'Example'])
     await expect.poll(async () => (await clock(page)).frames).toBeGreaterThan(5)
     expect(await clock(page)).toMatchObject({ playing: true, local: true, width: 192 })
-    expect((await reads(page)).at(-1)).toMatchObject({ hostname: 'd1ndex63qxojbr.cloudfront.net', range: 'bytes=0-524287' })
+    // Nothing here lists a title, so Twitch's page is read once for each of them. The clip plays from its own file.
+    await expect.poll(async () => (await reads(page)).filter(r => r.hostname === 'www.twitch.tv').map(r => r.pathname)).toEqual(['/videos/123', '/clip/Example'])
+    expect((await reads(page)).filter(r => r.hostname !== 'www.twitch.tv').at(-1)).toMatchObject({ hostname: 'd1ndex63qxojbr.cloudfront.net', range: 'bytes=0-524287' })
     await expect(page.locator('.player iframe, .player-message, .edge')).toHaveCount(0)
     expect(await page.evaluate(() => JSON.stringify([location.href, history.state, document.title,
       localStorage, sessionStorage, document.body.innerHTML]))).not.toMatch(/clip-signature|recording-signature|token=|nauth=/)
@@ -45,7 +47,8 @@ for (const path of ['video/123', 'clip/Example']) {
     await page.goto('/#/' + path)
     await expect(page.getByText('Couldn’t load video')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Open video link' })).toHaveCount(0)
-    expect((await reads(page)).map(r => r.hostname)).toEqual(['www.twitch.tv', 'gql.twitch.tv'])
+    // A refused recording is looked up on its page once, for the public archive. A refused clip has none.
+    expect((await reads(page)).map(r => r.hostname)).toEqual(['gql.twitch.tv', ...path.startsWith('video') ? ['www.twitch.tv'] : []])
     expect((await clock(page)).frames).toBe(0)
     await expect(page.locator('.player iframe')).toHaveCount(0)
   })

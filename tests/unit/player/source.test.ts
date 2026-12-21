@@ -83,11 +83,13 @@ it('distinguishes media types when a publisher supplies the format and ignores H
   expect(sourceLink(origin + '/file')).toBeUndefined()
 })
 
-it('requests Twitch desktop watch HTML so mobile user agents avoid opaque redirects', async () => {
+it('falls back to Twitch\u2019s desktop watch page, which mobile user agents can read without an opaque redirect', async () => {
   const seen: string[] = []
-  const send = vi.fn(async (address: string) => {
+  const send = vi.fn(async (address: string, init: RequestInit) => {
     seen.push(address)
     const url = new URL(address)
+    // Twitch no longer accepts the public ID Tally ships with.
+    if (url.hostname === 'gql.twitch.tv' && new Headers(init.headers).get('client-id') !== 'a'.repeat(30)) return new Response(null, { status: 400 })
     if (url.hostname === 'www.twitch.tv') {
       if (url.searchParams.get('no-mobile-redirect') !== 'true') {
         return { ok: false, status: 0, type: 'opaqueredirect', headers: new Headers(), body: null } as unknown as Response
@@ -107,5 +109,7 @@ it('requests Twitch desktop watch HTML so mobile user agents avoid opaque redire
   const resolved = await watchSource({ kind: 'video', id: '1234', seconds: 15 }, send, controller().signal)
   expect(resolved.source?.type).toBe('hls')
   expect(resolved.source?.url).toContain('https://usher.ttvnw.net/vod/1234.m3u8?')
-  expect(seen[0]).toBe('https://www.twitch.tv/videos/1234?t=15s&no-mobile-redirect=true')
+  expect(seen.map(address => address.split('?')[0])).toEqual(
+    ['https://gql.twitch.tv/gql', 'https://www.twitch.tv/videos/1234', 'https://gql.twitch.tv/gql'])
+  expect(seen[1]).toBe('https://www.twitch.tv/videos/1234?t=15s&no-mobile-redirect=true')
 })

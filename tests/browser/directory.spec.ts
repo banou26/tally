@@ -18,7 +18,7 @@ const stream = (i: number) => ({
 })
 const edges = (n: number) => Array.from({ length: n }, (_, i) => ({ node: stream(i) }))
 
-const directory = async (page: Page, initial = '/', partial = false, failFirst = false, mature = false) => {
+const directory = async (page: Page, initial = '/', partial = false, failFirst = 0, mature = false) => {
   await serve(page, 'dist')
   const calls: string[] = []
   const sizes: number[] = []
@@ -34,8 +34,9 @@ const directory = async (page: Page, initial = '/', partial = false, failFirst =
     const request = route.request()
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
     if (failFirst) {
-      failFirst = false
-      return route.fulfill({ status: 503, headers, body: 'unavailable' })
+      const status = failFirst
+      failFirst = 0
+      return route.fulfill({ status, headers, body: 'unavailable' })
     }
     const { query, variables } = JSON.parse(request.postData()!)
     expect(request.headers().cookie).toBeUndefined()
@@ -201,7 +202,7 @@ test('loading categories reserve the new artwork aspect while the filters remain
 })
 
 test('a directly opened live channel links to its category even when excluded from public shelves', async ({ page }) => {
-  const { calls } = await directory(page, '/#/live/studio6', false, false, true)
+  const { calls } = await directory(page, '/#/live/studio6', false, 0, true)
   const category = page.locator('.channel-info.toolbar .game-link')
   await expect(category).toHaveText('Art')
   await expect(category).toHaveAttribute('href', '#/directory/game/art')
@@ -212,7 +213,7 @@ test('a directly opened live channel links to its category even when excluded fr
 })
 
 test('a direct watch keeps the viewer count and uptime even without a public card', async ({ page }) => {
-  await directory(page, '/#/live/studio6', false, false, true)
+  await directory(page, '/#/live/studio6', false, 0, true)
   const toolbar = page.locator('.channel-info.toolbar')
   await expect(toolbar.locator('.game-link')).toHaveText('Art')
   await expect(toolbar.locator('.viewers')).toHaveText('1.2K', { timeout: 1800 })
@@ -340,9 +341,9 @@ test.describe('phone search', () => {
   })
 })
 
-test('the catalog uses a client identifier split across chunks without waiting for the rest of the page', async ({ page }) => {
+test('the catalog finds a replaced client identifier split across chunks without waiting for the rest of the page', async ({ page }) => {
   await page.addInitScript(() => Reflect.set(window, 'holdHomeTail', true))
-  const { calls } = await directory(page)
+  const { calls } = await directory(page, '/', false, 400)
   await expect(page.locator('.streams .tile').first()).toBeVisible({ timeout: 2500 })
   expect(await page.evaluate(() => Reflect.get(window, 'homeReleased'))).toBe(true)
   expect(calls).toEqual(['TallyHome'])
@@ -608,7 +609,7 @@ test('theater still allows joining Twitch chat through the native form', async (
 test('mobile views receive Twitch desktop pages and guest home offers retry when the directory fails', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.addInitScript(() => Reflect.set(window, 'mobileRedirect', true))
-  await directory(page, '/', false, true)
+  await directory(page, '/', false, 503)
   await expect(page.locator('.rail-row, .streams .tile')).toHaveCount(0)
   const retry = page.getByRole('button', { name: 'Retry' })
   await expect(retry).toBeVisible()

@@ -74,24 +74,26 @@ export const useWatchHistory = (entry: LibraryEntry | undefined, video?: HTMLVid
     if (!key || !video) return
     const events = new AbortController()
     const { signal } = events
-    let started = false
+    let saved: LibraryEntry | undefined
     let last = -1
     const record = (force: boolean) => {
       const current = latest.current
       if (!current || entryKey(current.target) !== key || video.error || !video.readyState) return
-      if (!started && video.paused && !video.played.length) return
+      if (!saved && video.paused && !video.played.length) return
       // The viewer can remove this entry or sign out while it plays. Nothing brings it back until they open it again.
-      if (started && !collection.read().history.some(row => entryKey(row.target) === key)) return
-      if (started && !force && (current.target.kind !== 'video' || Math.abs(video.currentTime - last) < 10)) return
-      collection.remember(atPosition(current, video.currentTime, video.duration, video.ended), !started)
+      if (saved && !collection.read().history.some(row => entryKey(row.target) === key)) return
+      // A stream's title and picture can arrive after playback has started, and the streamer can change them.
+      const same = current.title === saved?.title && current.avatar === saved?.avatar
+      if (saved && !force && same && (current.target.kind !== 'video' || Math.abs(video.currentTime - last) < 10)) return
+      collection.remember(atPosition(current, video.currentTime, video.duration, video.ended), !saved)
       last = video.currentTime
-      started = true
+      saved = current
     }
     const flush = () => record(true)
     video.addEventListener('timeupdate', () => record(false), { signal })
     for (const event of ['playing', 'pause', 'seeked', 'ended']) video.addEventListener(event, flush, { signal })
     record(false)
-    return () => { events.abort(); if (started) flush() }
+    return () => { events.abort(); if (saved) flush() }
   }, [key, video])
 }
 
