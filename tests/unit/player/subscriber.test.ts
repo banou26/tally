@@ -1,10 +1,9 @@
 import type { Level } from 'hls.js'
-import { afterEach, expect, it, vi } from 'vite-plus/test'
-import { ViewerPlayback, viewerMaster } from '../../../src/player/subscriber'
+import { expect, it, vi } from 'vite-plus/test'
+import { ViewerPlayback } from '../../../src/player/subscriber'
 import { viewerLevels } from '../../../src/player/viewer-levels'
 import { MediaError } from '../../../src/player/request'
 
-const location = { origin: 'https://www.twitch.tv', pathname: '/lake' }
 const media = 'https://edge.playlist.ttvnw.net/'
 const guest = media + 'public.m3u8'
 const member = media + 'viewer.m3u8'
@@ -12,74 +11,6 @@ const attrs = { VIDEO: 'source', RESOLUTION: '1280x720', CODECS: 'avc1.42e01e' }
 const levels = [{ uri: guest, attrs, height: 720 }] as Level[]
 const variant = '#EXT-X-STREAM-INF:VIDEO="source",RESOLUTION=1280x720,CODECS="avc1.42e01e",BANDWIDTH=1000000'
 const master = '#EXTM3U\n' + variant + '\n' + member + '\n'
-
-const fixture = (channel = 'lake', user = 42, forbidden = false) => {
-  const reply = Response.json({ data: { streamPlaybackAccessToken: {
-    authorization: { isForbidden: forbidden }, signature: 'test', value: JSON.stringify({ channel, user_id: user }),
-  } } })
-  Object.defineProperty(reply, 'url', { value: 'https://gql.twitch.tv/gql' })
-  const player = { request: Promise.resolve(reply), contentType: 'live', playerType: 'site', platform: 'web' }
-  const get = vi.fn(async (_url: URL, _init: RequestInit) => new Response(master.replace('#EXTM3U', '#EXTM3U\n#EXT-X-SESSION-DATA:VALUE="private"')))
-  vi.stubGlobal('location', { ...location })
-  vi.stubGlobal('window', { __vat: player })
-  vi.stubGlobal('fetch', get)
-  return { get, player, reply }
-}
-
-afterEach(() => vi.unstubAllGlobals())
-
-it('uses the original page decision without consuming it and returns only the renditions', async () => {
-  const { get, reply } = fixture()
-  expect(await viewerMaster('lake')).toBe(master)
-  expect(reply.bodyUsed).toBe(false)
-  expect(get).toHaveBeenCalledOnce()
-  const [address, init] = get.mock.calls[0]!
-  expect(address.origin + address.pathname).toBe('https://usher.ttvnw.net/api/channel/hls/lake.m3u8')
-  expect(address.searchParams.get('sig')).toBe('test')
-  expect(init).toMatchObject({ credentials: 'omit', redirect: 'error' })
-  expect(init.headers).toBeUndefined()
-})
-
-it('distinguishes a transient live lookup from a denial before deciding to retry', async () => {
-  const { get, player } = fixture()
-  player.request = Promise.reject(new TypeError('Connection interrupted'))
-  expect(await viewerMaster('lake')).toBeNull()
-  expect(get).not.toHaveBeenCalled()
-  for (const [status, retry] of [[401, false], [403, false], [429, false], [503, true], [504, true]] as const) {
-    const { get, player } = fixture()
-    const reply = new Response(null, { status })
-    Object.defineProperty(reply, 'url', { value: 'https://gql.twitch.tv/gql' })
-    get.mockResolvedValueOnce(reply)
-    expect(await viewerMaster('lake')).toBe(retry ? null : undefined)
-    player.request = Promise.resolve(reply)
-    expect(await viewerMaster('lake')).toBe(retry ? null : undefined)
-    expect(get).toHaveBeenCalledOnce()
-  }
-  const slow = fixture()
-  slow.get.mockResolvedValueOnce(new Response(null, { status: 503, headers: { 'Retry-After': '30' } }))
-  expect(await viewerMaster('lake')).toBeUndefined()
-  slow.get.mockRejectedValueOnce(new DOMException('Timed out', 'TimeoutError'))
-  expect(await viewerMaster('lake')).toBeNull()
-})
-
-it('never requests a master for another channel, a guest, a refusal, a spent response or a recording', async () => {
-  for (const check of [fixture('river'), fixture('lake', 0), fixture('lake', 42, true)]) {
-    vi.stubGlobal('window', { __vat: check.player })
-    vi.stubGlobal('fetch', check.get)
-    expect(await viewerMaster('lake')).toBeUndefined()
-    expect(check.get).not.toHaveBeenCalled()
-  }
-  const { get, player, reply } = fixture()
-  player.contentType = 'vod'
-  expect(await viewerMaster('lake')).toBeUndefined()
-  player.contentType = 'live'
-  vi.stubGlobal('location', { ...location, origin: 'https://other.test' })
-  expect(await viewerMaster('lake')).toBeUndefined()
-  vi.stubGlobal('location', location)
-  await reply.text()
-  expect(await viewerMaster('lake')).toBeNull()
-  expect(get).not.toHaveBeenCalled()
-})
 
 const refresh = () => {
   const request = vi.fn(async (url: string) => ({ url, response: new Response('#EXTM3U') }))

@@ -428,8 +428,17 @@ test('the same subscriber playlist keeps refreshing in the mini player and after
   expect(await video.evaluate(node => node.isConnected && !(node as HTMLVideoElement).paused)).toBe(true)
 })
 
-test('a spent live decision can recover once under the existing permission, but a refusal is final', async ({ page }) => {
-  await page.addInitScript(() => Object.assign(window, { fixtureGraphqlSubscriptions: ['studio', 'affiliate'], spentViewer: 1 }))
+test('subscriber playback uses the signed-in directory even if every channel page has consumed its decision', async ({ page }) => {
+  await page.addInitScript(() => Object.assign(window, { fixtureGraphqlSubscriptions: ['studio'], spentViewer: 100 }))
+  await setup(page)
+  await expect.poll(() => memberReads(page), { timeout: 6000 }).toBeGreaterThan(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'viewerPages'))).toEqual(['/directory/following/channels'])
+  expect(await page.evaluate(() => Reflect.get(window, 'viewerVisits'))).toEqual([['/studio', 'native']])
+  expect(await page.evaluate(() => Reflect.get(window, 'viewerAsks'))).toBe(1)
+})
+
+test('an interrupted live decision can recover once under the existing permission, but a refusal is final', async ({ page }) => {
+  await page.addInitScript(() => Object.assign(window, { fixtureGraphqlSubscriptions: ['studio', 'affiliate'], interruptedViewer: 1 }))
   await setup(page)
   await expect.poll(() => memberReads(page), { timeout: 6000 }).toBeGreaterThan(0)
   expect(await page.evaluate(() => Reflect.get(window, 'viewerVisits'))).toEqual([['/studio', 'native'], ['/studio', 'native']])

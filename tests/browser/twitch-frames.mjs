@@ -136,10 +136,18 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         doc.body.innerHTML = '<div class="extension-panel"><a href="/ext/' + channel.extId + '">Extension</a><iframe src="about:blank"></iframe></div>'
         return 'ready'
       }
-      if (!viewer || !window.viewerGrant || new URL(current).pathname !== '/' + channel) throw Error('Wrong playback scope')
+      const login = channel?.variables?.login
+      if (!viewer || !connected || !window.viewerGrant || !iframe.isConnected ||
+        new URL(current).pathname !== '/directory/following/channels' ||
+        channel.document?.definitions[0]?.name?.value !== 'TallyLivePlayback' || channel.write ||
+        !login || channel.live !== login || ![window.fixtureSubscriptions, window.fixtureGraphqlSubscriptions].some(list => list?.includes(login))) {
+        throw Error('Wrong playback scope')
+      }
+      window.viewerVisits ??= []
+      window.viewerVisits.push(['/' + login, cookies])
       if (window.holdViewer) await new Promise(resolve => { window.resumeViewer = resolve })
       if (window.viewerDelay) await new Promise(resolve => setTimeout(resolve, window.viewerDelay))
-      if (window.spentViewer && window.viewerVisits.length <= window.spentViewer) return null
+      if (window.interruptedViewer && window.viewerVisits.length <= window.interruptedViewer) return null
       if (window.refusedViewer) return undefined
       return '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=98000,RESOLUTION=192x108\nhttps://region.playlist.ttvnw.net/member/tiles.m3u8\n'
     },
@@ -149,6 +157,7 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         return [{ allow: extGrant = window.extCase !== 'denied' }]
       }
       if (viewer) {
+        if (asks.length === 1 && asks[0].category === 'storage' && asks[0].reason) return [{ allow: true }]
         if (asks.length !== 1 || asks[0].category !== 'evaluation' || !asks[0].reason) throw Error('Wrong playback request')
         window.viewerAsks = (window.viewerAsks ?? 0) + 1
         return [{ allow: window.viewerGrant = !window.denyViewer }]
@@ -201,13 +210,12 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         return
       }
       if (viewer) {
-        const name = pathname.slice(1)
-        const subscribed = window.fixtureSubscriptions?.includes(name) || window.fixtureGraphqlSubscriptions?.includes(name)
-        if (!connected || !window.viewerGrant || !subscribed ||
+        if (!connected || !window.viewerGrant || pathname !== '/directory/following/channels' ||
           new URL(url).origin !== 'https://www.twitch.tv' || iframe.allow !== "autoplay 'none'") throw Error('Wrong viewer page')
         current = url
-        window.viewerVisits ??= []
-        window.viewerVisits.push([pathname, cookies])
+        window.viewerPages ??= []
+        window.viewerPages.push(pathname)
+        mountAccount(doc, pathname, window.fixtureFollows ?? {}, () => {})
         return
       }
       if (leavingFrame) {

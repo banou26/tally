@@ -9,7 +9,8 @@ import { desktopTwitch } from './routes'
 export const accountPath = '/directory/following/channels'
 
 type Variables = Record<string, unknown>
-type Operation = { document: DocumentNode, variables: Variables, write: boolean, recording?: string, hosts?: string[] }
+type Operation = { document: DocumentNode, variables: Variables, write: boolean, recording?: string, live?: string, hosts?: string[] }
+type PlaybackGrant = { authorization?: { isForbidden?: boolean }, signature?: string, value?: string }
 type Client = {
   query: (options: { query: DocumentNode, variables: Variables, fetchPolicy: 'no-cache', errorPolicy: 'all' }) => Promise<Reply>
   mutate: (options: { mutation: DocumentNode, variables: Variables, fetchPolicy: 'no-cache' }) => Promise<Reply>
@@ -20,14 +21,14 @@ type Component = { memoizedProps?: Props, return?: Component }
 
 // Serialized by FKN. Only the directory's own client applies the viewer's session.
 // The provider can move as Twitch wraps the navigation in more components.
-const inDirectory = async ({ document: operation, variables, write, recording, hosts }: Operation) => {
+const inDirectory = async ({ document: operation, variables, write, recording, live, hosts }: Operation) => {
   const connected = () => location.origin === 'https://www.twitch.tv' && location.pathname === '/directory/following/channels' &&
     !document.querySelector('[data-a-target="login-button"], [data-a-target="passport-login-button"]') &&
     !!document.querySelector('[data-a-target="user-menu-toggle"] img')
   if (!connected() || (write && document.hidden)) return
   const node = document.querySelector('nav a, nav button, [data-a-target="user-menu-toggle"]')
   const key = node && Object.keys(node).find(name => name.startsWith('__reactFiber$') || name.startsWith('__reactInternalInstance$'))
-  if (!node || !key) return
+  if (!node || !key) return live ? null : undefined
   let component: Component | undefined = Reflect.get(node, key)
   for (let i = 0; component && i < 200; i++, component = component.return) {
     const props = component.memoizedProps
@@ -38,22 +39,37 @@ const inDirectory = async ({ document: operation, variables, write, recording, h
       const result = write
         ? await client.mutate({ mutation: operation, variables, fetchPolicy: 'no-cache' })
         : await client.query({ query: operation, variables, fetchPolicy: 'no-cache', errorPolicy: 'all' })
-      if ((write || recording) && result.errors?.length) return
-      if (recording) {
+      if ((write || recording || live) && result.errors?.length) return
+      if (recording || live) {
         // Redeem the grant here. Only approved variants or a refusal category
         // may leave the directory, never a credential or the account response.
         const data = result.data as {
           currentUser?: { id?: string }, video?: { id?: string },
-          videoPlaybackAccessToken?: { authorization?: { isForbidden?: boolean }, signature?: string, value?: string }
+          user?: { login?: string, self?: { subscriptionBenefit?: { id?: string } | null } }
+          videoPlaybackAccessToken?: PlaybackGrant
+          streamPlaybackAccessToken?: PlaybackGrant
         } | undefined
-        const grant = data?.videoPlaybackAccessToken
-        if (write || !/^\d{1,24}$/.test(recording) || variables.vodID !== recording || data?.video?.id !== recording ||
-          !/^[1-9]\d{0,19}$/.test(data.currentUser?.id ?? '') || grant?.authorization?.isForbidden !== false ||
+        const grant = live ? data?.streamPlaybackAccessToken : data?.videoPlaybackAccessToken
+        if (write || !data || !/^[1-9]\d{0,19}$/.test(data.currentUser?.id ?? '') || grant?.authorization?.isForbidden !== false ||
           typeof grant.value !== 'string' || !grant.value || typeof grant.signature !== 'string' || !grant.signature) return
-        const url = new URL('https://usher.ttvnw.net/vod/' + recording + '.m3u8')
-        url.search = new URLSearchParams({ allow_source: 'true', nauth: grant.value, nauthsig: grant.signature }).toString()
+        if (live) {
+          const benefit = data.user?.self?.subscriptionBenefit?.id
+          if (recording || !/^[a-z0-9_]{1,25}$/.test(live) || variables.login !== live || data.user?.login !== live ||
+            typeof benefit !== 'string' || !benefit) return
+          const access = JSON.parse(grant.value)
+          if (access?.channel !== live || String(access?.user_id) !== data.currentUser?.id) return
+        } else if (!recording || !/^\d{1,24}$/.test(recording) || variables.vodID !== recording || data.video?.id !== recording) return
+        const url = new URL('https://usher.ttvnw.net/' + (live ? 'api/channel/hls/' + live : 'vod/' + recording) + '.m3u8')
+        url.search = new URLSearchParams(live
+          ? { allow_source: 'true', allow_audio_only: 'true', token: grant.value, sig: grant.signature }
+          : { allow_source: 'true', nauth: grant.value, nauthsig: grant.signature }).toString()
         const response = await fetch(url, { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(8000) })
-        if (response.status === 403 && connected()) {
+        if (live && response.status !== 200) {
+          void response.body?.cancel().catch(() => {})
+          if (!response.headers.has('Retry-After') && [408, 500, 502, 503, 504].includes(response.status)) return null
+          return
+        }
+        if (recording && response.status === 403 && connected()) {
           void response.body?.cancel().catch(() => {})
           // Twitch can allow the initial lookup and still withhold every rendition.
           // A partial quality limit or a bare 403 cannot tell us a subscription is needed.
@@ -95,21 +111,25 @@ const inDirectory = async ({ document: operation, variables, write, recording, h
           const next = URL.parse(lines[i + 1] ?? '')
           if (next?.protocol !== 'https:' || next.username || next.password || next.port || next.hash ||
             !next.pathname.endsWith('.m3u8')) continue
-          if (!hosts?.includes(next.hostname) && !next.hostname.endsWith('.ttvnw.net')) continue
+          if (live ? !next.hostname.endsWith('.playlist.ttvnw.net') :
+            !hosts?.includes(next.hostname) && !next.hostname.endsWith('.ttvnw.net')) continue
           if ([...next.searchParams.keys()].some(key => /^(?:nauth|nauthsig|token|sig|signature|authorization|oauth)$/i.test(key))) continue
           const decoded = decodeURIComponent(next.href)
           if ([grant.value, grant.signature].some(value => line.includes(value) || next.href.includes(value) || decoded.includes(value))) continue
-          const attributes = line.slice('#EXT-X-STREAM-INF:'.length).match(/(?:^|,)(?:BANDWIDTH=\d+|RESOLUTION=\d+x\d+|FRAME-RATE=\d+(?:\.\d+)?|CODECS="[a-z0-9, ._-]+")(?=,|$)/gi)
-            ?.map(part => part.replace(/^,/, ''))
+          const attributes = line.slice('#EXT-X-STREAM-INF:'.length).match(/(?:^|,)(?:BANDWIDTH=\d+|RESOLUTION=\d+x\d+|FRAME-RATE=\d+(?:\.\d+)?|CODECS="[a-z0-9, ._-]+"|VIDEO="[a-z0-9_-]+"|VIDEO-RANGE=(?:SDR|PQ|HLG))(?=,|$)/gi)
+            ?.map(part => part.replace(/^,/, '')).filter(part => live || !part.startsWith('VIDEO'))
           if (attributes?.some(part => part.startsWith('BANDWIDTH='))) variants.push('#EXT-X-STREAM-INF:' + attributes.join(','), next.href)
         }
         return variants.length > 1 ? variants.join('\n') + '\n' : undefined
       }
       return result.data
-    } catch {
+    } catch (error) {
+      if (live && (error instanceof TypeError || error instanceof DOMException && error.name === 'TimeoutError')) return null
       return
     }
   }
+  // The navigation avatar can render before the signed-in client is ready.
+  if (live && connected()) return null
 }
 
 /** Only a grant for the selected operation allows Tally to use an existing account page. */
@@ -137,7 +157,7 @@ export const accountRequest = async <T>(frame: Frame, signal: AbortSignal, query
 }
 
 /** Reuse one non-playing directory for a burst of explicit account actions. Drop it when idle or on cancellation. */
-export const accountRequests = (session: Session, cancel: AbortSignal, purpose: 'chat' | 'recording' = 'chat') => {
+export const accountRequests = (session: Session, cancel: AbortSignal, purpose: 'chat' | 'recording' | 'live' = 'chat') => {
   const active = AbortSignal.any([session.signal, cancel])
   let pending: Promise<Frame> | undefined
   let idle: ReturnType<typeof setTimeout> | undefined
@@ -154,12 +174,14 @@ export const accountRequests = (session: Session, cancel: AbortSignal, purpose: 
   active.addEventListener('abort', release, { once: true })
   const open = async (signal: AbortSignal) => {
     signal.throwIfAborted()
-    const iframe = page = directoryFrame('Twitch account')
+    const iframe = page = directoryFrame(purpose === 'live' ? 'Subscriber playback' : 'Twitch account')
     const frame = await session.attach(iframe, () => { if (page === iframe) release() })
     await grant(frame, signal, 'storage', 'Check your Twitch account and the channel you selected')
-    await grant(frame, signal, 'evaluation', purpose === 'recording'
-      ? 'Check whether your Twitch account can play this recording'
-      : 'Use your Twitch account for the chat controls you choose')
+    await grant(frame, signal, 'evaluation', {
+      live: 'Use your Twitch subscription for live playback on this channel',
+      recording: 'Check whether your Twitch account can play this recording',
+      chat: 'Use your Twitch account for the chat controls you choose',
+    }[purpose])
     await frame.goto(desktopTwitch('https://www.twitch.tv' + accountPath), { waitUntil: 'commit', timeout: 12_000 })
     for (let i = 0; i < 40; i++) {
       signal.throwIfAborted()
@@ -196,6 +218,19 @@ export const accountRequests = (session: Session, cancel: AbortSignal, purpose: 
 
 /** A bounded account transaction. Navigating away cancels outstanding work. */
 export type AccountRequests = ReturnType<typeof accountRequests>
+
+/** Read a fresh, channel-specific decision inside the connected directory.
+ * A channel player can consume its own startup response before Tally sees it. */
+export const liveDecision = (frame: Frame, login: string) => {
+  const document = parse(`query TallyLivePlayback($login: String!) {
+    currentUser { id }
+    user(login: $login) { login self { subscriptionBenefit { id } } }
+    streamPlaybackAccessToken(channelName: $login, params: { platform: "web", playerBackend: "mediaplayer", playerType: "site" }) {
+      authorization { isForbidden } signature value
+    }
+  }`, { noLocation: true })
+  return frame.evaluate(inDirectory, { document, variables: { login }, live: login, write: false })
+}
 
 /** A single, non-playing account check. Close the directory as soon as the recording decision arrives. */
 export const viewerRecording = async (session: Session, id: string, signal: AbortSignal) => {

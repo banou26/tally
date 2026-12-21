@@ -3,6 +3,7 @@ import type { Session } from '../../../src/auth'
 import { accountPath, viewerRecording } from '../../../src/account-requests'
 import { sourceRequest } from '../../../src/player/source'
 import { recordingRoot } from '../../../src/player/twitch'
+import { subscriberPlaylist } from '../../../src/player/subscriber'
 
 const address = 'https://d2nvs31859zcd8.cloudfront.net/recording/index.m3u8'
 const lines = '#EXT-X-STREAM-INF:BANDWIDTH=100000\n'
@@ -32,10 +33,102 @@ const setup = () => {
   const frame = { requestPermissions: permissions, goto, locator: () => ({ count: async () => 1 }), evaluate }
   const session = { signal: new AbortController().signal, attach: vi.fn(async () => frame) } as unknown as Session
   const read = (id = '123') => viewerRecording(session, id, new AbortController().signal)
-  return { read, query, mutate, fetch, close, goto, permissions, evaluate, session }
+  return { read, query, mutate, fetch, close, goto, permissions, evaluate, session, node }
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+const member = {
+  currentUser: { id: '42' },
+  user: { login: 'studio', self: { subscriptionBenefit: { id: 'benefit' } } },
+  streamPlaybackAccessToken: { value: JSON.stringify({ channel: 'studio', user_id: 42 }), signature: 'local-signature',
+    authorization: { isForbidden: false } },
+}
+const variant = '#EXT-X-STREAM-INF:BANDWIDTH=1100000,RESOLUTION=852x480,VIDEO="480p30",FRAME-RATE=30.000,VIDEO-RANGE=SDR,CODECS="avc1.4d401e,mp4a.40.2"'
+const memberUrl = 'https://edge.playlist.ttvnw.net/channel.m3u8'
+const liveMaster = ['#EXTM3U', variant, memberUrl, ''].join('\n')
+
+test('uses the non-playing directory for a fresh live grant and returns only matched rendition fields', async () => {
+  const { query, mutate, fetch, close, session, goto, permissions } = setup()
+  query.mockResolvedValue({ data: member })
+  fetch.mockResolvedValueOnce(new Response([
+    '#EXTM3U', '#EXT-X-SESSION-DATA:DATA-ID="fixture"', variant + ',NAME="unused"', memberUrl,
+    ...[address, memberUrl + '?token=other', memberUrl + '?v=local%2Dsignature',
+      'https://edge.playlist.ttvnw.net.example.test/channel.m3u8'].flatMap(url => [variant, url]),
+  ].join('\n')))
+  expect(await subscriberPlaylist(session, 'studio', new AbortController().signal)).toBe(liveMaster)
+  expect(mutate).not.toHaveBeenCalled()
+  expect(query).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ variables: { login: 'studio' }, fetchPolicy: 'no-cache' }))
+  expect(permissions.mock.calls.map(([ask]) => ask[0].category)).toEqual(['storage', 'evaluation'])
+  expect(goto.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([accountPath])
+  const [url, init] = fetch.mock.calls[0]!
+  expect(url.origin + url.pathname).toBe('https://usher.ttvnw.net/api/channel/hls/studio.m3u8')
+  expect(url.searchParams.get('sig')).toBe('local-signature')
+  expect(init).toMatchObject({ credentials: 'omit', redirect: 'error' })
+  expect(init.headers).toBeUndefined()
+  expect(close).toHaveBeenCalledOnce()
+})
+
+test('a missing subscription, wrong account or channel, refusal or partial response cannot start subscriber playback', async () => {
+  const { query, fetch, session } = setup()
+  const read = (id = 'studio') => subscriberPlaylist(session, id, new AbortController().signal)
+  for (const id of ['settings', 'elsewhere/clip', '']) expect(await read(id)).toBeUndefined()
+  expect(session.attach).not.toHaveBeenCalled()
+  const token = member.streamPlaybackAccessToken
+  for (const data of [
+    { ...member, currentUser: { id: '99' } },
+    { ...member, user: { login: 'other', self: member.user.self } },
+    { ...member, user: { login: 'studio', self: { subscriptionBenefit: null } } },
+    { ...member, streamPlaybackAccessToken: { ...token, value: JSON.stringify({ channel: 'other', user_id: 42 }) } },
+    { ...member, streamPlaybackAccessToken: { ...token, value: JSON.stringify({ channel: 'studio', user_id: 0 }) } },
+    { ...member, streamPlaybackAccessToken: { ...token, authorization: { isForbidden: true } } },
+  ]) {
+    query.mockResolvedValueOnce({ data })
+    expect(await read()).toBeUndefined()
+  }
+  query.mockResolvedValueOnce({ data: member, errors: [{ message: 'Partial' }] })
+  expect(await read()).toBeUndefined()
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+test('a temporary live master failure retries once in the same account, never after denial or rate limiting', async () => {
+  const { query, fetch, session, goto, close } = setup()
+  query.mockResolvedValue({ data: member })
+  const read = () => subscriberPlaylist(session, 'studio', new AbortController().signal)
+  for (const status of [401, 403, 429, 503]) {
+    fetch.mockResolvedValueOnce(new Response(null, { status, headers: status === 503 ? { 'Retry-After': '30' } : undefined }))
+    expect(await read()).toBeUndefined()
+  }
+  expect(fetch).toHaveBeenCalledTimes(4)
+  fetch.mockResolvedValueOnce(new Response(null, { status: 503 })).mockResolvedValueOnce(new Response(liveMaster))
+  expect(await read()).toBe(liveMaster)
+  expect(query).toHaveBeenCalledTimes(6)
+  expect(goto).toHaveBeenCalledTimes(5)
+  expect(close).toHaveBeenCalledTimes(5)
+})
+
+test('a slow directory client gets a single retry and navigating away discards late subscriber video', async () => {
+  const { query, fetch, session, evaluate, node } = setup()
+  const read = () => subscriberPlaylist(session, 'studio', new AbortController().signal)
+  const props = node.__reactFiber$test
+  Reflect.deleteProperty(node, '__reactFiber$test')
+  evaluate.mockImplementationOnce(async (fn, args) => {
+    const result = await fn(args)
+    node.__reactFiber$test = props
+    return result
+  })
+  query.mockResolvedValue({ data: member })
+  fetch.mockResolvedValueOnce(new Response(liveMaster))
+  expect(await read()).toBe(liveMaster)
+  expect(evaluate).toHaveBeenCalledTimes(2)
+  expect(query).toHaveBeenCalledOnce()
+  fetch.mockImplementationOnce(async () => {
+    location.pathname = '/login'
+    return new Response(liveMaster)
+  })
+  expect(await read()).toBeUndefined()
+  expect(evaluate).toHaveBeenCalledTimes(3)
+})
 
 test('the Twitch document checks the exact recording and returns only approved renditions', async () => {
   const { read, fetch, query, mutate, close, goto, permissions, evaluate } = setup()
