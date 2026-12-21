@@ -284,13 +284,15 @@ const App = () => {
   const saved = selected && archiveLabel?.target.kind === selected.kind &&
     archiveLabel.target.id === selected.id ? archiveLabel : undefined
   const offlineImage = extra?.offlineImage || match?.offlineImage
-  const game = current?.watchGame?.name || extra?.game || info?.game || match?.game
+  const broadcast = channel ? current?.watchStream : undefined
+  const game = broadcast?.game?.name || extra?.game || info?.game || match?.game
   const details = selected?.kind === 'live' ?
     { ...match, ...info, ...extra, name: extra?.name || info?.name || match?.name || selected.id,
       title: extra?.title || info?.title || match?.title, game,
-      gameSlug: current?.watchGame?.slug || extra?.gameSlug || (match?.game === game && match?.gameSlug) ||
+      gameSlug: broadcast?.game?.slug || extra?.gameSlug || (match?.game === game && match?.gameSlug) ||
         directory.games.find(item => item.name === game)?.slug,
-      avatar: extra?.avatar || info?.avatar || match?.avatar, viewers: extra?.viewers || info?.viewers || match?.viewers,
+      avatar: extra?.avatar || info?.avatar || match?.avatar, viewers: broadcast?.viewers || info?.viewers || match?.viewers,
+      startedAt: broadcast?.startedAt || info?.startedAt || match?.startedAt,
       description: extra?.description || info?.description || match?.description, offlineImage,
       subscribable: extra?.subscribable ?? match?.subscribable ?? (extra?.verified || match?.verified ? true : undefined) }
     : { ...media, ...info, name: info?.name || media?.name, title: info?.title || media?.title || recording?.title || saved?.title,

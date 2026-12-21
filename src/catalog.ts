@@ -16,7 +16,8 @@ export type Catalog = {
   badges?: ReadonlyMap<string, { url: string, title: string }>
   profile?: Channel
   offline?: boolean
-  watchGame?: { name: string, slug: string }
+  /** Watch-only facts never add a broadcast to a public shelf. */
+  watchStream?: { viewers: string, startedAt: string, game?: { name: string, slug: string } }
   coStream?: CoStream
   collaborations?: BroadcastRef[]
   moreStreams?: boolean
@@ -237,8 +238,10 @@ export const parseCatalog = (data: Directory): Catalog => {
       login: data.user.login, displayName: data.user.displayName, roles: data.user.roles,
     })[0] : undefined,
     offline: data.user ? !data.user.stream : undefined,
-    // Public shelf filters need not remove a safe category from a channel the viewer opened directly.
-    watchGame: name && slug && !/[/?#]/.test(slug) ? { name, slug } : undefined,
+    watchStream: selected?.type === 'live' ? {
+      viewers: count(selected.viewersCount), startedAt: string(selected.createdAt, 38),
+      game: name && slug && !/[/?#]/.test(slug) ? { name, slug } : undefined,
+    } : undefined,
     coStream: readCoStream(data.user, eligible),
     collaborations: collaborations.length ? collaborations : undefined,
     badges,

@@ -6,6 +6,17 @@ it('orders audience values from public data, sidebar counts and Twitch card labe
     .toEqual([12, 1800, 1137, 2400000, 1230, 0, 0, 1500])
 })
 
+it('keeps live audience and uptime on an unlisted watch page without promoting its content', () => {
+  const createdAt = '2026-12-21T08:56:27Z'
+  const live = { ...stream, isMature: true, createdAt }
+  const data = parseCatalog({ user: { ...person, stream: live }, streams: { edges: [{ node: live }] } })
+  expect(data.channels).toHaveLength(0)
+  expect(data.profile).toMatchObject({ title: '', game: '', thumbnail: '', tags: [] })
+  expect(data.watchStream).toMatchObject({ viewers: '2087 viewers', startedAt: createdAt })
+  expect(parseCatalog({ user: { ...person, stream: { ...live, viewersCount: 0 } } }).watchStream?.viewers).toBe('0 viewers')
+  expect(parseCatalog({ user: { ...person, stream: { ...live, type: 'rerun' } } }).watchStream).toBeUndefined()
+})
+
 const cdn = 'https://static-cdn.jtvnw.net/'
 const game = { name: 'Art', slug: 'art', viewersCount: 21800, boxArtURL: cdn + 'art.jpg' }
 const person = { login: 'studio', displayName: 'Studio', primaryColorHex: 'ff81fc', roles: { isPartner: true } }

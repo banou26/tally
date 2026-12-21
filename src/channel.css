@@ -154,7 +154,7 @@
   .channel-info.toolbar { padding-inline: 7px }
   .toolbar .identity { gap: 6px }
   .toolbar .profile-image .avatar { width: 30px !important; height: 30px !important }
-  .toolbar .host-line > :is(small,.viewers:not(.stream-audience)), .stream-overlay .stream-title, .stream-overlay .stream-tags { display: none }
+  .toolbar .host-line > small, .toolbar .viewers:not(.stream-audience) > svg, .stream-overlay .stream-title, .stream-overlay .stream-tags { display: none }
   .stream-overlay .identity { max-width: 40cqw }
   .channel-tools .statistics { gap: 2px }
   .stream-overlay .channel-copy h1 { text-overflow: ellipsis; white-space: nowrap; overflow: hidden }

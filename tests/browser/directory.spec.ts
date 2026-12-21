@@ -212,6 +212,17 @@ test('a directly opened live channel links to its category even when excluded fr
   expect(calls).toContain('TallyCategory')
 })
 
+test('a direct watch keeps the viewer count and uptime even without a public card', async ({ page }) => {
+  await directory(page, '/#/live/studio6', false, false, true)
+  const toolbar = page.locator('.channel-info.toolbar')
+  await expect(toolbar.locator('.game-link')).toHaveText('Art')
+  await expect(toolbar.locator('.viewers')).toHaveText('1.2K', { timeout: 1800 })
+  await expect(toolbar.locator('time')).toHaveAttribute('datetime', '2026-10-23T00:00:00Z')
+  await page.setViewportSize({ width: 360, height: 780 })
+  await expect(toolbar.locator('.viewers')).toBeVisible()
+  expect(await toolbar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+})
+
 test('desktop search is centered in the compact header and notifications open beneath the bell', async ({ page }) => {
   await directory(page)
   const header = page.locator('header.topbar')
