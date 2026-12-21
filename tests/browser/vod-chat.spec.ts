@@ -107,9 +107,22 @@ test('VOD pages load rich metadata, sync chat replay with seeks, and jump on tim
   expect(await latest.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe(initialColor)
   expect(await opening.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(initialColor)
 
+  const full = await page.evaluate(() => document.fullscreenEnabled)
+  const original = await replay.getByRole('log').elementHandle()
+  if (full) {
+    await video.hover()
+    await page.getByRole('button', { name: 'Fullscreen', exact: true }).click()
+    await page.getByRole('button', { name: 'Show fullscreen chat' }).click()
+    await expect(page.locator('.player').getByRole('complementary', { name: 'Chat replay' })).toContainText('Midway brushstroke')
+  }
   await replay.getByRole('button', { name: '0:01' }).click()
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeLessThan(3)
   await expect(replay).not.toContainText('Midway brushstroke')
+  if (full) {
+    await page.getByRole('button', { name: 'Exit fullscreen' }).click()
+    await expect(page.locator('.watch > aside.chat')).toBeVisible()
+    expect(await original!.evaluate(item => item.isConnected)).toBe(true)
+  }
 })
 
 test('clip pages display curator and broadcaster metadata', async ({ page }) => {

@@ -1,5 +1,6 @@
 import type { ComponentChildren, RefObject } from 'preact'
-import { useId, useLayoutEffect, useRef } from 'preact/hooks'
+import { createPortal } from 'preact/compat'
+import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import {
   AtSign, ChevronRight, Ellipsis, History, PanelLeftClose, PanelRightClose, Pause, Play, Search, Settings, UsersRound, X,
 } from 'lucide-preact'
@@ -12,6 +13,7 @@ export type RoomTab = 'chat' | 'moments' | 'channel'
 
 /** Marker times use the current player's media timeline. Reveal later labels only on request. */
 export type Room = {
+  fullscreen?: Element | null
   tab: RoomTab
   select: (tab: RoomTab) => void
   moments: ComponentChildren
@@ -48,12 +50,32 @@ type ShellProps = {
 
 const tabs = ['chat', 'moments', 'channel'] as const
 
+// Fullscreen only paints descendants of the player. Move the portal's host,
+// keeping the same room, scroll anchor, composer and pending actions mounted.
+const ChatHost = ({ fullscreen, replay, children }: {
+  fullscreen?: Element | null, replay?: boolean, children: ComponentChildren,
+}) => {
+  const anchor = useRef<HTMLTemplateElement>(null)
+  const [host] = useState(() => {
+    const aside = document.createElement('aside')
+    aside.className = 'chat'
+    aside.setAttribute('aria-label', replay ? 'Chat replay' : 'Stream chat')
+    return aside
+  })
+  useLayoutEffect(() => {
+    if (fullscreen) fullscreen.append(host)
+    else anchor.current!.before(host)
+    return () => host.remove()
+  }, [host, fullscreen])
+  return <><template ref={anchor} />{createPortal(children, host)}</>
+}
+
 /** Keep chat mounted so tab switches never tear down the room, log, reply or draft. */
 export const RoomShell = ({ room, heading, replay, hide, left, panel, toolsOpen, tools, extra, catchUp, children }: ShellProps) => {
   const id = useId()
   const selected = room?.tab ?? 'chat'
   const Close = left ? PanelLeftClose : PanelRightClose
-  return <aside class="chat" aria-label={replay ? 'Chat replay' : 'Stream chat'}>
+  return <ChatHost replay={replay} fullscreen={room?.fullscreen}>
     <div class="chat-surface">
       <div class="chat-head">
         {room ? <div role="tablist" aria-label="Watch panel" onKeyDown={event => {
@@ -95,7 +117,7 @@ export const RoomShell = ({ room, heading, replay, hide, left, panel, toolsOpen,
         </>)}
       </div>)}
     </div>
-  </aside>
+  </ChatHost>
 }
 
 type ToolsProps = {

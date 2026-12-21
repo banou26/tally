@@ -4,7 +4,7 @@ import type { Preferences } from '../chat/preferences'
 import { PLAYBACK_RATES } from '../preferences'
 import { usePlayer } from '@banou/media-player'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { ArrowRightLeft, Bookmark, Captions, ChevronDown, ChevronLeft, ChevronRight, CornerUpLeft, FastForward, Maximize, Minimize, Minimize2, Music, Pause, PictureInPicture2, Play, Radio, RectangleHorizontal, RotateCcw, Scissors, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
+import { ArrowRightLeft, Bookmark, Captions, ChevronDown, ChevronLeft, ChevronRight, CornerUpLeft, FastForward, Maximize, MessageSquare, Minimize, Minimize2, Music, Pause, PictureInPicture2, Play, Radio, RectangleHorizontal, RotateCcw, Scissors, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
 import { openFromButton } from '../sheet'
 import { clock, replayTargets, seekWindow } from '../replay'
 import { SLEEP_PRESETS, formatSleepRemaining, sleepLabel } from './sleep-timer'
@@ -68,6 +68,7 @@ const choices = {
 type Options = Pick<Preferences, keyof typeof choices | 'theater' | 'liveDuringBreaks'>
 /** Playback preferences owned by the current app tab. */
 export type PlayerSettings = {
+  fullscreenChat?: { shown: boolean, toggle: () => void }
   watchTools?: WatchTools
   prefs: Options
   change: (patch: Partial<Options>) => void
@@ -96,7 +97,7 @@ type Props = PlayerSettings & {
 
 /** Keep the main watch page independent of playback events. All clock and control state stays here. */
 export const Controls = ({ video, picture, stream, audio, prefs, change, ambient, onAmbient, minimize, restore, hasPreview, allowAutomaticMusic,
-  storyboard, title, watchTools, onLowLatency, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
+  storyboard, title, watchTools, fullscreenChat, onLowLatency, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
   const mini = useRef(minimize)
   mini.current = restore ?? minimize
   const player = usePlayer()
@@ -625,6 +626,10 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
           onClick={pip}><PictureInPicture2 /></button>}
         {!restore && !full && <button class="theater-toggle" aria-label="Theater mode" title="Theater mode (Alt + T)" aria-pressed={prefs.theater}
           onClick={() => change({ theater: !prefs.theater })}><RectangleHorizontal /></button>}
+        {full && fullscreenChat && <button type="button" class="fullscreen-chat-toggle" aria-expanded={fullscreenChat.shown}
+          title={fullscreenChat.shown ? 'Hide fullscreen chat' : 'Show fullscreen chat'}
+          aria-label={fullscreenChat.shown ? 'Hide fullscreen chat' : 'Show fullscreen chat'}
+          onClick={fullscreenChat.toggle}><MessageSquare /></button>}
         {document.fullscreenEnabled && !restore && <button aria-label={full ? 'Exit fullscreen' : 'Fullscreen'} onClick={fullscreen}>
           {full ? <Minimize /> : <Maximize />}</button>}
       </div>

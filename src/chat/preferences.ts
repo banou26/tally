@@ -4,6 +4,7 @@ import { isBotMessage, parseUserList } from './filters'
 /** Keep deleted text, pinned messages, audio and optional filters off until requested. */
 export const defaults = {
   left: false,
+  fullscreenChat: false,
   reverse: false,
   stripes: false,
   timestamps: true,

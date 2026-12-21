@@ -293,6 +293,11 @@ const App = () => {
     if (entry.target.kind === 'video') setDownload({ target: entry.target, title: entry.title, initialRange })
   }
   const playingStream = active && published ? stream : undefined
+  const chatVisible = full ? prefs.fullscreenChat : showChat
+  const showRoom = (visible: boolean) => {
+    if (full) updateChat({ fullscreenChat: visible })
+    else updateShowChat(visible)
+  }
   const theaterDetails = prefs.theater && !full && active && published && publicTarget && publicTarget.kind !== 'clip'
   useLayoutEffect(() => setShowDetails(false), [playerKey, prefs.theater, full])
   const extras = useWatchRoom({
@@ -304,7 +309,7 @@ const App = () => {
         onClick={() => setShowDetails(value => !value)}><Info size={17} /></button>}
     </>,
     starting: playback.phase === 'resolving' || playback.phase === 'loading',
-    sync: prefs.sync, openRange, showChat: () => { if (!showChat) updateShowChat(true) },
+    sync: prefs.sync, openRange, showChat: () => { if (!chatVisible) showRoom(true) },
     openSettings: () => setPanel('Playback'),
   })
   const currentDownload = download && download.target.kind === 'video' && download.target.id === entry?.target.id &&
@@ -454,13 +459,14 @@ const App = () => {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [!!selected, compact])
+  const room = { ...extras.room, fullscreen: full && chatVisible ? document.fullscreenElement : undefined }
   const streamChat = channel && <Chat key={channel} login={channel} session={session} signIn={chatSignIn}
     dockDraft={selected?.kind === 'live' ? dockDraft : undefined}
-    stream={live ? playingStream : undefined} room={chatOnly ? undefined : extras.room}
-    liveVideo={live && showChat && !compact && !stories && !purchase && !leaving ? playerVideo : undefined}
+    stream={live ? playingStream : undefined} room={chatOnly ? undefined : room}
+    liveVideo={live && chatVisible && !compact && !stories && !purchase && !leaving ? playerVideo : undefined}
     avatar={directory.avatar} snapshot={actions.chatData} saveChat={actions.saveChat}
     buyBits={session ? () => openPurchase({ kind: 'bits' }) : undefined}
-    badges={current?.badges} hide={chatOnly ? undefined : () => updateShowChat(false)} prefs={prefs} change={updateChat} />
+    badges={current?.badges} hide={chatOnly ? undefined : () => showRoom(false)} prefs={prefs} change={updateChat} />
   const payment = session && purchase?.owner === session && <PurchaseDialog session={session} intent={purchase.intent}
     onGuest={() => {
       setPurchase(undefined)
@@ -560,6 +566,10 @@ const App = () => {
                 keepPlaying={keepPlaying} onKeepPlaying={updateKeepPlaying}
                 handoff={video => { playable.current = video && target ? { video, target } : undefined }}
                 prefs={prefs} change={updateChat}
+                fullscreenChat={full && (channel || vodChat) ? { shown: chatVisible, toggle: () => {
+                  if (!chatVisible) room.select('chat')
+                  showRoom(!chatVisible)
+                } } : undefined}
                 details={info => setWatchInfo({ key: playerKey!, info })}
                 activity={active => setPlaying(active ? playerKey : undefined)}
                 overlay={!compact && (full || (prefs.theater && (!theaterDetails || showDetails))) && channelInfo(true)} />
@@ -601,9 +611,9 @@ const App = () => {
             title={entry?.title || info?.title || details.name || mini.id}
             byline={entry?.name || info?.name || (mini.kind === 'live' ? mini.id : mini.kind === 'clip' ? 'Clip' : 'Past broadcast')} />}
           {!channel && vodChat && !compact && <VodChat key={selected.id} videoId={selected.id} ownerId={media?.ownerId}
-            login={details.login} room={extras.room} stream={playingStream}
+            login={details.login} room={room} stream={playingStream}
             initialOffset={target?.kind === 'video' ? target.seconds : 0}
-            video={playerVideo} badges={media?.badges} hide={() => updateShowChat(false)} prefs={prefs} change={updateChat} />}
+            video={playerVideo} badges={media?.badges} hide={() => showRoom(false)} prefs={prefs} change={updateChat} />}
         </div>}
         {hash === '#/privacy' && <Privacy />}
         {!view && !section && !selected && hash !== '#/privacy' && <main class="home">

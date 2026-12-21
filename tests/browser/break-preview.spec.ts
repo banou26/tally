@@ -142,6 +142,27 @@ test('the smaller picture sits above either chat column and becomes an inset on 
   expect((await requests(page)).preview).toEqual(['twitchdev'])
 })
 
+test('both pictures stay next to fullscreen chat through a swap', async ({ page }) => {
+  await openBreak(page, pod(0, 24))
+  test.skip(!await page.evaluate(() => document.fullscreenEnabled), 'Fullscreen API unavailable')
+  await expect(swaps(page)).toBeVisible()
+  await page.getByRole('button', { name: 'Fullscreen', exact: true }).click()
+  await page.getByRole('button', { name: 'Show fullscreen chat' }).click()
+  const clear = () => page.locator('.player').evaluate(node => {
+    const box = (selector: string) => node.querySelector(selector)!.getBoundingClientRect()
+    const room = box('aside.chat')
+    const inset = box('.swap-pictures')
+    const picture = box('.break-preview[data-size=large], .main-video:has(+ .break-preview[data-size=small])')
+    return Math.abs(picture.right - room.left) <= 1 && inset.right <= picture.right &&
+      inset.bottom <= picture.bottom + 1 && inset.top >= picture.top
+  })
+  await expect.poll(clear).toBe(true)
+  await swaps(page).click()
+  await expect(companion(page)).toHaveAttribute('data-size', 'small')
+  await expect.poll(clear).toBe(true)
+  expect((await requests(page)).preview).toEqual(['twitchdev'])
+})
+
 test('normal live segments ignore leftover break markers, even when the advertised duration runs long', async ({ page }) => {
   await openBreak(page, pod(6, 27, true))
   await expect.poll(() => main(page).evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(19)

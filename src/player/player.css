@@ -13,6 +13,54 @@
   container-type: inline-size;
 }
 .player:fullscreen { width: 100vw; height: 100dvh; max-height: none }
+/* Keep the transport across the whole window. Both pictures and their
+   controls use the remaining area, including when the chat is on the left. */
+.watch .player:fullscreen:has(> .chat) {
+  --side: min(55vw, clamp(278px, 30vw, var(--chat-width)));
+  --chat-floor: max(var(--transport-height), 100dvh - var(--visible-height, 100dvh));
+  --space-left: 0px;
+  --space-right: var(--side);
+  --below: 0px;
+  --picture-right: calc(var(--space-right) + 12px);
+  --screen-width: calc(100% - var(--space-left) - var(--space-right));
+  --screen-height: calc(100% - var(--chat-floor) - var(--below));
+  --picture-center: calc(var(--screen-height) / 2);
+  .left & { --space-left: var(--side); --space-right: 0px }
+  & > aside.chat {
+    position: absolute;
+    display: flex;
+    inset: 0 0 var(--chat-floor) auto;
+    width: var(--side);
+    height: auto;
+    min-height: 0;
+    color: var(--text);
+    background: var(--panel);
+    z-index: 2;
+  }
+  .left & > aside.chat { left: 0; right: auto }
+  :root[data-theme=light] & > aside.chat { color-scheme: light }
+  & .chat-surface { scroll-margin: 0 }
+  &:not(:has(.break-preview[data-size=large])) > .main-video,
+  & > .break-preview[data-size=large], & > .player-message {
+    position: absolute; inset: 0 auto auto var(--space-left);
+    width: var(--screen-width); height: var(--screen-height);
+  }
+  & > .stream-overlay { left: var(--space-left); right: var(--space-right) }
+  & > .watch-actions { left: calc(var(--space-left) + 10px); right: calc(var(--space-right) + 10px) }
+  & > :is(.center-play, .player-bezel, .buffering) {
+    position: absolute; left: calc(var(--space-left) + var(--screen-width) / 2);
+    top: var(--picture-center); bottom: auto;
+  }
+  & > .buffering { translate: -50% -50% }
+  & > .controls { z-index: 3 }
+  @media (max-width: 820px) and (orientation: portrait) {
+    --side: 0px;
+    --below: max(195px, 100% - var(--chat-floor) - 56.25vw);
+    & > aside.chat { top: auto; width: 100%; height: var(--below) }
+    &:has(.watch-actions):has(.break-preview[data-size=large]) > .main-video,
+    & :is(.break-preview[data-size=small], .swap-pictures) { bottom: calc(var(--chat-floor) + var(--below) + 8px) }
+  }
+}
 .player video { position: absolute; inset: 0; width: 100%; height: calc(100% - var(--under-video, var(--transport-height))); object-fit: contain }
 .player:not(:has(.controls)) video { height: 100% }
 .player:has(.controls) { --picture-center: calc((100% - var(--transport-height)) / 2) }
