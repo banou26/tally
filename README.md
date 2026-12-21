@@ -115,7 +115,7 @@ Tally checks subscription benefits while the sidebar loads. When Twitch confirms
 
 Ordinary live video starts immediately. When Twitch marks a break, Tally waits up to 4.5 seconds to find out whether the viewer is subscribed. Once confirmed, the player waits for Twitch’s signed-in playback decision before buffering the break. Temporary network errors retry the same subscriber playlist. A late confirmation can replace a buffered public break with the subscriber stream. The two feeds can use the same segment numbers for different video, so Tally starts a fresh buffer in the same player. A pause or rewind keeps its place. Tally retries an interrupted lookup once. Declining permission or an unavailable subscriber feed leaves public playback available. Twitch decides which breaks apply. Changing channels or signing out releases the subscriber feed.
 
-The playback operation and live playlists use the current second in their request headers so a cached playlist cannot freeze the live window. Segment and byte-range requests stay unchanged. On pages without a playback operation, Tally also understands media links in HTTP or HTML alternates, video elements, social metadata and structured video data.
+The playback operation, live playlists and the current broadcast’s recording playlists use the current second in their request headers. This keeps the live window and the growing recording up to date. Segment and byte-range requests stay unchanged. On pages without a playback operation, Tally also understands media links in HTTP or HTML alternates, video elements, social metadata and structured video data.
 
 ### How live breaks work
 

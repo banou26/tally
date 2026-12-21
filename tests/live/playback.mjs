@@ -115,8 +115,9 @@ const checkRewind = async (app, measure) => {
   // The start of a rolling window can move well past zero. Only attempt a five-second jump with room to spare.
   const timeline = surface.getByLabel('Playback position')
   await expect(timeline).toBeEnabled({ timeout: 8000 })
-  const available = await timeline.evaluate(input => input.valueAsNumber - Number(input.min), undefined, { timeout: 2000 })
-  if (available < 8) {
+  const origin = () => timeline.evaluate(input => Number(input.min), undefined, { timeout: 2000 })
+  const first = await origin()
+  if ((await measure()).seconds - first < 8) {
     console.log('Playback verified. Rewind check skipped for a short live window.')
     return
   }
@@ -125,15 +126,30 @@ const checkRewind = async (app, measure) => {
   await expect(surface.getByRole('button', { name: 'Rewind up to 10 seconds' })).toBeEnabled()
   const before = await measure()
   await app.getByRole('button', { name: 'Rewind up to 10 seconds' }).click()
-  await expect.poll(async () => (await measure()).seconds, { timeout: 6500 }).toBeLessThan(before.seconds - 5)
+  // A seek before the rolling buffer opens the recording with a clock that
+  // starts at the beginning of the broadcast. Returning creates a new live clock.
+  const recording = app.locator('.recording')
+  await expect.poll(async () => {
+    const sample = await measure()
+    if (sample.paused || !sample.frames) return false
+    if (await recording.count()) return Math.abs(sample.seconds - (before.seconds - first - 10)) < 5
+    return sample.seconds < before.seconds - 5
+  }, { timeout: 16_000 }).toBe(true)
+  const switched = !!await recording.count()
   const earlier = await measure()
   await expect.poll(async () => (await measure()).frames, { timeout: 6000 }).toBeGreaterThan(earlier.frames + 12)
   await surface.hover({ position: { x: 40, y: 100 } })
   await app.getByRole('button', { name: 'Go live', exact: true }).click()
-  await expect.poll(async () => (await measure()).seconds, { timeout: 6500 }).toBeGreaterThan(earlier.seconds + 5)
+  const liveTime = async () => (await measure()).seconds - (switched ? await origin() : 0)
+  if (switched) {
+    await expect(recording).toHaveCount(0)
+    await expect(surface.getByRole('button', { name: 'Live', exact: true })).toBeAttached({ timeout: 16_000 })
+  }
+  await expect.poll(liveTime, { timeout: 8000 }).toBeGreaterThan(earlier.seconds + 5)
   const back = await measure()
   await expect.poll(async () => (await measure()).frames, { timeout: 6000 }).toBeGreaterThan(back.frames + 12)
-  console.log('Playback seconds before rewind, after rewind and back near live', before.seconds, earlier.seconds, back.seconds)
+  console.log('Playback seconds before rewind, after rewind and back near live',
+    switched ? before.seconds - first : before.seconds, earlier.seconds, await liveTime())
 }
 
 // Let a real stream advance beyond its first playlist, then watch well behind it before returning live.

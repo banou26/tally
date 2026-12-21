@@ -40,11 +40,11 @@ const openLive = async (page: Page) => {
 
 test('the live timeline seeks through the current recording and returns without losing chat', async ({ page }) => {
   await serve(page, 'dist')
-  await page.addInitScript(() => Object.assign(window, { catalogPage: true, channelPage: true, mediaPage: true }))
+  await page.addInitScript(() => Object.assign(window, { catalogPage: true, channelPage: true, mediaPage: true, livePlaylist: true }))
   const createdAt = '2026-01-01T12:00:00Z'
   const user = { login: 'lake', stream: { type: 'live', createdAt, title: 'Painting a lake',
     archiveVideo: { id: '123', owner: { login: 'lake' }, status: 'RECORDING', broadcastType: 'ARCHIVE',
-      restriction: null, lengthSeconds: 120, createdAt } } }
+      restriction: null, lengthSeconds: 5, createdAt } } }
   await page.route('https://gql.twitch.tv/gql', request => {
     if (request.request().method() === 'OPTIONS') return request.fulfill({ headers, status: 204 })
     const { query } = request.request().postDataJSON()
@@ -52,9 +52,13 @@ test('the live timeline seeks through the current recording and returns without 
     return request.fulfill({ headers, json: { data } })
   })
   const playlist = readFileSync('tests/fixtures/media/tiles.m3u8', 'utf8')
-  await page.route('**/fixture/tiles.m3u8', r => r.fulfill({
-    body: playlist.replace('#EXTINF:', '#EXT-X-PROGRAM-DATE-TIME:2026-01-01T12:01:40Z\n#EXTINF:'),
-  }))
+  await page.route('**/fixture/tiles.m3u8', r => {
+    // A growing recording reuses its playlist address. The first cached copy
+    // ends at four seconds, before the requested frame in the newer copy.
+    const fresh = !!r.request().headers()['x-tally-live-second']
+    const body = fresh ? playlist : playlist.split('#EXTINF:').slice(0, 3).join('#EXTINF:') + '#EXT-X-ENDLIST\n'
+    return r.fulfill({ body: body.replace('#EXTINF:', '#EXT-X-PROGRAM-DATE-TIME:2026-01-01T12:01:40Z\n#EXTINF:') })
+  })
   await page.goto('/#/live/lake')
   await expect.poll(() => position(page)).toBeGreaterThan(14)
   const room = await page.getByRole('log').elementHandle()
@@ -72,10 +76,12 @@ test('the live timeline seeks through the current recording and returns without 
   await select(108)
   await expect.poll(() => position(page)).toBeLessThan(11)
   expect(await lookups()).toEqual(['lake'])
-  await select(6)
+  // The last channel metadata is older than the requested position.
+  await select(12)
   await expect.poll(lookups).toEqual(['lake', '123'])
-  await expect.poll(() => position(page)).toBeGreaterThanOrEqual(5.9)
-  expect(await position(page)).toBeLessThan(10)
+  await expect.poll(() => position(page)).toBeGreaterThanOrEqual(11.9)
+  expect(await position(page)).toBeLessThan(15)
+  await expect.poll(async () => Number(await track.getAttribute('max'))).toBeCloseTo(24, 0)
   await expect(page).toHaveURL(/#\/live\/lake$/)
   await expect(page.getByText('Recording · Painting a lake')).toBeVisible()
   await button(page, 'Go live').click()

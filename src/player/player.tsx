@@ -27,7 +27,7 @@ import { Ambient } from './ambient'
 import { BreakPreview, type VideoGestures } from './break-preview'
 import { resolveCdnArchive, type ArchiveLocation } from './cdn-archive'
 import { subscriberPlaylist, ViewerPlayback } from './subscriber'
-import { liveRoot, recordingRoot, RecordingRestricted } from './twitch'
+import { liveRequest, liveRoot, recordingRoot, RecordingRestricted } from './twitch'
 import './player.css'
 
 /** Visible state of the player viewport. */
@@ -386,7 +386,10 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
     video.addEventListener('error', () => finish(), { once: true, signal })
     try {
       const send = await load()
-      await startPlayback(video, media, send, position, signal, current => {
+      // The current recording grows at a stable playlist URL. A cached copy
+      // can end long before a recent rewind, even with a fresh master.
+      const growing = watchTools?.returnLive && media.url.startsWith(recordingRoot)
+      await startPlayback(video, media, growing ? liveRequest(send) : send, position, signal, current => {
         if (signal.aborted) return
         setStream(current)
         setPhase('active')

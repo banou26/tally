@@ -151,8 +151,8 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
   const [state, setState] = useState(() => snapshot(video, stream, audio))
   const archive = stream.live ? watchTools?.archive : undefined
   const origin = recordingOrigin(state, state.broadcastEnd, archive)
-  const earlier = useRef<{ open: (seconds: number) => void, start: number, seconds: number } | undefined>(undefined)
-  earlier.current = archive && origin !== undefined ? { ...archive, start: origin } : undefined
+  const earlier = useRef<{ open: (seconds: number) => void, start: number } | undefined>(undefined)
+  earlier.current = archive && origin !== undefined ? { open: archive.open, start: origin } : undefined
   const volumeHint = useVolumeHint(state.muted ? 0 : state.volume)
   const [options, setOptions] = useState<'main' | 'advanced'>()
   const [musicOpen, setMusicOpen] = useState(false)
@@ -262,7 +262,8 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
     if (!range || !Number.isFinite(value)) return
     const recording = earlier.current
     if (recording && value < range.start - .05) {
-      return recording.open(Math.floor(clamp(value - recording.start, 0, recording.seconds - 1)))
+      // The recording keeps growing between channel metadata updates.
+      return recording.open(Math.max(0, Math.floor(value - recording.start)))
     }
     void player.seek(clamp(value, range.start, range.end))
   }

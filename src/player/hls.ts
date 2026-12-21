@@ -213,6 +213,9 @@ export const startHls = (
       const start = Math.max(level.fragmentStart, gap?.end ?? 0)
       // A rolling broadcast's final playlist can still start well past zero.
       if (!level.live) return startedLive ? { start, end: level.edge } : undefined
+      // A growing recording has no ENDLIST, but its newest segments are
+      // seekable even when they lie beyond the live player's latency target.
+      if (url.startsWith(recordingRoot)) return { start, end: level.edge }
       const end = hls.liveTarget ?? level.edge - level.targetduration
       return { start, end: Math.min(end, level.edge) }
     }
