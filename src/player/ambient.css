@@ -52,8 +52,7 @@
     & .watch > article > .channel-about:not([aria-hidden=true]) { padding: 12px }
   }
   & .rail-row[aria-current] { background: var(--subtle) }
-  /* Tint the fills only. Labels, focus rings and icons stay at full strength.
-     Dialogs, account menus and popovers keep their own reading surfaces. */
+  /* Tint the fills only. Labels, focus rings and icons stay at full strength. */
   & :is(.topbar .search-box input, .topbar kbd, .chat .draft, .chat-modes, .toolbar .tags a, .library-filters select) {
     background-color: var(--ambient-control);
     border-color: var(--ambient-line);
@@ -76,6 +75,16 @@
     --line: var(--panel-line);
     --button: var(--well);
     --hover: light-dark(#e6e4ee, #323239);
+  }
+  & .watch > .chat {
+    & :is(.chat-panel, .chat-commands, .emote-picker, .mode-details, .flyout, .message-actions) {
+      --button: var(--ambient-control);
+      --hover: color-mix(in srgb, var(--accent) 14%, transparent);
+      background-color: color-mix(in srgb, var(--panel) 78%, transparent);
+      backdrop-filter: blur(18px);
+    }
+    & .room-summary:is(:hover, [aria-expanded=true]), & .pin { background-color: var(--ambient-control) }
+    & .room-summary[aria-expanded=true]:hover { background-color: var(--ambient-action) }
   }
 }
 .ambient-options { display: grid; gap: 10px; min-width: 0 }

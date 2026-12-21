@@ -257,11 +257,12 @@
 .chat-options > div:first-child .chat-group { margin-top: 4px }
 .chat-feed { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column }
 .messages {
+  --message-pad: 8px;
   flex: 1;
   min-height: 0;
   line-height: 1.5;
   letter-spacing: -.013em;
-  padding: 9px 8px;
+  padding: 9px var(--message-pad);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -287,11 +288,11 @@
 .messages > div:not(.read-mark):hover { background-color: var(--hover) }
 .messages .chat-notice {
   --notice-hue: var(--accent);
-  margin: 4px 10px;
-  padding: 7px 10px;
-  border-radius: 6px;
-  border: 1px solid color-mix(in srgb, var(--notice-hue) 34%, transparent);
-  background: color-mix(in srgb, var(--notice-hue) 13%, var(--panel));
+  margin: 6px calc(-1 * var(--message-pad));
+  padding: 10px calc(var(--message-pad) + 8px);
+  border-radius: 0;
+  border-block: 1px solid color-mix(in srgb, var(--notice-hue) 36%, transparent);
+  background: color-mix(in srgb, var(--notice-hue) 13%, transparent);
 }
 .messages .notice-sub, .messages .notice-resub, .messages .notice-subgift, .messages .notice-submysterygift { --notice-hue: #9147ff }
 .messages .notice-raid { --notice-hue: #0ea5e9 }
@@ -299,9 +300,10 @@
 .chat [data-announcement="green"] { --notice-hue: #22c55e }
 .chat [data-announcement="orange"] { --notice-hue: #f97316 }
 .chat [data-announcement="purple"] { --notice-hue: #a855f7 }
-.notice-head { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12.5px }
-.notice-head svg { flex: none; color: var(--notice-hue, var(--accent)) }
-.notice-body { margin-top: 4px }
+.notice-head { display: flex; align-items: baseline; gap: 7px; font-weight: 650 }
+.notice-head svg { flex: none; align-self: flex-start; margin-top: 3px; color: var(--notice-hue, var(--accent)) }
+.notice-head span { min-width: 0 }
+.notice-body { margin-top: 4px; padding-inline-start: 21px }
 .chat-bits {
   display: inline-flex;
   align-items: center;
@@ -651,7 +653,7 @@ button.reply-preview:hover { color: var(--text); text-decoration: underline }
   .chat-head { padding-inline: 6px; height: 40px }
   .chat-head [role=tab] { padding-inline: 7px }
   .chat-body { --entry-pad: 10px }
-  .chat .messages { padding: 5px 6px }
+  .chat .messages { --message-pad: 6px; padding: 5px var(--message-pad) }
   .messages > div { padding: 4px 8px }
   .chat-entry, .chat-body > .chat-actions { padding-block: 8px max(8px, env(safe-area-inset-bottom)) }
   .chat .draft { min-height: 38px }

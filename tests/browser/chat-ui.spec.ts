@@ -300,6 +300,13 @@ test('activity follows the room even while closed and never repeats deleted text
   push('@id=regular :lake!user PRIVMSG #twitchdev :ordinary chat')
   const log = page.getByRole('log')
   await expect(log.getByLabel('150 Bits')).toBeVisible()
+  const event = log.locator('.notice-resub')
+  await expect(event).toBeVisible()
+  const bounds = await log.evaluate(el => ({ left: el.getBoundingClientRect().left, width: el.clientWidth }))
+  const block = (await event.boundingBox())!
+  expect(block.x - bounds.left).toBeLessThanOrEqual(1)
+  expect(Math.abs(block.width - bounds.width)).toBeLessThan(1)
+  expect(await event.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   await toggle.click()
   await expect(feed).toContainText('Owl is raiding with 12')
   await expect(feed).toContainText('River gifted a sub')
