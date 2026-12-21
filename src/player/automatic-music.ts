@@ -3,7 +3,7 @@ import { captureElement, identifyPlayback, type Result, type Selection } from '.
 import { musicChanges, musicProfile } from './music-profile'
 
 /**
- * Monitor one audible player after opt-in. One local capture at a time, no
+ * Monitor one eligible, audible player. One local capture at a time, no
  * microphone, no history. Only a music change can pass that same sample to Magni.
  */
 export const watchMusic = (video: HTMLVideoElement, provider: Selection, eligible: () => boolean,

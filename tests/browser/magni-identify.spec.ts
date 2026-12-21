@@ -4,13 +4,13 @@ import { serve } from './fixture'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
-const openChannel = async (page: Page, dir = 'build', muted = false) => {
+const openChannel = async (page: Page, dir = 'build', muted = false, preinstalled = false) => {
   await serve(page, dir)
-  await page.addInitScript(startMuted => {
+  await page.addInitScript(({ startMuted, preinstalled }) => {
     Object.assign(window, { mediaPage: true, broadcastEnded: true })
-    localStorage.setItem('tally.prefs', JSON.stringify({ muted: startMuted }))
+    if (!localStorage.getItem('tally.prefs')) localStorage.setItem('tally.prefs', JSON.stringify({ muted: startMuted }))
     const calls: { kind: string, uri?: string, protocol?: string, provider?: string, samples?: number, noConfirm?: boolean }[] = []
-    let installed = false
+    let installed = preinstalled
     Reflect.set(window, 'magniCalls', calls)
     Reflect.set(window, 'magniDeclineInstall', false)
     Reflect.set(window, 'fixturePackages', {
@@ -64,7 +64,7 @@ const openChannel = async (page: Page, dir = 'build', muted = false) => {
         }
       },
     })
-  }, muted)
+  }, { startMuted: muted, preinstalled })
   const dirPath = 'tests/fixtures/media/continuity/primary'
   await page.route('https://tally.test/fixture/tiles.m3u8', route => route.fulfill({
     body: readFileSync(dirPath + '.m3u8', 'utf8').replaceAll('primary.mp4', 'tiles.mp4'),
@@ -149,6 +149,21 @@ test('phone viewers can see Listen, the disclosure and the automatic option toge
     await expect(button(page, 'Listen')).toBeInViewport({ ratio: 1 })
     await expect(panel.getByRole('checkbox')).toBeInViewport({ ratio: 1 })
   }
+  expect(await page.evaluate(() => Reflect.get(window, 'magniCalls'))).toEqual([])
+})
+
+test('automatic music starts with an installed Magni and remembers an explicit off across reloads', async ({ page }) => {
+  await openChannel(page, 'dist', true, true)
+  await expect(page.locator('.now-playing')).toHaveText('Auto', { timeout: 1800 })
+  await button(page, 'Identify music').click()
+  const auto = page.getByLabel('Auto-identify songs')
+  await expect(auto).toBeChecked()
+  expect(await page.evaluate(() => Reflect.get(window, 'magniCalls'))).toEqual([])
+  await auto.uncheck()
+  await page.reload()
+  await button(page, 'Identify music').click()
+  await expect(auto).not.toBeChecked()
+  await expect(page.locator('.now-playing')).toHaveCount(0)
   expect(await page.evaluate(() => Reflect.get(window, 'magniCalls'))).toEqual([])
 })
 

@@ -24,9 +24,9 @@ const disclosures: Record<Selection, string> = {
   audd: 'Sends an 8-second audio clip to AudD through Magni.',
 }
 
-/** Restore only a saved service on an eligible public video. Only a direct user choice can install Magni. */
+/** Use the installed plugin by default on eligible public videos. Only a direct user choice can install it. */
 export const useAutomaticMusic = (video: HTMLVideoElement, audio: PlayerAudio, stream: StreamControls, allowed: boolean,
-  preference: Selection | false | undefined, save: (value: Selection | false) => void) => {
+  preference: Selection | false = 'all', save: (value: Selection | false) => void) => {
   const [service, setService] = useState<Selection>()
   const [installing, setInstalling] = useState(false)
   const [result, setResult] = useState<Result>()
