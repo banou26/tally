@@ -69,9 +69,15 @@ test('a free vote and prediction require separate viewer choices, and removing a
   await expect(emote).toBeVisible()
   await expect(emote).toHaveAttribute('src', /emoticons\/v2\/25\//)
   await expect(button('Pinned message').locator('a, button')).toHaveCount(0)
+  for (const [kind, question] of [['Poll', 'Play?'], ['Prediction', 'First try?']] as const) {
+    const event = button(kind)
+    await expect(event.getByText(question, { exact: true })).toBeVisible({ timeout: 1200 })
+    await expect(event.locator('time')).toHaveText(/1:\d{2}/)
+    expect((await event.boundingBox())!.width).toBeGreaterThan((await chat.boundingBox())!.width * .85)
+  }
   await button('Poll').click()
   await expect(chat.getByRole('radio')).toHaveCount(0)
-  await button('Sign in to chat').click()
+  await button('Sign in to vote').click()
   await expect(button('Channel Points balance')).toBeVisible()
   await button('Poll').click()
   await chat.getByRole('radio', { name: 'Puzzle' }).check()
@@ -92,6 +98,46 @@ test('a free vote and prediction require separate viewer choices, and removing a
   remove()
   await expect(button('Pinned message')).toHaveCount(0)
   await expect(chat.locator('iframe')).toHaveCount(0)
+})
+
+test('a new channel prediction appears during playback, survives a failed refresh and locks when voting closes', async ({ page }) => {
+  await page.clock.install()
+  await serve(page, 'dist')
+  await page.addInitScript(() => Object.assign(window, { catalogPage: true, channelPage: true }))
+  let calls = 0
+  const createdAt = new Date().toISOString()
+  const event = {
+    id: 'prediction', title: 'Win the round?', status: 'ACTIVE', createdAt, predictionWindowSeconds: 90,
+    outcomes: [{ id: 'won', title: 'Win', totalPoints: 100 }, { id: 'lost', title: 'Lose', totalPoints: 50 }],
+  }
+  await page.route('https://gql.twitch.tv/gql', route => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Client-ID, Content-Type' }
+    if (!route.request().postData()?.includes('query TallyRoomEvents')) return route.fulfill({ headers, json: {} })
+    calls++
+    if (calls === 3) return route.fulfill({ headers, status: 503, body: 'unavailable' })
+    return route.fulfill({ headers, json: { data: { user: { id: '1', login: 'lake', channel: {
+      id: '1', activePredictionEvents: calls === 2 ? [event] : [],
+      lockedPredictionEvents: calls > 3 ? [{ ...event, status: 'LOCKED' }] : [],
+    } } } } })
+  })
+  await page.goto('/#/live/lake')
+  const prediction = page.getByRole('button', { name: 'Prediction', exact: true })
+  await expect.poll(() => calls).toBe(1)
+  await expect(prediction).toHaveCount(0)
+  await page.clock.fastForward(11_000)
+  await expect(prediction).toBeVisible()
+  await prediction.click()
+  await expect(page.getByRole('button', { name: 'Sign in to predict' })).toBeVisible()
+  await page.clock.fastForward(11_000)
+  await expect.poll(() => calls).toBe(3)
+  await expect(prediction).toHaveAttribute('aria-expanded', 'true')
+  await page.clock.fastForward(11_000)
+  await expect(prediction).toContainText('Locked')
+  await prediction.click()
+  await expect(page.getByText('100 pts · 67%')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Sign in to predict' })).toHaveCount(0)
+  await expect(page.getByRole('spinbutton')).toHaveCount(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'chatOperations') ?? [])).toEqual([])
 })
 
 test('the moderator removes the exact pin after confirmation, keeping the original row in chat', async ({ page }) => {

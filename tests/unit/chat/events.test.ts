@@ -133,9 +133,11 @@ const simulate = (reply: unknown, after: unknown = data, onGrant?: () => void) =
     channelLogin: user.login,
     load: async () => { throw Error('Unexpected account load') },
     query: async <T>() => (writes.length ? after : data) as T,
-    change: async <T>(_reason: string, _mutation: string, variables: Record<string, unknown>, valid?: (viewer: ChatViewer) => boolean) => {
+    change: async <T>(_reason: string, _mutation: string, variables: Record<string, unknown>,
+      valid?: (viewer: ChatViewer) => boolean, afterGrant?: () => Promise<void>) => {
       onGrant?.()
       if (!valid?.(viewer)) throw Error('Canceled')
+      await afterGrant?.()
       writes.push(variables)
       return reply as T
     },
@@ -150,6 +152,19 @@ test('a confirmed free vote sends one chosen option without a points or token fi
   await expect(send('a', '10')).rejects.toThrow()
   await expect(send('a')).resolves.toEqual({ message: 'Voted' })
   expect(writes).toEqual([{ input: { choiceID: 'a', pollID: 'poll-1', userID: '12', voteID: expect.stringMatching(/^[a-f0-9]{32}$/) } }])
+})
+
+test('an event closed or a balance spent during the permission prompt cancels the write', async () => {
+  for (const isPoll of [true, false]) {
+    let changed = false
+    const { account, writes } = simulate({}, data, () => { changed = true })
+    const wallet = { ...channel.self, communityPoints: { balance: 1 } }
+    const update = { ...data, user: { ...user, viewablePoll: null, channel: { ...channel, self: wallet } } }
+    account.query = async <T>() => (changed ? update : data) as T
+    await expect(submitBallot(account, viewer, 'sky', isPoll ? snapshot.poll! : snapshot.prediction!,
+      isPoll ? 'a' : 'one', isPoll ? '' : '10', () => true)).rejects.toThrow()
+    expect(writes).toHaveLength(0)
+  }
 })
 
 test('a prediction reports the refreshed balance only after the chosen outcome and total are confirmed', async () => {

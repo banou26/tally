@@ -1,4 +1,4 @@
-import type { ComponentChildren } from 'preact'
+import type { ButtonHTMLAttributes, ComponentChildren } from 'preact'
 import { ChartNoAxesColumn, ChevronDown, Pin, Radio, Trophy } from 'lucide-preact'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { compactCount, publicQuery } from '../catalog'
@@ -87,6 +87,7 @@ type Ballot = {
 type Room = { id: string, poll?: Ballot, prediction?: Ballot, pin?: { id: string, row: Row, ends: number } }
 type Options = {
   emotes: EmoteMap
+  signIn?: ButtonHTMLAttributes<HTMLButtonElement>
   account?: ChatAccount, viewer?: ChatViewer, login: string, prefs: Preferences, rows: Row[],
   moderation: Moderation[], muted?: string[], onPoints: (n: number) => void,
   hidden?: boolean, fallback?: ComponentChildren, actions?: ComponentChildren,
@@ -211,11 +212,19 @@ export const submitBallot = async (account: ChatAccount, viewer: ChatViewer, log
   const fresh = await checkAccess(account, viewer, login, event)
   if (fresh.reason) throw new ChatError(fresh.reason)
   if (!valid(viewer)) throw new ChatError('Action canceled.')
+  const afterGrant = async () => {
+    if (!valid(viewer)) throw new ChatError('Action canceled.')
+    const confirmed = await checkAccess(account, viewer, login, event)
+    if (confirmed.reason) throw new ChatError(confirmed.reason)
+    if (!poll && (confirmed.used !== fresh.used || !predictionAmount(amount, choice, confirmed))) {
+      throw new ChatError('Check your points.')
+    }
+  }
   const transaction = crypto.randomUUID().replaceAll('-', '')
   if (poll) {
     const input = { choiceID: choice, pollID: event.id, userID: viewer.id, voteID: transaction }
     const { voteInPoll } = await account.change<{ voteInPoll?: { voter?: { id: string }, error?: unknown } }>(
-      'Cast one free vote in this poll', voteMutation, { input }, valid)
+      'Cast one free vote in this poll', voteMutation, { input }, valid, afterGrant)
     if (voteInPoll?.error !== null || !voteInPoll.voter?.id) throw new ChatError('Vote unconfirmed.')
     return { message: 'Voted' }
   }
@@ -223,7 +232,7 @@ export const submitBallot = async (account: ChatAccount, viewer: ChatViewer, log
   if (!points) throw new ChatError('Check your points.')
   const input = { eventID: event.id, outcomeID: choice, points, transactionID: transaction }
   const { makePrediction } = await account.change<{ makePrediction?: { error?: unknown } }>(
-    'Predict with ' + points + ' Channel Points', predictMutation, { input }, valid)
+    'Predict with ' + points + ' Channel Points', predictMutation, { input }, valid, afterGrant)
   if (makePrediction?.error !== null || !current()) throw new ChatError('Prediction unconfirmed.')
   const after = await checkAccess(account, viewer, login, event)
   if (after.reason || after.prior !== choice || after.used !== fresh.used + points) throw new ChatError('Prediction unconfirmed.')
@@ -271,8 +280,8 @@ const Pinned = ({ row, id, account, done, emotes, prefs }: Pick<Options, 'emotes
   </div>
 }
 
-type BallotProps = Pick<Options, 'login' | 'account' | 'viewer' | 'onPoints'> & { event: Ballot, now: number }
-const EventCard = ({ login, account, viewer, event, now, onPoints }: BallotProps) => {
+type BallotProps = Pick<Options, 'login' | 'account' | 'viewer' | 'onPoints' | 'signIn'> & { event: Ballot, now: number }
+const EventCard = ({ login, account, viewer, event, now, onPoints, signIn }: BallotProps) => {
   const [open, setOpen] = useState(false)
   const [access, setAccess] = useState<Access>()
   const [choice, setChoice] = useState('')
@@ -322,19 +331,18 @@ const EventCard = ({ login, account, viewer, event, now, onPoints }: BallotProps
   }
 
   return <div class="room-event">
-    <button type="button" class="chat-icon ballot-toggle" title={event.kind + ' · ' + event.title} aria-expanded={open} aria-label={event.kind}
+    <button type="button" class="room-summary ballot-toggle" title={event.kind + ' · ' + event.title} aria-expanded={open} aria-label={event.kind}
       aria-describedby={summary} onClick={() => {
         if (!open) setAccess(undefined)
         setOpen(!open)
       }}>
       <Icon size={17} aria-hidden="true" />
-      <span id={summary} hidden>{event.title}</span>
+      <span id={summary}><strong>{event.kind}</strong><bdi>{event.title}</bdi></span>
+      {seconds ? <time dateTime={new Date(event.closes!).toISOString()}>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</time>
+        : <small>Locked</small>}
+      <ChevronDown size={15} aria-hidden="true" />
     </button>
     {open && <div class="room-choices" ref={choices} role="group" aria-label={event.kind + ' choices'}>
-      <div class="room-question">
-        <strong>{event.title}</strong>
-        <small>{seconds ? Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') : 'Locked'}</small>
-      </div>
       {event.choices.map(item => {
         const share = total ? Math.round(100 * item.count / total) : 0
         return <label key={item.id}>
@@ -347,6 +355,9 @@ const EventCard = ({ login, account, viewer, event, now, onPoints }: BallotProps
           </small>
         </label>
       })}
+      {!!event.closes && signIn && <button type="button" class="primary" {...signIn}>
+        {poll ? 'Sign in to vote' : 'Sign in to predict'}
+      </button>}
       {canChoose && <div class="room-submit">
         {!poll && <input type="number" inputMode="numeric" min="1" max={access!.limit} step="1" placeholder="Points"
           aria-label="Channel Points" disabled={busy} value={amount} onInput={event => setAmount(event.currentTarget.value)} />}
@@ -373,19 +384,28 @@ export const RoomEvents = (props: Options) => {
     let request: AbortController | undefined
     let visible = false
     let disposed = false
+    let missed = false
     const refresh = async () => {
       const controller = request = new AbortController()
       let next: Room | undefined
       try {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)])
         next = roomEvents(await publicQuery<Data>(roomQuery, { login }, signal), login, Date.now())
+        missed = false
       } catch {
-        // Missing room events must never interrupt ordinary chat.
+        if (controller.signal.aborted) return
+        // A failed refresh cannot erase an open ballot or its deadline. A
+        // second failure clears stale results and backs off.
+        if (!missed) {
+          missed = true
+          timer = setTimeout(refresh, 10_000)
+          return
+        }
       }
       if (controller.signal.aborted) return
       setNow(Date.now())
       setRoom(next)
-      timer = setTimeout(refresh, !next ? 60_000 : next.poll || next.prediction?.closes ? 10_000 : 20_000)
+      timer = setTimeout(refresh, next ? 10_000 : 60_000)
     }
     const sync = () => {
       if (disposed) return
@@ -426,6 +446,6 @@ export const RoomEvents = (props: Options) => {
     </div>
     {[room?.poll, room?.prediction].map(event => event && (!event.closes || event.closes > now) &&
       <EventCard key={event.key + ':' + signed?.id} event={event} now={now} login={login}
-        account={signed && account} viewer={signed} onPoints={onPoints} />)}
+        account={signed && account} viewer={signed} signIn={props.signIn} onPoints={onPoints} />)}
   </div>
 }

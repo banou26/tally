@@ -7,7 +7,7 @@
 }
 .room-events:not(:empty) {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   padding-inline-end: 10px;
   border-bottom: 1px solid var(--line);
@@ -18,10 +18,11 @@
 @container (height < 520px) {
   .room-banner { min-height: 40px }
 }
-.room-event { display: contents }
-.ballot-toggle { grid-row: 1 }
-.room-question { display: flex; gap: 10px; justify-content: space-between; align-items: center; overflow-wrap: anywhere }
-.room-question small { flex: none }
+.room-event { min-width: 0; border-top: 1px solid var(--line) }
+.ballot-toggle > span { display: grid; gap: 2px; text-align: left }
+.ballot-toggle strong { color: var(--accent); font-size: 12px; font-weight: 650 }
+.ballot-toggle[aria-expanded=false] bdi { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.ballot-toggle time { font-size: 12px; font-weight: 650 }
 .room-summary {
   display: flex;
   align-items: center;
@@ -37,7 +38,7 @@
 .room-summary:focus-visible { outline-offset: -2px }
 .room-summary span { flex: 1; min-width: 0; overflow-wrap: anywhere }
 .room-summary[aria-expanded=false] span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
-.room-pin .room-summary[aria-expanded=true] svg:last-child { transform: rotate(180deg) }
+.room-summary[aria-expanded=true] svg:last-child { transform: rotate(180deg) }
 .chat .room-summary bdi:last-child, .chat .room-choices bdi { font-weight: 400 }
 .room-events small { color: var(--muted); font-size: 12px; font-weight: 500 }
 .room-choices { display: grid; grid-column: 1 / -1; gap: 5px; padding: 0 2px 10px 12px }
