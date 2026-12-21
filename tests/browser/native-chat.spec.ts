@@ -237,6 +237,56 @@ test('an active viewer list stays separate from recent messages and supports men
   expect(await writes(page)).toEqual([])
 })
 
+test('people in chat separates roles, keeps moderator bots in both groups and searches folded lists', async ({ page }) => {
+  const { draft } = await open(page)
+  await draft.fill('Still writing')
+  await page.evaluate(() => {
+    Reflect.get(window, 'accountOptions').chat.handle = (name: string) => name === 'TallyChatters' ? {
+      currentUser: { id: '42' }, channel: { id: '1', chatters: {
+        count: 111, broadcasters: [{ login: 'lake' }], staff: [{ login: 'fawn' }],
+        moderators: [{ login: 'oak' }, { login: 'nightbot' }, { login: 'helper' }, { login: 'oak' }],
+        vips: [{ login: 'cedar' }, { login: 'not valid' }],
+        chatbots: [{ login: 'helper' }, { login: 'helper' }, { login: 'lake' }],
+        viewers: [{ login: 'helper' }, { login: 'oak' }, { login: 'cedar' }, ...Array.from(
+          { length: 105 }, (_, i) => ({ login: 'viewer' + String(i).padStart(3, '0') }))],
+      } },
+    } : undefined
+  })
+  await button(page, 'Recent chatters').click()
+  await button(page, 'People in chat').click()
+  const panel = page.getByRole('dialog', { name: 'People in chat' })
+  const group = (name: string) => panel.getByRole('region', { name, exact: true })
+  const search = panel.getByRole('searchbox')
+  await expect(search).toBeFocused()
+  await expect(panel.getByText('111 in chat')).toBeVisible()
+  await expect(group('Broadcaster').getByRole('listitem')).toHaveText(['lake'])
+  await expect(group('Staff').getByRole('listitem')).toHaveText(['fawn'])
+  await expect(group('Moderators').getByRole('listitem')).toHaveText(['helper', 'nightbot', 'oak'])
+  await expect(group('VIPs').getByRole('listitem')).toHaveText(['cedar'])
+  await expect(group('Chat bots').getByRole('listitem')).toHaveText(['helper', 'nightbot'])
+  await expect(group('Viewers').getByRole('listitem')).toHaveCount(100)
+  await group('Viewers').getByRole('button', { name: 'Show more' }).click()
+  await expect(group('Viewers').getByRole('listitem')).toHaveCount(105)
+  await expect(search).toBeInViewport()
+  const collapse = group('Moderators').getByRole('button', { name: 'Moderators', exact: true })
+  await collapse.press('Enter')
+  await expect(collapse).toHaveAttribute('aria-expanded', 'false')
+  await expect(group('Moderators').getByRole('listitem')).toHaveCount(0)
+  await search.fill('@HELP')
+  await expect(group('Moderators').getByRole('listitem')).toHaveText(['helper'])
+  await expect(group('Chat bots').getByRole('listitem')).toHaveText(['helper'])
+  await expect(panel.getByRole('region')).toHaveCount(2)
+  await search.clear()
+  await expect(collapse).toHaveAttribute('aria-expanded', 'false')
+  await group('VIPs').getByRole('button', { name: 'cedar' }).click()
+  await expect(page.getByRole('dialog', { name: 'Viewer card' })).toContainText('cedar')
+  await page.keyboard.press('Escape')
+  await expect(draft).toHaveValue('Still writing')
+  expect(await writes(page)).toEqual([])
+  expect(await page.evaluate(() => Reflect.get(window, 'chatOperations')
+    .filter((item: { name: string }) => item.name === 'TallyChatters'))).toHaveLength(1)
+})
+
 test('role commands show only the requested group and never send chat or open Twitch chat', async ({ page }) => {
   const { draft } = await open(page)
   await page.evaluate(() => {

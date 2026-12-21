@@ -12,6 +12,7 @@ import { memo } from 'preact/compat'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { tokenize } from './emotes'
+import { ChatterList, groupRecent } from './chatter-groups'
 import { linkOrMention, previewText, primaryRole, splitSpoilers } from './filters'
 import { classify, nameColor } from './preferences'
 import { clock as vodClock } from '../replay'
@@ -351,17 +352,7 @@ export const Message = memo(({
 
 /** The latest visible message for each login supplies a current name and badges. */
 export const RecentChatters = ({ rows, readable, badges, inspect }: { rows: Row[], readable: boolean, badges?: ChatBadges, inspect: Inspect }) => {
-  const [search, setSearch] = useState('')
-  const authors = new Map<string, Row>()
-  for (const row of rows) if (!row.removed && row.login) authors.set(row.login, row)
-  const query = search.trim().toLowerCase()
-  const matches = [...authors.values()].filter(row => row.login.includes(query) || row.displayName.toLowerCase().includes(query))
-    .sort((a, b) => a.displayName.localeCompare(b.displayName))
-  return <div class="chatters-list">
-    <input type="search" aria-label="Find a chatter" placeholder="Find a chatter" value={search}
-      onInput={event => setSearch(event.currentTarget.value)} />
-    {matches.length ? <ul>{matches.map(row =>
-      <li key={row.login}><Author list row={row} readable={readable} badges={badges} inspect={inspect} /></li>)}</ul>
-      : <p role="status">{query ? 'No matches' : 'No recent chatters'}</p>}
-  </div>
+  const lists = useMemo(() => groupRecent(rows), [rows])
+  return <ChatterList recent lists={lists}
+    render={row => <Author list row={row} readable={readable} badges={badges} inspect={inspect} />} />
 }

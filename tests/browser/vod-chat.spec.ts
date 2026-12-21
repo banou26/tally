@@ -98,6 +98,13 @@ test('VOD pages load rich metadata, sync chat replay with seeks, and jump on tim
   await expect(replay).not.toContainText('Midway brushstroke')
   await expect(replay.getByAltText('Kappa')).toBeVisible()
   await expect(replay.getByAltText('Studio sub')).toBeVisible()
+  await replay.getByRole('button', { name: 'Recent chatters' }).click()
+  const people = replay.getByRole('dialog', { name: 'Recent chatters' })
+  await expect(people.getByRole('region', { name: 'Subscribers' }).getByRole('listitem')).toHaveText('Alice')
+  await expect(people.getByRole('button', { name: 'Bob' })).toHaveCount(0)
+  await people.getByRole('button', { name: 'Close' }).click()
+  // Closing the list can leave the pointer over a row and mask its stripe.
+  await page.mouse.move(0, 0)
   expect(offsetQueries[0]).toBe(0)
   const opening = replay.locator('.normal').filter({ hasText: 'Opening wave' })
   const initialColor = await opening.evaluate(el => getComputedStyle(el).backgroundColor)

@@ -1,14 +1,13 @@
-import { useLayoutEffect, useState } from 'preact/hooks'
+import { useLayoutEffect, useMemo, useState } from 'preact/hooks'
 import { chatError, type ChatAccount, type ChatViewer } from './account'
-import { primaryRole } from './filters'
+import { ChatterList, type ChatterGroups } from './chatter-groups'
+import { KNOWN_BOTS, primaryRole } from './filters'
 import type { RoleList } from './commands'
 import type { Row } from './history'
 
-const groups = {
-  broadcasters: 'Broadcaster', staff: 'Staff', moderators: 'Moderators', vips: 'VIPs', chatbots: 'Chat bots', viewers: 'Viewers',
-}
-type Group = keyof typeof groups
-type Chatters = Partial<Record<Group, { login: string }[]>> & { count?: number }
+const groups = ['broadcasters', 'staff', 'moderators', 'vips', 'chatbots', 'viewers'] as const
+type Chatter = { login: string }
+type Chatters = Partial<Record<typeof groups[number], Chatter[]>> & { count?: number }
 type Community = { channel?: { id?: string, chatters?: Chatters } }
 
 const chattersQuery = (role?: RoleList) => `query TallyChatters($login: String!) {
@@ -27,6 +26,31 @@ const recentRoles = (rows: Row[], role: RoleList): Chatters => {
   return { [role]: [...latest.values()].filter(row => primaryRole(row.badges) === badge) }
 }
 
+// Twitch can repeat a bot in Moderators and Chat bots. De-duplicate within
+// each group and remove named roles from the general viewer list only.
+const roster = (data: Chatters | undefined, muted: string[], broadcaster: string) => {
+  const lists: ChatterGroups<Chatter> = {}
+  const hidden = new Set(muted)
+  const assigned = new Set<string>()
+  const bots = new Set<string>()
+  for (const group of groups) {
+    const people = data?.[group]
+    if (!Array.isArray(people)) continue
+    const names = new Set<string>()
+    for (const member of people) {
+      const login = member?.login
+      if (typeof login !== 'string' || !/^[a-z0-9_]{1,25}$/.test(login) || hidden.has(login)) continue
+      if (login !== broadcaster && (group === 'chatbots' || KNOWN_BOTS.has(login))) bots.add(login)
+      if (group === 'viewers' && (assigned.has(login) || bots.has(login))) continue
+      names.add(login)
+      assigned.add(login)
+    }
+    if (group !== 'chatbots') lists[group] = Array.from(names, login => ({ login }))
+  }
+  lists.chatbots = Array.from(bots, login => ({ login }))
+  return lists
+}
+
 /** Read the channel list only while requested. Names are session-only and never counted as messages. */
 export const People = ({ account, viewer, login, select, muted, recent, role, rows }: {
   account?: ChatAccount, viewer?: ChatViewer, login: string, role?: RoleList, rows: Row[],
@@ -34,8 +58,6 @@ export const People = ({ account, viewer, login, select, muted, recent, role, ro
 }) => {
   const [data, setData] = useState<Chatters>()
   const [error, setError] = useState('')
-  const [search, setSearch] = useState('')
-  const [limit, setLimit] = useState(100)
   const [attempt, setAttempt] = useState(0)
   useLayoutEffect(() => {
     let current = true
@@ -49,37 +71,12 @@ export const People = ({ account, viewer, login, select, muted, recent, role, ro
     return () => { current = false }
   }, [account, viewer?.id, viewer?.channelID, login, attempt, role])
   const local = role && (!account || !viewer || error) ? recentRoles(rows, role) : undefined
-  const people = local ?? data
-  const seen = new Set(muted)
-  const term = search.toLowerCase().trim().replace(/^@/, '')
-  let total = 0
-  const lists = (role ? [role] : Object.keys(groups) as Group[]).map(groupName => {
-    const group = people?.[groupName]
-    if (!Array.isArray(group)) return
-    const names: string[] = []
-    for (const item of group) {
-      const name = item?.login
-      if (typeof name !== 'string' || !/^[a-z0-9_]{1,25}$/.test(name) || !name.includes(term) || seen.has(name)) continue
-      seen.add(name)
-      if (++total <= limit) names.push(name)
-    }
-    if (!names.length) return
-    return <div key={groupName}>
-      {!role && <h3 class="chat-group">{groups[groupName]}</h3>}
-      <ul>{names.map(name => <li key={name}>
-        <button class="chat-name" onClick={() => select(name)}>{name}</button>
-      </li>)}</ul>
-    </div>
-  })
-  return <div class="chatters-list">
-    <input type="search" aria-label="Find in chat" placeholder="Find in chat" value={search}
-      onInput={event => { setSearch(event.currentTarget.value); setLimit(100) }} />
-    {local && <h3 class="chat-group">{role === 'moderators' ? 'Recent moderators' : 'Recent VIPs'}</h3>}
-    {!role && data && Number.isSafeInteger(data.count) && <p>{data.count} in chat</p>}
-    {error && !local ? <><p role="status">{error}</p><div class="chat-control-buttons">
-      <button onClick={recent}>Recent chatters</button><button onClick={() => setAttempt(n => n + 1)}>Retry</button>
-    </div></>
-      : !people ? <p role="status">Loading…</p> : !total ? <p role="status">No matches</p> : lists}
-    {total > limit && <button onClick={() => setLimit(n => n + 100)}>Show more</button>}
-  </div>
+  const lists = useMemo(() => roster(local ?? data, muted, login), [local, data, muted, login])
+  const label = role === 'moderators' ? 'Recent moderators' : 'Recent VIPs'
+  const status = error && !local ? <><p role="status">{error}</p><div class="chat-control-buttons">
+    <button onClick={recent}>Recent chatters</button><button onClick={() => setAttempt(n => n + 1)}>Retry</button>
+  </div></> : !local && !data ? <p role="status">Loading…</p> : undefined
+  return <ChatterList lists={lists} only={role} count={role ? undefined : data?.count}
+    heading={local ? label : undefined} status={status}
+    render={({ login }) => <button type="button" class="chat-name" aria-haspopup="dialog" onClick={() => select(login)}>{login}</button>} />
 }

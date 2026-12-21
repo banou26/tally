@@ -122,7 +122,7 @@
 .catch-up-summary canvas { flex: none; width: 32%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 7px }
 .catch-up .chat-control-buttons { margin-block: 12px }
 .catch-up .chat-control-buttons button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px }
-.chat-preferences, .chatters-list {
+.chat-preferences {
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 8px 12px 12px;
@@ -168,10 +168,6 @@
 .chat-options input:checked { background: var(--primary); color: var(--on-primary, white) }
 .chat-options input:checked::after { margin-inline-start: auto }
 .chat-done { margin-top: 12px; width: 100% }
-.chatters-list input { width: 100%; margin-bottom: 8px }
-.chatters-list ul { margin: 0; padding: 0; list-style: none }
-.chatters-list li { padding: 5px 0; overflow-wrap: anywhere }
-.chatters-list p { color: var(--muted) }
 .chat-body > p {
   max-height: 23%;
   overflow: auto;

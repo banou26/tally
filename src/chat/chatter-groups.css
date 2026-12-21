@@ -1,0 +1,34 @@
+.chatters-list { display: flex; flex-direction: column; min-height: 0 }
+.chatter-filter, .chatter-filter label, .chatter-group h3 button {
+  display: flex; align-items: center; gap: 8px;
+}
+.chatter-filter { padding: 11px 12px; flex: none }
+.chatter-filter label {
+  flex: 1; min-width: 0; padding: 0 9px; color: var(--muted); background: var(--well);
+  border-radius: 7px; border: 1px solid var(--line);
+}
+.chatter-filter label:focus-within { border-color: var(--accent) }
+.chatter-filter input { flex: 1; color: var(--text); height: 32px; padding: 0; background: none; border: 0; outline: none }
+.chatter-filter small, .role-count { color: var(--muted); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums }
+.chatter-results { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border-top: 1px solid var(--line) }
+.chatter-results > :is(p, h3, .chat-control-buttons) { margin: 10px 12px; color: var(--muted) }
+.chatter-group { padding: 5px 8px 9px }
+.chatter-group + .chatter-group { border-top: 1px solid var(--line) }
+.chatter-group:has([aria-expanded=false]) { padding-bottom: 5px }
+.chatter-group h3 button {
+  width: 100%; min-height: 36px; padding: 5px 6px; text-align: start;
+  font-size: 13px; font-weight: 650; background: transparent;
+}
+.chatter-group .role-icon {
+  display: grid; place-items: center; flex: none; width: 19px; height: 19px;
+  border-radius: 4px; color: #fff;
+}
+.chatter-group h3 button > svg { margin-inline-start: auto; color: var(--muted) }
+.chatter-group h3 [aria-expanded=true] > svg { transform: rotate(180deg) }
+.chatter-group ul { list-style: none; margin: 0; padding: 0 }
+.chatter-group li { display: flex; flex-wrap: wrap; align-items: center; padding-inline: 6px; border-radius: 5px }
+.chat .chatter-group .chat-name {
+  flex: 1 1 auto; text-align: start; padding-block: 5px; font-weight: 550; line-height: 20px;
+}
+.chatter-group :is(li:focus-within, li:hover, h3 button:hover:not(:disabled)) { background: var(--hover) }
+.chatter-group > div > button { padding: 6px; margin: 4px 0 0; width: 100% }
