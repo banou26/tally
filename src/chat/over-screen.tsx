@@ -37,27 +37,36 @@ export const MessageStage = ({ items, settings, badges, discard }: StageProps) =
     const root = lanes.current!
     const place = () => {
       const height = root.clientHeight
+      const width = root.clientWidth
+      const animate = !document.documentElement.hasAttribute('data-reduce') && matchMedia('(prefers-reduced-motion: no-preference)').matches
       const lines = Array.from(root.children) as HTMLElement[]
-      const sizes = lines.map(node => node.offsetHeight)
+      const sizes = lines.map(node => ({ height: node.offsetHeight, width: node.offsetWidth }))
       const rejected = new Set<string>()
       const taken: { start: number, end: number }[] = []
       for (const [i, node] of lines.entries()) {
-        const size = sizes[i]!
+        const size = sizes[i]!.height
+        const burst = animate && node.dataset.effect === 'burst'
         // Keep earlier placements when a line expires or is deleted. New
         // messages can then use the first gap large enough for their text.
         const previous = parseFloat(node.style.getPropertyValue('--lane'))
         let offset = previous
         if (!Number.isFinite(previous) || previous + size > height ||
           taken.some(slot => previous < slot.end && slot.start < previous + size + 6)) {
-          offset = 0
-          for (const slot of taken) {
-            if (offset + size + 6 <= slot.start) break
-            offset = slot.end
-          }
+          const gaps = [0, ...taken.map(slot => slot.end)].flatMap((start, j) => {
+            const end = (taken[j] ? taken[j]!.start - 6 : height) - size
+            return end >= start ? [{ start, end }] : []
+          })
+          const gap = burst ? gaps[Math.floor(Math.random() * gaps.length)] : gaps[0]
+          offset = gap ? gap.start + (burst ? Math.floor(Math.random() * (gap.end - gap.start + 1)) : 0) : height
         }
         const fits = size > 0 && offset + size <= height
         if (fits) {
           node.style.setProperty('--lane', offset + 'px')
+          if (burst) {
+            const span = Math.max(0, width - sizes[i]!.width)
+            const old = parseFloat(node.style.getPropertyValue('--burst-x'))
+            node.style.setProperty('--burst-x', (Number.isFinite(old) ? Math.min(old, span) : Math.floor(Math.random() * span)) + 'px')
+          }
           taken.push({ start: offset, end: offset + size + 6 })
           taken.sort((a, b) => a.start - b.start)
         } else if (!Number.isFinite(previous)) rejected.add(items[i]!.id)

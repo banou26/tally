@@ -222,6 +222,52 @@ test('room filters, overlay filters and spacing share one IRC connection without
   await expect(messages(page)).toHaveCount(1)
 })
 
+test('over-screen author names stay whole next to a short message and a badge', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const { push } = await open(page)
+  await button(page, 'Over-screen chat messages').click()
+  const name = 'AnArtistWithALongUsername'
+  push('@id=long;user-id=8;display-name=' + name + ';badges=vip/1 :artist!s PRIVMSG #lake :Hi')
+  const author = messages(page).locator('.screen-author')
+  await expect(author).toHaveText(name)
+  for (const width of [1350, 390, 320]) {
+    await page.setViewportSize({ width, height: 780 })
+    await expect(author).toBeVisible()
+    await expect.poll(() => author.evaluate(el => {
+      const view = el.closest('.over-screen')!.getBoundingClientRect()
+      const box = el.getBoundingClientRect()
+      return el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1 &&
+        box.left >= view.left && box.right <= view.right + 1 && box.bottom <= view.bottom
+    })).toBe(true)
+  }
+})
+
+test('emoji bursts pop up in different free spots and disappear without covering text or the subtitle area', async ({ page }) => {
+  await page.setViewportSize({ width: 1580, height: 984 })
+  const { push } = await open(page)
+  await button(page, 'Over-screen chat messages').click()
+  push('@id=wave1;user-id=8 :sky!s PRIVMSG #lake :🌻')
+  push('@id=wave2;user-id=9 :oak!o PRIVMSG #lake :👏')
+  push('@id=wave3;user-id=10 :fern!f PRIVMSG #lake :🌈')
+  const emoji = overlay(page).locator('[data-emoji]')
+  await expect(emoji).toHaveCount(3)
+  const points = await emoji.evaluateAll(items => items.map(node => {
+    const el = node as HTMLElement
+    return { x: el.offsetLeft, y: el.offsetTop, h: el.offsetHeight, w: el.offsetWidth,
+      width: el.parentElement!.clientWidth, height: el.parentElement!.clientHeight, effect: getComputedStyle(el).animationName }
+  }))
+  expect(new Set(points.map(p => p.x)).size).toBeGreaterThan(1)
+  expect(new Set(points.map(p => p.y)).size).toBe(3)
+  for (const p of points) {
+    expect(p.effect).toBe('screen-burst')
+    expect(p.x).toBeGreaterThanOrEqual(0)
+    expect(p.x + p.w).toBeLessThanOrEqual(p.width + 1)
+    expect(p.y + p.h).toBeLessThanOrEqual(p.height + 1)
+    expect(points.every(q => q === p || p.y + p.h <= q.y || q.y + q.h <= p.y)).toBe(true)
+  }
+  await expect(emoji).toHaveCount(0, { timeout: 4200 })
+})
+
 test('emoji effects fall back to readable text when an image fails, and reduced motion keeps messages still', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const { push } = await open(page)
