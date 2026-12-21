@@ -206,8 +206,8 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
           channels => show({ data: { ...empty, channels }, partial: true }), onRail)
         if (cancelled()) return
         remember(rail, listing.kind === 'live' ? { live: rows } : {})
-        // No connected match is not the answer to a search yet. The public lists can still find games and streams.
-        if (rows.length || listing.kind !== 'search') show({ data: { ...empty, channels: rows } })
+        // The public lists still have to add games and streams to a search.
+        show({ data: { ...empty, channels: rows }, partial: listing.kind === 'search' })
         try {
           // Never add followed logins, private video history or account fields to the public query.
           const extra = await (homeRead ?? publicPage())

@@ -40,8 +40,8 @@ const useBroadcasts = (data?: Catalog) => {
 }
 
 /** Public directory results plus recordings already available in this tab. Search never starts media. */
-export const SearchResults = ({ query, data, retrySearch, languages, choose, edit, pending }: {
-  query: string, data?: Catalog, retrySearch: () => void, languages: string[], choose: (next: string[]) => void, edit?: () => void, pending: boolean,
+export const SearchResults = ({ query, data, retrySearch, languages, choose, edit, pending, partial }: {
+  query: string, data?: Catalog, retrySearch: () => void, languages: string[], choose: (next: string[]) => void, edit?: () => void, pending: boolean, partial?: boolean,
 }) => {
   const [tab, setTab] = useState<typeof tabs[number]>('Top')
   const { settings, pins, hidden, history, saved, resume, dismissed } = useCollection()
@@ -50,7 +50,7 @@ export const SearchResults = ({ query, data, retrySearch, languages, choose, edi
   // The first tab is an overview. Each of the others lists everything that was found.
   const overview = tab === 'Top'
   const channels = show('Channels') ? data?.channels ?? [] : []
-  // A connected list knows more about its channels, so it goes before the public rows.
+  // The viewer's own matches come first. The directory has already filled in their public details.
   const onAir = [...data?.channels ?? [], ...data?.liveMatches ?? []].filter(row => row.live)
   const live = show('Live') ? ordered(onAir.filter((row, i) => onAir.findIndex(other => other.login === row.login) === i &&
     !hidden.includes(row.login) && matchesLanguage(row, languages)), '', pins) : []
@@ -106,6 +106,7 @@ export const SearchResults = ({ query, data, retrySearch, languages, choose, edi
       </>}
       {show('Videos') && loadingVideos && !videos.size ? <p role="status" class="no-results">Loading videos…</p>
         : tab === 'Videos' && failed && !videos.size ? <p role="status" class="no-results">Couldn’t load videos. <button type="button" onClick={retry}>Retry</button></p>
+        : empty && partial ? <Loading kind="streams" label="Loading results" />
         : empty && <p role="status" class="no-results">No matches here.
           {languages.length && tab === 'Live' ? <button type="button" onClick={() => choose([])}>Any language</button>
             : edit && <button type="button" onClick={edit}>Change search</button>}

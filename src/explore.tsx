@@ -123,7 +123,7 @@ export const Explore = ({ view, directory, openSearch }: Props) => {
     <Home directory={directory} />
   </main>
   if (view.kind === 'search') return <main class="directory">
-    <SearchResults query={view.query} data={data} retrySearch={directory.retry} pending={loading} languages={languages} choose={setLanguages} edit={openSearch} />
+    <SearchResults query={view.query} data={data} retrySearch={directory.retry} pending={loading} partial={directory.partial} languages={languages} choose={setLanguages} edit={openSearch} />
     {failed && <DirectoryError directory={directory} />}
   </main>
   if (view.kind === 'live' && view.small) return <main class="directory"><SmallRooms directory={directory} shelf={false} /></main>

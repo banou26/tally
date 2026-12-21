@@ -506,7 +506,7 @@ for (const signed of [false, true]) {
   })
 }
 
-test('connected search keeps loading until the public lists answer when the account finds no channel', async ({ page }) => {
+for (const own of ['no channel', 'one channel']) test('connected search keeps loading until the public lists answer when the account finds ' + own, async ({ page }) => {
   await publicDirectory(page, '/', true)
   await expect(page.locator('main .stream-card').first()).toBeVisible()
   let answer!: () => void
@@ -518,12 +518,14 @@ test('connected search keeps loading until the public lists answer when the acco
     await held
     return route.fallback()
   })
-  await page.evaluate(() => {
-    Reflect.get(window, 'fixturePages')['/search'] = '<div class="no-search-results">No results</div>'
+  await page.evaluate(empty => {
+    if (empty) Reflect.get(window, 'fixturePages')['/search'] = '<div class="no-search-results">No results</div>'
     location.hash = '#/search?term=lake'
-  })
+  }, own === 'no channel')
   await expect.poll(() => asked).toBe(true)
-  await expect(page.getByRole('status', { name: 'Loading channels' })).toBeVisible()
+  // A name can match while its games are still unknown, so ask the tab that is still empty.
+  await page.getByRole('navigation', { name: 'Search results' }).getByText('Categories', { exact: true }).click()
+  await expect(page.getByRole('status', { name: 'Loading results' })).toBeVisible()
   await expect(page.getByText('No matches here.')).toHaveCount(0)
   answer()
   await expect(page.locator('main .category')).toHaveCount(1)
