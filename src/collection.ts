@@ -35,7 +35,7 @@ export type SavedMoment = {
 /** A schedule item supplied by the channel, keyed independently of any viewer account. */
 export type Reminder = { key: string, login: string, name: string, title: string, starts: number }
 
-/** Nonidentifying presentation choices for the current tab. Null means all categories. */
+/** Presentation choices for browsing. Null means all categories. */
 export type FeedOptions = {
   resume: boolean
   timeline: boolean
@@ -44,6 +44,14 @@ export type FeedOptions = {
   reduce: boolean
   interests: string[] | null
 }
+
+/** The only valid Following shortcuts. */
+export const interests = ['Games', 'Creative', 'Outdoors', 'Music'] as const
+
+/** The Library keeps its personal contents separate from these portable choices. */
+export const feedDefaults = (): FeedOptions => ({
+  resume: true, timeline: false, hideCounts: false, compact: false, reduce: false, interests: null,
+})
 
 type Shelf = {
   pins: string[]
@@ -63,9 +71,7 @@ export const entryKey = (target: Target) => target.kind + '/' + target.id
 
 const initial = (): Shelf => ({
   pins: [], hidden: [], categories: [], saved: [], history: [], resume: [], dismissed: [], moments: [], reminders: [],
-  settings: {
-    resume: true, timeline: false, hideCounts: false, compact: false, reduce: false, interests: null,
-  },
+  settings: feedDefaults(),
 })
 
 const toggle = (values: string[], value: string) =>

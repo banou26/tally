@@ -41,7 +41,8 @@ import { VodChat } from './chat/vod-panel'
 import { OverlaySettings } from './chat/overlay-settings'
 import type { OverlayOptions } from './chat/overlay-options'
 import type { Preferences } from './chat/preferences'
-import { loadStored, onStoredChange, saveStored, type FollowOrder, type PreviewOptions, type StoredChatPreferences, type StoredPreferences } from './preferences'
+import { loadStored, type FollowOrder, type PreviewOptions, type StoredChatPreferences, type StoredPreferences } from './preferences'
+import { useSettingsSync } from './settings-sync'
 import type { Recording } from './twitch'
 import { recordingPosition } from './media'
 import { Player, type DirectVideo, type PlayerPhase } from './player/player'
@@ -65,7 +66,8 @@ const Privacy = () => <main class="privacy">
   </div>)}</dl>
   <p>Twitch handles sign-in and purchases in its own pages. If you sign in with the FKN extension, they open with your browser’s Twitch session. If you sign in without it, they load through FKN, which keeps Twitch’s cookies in this browser, and other fkn.app apps use the same Twitch sign-in. Tally keeps to the way you signed in until you log out. With your permission, Tally reads your profile, channel lists, playback progress, follow status, notification settings and subscription status. Tally applies your follow and notification choices through the connected channel controls. Subscribe, Gift a Sub and Get Bits open Twitch’s own subscription and Bits pages inside an attached frame where Twitch handles payment details directly; Tally never reads or stores payment methods.</p>
   <p>If you enable earlier guest messages, Tally sends the channel name to recent-messages.robotty.de without cookies. You can turn this off in Chat settings.</p>
-  <p>This browser remembers your theme, player, chat and sidebar preferences locally. When you watch a recording, the current browser history entry keeps your position in seconds for a refresh. Bookmarks, Library history, saved moments and their thumbnails, reminders and channel choices clear on reload or sign-out. Feed layout, tracked chat names and activity stay in this tab and clear on reload.</p>
+  <p>With an FKN account, Tally syncs your theme, playback, previews, chat preferences and filters, sidebar and feed layout through encrypted FKN storage. The first sync can use settings saved in this browser. Signed-out preferences stay on this device. Your Twitch sign-in, viewing history and messages are separate from settings.</p>
+  <p>When you watch a recording, the current browser history entry keeps your position in seconds for a refresh. Bookmarks, Library history, saved moments and their thumbnails, reminders and channel choices clear on reload or sign-out. Tracked chat names and activity stay in this tab and clear on reload.</p>
   <p>This browser remembers whether to check Twitch when you open Tally. Log Out clears that choice and your lists across Tally tabs. After a sign-in with the extension, it also logs you out of Twitch in this browser. After a sign-in without it, it removes Twitch’s cookies from FKN, which signs other fkn.app apps out of Twitch too. That does not tell Twitch and leaves twitch.tv in your browser as it was.</p>
   <p>My clips reads titles, thumbnails and clip links from your Creator Dashboard. Choosing a download uses Twitch’s own control for the selected format. Download links stay in the dashboard.</p>
   <p>Tally requests public playback data, playlists and video segments through FKN. With your permission, Tally checks live playback options on subscribed channels and uses your signed-in Twitch account for recordings that require access. When Twitch declines a recording playback token, Tally may read public archive playlists and video segments from Twitch’s CloudFront hosts through FKN. Playback links stay out of the address bar and room messages.</p>
@@ -89,7 +91,7 @@ const App = () => {
   const persist = (patch: Partial<StoredPreferences>) => {
     const next = { ...stored.current, ...patch }
     stored.current = next
-    saveStored(next)
+    sync.save(next)
   }
   const [direct, setDirect] = useState<DirectVideo>()
   const [mini, setMini] = useState<Target>()
@@ -462,7 +464,8 @@ const App = () => {
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = light ? 'light' : 'dark'
   }, [light])
-  useEffect(() => onStoredChange(next => {
+  const sync = useSettingsSync(stored, next => {
+    const before = stored.current
     stored.current = next
     setLight(next.light)
     setKeepPlaying(next.keepPlaying)
@@ -477,8 +480,10 @@ const App = () => {
     setPlaybackRate(next.playbackRate)
     setRailOrder(next.railOrder)
     setPrefs(old => ({ ...next.chat, trackedUsers: old.trackedUsers, theater: old.theater }))
-    audio.sync(next, document.querySelector<HTMLVideoElement>('.player .main-video') ?? undefined)
-  }), [audio])
+    if (before.volume !== next.volume || before.muted !== next.muted || before.audible !== next.audible) {
+      audio.sync(next, document.querySelector<HTMLVideoElement>('.player .main-video') ?? undefined)
+    }
+  })
   useEffect(() => {
     const changed = () => setFull(!!document.fullscreenElement?.matches('.player'))
     document.addEventListener('fullscreenchange', changed)
@@ -553,7 +558,7 @@ const App = () => {
         } : undefined} />
       {controls}
     </Header>
-    {panel && <Settings page={panel} show={setPanel} prefs={prefs} change={updateChat} light={light} toggleTheme={toggleTheme}
+    {panel && <Settings page={panel} show={setPanel} sync={sync} prefs={prefs} change={updateChat} light={light} toggleTheme={toggleTheme}
       previews={previews} setPreviews={updatePreviews}
       keepPlaying={keepPlaying} togglePlaying={() => updateKeepPlaying(!keepPlaying)} ambient={ambient} setAmbient={updateAmbient}
       closeMiniOnHome={closeMiniOnHome} toggleCloseMini={() => {

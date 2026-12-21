@@ -3,6 +3,7 @@ import { ambientDefaults, type AmbientOptions } from './player/ambient-options'
 import { dockPreference, type DockLayout } from './player/mini-layout'
 import { defaults as chatDefaults, type Preferences as ChatPreferences } from './chat/preferences'
 import { overlayDefaults, overlayOptions, type OverlayOptions } from './chat/overlay-options'
+import { feedDefaults, interests, type FeedOptions } from './collection'
 
 /** Local key storing non-default viewer preferences in browser storage without identifiers or URLs. */
 export const PREFS_KEY = 'tally.prefs'
@@ -31,6 +32,7 @@ export type StoredPreferences = {
   playbackRate: number
   quality?: number
   railOrder: FollowOrder
+  feed: FeedOptions
   ambient: AmbientOptions
   previews: PreviewOptions
   overScreen: OverlayOptions
@@ -59,6 +61,7 @@ export const storedDefaults = (): StoredPreferences => ({
   playbackRate: 1,
   quality: undefined,
   railOrder: 'recommended',
+  feed: feedDefaults(),
   ambient: { ...ambientDefaults },
   previews: { enabled: true, autoplay: true, sound: false, volume: 1 },
   overScreen: { ...overlayDefaults },
@@ -87,6 +90,20 @@ const validatePreviews = (value: unknown): PreviewOptions => ({
   volume: plainObject(value) ? unit(value.volume, .01) ?? 1 : 1,
 })
 
+const validateFeed = (value: unknown): FeedOptions => {
+  const next = feedDefaults()
+  if (!plainObject(value)) return next
+  for (const key of ['resume', 'timeline', 'hideCounts', 'compact', 'reduce'] as const) {
+    if (typeof value[key] === 'boolean') next[key] = value[key]
+  }
+  const chosen = value.interests
+  if (Array.isArray(chosen)) {
+    const filters = interests.filter(name => chosen.includes(name))
+    if (filters.length < interests.length && (filters.length || !chosen.length)) next.interests = filters
+  }
+  return next
+}
+
 const validateChat = (raw: unknown): StoredChatPreferences => {
   const next = initialChat()
   if (!plainObject(raw)) return next
@@ -111,14 +128,17 @@ const storage = (): Storage | undefined => {
 
 /** Read and validate preferences without writing defaults or cleaning corrupt values on mount. */
 export const loadStored = (): StoredPreferences => {
-  const next = storedDefaults()
   const store = storage()
-  if (!store) return next
-  let raw: string | null = null
-  try { raw = store.getItem(PREFS_KEY) } catch { return next }
-  if (!raw) return next
-  let parsed: unknown
-  try { parsed = JSON.parse(raw) } catch { return next }
+  try {
+    const raw = store?.getItem(PREFS_KEY)
+    if (raw) return parsePreferences(JSON.parse(raw))
+  } catch { /* A damaged or unavailable device copy must not block startup. */ }
+  return storedDefaults()
+}
+
+/** Both the device and FKN copies use the same field allowlist and bounds. */
+export const parsePreferences = (parsed: unknown): StoredPreferences => {
+  const next = storedDefaults()
   if (!plainObject(parsed)) return next
   if (typeof parsed.light === 'boolean') next.light = parsed.light
   if (typeof parsed.keepPlaying === 'boolean') next.keepPlaying = parsed.keepPlaying
@@ -141,6 +161,7 @@ export const loadStored = (): StoredPreferences => {
     next.railOrder = parsed.railOrder as FollowOrder
   }
   next.ambient = validateAmbient(parsed.ambient)
+  next.feed = validateFeed(parsed.feed)
   next.previews = validatePreviews(parsed.previews)
   next.overScreen = overlayOptions(parsed.overScreen)
   next.chat = validateChat(parsed.chat)
@@ -159,10 +180,8 @@ const diffRecord = <T extends Record<string, unknown>>(value: T, base: T): Parti
   return count ? out : undefined
 }
 
-/** Persist only values differing from defaults, removing the key when matching clean defaults. */
-export const saveStored = (value: StoredPreferences) => {
-  const store = storage()
-  if (!store) return
+/** Serialize only known, non-default settings. No account, viewing or room data belongs here. */
+export const preferenceValues = (value: StoredPreferences) => {
   const base = storedDefaults()
   const validatedChat = validateChat(value.chat)
   const validatedAmbient = validateAmbient(value.ambient)
@@ -185,6 +204,8 @@ export const saveStored = (value: StoredPreferences) => {
     diff.quality = value.quality
   }
   if (orders.has(value.railOrder) && value.railOrder !== base.railOrder) diff.railOrder = value.railOrder
+  const feedDiff = diffRecord(validateFeed(value.feed), base.feed)
+  if (feedDiff) diff.feed = feedDiff
   const ambientDiff = diffRecord(validatedAmbient, base.ambient)
   if (ambientDiff) diff.ambient = ambientDiff
   const previewDiff = diffRecord(validatePreviews(value.previews), base.previews)
@@ -193,6 +214,14 @@ export const saveStored = (value: StoredPreferences) => {
   if (overlayDiff) diff.overScreen = overlayDiff
   const chatDiff = diffRecord(validatedChat, base.chat)
   if (chatDiff) diff.chat = chatDiff
+  return diff
+}
+
+/** Remove the device key when all settings have their initial values. */
+export const saveStored = (value: StoredPreferences) => {
+  const store = storage()
+  if (!store) return
+  const diff = preferenceValues(value)
   try {
     if (!Object.keys(diff).length) store.removeItem(PREFS_KEY)
     else store.setItem(PREFS_KEY, JSON.stringify(diff))

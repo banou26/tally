@@ -1,0 +1,40 @@
+import { expect, test } from 'vitest'
+import { mergePreferences } from '../../src/settings-sync'
+import { parsePreferences, preferenceValues, storedDefaults } from '../../src/preferences'
+
+test('only global preferences survive account storage, including quick filters and all player groups', () => {
+  const dirty = {
+    light: true, volume: .3, audible: .3, playbackRate: 1.5, quality: 720,
+    railOrder: 'viewers', dock: { width: 320, x: .25, y: .5 },
+    ambient: { area: 'full-page', enabled: true }, previews: { volume: .5, sound: true },
+    feed: { compact: true, timeline: true, resume: false, interests: ['Games', 'Music'] },
+    overScreen: { enabled: true, emojiAnimation: 'bounce' },
+    chat: { timestamps: false, columnWidth: 352, blocked: 'avoid', fontSize: 16 },
+  }
+  const value = parsePreferences({
+    ...dirty, unknown: 'ignore', pins: ['private'], session: 'private', history: ['private'], reconnect: 'cloud',
+    chat: { ...dirty.chat, trackedUsers: 'private', theater: true, unknown: 'private' },
+    feed: { ...dirty.feed, interests: ['Games', 'private', 'Music', 'Games'], pins: ['private'] },
+  })
+  expect(preferenceValues(value)).toEqual(dirty)
+  expect(parsePreferences(preferenceValues(value))).toEqual(value)
+  expect(preferenceValues(parsePreferences({ feed: { compact: 'true', interests: ['not-a-filter'] } }))).toEqual({})
+  expect(preferenceValues(parsePreferences({ feed: { interests: [] } }))).toEqual({ feed: { interests: [] } })
+})
+
+test('a three-way merge resets individual overrides, keeps independent edits and treats the speaker as a unit', () => {
+  const base = parsePreferences({
+    quality: 720, volume: .4, dock: { width: 320, x: 0, y: 1 }, previews: { sound: true, volume: .4 },
+    chat: { stripes: true }, feed: { reduce: true },
+  })
+  const local = parsePreferences({ volume: .5, previews: { volume: .4 }, chat: { left: true }, feed: { reduce: true } })
+  const remote = parsePreferences({
+    quality: 720, volume: .4, muted: true, dock: base.dock, previews: { sound: true, volume: .7 },
+    chat: { stripes: true, hideBots: true }, feed: { reduce: true, compact: true },
+  })
+  expect(mergePreferences(base, local, remote)).toEqual(parsePreferences({
+    volume: .5, muted: false, previews: { volume: .7 }, chat: { left: true, hideBots: true },
+    feed: { reduce: true, compact: true },
+  }))
+  expect(mergePreferences(base, base, storedDefaults())).toEqual(storedDefaults())
+})

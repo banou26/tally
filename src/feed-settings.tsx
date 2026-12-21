@@ -1,8 +1,6 @@
 import { Check, ChevronRight, Plus, UsersRound } from 'lucide-preact'
-import { collection, useCollection } from './collection'
-
-/** The fast filters shown above the viewer's live list. */
-export const interests = ['Games', 'Creative', 'Outdoors', 'Music'] as const
+import { collection, interests, useCollection } from './collection'
+export { interests }
 
 /** A labelled state switch. The native button supplies keyboard and touch behavior. */
 export const OptionSwitch = ({ label, description, checked, toggle }: {
@@ -11,7 +9,7 @@ export const OptionSwitch = ({ label, description, checked, toggle }: {
   <span>{label}{description && <small>{description}</small>}</span><span class="switch" aria-hidden="true" />
 </button>
 
-/** Following and the Settings dialog edit the same choices in this tab. */
+/** Following and the Settings dialog edit the same choices. */
 export const FeedSettings = () => {
   const { settings, hidden, pins } = useCollection()
   const selected = settings.interests ?? [...interests]

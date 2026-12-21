@@ -690,6 +690,10 @@ const media = async (address, init) => {
 }
 
 export default {
+  settings: window.fixtureSettings ?? {
+    fs: { availability: async () => 'disconnected' },
+    account: { onChange: async () => () => {}, login: async () => false },
+  },
   fetch: media,
   attachFrame,
   cloudLogin: options => attachFrame(options, true),

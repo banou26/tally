@@ -62,7 +62,15 @@ On a channel, the filled heart means you already follow it. Tally checks that sp
 - Use the scissors or **Player settings** > **Advanced** to select a range. Drag the handles, enter times, or use one-second adjustments and presets. Preview uses the current player and stops at the end. A recording can show an estimated size at the selected quality. A live selection uses only the current buffer. Saving a selection creates a private marker.
 - Open **Settings** from the top bar or user menu. Playback, Chat, Following and Appearance share the controls in the rest of Tally. Chat settings open inside the current conversation while watching.
 
-Bookmarks, moments, local history, reminders, pinned and hidden channels and category choices clear on reload or sign-out. Tally stores up to 100 recent plays and 200 saved moments in memory. Pasted private media links never enter the Library. Feed layout and interest options apply to this tab.
+Bookmarks, moments, local history, reminders, pinned and hidden channels and category choices clear on reload or sign-out. Tally stores up to 100 recent plays and 200 saved moments in memory. Pasted private media links never enter the Library.
+
+## Settings sync
+
+Tally syncs playback and preview preferences, theme, feed layout, quick filters, sidebar order, chat settings and over-screen messages through your FKN account. Open **Settings** > **Appearance** to connect FKN, unlock storage or sync immediately. Signing in to Twitch is separate.
+
+The first sync uses the settings saved on this device if the account has no copy. Tally checks for changes when you return to the tab and once a minute while it is visible. Concurrent edits to different options merge. Changes made while the account is temporarily unreachable stay in the open tab for retry. Guest settings stay in this browser.
+
+Only Tally preferences go in the encrypted file `settings/v1/settings.json`. Twitch sessions, tracked usernames, chat drafts, account lists, watch history and media URLs are excluded. Temporary playback adjustments such as live catch-up never change the saved speed.
 
 ## Playback
 

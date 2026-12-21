@@ -1,4 +1,4 @@
-import { BellRing, CalendarDays, ChevronRight, Keyboard, SlidersHorizontal } from 'lucide-preact'
+import { BellRing, CalendarDays, ChevronRight, Cloud, CloudCheck, CloudOff, Keyboard, SlidersHorizontal } from 'lucide-preact'
 import { useState } from 'preact/hooks'
 import { useCollection, collection } from './collection'
 import { Sheet } from './sheet'
@@ -9,6 +9,7 @@ import { ChatSize } from './chat/messages'
 import type { AmbientOptions } from './player/ambient'
 import { channelHref } from './routes'
 import type { Channel } from './twitch'
+import type { useSettingsSync } from './settings-sync'
 
 const commands = [
   ['/', 'Search'], ['Space or K', 'Play or pause'], ['← or →', 'Seek 15 seconds in recordings, 10 seconds otherwise'],
@@ -24,6 +25,7 @@ type Page = typeof tabs[number]
 export type AppPanel = Page | 'Keyboard shortcuts' | 'Notifications'
 
 type Props = {
+  sync: ReturnType<typeof useSettingsSync>
   page: AppPanel
   show: (page?: AppPanel) => void
   prefs: Preferences
@@ -67,7 +69,7 @@ const Notifications = ({ channels, close, connected }: Pick<Props, 'channels' | 
 
 /** Group the same controls used in playback, live chat and the directory. */
 export const Settings = ({ page, show, prefs, change, light, toggleTheme, keepPlaying, togglePlaying, ambient, setAmbient, previews, setPreviews,
-  closeMiniOnHome, toggleCloseMini, quality, setQuality, playing, openChat, channels, connected }: Props) => {
+  closeMiniOnHome, toggleCloseMini, quality, setQuality, playing, openChat, channels, connected, sync }: Props) => {
   const { settings } = useCollection()
   const [levels, setLevels] = useState(false)
   const close = () => show()
@@ -146,6 +148,13 @@ export const Settings = ({ page, show, prefs, change, light, toggleTheme, keepPl
         toggle={() => collection.configure({ hideCounts: !settings.hideCounts })} />
       <OptionSwitch label="Reduce motion" checked={settings.reduce}
         toggle={() => collection.configure({ reduce: !settings.reduce })} />
+      <button type="button" class="sheet-link" onClick={sync.retry} disabled={sync.state === 'checking' || sync.state === 'saving'}>
+        {sync.state === 'synced' ? <CloudCheck size={17} /> : sync.state === 'offline' ? <CloudOff size={17} /> : <Cloud size={17} />}
+        <span>{{
+          checking: 'Checking FKN settings…', device: 'Connect FKN', saving: 'Saving settings…',
+          synced: 'Sync FKN settings now', locked: 'Unlock FKN settings', offline: 'Retry FKN settings sync',
+        }[sync.state]}</span><ChevronRight size={16} />
+      </button>
     </>}
   </Sheet>
 }
