@@ -239,6 +239,7 @@ test('the preview slider clears LIVE on small cards and a muted speaker shows ze
     await art.getByRole('button', { name: 'Mute card previews', exact: true }).click()
     await expect(slider).toHaveValue('0')
     await expect(slider).toHaveAttribute('aria-valuetext', '0%')
+    expect(await slider.evaluate(el => getComputedStyle(el).getPropertyValue('--audible-level').trim())).toBe('0%')
     await expect(tile.locator('video')).toHaveJSProperty('muted', true)
     await expect(tile.locator('.volume-hint')).toHaveText('0%')
     await unmute.click()

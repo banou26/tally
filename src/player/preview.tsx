@@ -245,6 +245,7 @@ const PreviewPlayer = ({ target, slot, exit, paused, rememberPause, sidebar = fa
     </button>
     {phase === 'playing' && <input type="range" aria-label="Preview volume"
       min="0" max="1" step=".01" value={level} aria-valuetext={Math.round(level * 100) + '%'}
+      style={{ '--audible-level': Math.round(level * 100) + '%' }}
       onInput={event => adjust(event.currentTarget.valueAsNumber)} />}
   </span>
   return <span class="live-preview" ref={layer} data-recording={recordingAt != null || undefined}>
