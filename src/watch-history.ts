@@ -80,6 +80,8 @@ export const useWatchHistory = (entry: LibraryEntry | undefined, video?: HTMLVid
       const current = latest.current
       if (!current || entryKey(current.target) !== key || video.error || !video.readyState) return
       if (!started && video.paused && !video.played.length) return
+      // The viewer can remove this entry or sign out while it plays. Nothing brings it back until they open it again.
+      if (started && !collection.read().history.some(row => entryKey(row.target) === key)) return
       if (started && !force && (current.target.kind !== 'video' || Math.abs(video.currentTime - last) < 10)) return
       collection.remember(atPosition(current, video.currentTime, video.duration, video.ended), !started)
       last = video.currentTime
