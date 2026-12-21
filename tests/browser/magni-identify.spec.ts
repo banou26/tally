@@ -221,7 +221,7 @@ test('automatic listening stays off while muted and cancels immediately when swi
   expect(await page.evaluate(() => Reflect.get(window, 'magniCalls'))).toEqual([])
 })
 
-test('handles muted playback, declined install, cancel cleanup and channel switches cleanly', async ({ page }) => {
+test('muted playback, cancellation and a declined install keep audio local and release capture tracks', async ({ page }) => {
   await openChannel(page, 'build', true)
   await button(page, 'Identify music').click()
   const panel = page.getByRole('group', { name: 'Identify music' })
@@ -250,18 +250,33 @@ test('handles muted playback, declined install, cancel cleanup and channel switc
     (Reflect.get(window, 'capturedMusicTracks') as MediaStreamTrack[]).every(t => t.readyState === 'ended'))).toBe(true)
 
   await panel.getByRole('button', { name: 'Listen', exact: true }).click()
+  await expect(panel.getByText('Listening…')).toBeVisible()
   await expect(panel.getByRole('button', { name: 'Listen', exact: true })).toBeVisible({ timeout: 14_000 })
   await expect(panel.locator('.music-match')).toHaveCount(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'magniCalls').map((call: { kind: string }) => call.kind)))
+    .toEqual(['connect', 'install'])
+  expect(await page.evaluate(() => (Reflect.get(window, 'capturedMusicTracks') as MediaStreamTrack[])
+    .every(track => track.readyState === 'ended'))).toBe(true)
+})
 
-  await page.evaluate(() => {
-    Reflect.set(window, 'magniDeclineInstall', false)
-    Reflect.set(window, 'magniHold', true)
-  })
+test('a late recognition result cannot reach a different channel', async ({ page }) => {
+  // Start with the full audio fixture. A previous eight-second recording and
+  // install flow should not consume the sample needed for this request.
+  const video = await openChannel(page)
+  const original = (await video.elementHandle())!
+  await page.evaluate(() => Reflect.set(window, 'magniHold', true))
+  await button(page, 'Identify music').click()
+  const panel = page.getByRole('group', { name: 'Identify music' })
   await panel.getByLabel('Recognition service').selectOption('shazam')
   await panel.getByRole('button', { name: 'Listen', exact: true }).click()
+  await expect(panel.getByText('Listening…')).toBeVisible()
   await expect.poll(() => page.evaluate(() => Reflect.has(window, 'magniRelease')), { timeout: 14_000 }).toBe(true)
   await page.evaluate(() => { location.hash = '#/live/lake' })
+  await expect.poll(() => original.evaluate(node => node.isConnected)).toBe(false)
+  await expect(video).toHaveJSProperty('paused', false)
   await page.evaluate(() => Reflect.get(window, 'magniRelease')())
+  await button(page, 'Identify music').click()
+  await expect(panel.getByRole('button', { name: 'Listen', exact: true })).toBeVisible()
   await expect(page.getByText('Night Drive')).toHaveCount(0)
 })
 
