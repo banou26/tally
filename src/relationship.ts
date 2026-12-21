@@ -320,7 +320,7 @@ export const channelAction = async (
   const root = '[data-a-target="viewer-card"]' + scope
   const bell = 'main .user-card' + scope + ' button[aria-expanded][aria-label*="channel notification" i]'
   let deferred = false
-  const loadChat = async (frame: Frame, signal: AbortSignal): Promise<{ ok: true, following?: boolean, subscribed?: boolean } | { ok: false, denied: boolean }> => {
+  const loadChat = async (frame: Frame, signal: AbortSignal): Promise<{ ok: true, following?: boolean, subscribed?: boolean } | { ok: false }> => {
     for (let attempt = 0; attempt < 3; attempt++) {
       if (attempt) await delay(250, signal)
       try {
@@ -330,11 +330,10 @@ export const channelAction = async (
         return { ok: true, following: data.following, subscribed: data.subscribed }
       } catch (error) {
         if (error instanceof DirectoryUnavailable && attempt < 2 && !signal.aborted) continue
-        const denied = error instanceof Error && (error.name === 'PermissionDeniedError' || ('status' in error && error.status === 403))
-        return { ok: false, denied }
+        return { ok: false }
       }
     }
-    return { ok: false, denied: false }
+    return { ok: false }
   }
   const readSub = async (frame: Frame, signal: AbortSignal) => {
     const active = await readSubscription(frame, login, signal).catch(() => undefined)
@@ -383,12 +382,10 @@ export const channelAction = async (
     }
     await visit(listPath)
     const ready = await waitForDirectory(frame, signal)
-    let chatDone = false
     let subFromChat: boolean | undefined
     let onList = true
     const runChat = async () => {
       const meta = await loadChat(frame, signal)
-      if (meta.ok || meta.denied) chatDone = true
       if (meta.ok) {
         subFromChat = meta.subscribed
         if (typeof subFromChat === 'boolean' && !signal.aborted) chat.subscribed?.(subFromChat)
@@ -434,7 +431,7 @@ export const channelAction = async (
         chat.ready(state)
         if (document.hidden) deferred = true
         else {
-          if (wantChat && !chatDone) {
+          if (wantChat && !meta) {
             await ensureList()
             await runChat()
           }
