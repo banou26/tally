@@ -197,7 +197,7 @@ kbd { font: 500 11px Inter, sans-serif; min-width: 19px; padding: 2px 5px; borde
 dl div { padding: 10px 0; border-bottom: 1px solid var(--line) }
 dd { overflow-wrap: anywhere }
 .watch {
-  display: flex; align-items: flex-start; --transport-height: 48px;
+  display: flex; align-items: flex-start; --transport-height: 52px; --under-video: 2px;
   --auto-chat-width: clamp(325px, 24.7vw, 392px);
   --chat-width: var(--custom-chat-width, var(--auto-chat-width));
 }
@@ -305,7 +305,7 @@ output { color: var(--accent); font-size: 24px; letter-spacing: 2px }
   .topbar .nav-link { display: none }
 }
 @media (max-width: 559px), (max-width: 820px) and (orientation: portrait) {
-  .watch:not(.theater,.mini) { flex-direction: column; container-type: inline-size; --stage-height: calc(56.25vw + var(--transport-height)) }
+  .watch:not(.theater,.mini) { flex-direction: column; container-type: inline-size; --stage-height: calc(56.25vw + var(--under-video)) }
   .watch:not(.theater,.mini) > article { display: contents; container-type: normal }
   .watch:not(.theater,.mini) > article > * { width: 100% }
   .watch:not(.theater,.mini) .video-wrap { position: sticky; top: var(--top); z-index: 4 }

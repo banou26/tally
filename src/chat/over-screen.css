@@ -12,8 +12,8 @@
   color: #fff;
 }
 .screen-lanes { position: absolute; inset: clamp(6px, 2.5cqh, 20px) clamp(8px, 2cqw, 24px); container-type: inline-size }
-.over-screen[data-clear] .screen-lanes { bottom: 25% }
-.player:has(.controls:not([data-quiet])) > .over-screen .screen-lanes { top: min(56px, 30cqh) }
+.over-screen[data-clear] .screen-lanes { --clear: 25%; bottom: var(--clear) }
+.player:has(.controls:not([data-quiet])) > .over-screen .screen-lanes { top: min(56px, 30cqh); bottom: max(var(--clear, 0px), var(--transport-height)) }
 .player:has(> .stream-overlay):has(.controls:not([data-quiet])) > .over-screen .screen-lanes { top: min(130px, 45cqh) }
 .over-screen[data-font=rounded] { font-family: ui-rounded, "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold", sans-serif }
 .over-screen[data-font=mono] { font-family: ui-monospace, SFMono-Regular, Menlo, monospace }

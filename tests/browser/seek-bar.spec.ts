@@ -34,7 +34,8 @@ const assertEdges = async (player: Locator) => {
   const barHeight = Math.max(0, picture.height - picture.width * ratio) / 2
   const bottom = picture.y + picture.height - barHeight
   expect(picture.height).toBeGreaterThan(100)
-  expect(row.y).toBeGreaterThanOrEqual(bottom - .1)
+  expect(row.y).toBeGreaterThanOrEqual(picture.y)
+  expect(row.y + row.height).toBeLessThanOrEqual(bottom)
   expect(range.x).toBeCloseTo(frame.x, 1)
   expect(range.width).toBeCloseTo(frame.width, 1)
   expect(range.y).toBeLessThanOrEqual(bottom + .1)
@@ -42,9 +43,9 @@ const assertEdges = async (player: Locator) => {
   expect(range.height).toBeGreaterThanOrEqual(24)
   expect(paint.x).toBeCloseTo(frame.x, 1)
   expect(paint.width).toBeCloseTo(frame.width, 1)
-  expect(paint.y).toBeCloseTo(bottom, 1)
-  expect(row.y).toBeGreaterThanOrEqual(paint.y + paint.height - .1)
-  expect(row.y + row.height).toBeCloseTo(frame.y + frame.height - barHeight, 1)
+  expect(paint.y + paint.height).toBeCloseTo(bottom + 2, 1)
+  expect(row.y + row.height).toBeLessThanOrEqual(paint.y)
+  expect(paint.y + paint.height).toBeCloseTo(frame.y + frame.height - barHeight, 1)
 }
 
 test('the timeline clears the picture and yields to compact controls in the mini player', async ({ page }) => {
@@ -141,7 +142,7 @@ test.describe('touch seeking', () => {
   })
 })
 
-test('the timeline touches the picture above the buttons without stealing a button press', async ({ page }) => {
+test('the timeline stays below the buttons without stealing a button press', async ({ page }) => {
   const player = await start(page)
   for (const [width, height] of [[1600, 900], [1030, 800], [390, 844], [320, 580]] as const) {
     await page.setViewportSize({ width, height })
@@ -153,23 +154,23 @@ test('the timeline touches the picture above the buttons without stealing a butt
       const target = slider.getBoundingClientRect()
       const line = node.querySelector('.seek-track')!
       const track = line.getBoundingClientRect()
-      const knob = track.top + parseFloat(getComputedStyle(line, '::after').height)
+      const knob = track.bottom - parseFloat(getComputedStyle(line, '::after').height)
       const buttons = [...node.querySelectorAll('.control-row button, .volume-control input')]
         .filter(button => button.getBoundingClientRect().width)
       return {
-        between: row.top - track.bottom, hit: target.height,
+        between: track.top - row.bottom, hit: target.height,
         // Check hit testing at each control, including the part of the slider that
         // extends through blank space in the row. Only the button should win there.
         separate: buttons.every(button => {
           const box = button.getBoundingClientRect()
           const x = box.x + box.width / 2
-          return box.top >= knob && button.contains(document.elementFromPoint(x, box.top + 2)) &&
-            document.elementFromPoint(x, track.top + 2) === slider
+          return box.bottom <= knob && button.contains(document.elementFromPoint(x, box.bottom - 2)) &&
+            document.elementFromPoint(x, track.bottom - 2) === slider
         }),
       }
     })
     expect(gap.between, width + 'px').toBeGreaterThanOrEqual(0)
-    expect(gap.between, width + 'px').toBeLessThanOrEqual(5)
+    expect(gap.between, width + 'px').toBeLessThanOrEqual(13)
     expect(gap.hit).toBeGreaterThanOrEqual(24)
     expect(gap.separate, width + 'px').toBe(true)
   }
@@ -201,13 +202,13 @@ test('the playhead sits flush with the picture at the selected moment and stays 
       const x = parseFloat(style.left)
       const half = parseFloat(style.width) / 2
       return { shape: style.clipPath, width: style.width, height: parseFloat(style.height),
-        start: x - half, end: x + half, point: x, top: style.top }
+        start: x - half, end: x + half, point: x, bottom: style.bottom }
     })
     expect(marker.shape).toBe('none')
     expect(marker.width).toBe('2px')
     expect(marker.height).toBeGreaterThanOrEqual(6)
     expect(marker.height).toBeLessThanOrEqual(10)
-    expect(marker.top).toBe('0px')
+    expect(marker.bottom).toBe('0px')
     expect(marker.start).toBeGreaterThanOrEqual(-.1)
     expect(marker.end).toBeLessThanOrEqual(box.width + .1)
     if (ratio === .4) expect(Math.abs(marker.point / box.width - ratio)).toBeLessThan(.01)
@@ -221,11 +222,15 @@ for (const path of ['live/twitchdev', 'video/123?t=2s']) {
     const player = await start(page, path)
     const slider = player.getByLabel('Playback position')
     const bar = player.locator('.idle-progress')
-    const before = (await player.locator('.main-video').boundingBox())!
+    const layout = () => page.evaluate(() => ['.player', '.main-video', '.toolbar'].map(selector => {
+      const box = document.querySelector(selector)!.getBoundingClientRect()
+      return [box.x, box.y, box.width, box.height]
+    }))
+    const before = await layout()
     await page.mouse.move(4, 4)
     await expect(player.locator('.controls')).toHaveCSS('opacity', '0')
     await expect(bar).toBeVisible()
-    expect(await player.locator('.main-video').boundingBox()).toEqual(before)
+    expect(await layout()).toEqual(before)
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 800 })
       const frame = (await player.boundingBox())!

@@ -38,7 +38,7 @@ const openLive = async (page: Page) => {
   await expect.poll(() => position(page)).toBeGreaterThan(14)
 }
 
-test('the transport keeps the live delay and actual quality choices below the picture at every width', async ({ page }) => {
+test('the transport keeps the live delay and actual quality choices over the picture at every width', async ({ page }) => {
   await openLive(page)
   await button(page, 'Live').click()
   const timing = page.getByRole('dialog', { name: 'Live timing' })
@@ -74,7 +74,8 @@ test('the transport keeps the live delay and actual quality choices below the pi
       const bar = node.querySelector('.control-row')!
       const frame = node.getBoundingClientRect()
       const picture = node.querySelector('video.main-video')!.getBoundingClientRect()
-      return bar.getBoundingClientRect().top >= picture.bottom - .1 &&
+      const track = node.querySelector('.seek-track')!.getBoundingClientRect()
+      return bar.getBoundingClientRect().bottom <= Math.min(picture.bottom, track.top) &&
         [...bar.querySelectorAll('button')].every(button => {
           const rect = button.getBoundingClientRect()
           return !rect.width || (rect.left >= frame.left && rect.right <= frame.right)
@@ -117,7 +118,7 @@ test('a named moment freezes at the original time and stays hidden while the pic
   expect(await page.evaluate(() => Object.values(localStorage).join())).not.toContain('The cabin lights up')
 })
 
-test('the controls let full-page lighting through without a second dark strip behind them', async ({ page }) => {
+test('controls stay legible over the picture without an extra row in either theme', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('tally.prefs', JSON.stringify({
     ambient: { area: 'full-page', enabled: true },
   })))
@@ -129,14 +130,15 @@ test('the controls let full-page lighting through without a second dark strip be
     await player(page).hover()
     await expect(controls).toHaveCSS('opacity', '1')
     await expect(controls).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-    await expect(controls).toHaveCSS('background-image', 'none')
+    const fade = await controls.evaluate(el => getComputedStyle(el, '::before').backgroundImage)
+    expect(fade).toContain('linear-gradient')
     expect(await player(page).evaluate(el => {
       const under = getComputedStyle(el, '::before')
       return under.content === 'none' || under.backgroundColor === 'rgba(0, 0, 0, 0)'
     })).toBe(true)
     await expect(button(page, 'Pause')).toBeEnabled()
     const ink = await button(page, 'Pause').evaluate(el => getComputedStyle(el).color)
-    expect(ink).toBe(theme === 'light' ? 'rgb(25, 25, 31)' : 'rgb(247, 247, 249)')
+    expect(ink).toBe('rgb(255, 255, 255)')
   }
 })
 

@@ -321,12 +321,12 @@ test('a signed-in watch can open channel details and settings, browse with a doc
       const controls = document.querySelector('.control-row')!.getBoundingClientRect()
       const picture = document.querySelector('video.main-video')!.getBoundingClientRect()
       return {
-        below: controls.top + .5 >= picture.bottom && chat.top >= controls.bottom - .5,
+        overlay: controls.top >= picture.top && controls.bottom <= picture.bottom && chat.top >= picture.bottom - .5,
         reachable: composer.bottom <= (nav.height ? nav.top : innerHeight) + .5,
         fits: document.documentElement.scrollWidth <= innerWidth,
       }
     })
-    expect(layout, width + 'x' + height).toEqual({ below: true, reachable: true, fits: true })
+    expect(layout, width + 'x' + height).toEqual({ overlay: true, reachable: true, fits: true })
   }
   await page.setViewportSize({ width: 390, height: 844 })
   const nav = page.getByRole('navigation', { name: 'Tally', exact: true })

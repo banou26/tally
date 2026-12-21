@@ -16,7 +16,7 @@
 .picture-window .player:has(.break-preview[data-size=large]) > .main-video,
 .picture-window .player > .break-preview:not([data-size=large]) { visibility: hidden; pointer-events: none }
 .picture-window .player > .controls {
-  z-index: 3; background: linear-gradient(transparent, #0009); grid-template-rows: 0 auto;
+  z-index: 3; background: linear-gradient(transparent, #0009); grid-template-rows: auto 0;
 }
 .picture-window .player .controls > :not(.control-row),
 .picture-window .player .control-row > :not(:first-child, .volume-control, .spacer, .pip, .toggle-captions) { display: none }

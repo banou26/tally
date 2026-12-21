@@ -11,6 +11,7 @@
   box-shadow: 0 4px 24px #0007, 0 0 0 1px var(--line);
   user-select: none;
   --transport-height: 0px;
+  --under-video: 0px;
 }
 .watch.mini > article { height: calc(100% - 76px) }
 .watch.mini > .chat { display: none }
