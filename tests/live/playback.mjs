@@ -7,12 +7,12 @@ import { checkParty } from './party.mjs'
 const targets = process.argv.slice(2)
 const mode = targets[0]?.startsWith('--') ? targets.shift() : '--local'
 if (!['--local', '--site', '--fkn'].includes(mode)) throw Error('Choose --local, --site or --fkn')
-const liveTarget = path => /^(?:live|room|messages|click|history|phone|picture|ambient)\/[a-z0-9_]{1,25}$/.test(path)
+const liveTarget = path => /^(?:live|room|messages|together|click|history|phone|picture|ambient)\/[a-z0-9_]{1,25}$/.test(path)
 const accountFixtures = ['following', 'recheck', 'second-tab', 'chat', 'actions', 'stories', 'creator-clips']
 if (!targets.length || targets.some(path => !['sign-in', 'direct', 'cards', ...accountFixtures].includes(path) && !liveTarget(path)
   && !/^recording-card\/[a-z0-9_]{1,25}\/\d{1,24}$/.test(path)
   && !/^(?:clip\/[\w-]+|(?:video|party)\/\d{1,24})$/.test(path))) {
-  throw Error('Pass cards, recording-card/channel/123, sign-in, following, recheck, second-tab, chat, actions, stories, creator-clips, direct, click/turtlesandchill, history/channel, phone/channel, picture/channel, ambient/channel, room/channel, messages/channel, live/channel, video/123, party/123 or clip/slug')
+  throw Error('Pass cards, recording-card/channel/123, sign-in, following, recheck, second-tab, chat, actions, stories, creator-clips, direct, click/turtlesandchill, history/channel, phone/channel, picture/channel, ambient/channel, room/channel, messages/channel, together/channel, live/channel, video/123, party/123 or clip/slug')
 }
 
 const media = process.env.TALLY_TEST_MEDIA
@@ -391,7 +391,7 @@ const check = async (page, path) => {
       (request.resourceType() === 'document' && /(^|\.)twitch\.tv$/.test(hostname))) embedRequests++
   })
   const fromSidebar = kind === 'click' || kind === 'history'
-  const app = await open(page, fromSidebar || kind === 'phone' ? '' : ['picture', 'ambient', 'room', 'messages'].includes(kind) ? 'live/' + id : path)
+  const app = await open(page, fromSidebar || kind === 'phone' ? '' : ['picture', 'ambient', 'room', 'messages', 'together'].includes(kind) ? 'live/' + id : path)
   if (kind === 'sign-in') return checkLogin(app)
   if (fromSidebar) {
     const href = mode === '--fkn' ? '#/live/' + id : '/' + id
@@ -447,6 +447,27 @@ const check = async (page, path) => {
     expect(embedRequests).toBe(0)
   }
   console.log(kind, media ? 'explicit media' : 'resolved source', await measure())
+  if (kind === 'together') {
+    const partner = app.locator('.toolbar .stream-partners a').first()
+    await expect(partner).toBeVisible({ timeout: 15_000 })
+    const href = await partner.getAttribute('href')
+    expect(href).toMatch(/^(?:#\/live)?\/[a-z0-9_]+$/)
+    await expect(app.locator('.rail-row[aria-current] .avatar')).toHaveCount(2)
+    const shared = app.getByRole('button', { name: 'Shared Chat', exact: true })
+    await shared.click()
+    const list = app.getByRole('group', { name: 'Shared Chat channels' })
+    await expect(list.locator('a[href="' + href + '"]')).toBeInViewport()
+    await page.keyboard.press('Escape')
+    await player.hover()
+    await player.getByRole('button', { name: 'Switch channels', exact: true }).click()
+    const choices = app.getByRole('dialog', { name: 'Switch channels' }).getByRole('button', { name: /^Switch to / })
+    await expect(choices.first()).toBeVisible()
+    console.log('Shared room, paired avatar and live viewpoints', await choices.count())
+    await page.keyboard.press('Escape')
+    await expect(app.locator('video.main-video')).toHaveCount(1)
+    expect(embedRequests).toBe(0)
+    return
+  }
   if (kind === 'messages') {
     // Exercise one public room without posting or logging any message content.
     const chat = app.getByRole('complementary', { name: 'Stream chat' })

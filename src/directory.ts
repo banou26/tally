@@ -329,6 +329,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
   }
   return {
     data, rail, guest, following, avatar: lists?.avatar, reconcile, hydrateAccount, languages, setLanguages,
+    collaborations: home?.collaborations,
     stories: lists?.stories,
     clearStoryHint: () => setAccount(old => old?.stories ? { ...old, stories: undefined } : old),
     revoke: () => {

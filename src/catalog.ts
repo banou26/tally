@@ -3,6 +3,7 @@ import { readBytes, responseHead } from './player/request'
 import { desktopTwitch, targetOf } from './routes'
 import origins from './origins.json'
 import { coStreamFields, readCoStream, type CoStream } from './co-stream'
+import type { BroadcastRef } from './stream-together'
 
 /** Public catalog metadata. Playback and account access remain separate. */
 export type Category = { name: string, slug: string, cover: string, viewers: string, tags: string[] }
@@ -16,6 +17,7 @@ export type Catalog = {
   profile?: Channel
   offline?: boolean
   coStream?: CoStream
+  collaborations?: BroadcastRef[]
   moreStreams?: boolean
   moreGames?: boolean
 }
@@ -59,7 +61,7 @@ const profile = 'login displayName description profileImageURL(width: 70) primar
 const game = 'name displayName slug boxArtURL(width: 188, height: 250)'
 const cover = game + ' viewersCount tags(tagType: CONTENT) { localizedName }'
 const stream = `viewersCount createdAt title type language isMature game { ${game} } freeformTags { name }`
-const live = `edges { node { ${stream} broadcaster { ${profile} } } } pageInfo { hasNextPage }`
+const live = `edges { node { ${stream} collaborationViewersCount broadcaster { id ${profile} } } } pageInfo { hasNextPage }`
 const details = `${profile} stream { ${stream} }`
 const badgeFields = 'setID version title imageURL(size: DOUBLE)'
 const views = {
@@ -84,7 +86,7 @@ const views = {
   }`,
   channel: `query TallyChannel($login: String!, $badges: Boolean!, $global: Boolean!, $rail: Boolean!, $logins: [String!]!) {
     user(login: $login) {
-      ${profile} bannerImageURL offlineImageURL stream { ${stream} ${coStreamFields} }
+      id ${profile} bannerImageURL offlineImageURL stream { ${stream} collaborationViewersCount ${coStreamFields} }
       broadcastBadges @include(if: $badges) { ${badgeFields} }
     }
     badges @include(if: $global) { ${badgeFields} }
@@ -104,6 +106,7 @@ type Broadcaster = {
   broadcastBadges?: Badge[]
 }
 type Stream = {
+  collaborationViewersCount?: number | null
   costreamDetails?: unknown
   broadcaster?: Broadcaster, game?: Game, title?: string, viewersCount?: number, type?: string, isMature?: boolean,
   createdAt?: string, language?: string, freeformTags?: { name?: string }[]
@@ -187,6 +190,18 @@ const badgeMap = (global: Badge[] = [], channel: Badge[] = []) => {
   return badges.size ? badges : undefined
 }
 
+// Only the public directory can nominate broadcasts for a collaboration lookup.
+// A combined audience is a hint, never proof of who is streaming together.
+const collaboration = (user?: Broadcaster, video = user?.stream): BroadcastRef[] => {
+  const login = string(user?.login).toLowerCase()
+  const start = Date.parse(video?.createdAt ?? '')
+  const total = video?.collaborationViewersCount
+  if (video?.type !== 'live' || total == null || !Number.isSafeInteger(total) || total < 0 ||
+    !Number.isFinite(start) || !eligible(video.game) || typeof user?.id !== 'string' || !/^\d{1,20}$/.test(user.id) ||
+    !/^[a-z0-9_]{1,25}$/.test(login) || targetOf(login)?.kind !== 'live') return []
+  return [{ login, id: user.id, start }]
+}
+
 /** Extract display fields only, omitting malformed cards and duplicate channels. */
 export const parseCatalog = (data: Directory): Catalog => {
   const users = data.searchFor?.channels?.edges?.flatMap(row => channel(row?.item))
@@ -196,7 +211,15 @@ export const parseCatalog = (data: Directory): Catalog => {
     : (data.searchFor?.games ?? data.games)?.edges?.flatMap(row => category(row?.node ?? row?.item)) ?? []
   games.push(...[data.art, data.music, data.makers, data.dj].flatMap(category))
   const badges = badgeMap(data.badges, data.user?.broadcastBadges)
-  const channels = [...new Map((users ?? rows ?? []).map(c => [c.login, c])).values()]
+  const byLogin = new Map((users ?? rows ?? []).map(c => [c.login, c]))
+  const channels = [...byLogin.values()]
+  const collaborations = collaboration(data.user)
+  for (const row of data.streams?.edges ?? []) {
+    const broadcaster = row?.node?.broadcaster
+    if (broadcaster?.login && broadcaster.login !== data.user?.login && byLogin.has(broadcaster.login)) {
+      collaborations.push(...collaboration(broadcaster, row.node))
+    }
+  }
   return {
     channels,
     publicMatches: users ? channels : undefined,
@@ -210,6 +233,7 @@ export const parseCatalog = (data: Directory): Catalog => {
     })[0] : undefined,
     offline: data.user ? !data.user.stream : undefined,
     coStream: readCoStream(data.user, eligible),
+    collaborations: collaborations.length ? collaborations : undefined,
     badges,
     moreStreams: data.game?.streams?.pageInfo?.hasNextPage === true || undefined,
     moreGames: !data.game && !data.searchFor ? data.games?.pageInfo?.hasNextPage === true || undefined : undefined,
@@ -390,10 +414,10 @@ export const catalog = async (view: Selection, cancel: AbortSignal): Promise<Cat
     ? { login: view.login, badges: view.badges, global: view.badges && !globalBadges, rail: view.rail, logins }
     : view.kind === 'game' ? { slug: view.slug } : { query: view.query }
   const data = await publicQuery<Directory>(views[view.kind], variables, cancel)
+  if (view.kind === 'channel' && data.user?.login?.toLowerCase() !== view.login) delete data.user
   if (view.kind === 'channel' && view.badges) {
     if (data.badges?.length) globalBadges = data.badges
     else data.badges = globalBadges
-    if (data.user?.login?.toLowerCase() !== view.login) delete data.user
   }
   const result = parseCatalog(data)
   if (view.kind === 'home' && !result.channels.length) {

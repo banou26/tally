@@ -11,6 +11,7 @@ import { compactCount, previewURL, viewerCount } from './catalog'
 import { SidebarPreview } from './player/preview'
 import { Avatar, Menu } from './ui'
 import type { StoryHint } from './stories'
+import type { Together } from './stream-together'
 import type { FollowOrder } from './preferences'
 import { StoryButton } from './story-viewer'
 import './rail.css'
@@ -24,6 +25,7 @@ type Props = {
   openStories: () => void
   current: Target | undefined
   currentProfile?: Channel
+  groups: ReadonlyMap<string, Together>
   lists: Partial<Record<'following' | 'live' | 'members', Channel[]>>
   shortcuts: Channel[]
   followOrder?: FollowOrder
@@ -111,7 +113,7 @@ const orderKeys: Record<FollowOrder, Order> = {
 }
 
 /** The rail stays mounted on channel changes so a manual width and its scroll position survive. */
-export const Rail = ({ connected, loading, stories, openStories, current, currentProfile, lists, shortcuts, followOrder, onFollowOrder, reselect }: Props) => {
+export const Rail = ({ connected, loading, stories, openStories, current, currentProfile, groups, lists, shortcuts, followOrder, onFollowOrder, reselect }: Props) => {
   const { pins, hidden, settings } = useCollection()
   const bar = useRef<HTMLElement>(null)
   const [override, setOverride] = useState<Partial<Record<'browse' | 'watch', 'wide' | 'compact' | 'hidden'>>>({})
@@ -177,7 +179,8 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
   const listed = [...pinned, ...follows, ...live]
   const index = listed.findIndex(selected)
   // Opening a direct link can precede either list. A separate row makes no claim about membership.
-  const watching: Row | undefined = connected && current?.kind === 'live' && index < 0
+  const groupNow = current?.kind === 'live' && groups.get(current.id)
+  const watching: Row | undefined = (connected || groupNow) && current?.kind === 'live' && index < 0
     ? currentProfile?.login === current.id ? currentProfile : { login: current.id } : undefined
   const picks = shortcuts.filter(row => visible(row) && row.login !== watching?.login && !listed.some(c => row.login === c.login))
   const preview = width > 820 && hint && (watching?.login === hint.login ? watching :
@@ -193,7 +196,10 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
   const row = (item: Row) => {
     const name = item.name || item.login
     const active = selected(item)
-    const detail = [name, item.game, item.live && (!settings.hideCounts && item.viewers || 'Live')].filter(Boolean).join(' · ')
+    const members = groupNow && groupNow.members.some(member => member.login === item.login)
+      ? groupNow.members : groups.get(item.login)?.members
+    const partner = members?.find(member => member.login !== item.login && member.link)
+    const detail = [name, partner && 'with ' + partner.name, item.game, item.live && (!settings.hideCounts && item.viewers || 'Live')].filter(Boolean).join(' · ')
     const show = (link: HTMLAnchorElement, hover = false) => {
       if (expanded && !hover) return
       const rect = link.getBoundingClientRect()
@@ -215,7 +221,10 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
         if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return
         reselect()
       } : undefined}>
-      <Avatar name={name} src={item.avatar} size={expanded ? 32 : 33} />
+      {partner ? <span class="rail-partners">
+        <Avatar name={name} src={item.avatar || members?.find(member => member.login === item.login)?.avatar} size={expanded ? 32 : 33} />
+        <Avatar name={partner.name} src={partner.avatar} size={19} />
+      </span> : <Avatar name={name} src={item.avatar} size={expanded ? 32 : 33} />}
       {expanded && <>
         <span class="rail-info"><strong>{name}</strong>{item.game && <small>{item.game}</small>}</span>
         {item.live && !settings.hideCounts && <span class="rail-count">{item.viewers && compactCount(item.viewers)}</span>}
@@ -273,8 +282,8 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
         {expanded ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}
       </button>
     </div>
+    {watching && row(watching)}
     {connected && <>
-      {watching && row(watching)}
       {!!pinned.length && group('Pinned', '#/following/channels', pinned, Pin, pinned.length)}
       <section aria-label="Followed Channels">
         <div class="rail-section-head">

@@ -14,3 +14,30 @@
 .stream-audience .broadcaster-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .stream-audience .live-dot { margin-left: auto; flex: none }
 .stream-audience .flyout > strong { display: block; padding: 18px 8px 4px }
+.stream-partners, .stream-partners > :is(a, span) {
+  display: inline-flex; align-items: center; gap: 5px; min-width: 0;
+}
+.stream-partners { color: var(--muted); max-width: 100%; font-size: 14px }
+.stream-overlay .stream-partners { color: inherit }
+.stream-partners > :is(a, span) { color: var(--text); font-weight: 600 }
+.stream-partners > :is(a, span) > span:last-child, .together-menu .flyout > * > span:last-child {
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.together-menu > button.icon-button {
+  display: flex; gap: 5px; width: auto; height: 24px; padding-inline: 0; font-size: 13px; color: var(--accent);
+}
+.together-menu .flyout { width: min(240px, 100cqw - 16px) }
+.together-menu .flyout > :is(div, a) {
+  display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 5px 8px; font-size: 13px;
+}
+.together-menu .flyout > div { color: var(--muted) }
+.shared-room { flex: none; background: color-mix(in srgb, var(--primary) 14%, transparent) }
+.shared-room > button.icon-button {
+  justify-content: center; width: 100%; height: 36px; color: inherit; font-weight: 600; border-radius: 0;
+}
+.shared-avatars { display: inline-flex; padding-right: 2px }
+.shared-avatars .avatar + .avatar { margin-left: -8px; box-shadow: 0 0 0 2px var(--panel) }
+@container (max-width: 680px) {
+  .toolbar .host-line:has(.stream-partners) { flex-wrap: wrap }
+  .stream-partners { font-size: 12px }
+}

@@ -43,6 +43,11 @@
 .rail-row[aria-current] { background: var(--hover) }
 .rail-row:focus-visible { outline-offset: -2px }
 .rail-row[aria-current] .avatar { outline: 2px solid var(--accent); outline-offset: 1px }
+.rail-row:has(.rail-partners)::after { display: none }
+.rail-partners { display: flex; position: relative; flex: none }
+.rail-row .rail-partners .avatar + .avatar {
+  position: absolute; bottom: -3px; right: -4px; box-shadow: 0 0 0 2px var(--rail); outline: none;
+}
 .rail-info { min-width: 0; flex: 1 }
 .rail-info strong, .rail-info small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .rail-info strong { font-size: 14px; font-weight: 600 }

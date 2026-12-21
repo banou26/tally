@@ -1,13 +1,32 @@
 import { useEffect, useState } from 'preact/hooks'
-import { ChevronDown, Eye, RadioTower } from 'lucide-preact'
+import { ChevronDown, Eye, RadioTower, UsersRound } from 'lucide-preact'
 import { compactCount } from './catalog'
 import type { CoStream } from './co-stream'
+import type { Together } from './stream-together'
 import { channelHref } from './routes'
 import { Avatar, Menu } from './ui'
 import './stream-audience.css'
 
 type Props = {
   login: string, viewers: string, game?: string, title?: string, coStream?: CoStream
+}
+
+/** The same participant list opens from the channel tags or the active shared room. */
+export const TogetherMenu = ({ members, login, chat = false }: { members: Together['members'], login: string, chat?: boolean }) => {
+  const label = chat ? 'Shared Chat' : 'Streaming Together'
+  return <Menu name={label} groupName={label + ' channels'} align="left" className={'together-menu' + (chat ? ' shared-room' : '')}
+    icon={<>
+      {chat ? <span class="shared-avatars">{members.slice(0, 3).map(member =>
+        <Avatar key={member.login} src={member.avatar} name={member.name} size={23} />)}</span> : <UsersRound size={16} />}
+      <span>{label}</span><ChevronDown size={14} />
+    </>}>
+    {members.map(member => {
+      const content = <><Avatar src={member.avatar} name={member.name} size={23} /><span>{member.name}</span></>
+      return member.link && member.login !== login
+        ? <a key={member.login} href={channelHref(member.login)}>{content}</a>
+        : <div key={member.login} aria-current={member.login === login ? 'page' : undefined}>{content}</div>
+    })}
+  </Menu>
 }
 
 const AudienceRow = ({ member, login }: { member: CoStream['main'], login: string }) => {

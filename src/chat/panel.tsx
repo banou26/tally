@@ -14,6 +14,8 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { channelHref, chatHref, openChatWindow } from '../routes'
 import { clock } from '../replay'
 import { compactCount } from '../catalog'
+import { TogetherMenu } from '../stream-audience'
+import type { Together } from '../stream-together'
 import { chatError, type ChatSnapshot, type SaveChat } from './account'
 import { useChatAccount } from './use-account'
 import { useChatScroll } from './scroll'
@@ -45,6 +47,7 @@ import { ActivityFeed, addActivity, reconcileActivity, type ActivityItem } from 
 import './chat.css'
 
 type Options = {
+  shared?: Together['shared']
   prefs: Preferences
   change: (next: Preferences) => void
   login: string
@@ -118,7 +121,7 @@ type Panel = { trigger: HTMLElement } & (ChatSelection | { kind: 'settings' | 't
   | { kind: 'send', id?: never, send: () => void })
 
 /** A single, native chat surface remains mounted through account, transport and room failures. */
-export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avatar, snapshot, saveChat, buyBits, liveVideo, room: watch, stream, dockDraft }: Options) => {
+export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avatar, snapshot, saveChat, buyBits, liveVideo, room: watch, stream, dockDraft, shared }: Options) => {
   const [panel, setPanel] = useState<Panel>()
   const settingsButton = useRequestedSettings(watch?.settingsRequest, trigger => setPanel({ kind: 'settings', trigger }))
   const insert = useRef<((text: string) => void) | null>(null)
@@ -558,6 +561,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
           </label>)}
         </div>}
       </ChatPanel>}>
+        {shared && !searchOpen && !timing.delayed && <TogetherMenu members={shared} login={login} chat />}
         {watch?.projection && <OverScreen projection={watch.projection} timeline={timing.shown} visible={visible}
           held={timing.held || timing.missing} emotes={emotes} hideEmotes={prefs.hideEmotes} badges={badges} />}
         {modView && <div class="moderator-tools" role="group" aria-label="Moderator tools">

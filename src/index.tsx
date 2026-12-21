@@ -16,6 +16,7 @@ import { sectionOf } from './sections'
 import { collection, entryKey, useCollection, type LibraryEntry } from './collection'
 import { useWatchRoom } from './watch-room'
 import { useActiveCoStream } from './stream-audience'
+import { useStreamTogether } from './stream-together'
 import { initialRoute, useRecordingProgress } from './watch-history'
 import { useVisibleViewport } from './viewport'
 import { clock, type SeekWindow } from './replay'
@@ -250,6 +251,8 @@ const App = () => {
   const active = playing === playerKey && !!playerKey
   useRecordingProgress(hash, active && target?.kind === 'video' && !archive ? playerVideo : undefined)
   const current = useChannel(channel ?? creator, !chatOnly && !directory.rail.live?.length)
+  const groups = useStreamTogether(channel, channel ? current?.collaborations : directory.collaborations, hidden)
+  const together = channel && !archive ? groups.get(channel) : undefined
   const offline = selected?.kind === 'live' && !compact && playback.key === playerKey &&
     (playback.phase === 'offline' || playback.phase === 'failed' && current?.offline === true)
   const offlinePage = useOfflineBroadcasts(offline ? channel : undefined)
@@ -343,7 +346,7 @@ const App = () => {
   useLayoutEffect(() => setShowDetails(false), [playerKey, prefs.theater, full])
   const extras = useWatchRoom({
     target: publicTarget, entry, details, video: playerVideo, stream: playingStream, board, compact, session, select,
-    channels: [...followed, ...rail.live ?? []], coStream,
+    channels: [...followed, ...rail.live ?? []], coStream, together,
     badge: <>
       <PartyBadge watch={watch} />
       {theaterDetails && <button type="button" aria-label="Channel details" title="Channel details" aria-expanded={showDetails}
@@ -361,7 +364,7 @@ const App = () => {
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
       setPrefs(old => ({ ...old, theater: false }))
     }}
-    coStream={coStream}
+    coStream={coStream} together={together}
     openRange={entry && entry.target.kind !== 'clip' ? () => openRange() : undefined}
     entry={entry}
     target={selected.kind === 'direct' ? undefined : selected}
@@ -515,6 +518,7 @@ const App = () => {
     overlay: openOverlay && { enabled: overScreen.enabled, toggle: () => updateOverlay({ enabled: !overScreen.enabled }), open: openOverlay },
   }
   const streamChat = channel && <Chat key={channel} login={channel} session={session} signIn={chatSignIn}
+    shared={together?.shared}
     dockDraft={selected?.kind === 'live' ? dockDraft : undefined}
     stream={live ? playingStream : undefined} room={chatOnly ? undefined : room}
     liveVideo={live && (chatVisible || projection) && !compact && !stories && !purchase && !leaving ? playerVideo : undefined}
@@ -578,6 +582,7 @@ const App = () => {
     <DirectoryPreviews enabled={canPreview} options={previews} update={updatePreviews}>
     <div class="layout">
       {hash !== '#/privacy' && !(selected && prefs.theater) && <Rail loading={directory.loadingLists} connected={!!session} current={target} currentProfile={extra}
+        groups={groups}
         openStories={openStories} stories={directory.stories}
         followOrder={railOrder} onFollowOrder={updateRailOrder}
         lists={rail} shortcuts={current?.shortcuts.length ? current.shortcuts : directory.guest} reselect={archive ? returnLive : undefined} />}

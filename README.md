@@ -66,7 +66,8 @@ Bookmarks, moments, local history, reminders, pinned and hidden channels and cat
 
 ## Playback
 
-- During a co-stream, press **S** to switch between broadcast participants. **Keep the same delay** carries a broadcast time over only when both players can place that exact instant. **Back** returns to the previous room.
+- During a co-stream or **Streaming Together** session, press **S** to switch between live participants. **Keep the same delay** carries a broadcast time over only when both players can place that exact instant. **Back** returns to the previous room.
+- A second avatar in the sidebar marks a collaboration. Open **Streaming Together** below the video to see the participants. **Shared Chat** above the messages lists which of those channels are sharing chat.
 - Select the resolution under the picture to switch between available qualities or return to **Auto**. Select **LIVE** to check the available rewind window.
 
 - After a brief interruption leaves you less than five seconds behind the selected live point, Tally plays at 1.05× until it catches up. It waits for enough buffered video and keeps normal speed for longer rewinds. During a break, automatic catch-up pauses if the live preview has less than two seconds buffered and can resume once it has three. Watch Together manages its own timing. Catch-up never changes the saved speed for recordings or clips.
@@ -187,6 +188,8 @@ node tests/live/playback.mjs --local click/turtlesandchill
 node tests/live/playback.mjs --site cards
 node tests/live/playback.mjs --site phone/turtlesandchill
 node tests/live/playback.mjs --site live/turtlesandchill
+# Choose a channel currently streaming together with another live channel in Shared Chat.
+node tests/live/playback.mjs --site together/canniny
 node tests/live/playback.mjs --local room/fps_shaka
 node tests/live/playback.mjs --site history/turtlesandchill
 node tests/live/playback.mjs --local picture/bobross

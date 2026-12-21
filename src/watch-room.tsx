@@ -4,6 +4,7 @@ import type { Session } from './auth'
 import type { MediaDetails } from './catalog'
 import type { Room, RoomTab } from './chat/room'
 import type { CoStream } from './co-stream'
+import type { Together } from './stream-together'
 import { collection, entryKey, useCollection, type LibraryEntry, type SavedMoment } from './collection'
 import { RoomChannel } from './creator-view'
 import { MomentPanel, SavedMoments, StreamIndex, useMoments } from './moments'
@@ -19,13 +20,13 @@ import { previewSelection, resolveMoment, useWatchHistory } from './watch-histor
 type Props = {
   target?: Target, entry?: LibraryEntry, details: WatchDetails & MediaDetails, session?: Session,
   video?: HTMLVideoElement, stream?: StreamControls, board?: VodStoryboard, badge?: ComponentChildren,
-  channels: Channel[], coStream?: CoStream, compact: boolean, sync: boolean, starting: boolean,
+  channels: Channel[], coStream?: CoStream, together?: Together, compact: boolean, sync: boolean, starting: boolean,
   select: (hash: string) => void, showChat: () => void, openSettings: () => void,
   openRange: (cut?: SeekWindow) => void,
 }
 
 /** Coordinate timeline, chat and Library using one player. Never put a live playback timestamp in a route. */
-export const useWatchRoom = ({ target, entry, details, session, video, stream, board, badge, channels, coStream, compact,
+export const useWatchRoom = ({ target, entry, details, session, video, stream, board, badge, channels, coStream, together, compact,
   sync, starting, select, showChat, openSettings, openRange }: Props) => {
   const { hidden, moments } = useCollection()
   const key = target && entryKey(target)
@@ -121,12 +122,13 @@ export const useWatchRoom = ({ target, entry, details, session, video, stream, b
       seek={seek} edit={mark => openRange({ start: mark.time, end: mark.end! })} />,
     channel: login ? <RoomChannel key={login} {...identity} login={login} /> : <p class="sheet-empty">Channel unavailable</p>,
   }
-  const views = coStream && [coStream.main, ...coStream.guests]
-    .filter(member => member.link && !hidden.includes(member.login))
+  const members = together?.members ?? (coStream && [coStream.main, ...coStream.guests])
+  const views = members?.filter(member => (member.link || member.login === login) && !hidden.includes(member.login))
     .map(member => channels.find(room => room.live && room.login === member.login) ?? member)
+  const expires = together?.expires ?? coStream?.expires
   const tools: WatchTools | undefined = target && !compact ? {
     login, badge,
-    viewpoints: coStream && views?.some(room => room.login !== login) ? { rooms: views, expires: coStream.expires } : undefined,
+    viewpoints: expires && views?.some(room => room.login !== login) ? { rooms: views, expires } : undefined,
     previous: target.kind === 'live' && previous?.login !== login ? previous : undefined,
     switchTo: (login, broadcast) => {
       resume.current = { login, broadcast }

@@ -14,7 +14,8 @@ import { GameLink, Tags } from './featured'
 import { ChannelActions, type useChannelActions } from './channel-actions'
 import type { CoStream } from './co-stream'
 import type { PurchaseIntent } from './purchase'
-import { StreamAudience } from './stream-audience'
+import { StreamAudience, TogetherMenu } from './stream-audience'
+import type { Together } from './stream-together'
 import './channel.css'
 
 const Uptime = ({ startedAt }: { startedAt: string }) => {
@@ -37,6 +38,7 @@ type Props = {
   label: string
   live: boolean
   coStream?: CoStream
+  together?: Together
   overlay?: boolean
   secondary?: boolean
   closeOverlay: () => void
@@ -52,7 +54,7 @@ type Props = {
 }
 
 /** Both player layouts use the same selection. Never infer live status from a directory thumbnail. */
-export const ChannelInfo = ({ target, details, label, live, coStream, overlay, secondary, closeOverlay, actions, signIn, purchase, chat, shareAt, onDownload, openRange, entry, children }: Props) => {
+export const ChannelInfo = ({ target, details, label, live, coStream, together, overlay, secondary, closeOverlay, actions, signIn, purchase, chat, shareAt, onDownload, openRange, entry, children }: Props) => {
   const { saved, settings } = useCollection()
   const bookmarked = entry && saved.some(row => entryKey(row.target) === entryKey(entry.target))
   const Mark = bookmarked ? BookmarkCheck : Bookmark
@@ -84,6 +86,7 @@ export const ChannelInfo = ({ target, details, label, live, coStream, overlay, s
   }
   const login = target?.kind === 'live' ? target.id : details.login
   const name = details.name || label
+  const partners = live && together?.members.filter(member => member.login !== login)
   const heading = login ? name : details.title || label
   const hasMediaTitle = !!login && target?.kind !== 'live' && !!details.title && heading !== details.title
   const Heading = secondary || hasMediaTitle ? 'strong' : 'h1'
@@ -127,6 +130,11 @@ export const ChannelInfo = ({ target, details, label, live, coStream, overlay, s
             {link ? <a {...link}>{heading}</a> : heading}
             {details.verified && <Verified />}
           </Heading>
+          {partners && !!partners.length && <span class="stream-partners">with {partners.slice(0, 2).map(member => {
+            const content = <><Avatar src={member.avatar} name={member.name} size={21} /><span>{member.name}</span></>
+            return member.link ? <a key={member.login} href={channelHref(member.login)}>{content}</a>
+              : <span key={member.login}>{content}</span>
+          })}{partners.length > 2 && <small>+{partners.length - 2}</small>}</span>}
           {!overlay && (live && login ? <>
             {!settings.hideCounts && <StreamAudience login={login} viewers={info ?? ''} game={details.game} title={details.title}
               coStream={coStream} />}
@@ -135,6 +143,7 @@ export const ChannelInfo = ({ target, details, label, live, coStream, overlay, s
         </div>
         {details.title && details.title !== heading && <Title title={details.title} aria-label={Title === 'h1' ? label : undefined} class="stream-title">{details.title}</Title>}
         <div class="stream-tags">
+          {live && login && together && !overlay && <TogetherMenu members={together.members} login={login} />}
           <GameLink row={{ game: details.game ?? '', gameSlug: details.gameSlug }} />
           {overlay ? live && !settings.hideCounts && info && <span>{info} {info === '1' ? 'viewer' : 'viewers'}</span> : <>
             <Tags tags={details.tags} />
