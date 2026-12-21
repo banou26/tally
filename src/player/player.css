@@ -211,7 +211,11 @@
   background: linear-gradient(transparent, #0009 53%, #000c);
   pointer-events: none;
 }
-.watch:not(.mini) .player:has(.controls[data-quiet]):not(:has(:focus-visible)) video { cursor: none }
+.player:has(> .controls[data-quiet]):not(:has(.controls :is(:focus-visible, :active, [data-seeking]))) {
+  cursor: none;
+  & > :is(video, .center-play, .swap-pictures), & .watch-actions button { cursor: none }
+  & > :is(aside.chat, .stream-overlay, .video-stats) { cursor: auto }
+}
 .player .control-row, .player .control-row button { display: flex; align-items: center; justify-content: center; gap: 5px }
 .player .control-row { grid-row: 1; position: relative; z-index: 1; padding: 0 12px; pointer-events: none }
 .player .control-row :is(button, .volume-control) { pointer-events: auto }
