@@ -74,7 +74,14 @@ const WatchPlayer = ({ target, party, audio, subscriber, recordingSession, signI
   // Tally owns the Twitch MediaSource. Attach it before the first gesture without mounting a second decoder.
   useLayoutEffect(() => {
     const video = element.current!
-    return player.attach({ media: video, container: video.parentElement })
+    const container = video.parentElement!
+    const detach = player.attach({ media: video, container })
+    // The shared store starts active. A desktop autoplay should wait for the first
+    // pointer move or keyboard action, even on a page that loads in the background.
+    if (matchMedia('(hover: hover)').matches && !container.matches(':hover, :focus-within') && player.userActive) {
+      player.toggleControls()
+    }
+    return detach
   }, [player])
   const singleClick = useRef<number | undefined>(undefined)
   const seekTimer = useRef<number | undefined>(undefined)

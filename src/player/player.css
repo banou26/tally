@@ -13,7 +13,7 @@
   container-type: inline-size;
 }
 .player:fullscreen { width: 100vw; height: 100dvh; max-height: none }
-.player video { position: absolute; inset: 0; width: 100%; height: calc(100% - var(--transport-height)); object-fit: contain }
+.player video { position: absolute; inset: 0; width: 100%; height: calc(100% - var(--under-video, var(--transport-height))); object-fit: contain }
 .player:not(:has(.controls)) video { height: 100% }
 .player:has(.controls) { --picture-center: calc((100% - var(--transport-height)) / 2) }
 .player:has(.controls) .buffering { bottom: calc(var(--transport-height) / 2) }
@@ -140,19 +140,35 @@
   position: absolute;
   inset: auto 0 0;
   display: grid;
-  --seek-height: 24px;
+  --seek-height: 8px;
   height: var(--transport-height);
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) var(--seek-height);
   background: #101014;
 }
-.player .controls[data-quiet]:not(:focus-within, :hover) .control-row { opacity: .75 }
-.player:where(:fullscreen:has(.controls[data-quiet]:not(:focus-within))) video { height: 100% }
-.player:fullscreen .controls[data-quiet]:not(:focus-within) { opacity: 0; pointer-events: none }
-.player:has(.controls[data-quiet]):not(:focus-within) video { cursor: none }
+/* A mouse click leaves focus on its button. Only keyboard focus should keep the
+   toolbar up. The reserved row keeps the picture and chat still as it fades. */
+.controls[data-quiet]:not(:has(:focus-visible, :active, [data-seeking])) {
+  opacity: 0;
+  &, & * { cursor: none }
+}
+/* Continue the channel surface behind the fading controls without moving the
+   picture, header or chat targets. Theater and fullscreen use the extra height. */
+.watch:not(.mini,.theater) .player:not(:fullscreen):has(.controls)::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--transport-height);
+  background: var(--base);
+}
+:is(.theater .player, .player:fullscreen):has(.controls[data-quiet]:not(:has(:focus-visible, :active, [data-seeking]))) {
+  --under-video: 0px;
+  --picture-center: 50%;
+}
+.watch:not(.mini) .player:has(.controls[data-quiet]):not(:has(:focus-visible)) video { cursor: none }
 .player .hover-time {
   position: absolute;
-  bottom: calc(var(--seek-height) + 40px);
+  bottom: calc(var(--transport-height) + 6px);
   z-index: 2;
   padding: 4px 7px;
   color: #101014;
@@ -174,7 +190,7 @@
 }
 .player .seek-preview {
   position: absolute;
-  bottom: calc(var(--seek-height) + 40px);
+  bottom: calc(var(--transport-height) + 6px);
   z-index: 2;
   transform: translateX(-50%);
   display: grid;
@@ -207,7 +223,8 @@
   .player .seek-thumb { display: none }
 }
 .player .control-row, .player .control-row button { display: flex; align-items: center; justify-content: center; gap: 5px }
-.player .control-row { padding-inline: 12px }
+.player .control-row { position: relative; z-index: 1; padding: 0 12px 2px; pointer-events: none }
+.player .control-row :is(button, .volume-control) { pointer-events: auto }
 .player .volume-control { display: flex; align-items: center; gap: inherit }
 .player .control-row button { flex: none; border: none; padding: 6px; background: transparent; color: #fff }
 .player .control-row button:hover:not(:disabled), .player .control-row button[aria-pressed=true] { background: #ffffff32 }
@@ -220,18 +237,18 @@
 .player .quality-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 .player .single-quality { color: #e3e1eb; padding-inline: 6px }
 .player input[type=range] { padding: 0; border: none; margin: 0; cursor: pointer; height: 5px; accent-color: #bea9ff }
-/* Keep a full touch target above the thin line at the bottom of the controls. */
+/* Extend the seek target through unused space in the row. Buttons and the
+   volume slider sit above it and always receive their own pointer events. */
 .player .controls > input[type=range] {
+  position: absolute;
+  inset: auto 0 0;
   width: 100%;
-  height: var(--seek-height);
+  height: 24px;
   touch-action: none;
   border-radius: 0;
   opacity: 0;
 }
 .player .seek-track {
-  --gutter: 12px;
-  /* The 12px thumb meets the button row. Keep the rest of the touch target below the line. */
-  --middle: calc(var(--seek-height) - 6px);
   position: absolute;
   inset: auto 0 0;
   height: 3px;
@@ -240,27 +257,26 @@
 .player .seek-track::before {
   content: '';
   position: absolute;
-  inset: auto 0 var(--middle);
+  inset: auto 0 0;
   height: 100%;
-  transform: translateY(50%);
-  clip-path: inset(0 var(--gutter) round 3px);
   background: linear-gradient(to right, #bda3fa var(--played), #ffffff85 var(--played) var(--loaded), #ffffff4d var(--loaded));
 }
 .player .seek-track::after, .player .seek-track i {
   content: '';
   position: absolute;
-  bottom: var(--middle);
-  left: clamp(var(--gutter), var(--played), 100% - var(--gutter));
-  width: 12px;
-  height: 12px;
+  bottom: 0;
+  left: clamp(6px, var(--played), 100% - 6px);
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   background: #f2effd;
-  transform: translate(-50%, 50%);
+  transform: translateX(-50%);
+  transform-origin: bottom;
   box-shadow: 0 0 0 1px #10101430;
 }
-.player .seek-track i { width: 10px; height: 10px; background: #ffe28c; border: 1px solid #171121 }
+.player .seek-track i { background: #ffe28c; border: 1px solid #171121 }
 .player input:is(:hover, :focus-visible, [data-seeking]) + .seek-track { height: 6px }
-.player input:is(:hover, :focus-visible, [data-seeking]) + .seek-track::after { transform: translate(-50%, 50%) scale(1.18) }
+.player input:is(:hover, :focus-visible, [data-seeking]) + .seek-track::after { transform: translateX(-50%) scale(1.18) }
 .player input:is(:focus-visible, [data-seeking=keyboard]) + .seek-track { outline: 1px solid currentColor; outline-offset: -1px }
 .player input:is(:focus-visible, [data-seeking=keyboard]) + .seek-track::after { outline: 2px solid currentColor; outline-offset: -2px }
 @media (forced-colors: active) {
@@ -412,7 +428,6 @@
   .player .playtime, .player .single-quality, .player .control-row .direct-quality { font-size: 12px }
   .player .playtime { margin-inline: 2px }
   .player .playtime span { display: none }
-  .player .seek-track { --gutter: 10px }
   .player-message { gap: 8px }
 }
 @container (max-width: 475px) {

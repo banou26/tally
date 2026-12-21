@@ -32,9 +32,9 @@
 .player .watch-actions button:focus-visible { outline-color: #d8c6ff }
 .video-wrap:has(> .show-chat) .player:not(:fullscreen) .watch-actions { right: 54px }
 .left .video-wrap:has(> .show-chat) .player:not(:fullscreen) .watch-actions { left: 54px; right: 12px }
-.player:fullscreen:has(.controls[data-quiet]) .watch-actions:not(:focus-within,:hover) {
+.player:has(.controls[data-quiet]) .watch-actions:not(:has(:focus-visible, :active), :hover) {
   opacity: 0;
-  & button { pointer-events: none }
+  @media (hover: none) { & button { pointer-events: none } }
 }
 @media (prefers-reduced-motion: no-preference) { .watch-actions { transition: opacity .15s } }
 @container (max-width: 575px) {

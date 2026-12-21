@@ -100,9 +100,9 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
   const mini = useRef(minimize)
   mini.current = restore ?? minimize
   const player = usePlayer()
-  const { paused, waiting, fullscreen: full, playbackRate, controlsVisible } = usePlayer(state => ({
+  const { paused, waiting, fullscreen: full, playbackRate, userActive } = usePlayer(state => ({
     paused: state.paused, waiting: state.waiting, fullscreen: state.fullscreen,
-    playbackRate: state.playbackRate, controlsVisible: state.controlsVisible,
+    playbackRate: state.playbackRate, userActive: state.userActive,
   }))
   const [state, setState] = useState(() => snapshot(video, stream, audio))
   const [options, setOptions] = useState<'main' | 'advanced'>()
@@ -124,6 +124,7 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
   const [preview, setPreview] = useState<number>()
   const [hover, setHover] = useState<number>()
   const [keyboardSeek, setKeyboardSeek] = useState(false)
+  const wakePress = useRef(false)
   const [brokenSprite, setBrokenSprite] = useState('')
   const [sleepMinutes, setSleepMinutes] = useState(0)
   const [sleepEnd, setSleepEnd] = useState<number>()
@@ -339,7 +340,6 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
     volumeControl.addEventListener('wheel', wheel, { passive: false })
     refresh()
     refreshTracks()
-    show()
     return () => {
       clearTimeout(bezelTimer.current)
       unsubscribe?.()
@@ -415,6 +415,10 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
   const scale = frame ? Math.min(1, 176 / frame.width) : 0
   const thumbWidth = frame ? frame.width * scale : 0
   const thumbHeight = frame ? frame.height * scale : 0
+  // A stationary mouse should fade even when paused. Keep the touch controls
+  // available on a paused frame, as well as any open panel or active scrub.
+  const quiet = !restore && !userActive && !options && !musicOpen && !tool && preview === undefined &&
+    (!paused || matchMedia('(hover: hover)').matches)
   return <>
     {waiting && <span class="buffering" role="status" aria-label="Buffering" />}
     {sleepNotice && <span class="sleep-notice" role="status">Sleep timer paused playback</span>}
@@ -556,7 +560,22 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
         </button>
       </>}
     </div>}
-    <div class="controls" data-quiet={!controlsVisible && !options && !musicOpen && !tool && !paused && preview === undefined || undefined}>
+    <div class="controls" data-quiet={quiet || undefined}
+      onPointerDownCapture={event => {
+        // Movement reveals the bar. A stationary press on an invisible button
+        // or slider only wakes it, even if the store becomes active on release.
+        wakePress.current = quiet && !player.userActive && !event.currentTarget.querySelector(':focus-visible')
+        if (!wakePress.current) return
+        event.stopPropagation()
+        event.preventDefault()
+      }}
+      onClickCapture={event => {
+        if (wakePress.current && event.detail) {
+          event.stopPropagation()
+          event.preventDefault()
+        }
+        wakePress.current = false
+      }}>
       <div class="control-row">
         <button aria-label={label} title={label} onClick={toggle}>{icon}</button>
         <button aria-label="Rewind up to 10 seconds" title="Rewind up to 10 seconds" disabled={state.back === undefined} onClick={rewind}>

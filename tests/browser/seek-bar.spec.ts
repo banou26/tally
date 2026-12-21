@@ -23,7 +23,7 @@ const assertEdges = async (player: Locator) => {
   expect(range.x).toBeCloseTo(frame.x, 1)
   expect(range.width).toBeCloseTo(frame.width, 1)
   expect(range.y + range.height).toBeCloseTo(frame.y + frame.height, 1)
-  expect(range.y).toBeGreaterThanOrEqual(row.y + row.height - .1)
+  expect(range.y).toBeGreaterThanOrEqual(picture.y + picture.height - .1)
   expect(range.height).toBeGreaterThanOrEqual(24)
   const paint = (await player.locator('.seek-track').boundingBox())!
   expect(paint.x).toBeCloseTo(frame.x, 1)
@@ -122,24 +122,104 @@ test.describe('touch seeking', () => {
   })
 })
 
-test('the timeline sits directly under the buttons with a full, separate seek target', async ({ page }) => {
+test('the timeline sits directly under the buttons without stealing a button press', async ({ page }) => {
   const player = await start(page)
   for (const [width, height] of [[1600, 900], [1030, 800], [390, 844], [320, 580]] as const) {
     await page.setViewportSize({ width, height })
     const gap = await player.evaluate(node => {
       const row = node.querySelector('.control-row')!.getBoundingClientRect()
-      const target = node.querySelector('.controls > input')!.getBoundingClientRect()
+      const slider = node.querySelector('.controls > input')!
+      const target = slider.getBoundingClientRect()
       const line = node.querySelector('.seek-track')!
-      const center = line.getBoundingClientRect().bottom - parseFloat(getComputedStyle(line, '::before').bottom)
-      const knob = parseFloat(getComputedStyle(line, '::after').height)
+      const track = line.getBoundingClientRect()
+      const knob = track.bottom - parseFloat(getComputedStyle(line, '::after').height)
+      const buttons = [...node.querySelectorAll('.control-row button, .volume-control input')]
+        .filter(button => button.getBoundingClientRect().width)
       return {
-        between: center - row.bottom - line.getBoundingClientRect().height / 2,
-        knob: center - knob / 2 - row.bottom, hit: target.height, overlap: row.bottom - target.top,
+        between: track.top - row.bottom, hit: target.height,
+        // Check hit testing at each control, including the part of the slider that
+        // extends through blank space in the row. Only the button should win there.
+        separate: buttons.every(button => {
+          const box = button.getBoundingClientRect()
+          const x = box.x + box.width / 2
+          return box.bottom <= knob && button.contains(document.elementFromPoint(x, box.bottom - 2)) &&
+            document.elementFromPoint(x, track.bottom - 6) === slider
+        }),
       }
     })
     expect(gap.between, width + 'px').toBeLessThanOrEqual(5)
-    expect(gap.knob).toBeGreaterThanOrEqual(-.1)
     expect(gap.hit).toBeGreaterThanOrEqual(24)
-    expect(gap.overlap).toBeLessThanOrEqual(.1)
+    expect(gap.separate, width + 'px').toBe(true)
   }
+})
+
+test('the painted timeline itself reaches both sides and the lower edge', async ({ page }) => {
+  const player = await start(page)
+  for (const [width, height] of [[1440, 900], [821, 720], [390, 844], [320, 580]] as const) {
+    await page.setViewportSize({ width, height })
+    await player.hover({ position: { x: 15, y: 20 } })
+    const paint = await player.locator('.seek-track').evaluate(line => {
+      const rule = getComputedStyle(line, '::before')
+      return { inset: [rule.left, rule.right, rule.bottom], clip: rule.clipPath, shift: rule.transform }
+    })
+    expect(paint).toEqual({ inset: ['0px', '0px', '0px'], clip: 'none', shift: 'none' })
+    await assertEdges(player)
+  }
+})
+
+test('the controls disappear under a stationary pointer, including after a click, and wake only in the player', async ({ page }) => {
+  await serve(page, 'dist')
+  await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
+  await page.goto('/#/live/twitchdev')
+  const player = page.locator('.player')
+  const controls = player.locator('.controls')
+  const video = player.locator('.main-video')
+  const mute = player.getByRole('button', { name: 'Mute', exact: true })
+  await expect(video).toHaveJSProperty('paused', false)
+  await expect(controls).toHaveCSS('opacity', '0', { timeout: 1300 })
+  await page.mouse.move(80, 25)
+  await expect(controls).toHaveCSS('opacity', '0')
+  await video.hover()
+  await expect(controls).toHaveCSS('opacity', '1')
+  const bounds = await player.boundingBox()
+  await mute.click()
+  await expect(video).toHaveJSProperty('muted', true)
+  await expect(controls).toHaveCSS('opacity', '0')
+  expect(await player.boundingBox()).toEqual(bounds)
+  await expect(video).toHaveJSProperty('paused', false)
+  await page.mouse.down()
+  await page.mouse.up()
+  await expect(controls).toHaveCSS('opacity', '1')
+  await expect(video).toHaveJSProperty('muted', true)
+  await video.hover()
+  await expect(controls).toHaveCSS('opacity', '1')
+  await page.mouse.move(80, 25)
+  await expect(controls).toHaveCSS('opacity', '0', { timeout: 1100 })
+  await video.hover()
+  await player.getByRole('button', { name: 'Player settings' }).click()
+  await page.mouse.move(80, 25)
+  await expect(controls).toHaveCSS('opacity', '1')
+  await page.keyboard.press('Escape')
+  await expect(player.getByRole('button', { name: 'Player settings' })).toBeFocused()
+  await expect(controls).toHaveCSS('opacity', '1')
+  expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['twitchdev'])
+})
+
+test('an idle scrub stays visible until release and keyboard focus can always bring the controls back', async ({ page }) => {
+  const player = await start(page, 'video/123?t=2s')
+  const controls = player.locator('.controls')
+  const range = player.getByLabel('Playback position')
+  const box = (await range.boundingBox())!
+  await page.mouse.move(box.x + box.width * .55, box.y + box.height - 2)
+  await page.mouse.down()
+  await expect(range).toHaveAttribute('data-seeking', 'drag')
+  await page.waitForTimeout(2250)
+  await expect(controls).toHaveCSS('opacity', '1')
+  await page.mouse.up()
+  await page.mouse.move(40, 25)
+  await expect(controls).toHaveCSS('opacity', '0')
+  await page.keyboard.press('ArrowLeft')
+  await expect(range).toBeFocused()
+  await expect(controls).toHaveCSS('opacity', '1')
+  await expect(player.locator('video')).toHaveJSProperty('paused', true)
 })

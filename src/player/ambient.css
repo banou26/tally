@@ -39,6 +39,7 @@
     & .watch > article > .channel-about:not([aria-hidden=true]) { padding: 12px }
   }
   & .player .controls { background: #101014b8 }
+  & .watch:not(.mini,.theater) .player::before { background: color-mix(in srgb, var(--base) 52%, transparent) }
   & .rail-row[aria-current] { background: var(--subtle) }
   & .chat .draft:not(:focus-within) { background: color-mix(in srgb, var(--well) 55%, transparent) }
 }
