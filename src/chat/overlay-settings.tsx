@@ -87,6 +87,8 @@ export const OverlaySettings = ({ settings: s, update, close }: {
             text={s.fontSizePx + ' px'} change={fontSizePx => update({ fontSizePx })} />
           <Range label="Overlay opacity" min={0.2} max={1} step={0.01} value={s.opacity}
             text={Math.round(s.opacity * 100) + '%'} change={opacity => update({ opacity })} />
+          <OptionSwitch label="Transparent background" checked={s.transparentBackground}
+            toggle={() => update({ transparentBackground: !s.transparentBackground })} />
           <OptionSwitch label="Show avatars" checked={s.showAvatar} toggle={() => update({ showAvatar: !s.showAvatar })} />
           <OptionSwitch label="Show usernames" checked={s.showAuthor} toggle={() => update({ showAuthor: !s.showAuthor })} />
         </details>

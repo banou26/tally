@@ -105,6 +105,41 @@ test('customization has an independent sample preview, persists choices and rese
   await expect(button(page, 'Chat settings')).toBeFocused()
 })
 
+test('transparent backgrounds keep text and emoji readable in previews and over playback', async ({ page }) => {
+  const { push } = await open(page)
+  await configure(page)
+  const dialog = settings(page)
+  const background = dialog.getByRole('switch', { name: 'Transparent background' })
+  const sample = dialog.locator('.screen-message').first()
+  await expect(background).toHaveAttribute('aria-checked', 'false')
+  await button(page, 'Preview messages').click()
+  await expect(sample).toBeVisible()
+  await expect(sample).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await background.click()
+  await expect(sample).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(sample).toHaveCSS('box-shadow', 'none')
+  await expect(sample).not.toHaveCSS('text-shadow', 'none')
+  await dialog.getByLabel('Overlay opacity').fill('0.8')
+  await expect(sample).toHaveCSS('opacity', '0.8')
+  await dialog.getByRole('switch', { name: 'Enable over-screen messages' }).click()
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  push('@id=plain;user-id=10 :fern!f PRIVMSG #lake :Good morning')
+  push('@id=emoji;user-id=12 :oak!o PRIVMSG #lake :🎉')
+  for (const message of [messages(page).filter({ hasText: 'Good morning' }), overlay(page).locator('[data-emoji]')]) {
+    await expect(message).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(message).toHaveCSS('box-shadow', 'none')
+    await expect(message).toHaveCSS('opacity', '0.8')
+  }
+  await page.reload()
+  await button(page, 'Chat settings').click()
+  await button(page, 'Customize over-screen messages').click()
+  await expect(background).toHaveAttribute('aria-checked', 'true')
+  await button(page, 'Reset to defaults').click()
+  await expect(background).toHaveAttribute('aria-checked', 'false')
+  await button(page, 'Preview messages').click()
+  await expect(sample).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+})
+
 test('room filters, overlay filters and spacing share one IRC connection without backfilling messages', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('tally.prefs', JSON.stringify({
     overScreen: { enabled: true, hideViewerMentions: true, hideBotReplies: true, maxWords: 3, slowModeMs: 5000 },

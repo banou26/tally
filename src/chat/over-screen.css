@@ -56,6 +56,11 @@
 .screen-body img { width: 1.22em; height: 1.22em; object-fit: contain; vertical-align: -.23em }
 .screen-message[data-emoji] { background: #09090f99; padding: .09em .32em }
 .screen-message[data-emoji] .screen-author { font-size: .55em }
+.over-screen[data-transparent] .screen-message {
+  background: transparent;
+  box-shadow: none;
+  text-shadow: 0 1px 3px #000, 0 0 2px #000, 0 0 6px #000b;
+}
 @media (prefers-reduced-motion: no-preference) {
   .over-screen .screen-message[data-effect=scroll] {
     left: 0; right: auto; translate: none;

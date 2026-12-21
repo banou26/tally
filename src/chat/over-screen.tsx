@@ -73,6 +73,7 @@ export const MessageStage = ({ items, settings, discard }: StageProps) => {
     return () => observer.disconnect()
   }, [items, settings])
   return <div class="over-screen" aria-hidden="true" data-position={settings.verticalPosition}
+    data-transparent={settings.transparentBackground || undefined}
     data-align={settings.horizontalAlign} data-font={settings.fontFamily} data-clear={settings.keepClearOfSubtitles || undefined}>
     <div class="screen-lanes" ref={lanes}>
       {items.map(item => {

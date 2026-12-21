@@ -11,12 +11,12 @@ const show = (text: string, options: Partial<OverlayOptions> = {}, partial: Part
 
 it('keeps only supported values, bounds ranges, and leaves missing settings at their defaults', () => {
   for (const value of [undefined, [], true, 7, 'x', { enabled: 1, maxWords: -2, slowModeMs: NaN,
-    fontFamily: 'toString', opacity: Infinity, emojiAnimation: 'shake', textAnimation: 'shatter' }]) {
+    fontFamily: 'toString', opacity: Infinity, transparentBackground: 'false', emojiAnimation: 'shake', textAnimation: 'shatter' }]) {
     expect(overlayOptions(value)).toEqual(overlayDefaults)
   }
-  expect(overlayOptions({ enabled: true, opacity: 0, maxWords: 900, showAvatar: false, fontSizePx: 9,
+  expect(overlayOptions({ enabled: true, opacity: 0, transparentBackground: true, maxWords: 900, showAvatar: false, fontSizePx: 9,
     verticalPosition: 'bottom', horizontalAlign: 'left', slowModeMs: 8000, displayTimeSec: 82, author: 'private' }))
-    .toEqual({ ...overlayDefaults, enabled: true, opacity: .2, maxWords: 200, showAvatar: false,
+    .toEqual({ ...overlayDefaults, enabled: true, opacity: .2, transparentBackground: true, maxWords: 200, showAvatar: false,
       verticalPosition: 'bottom', horizontalAlign: 'left', fontSizePx: 16, slowModeMs: 5000, displayTimeSec: 15 })
 })
 
