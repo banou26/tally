@@ -398,6 +398,24 @@ test('a cold break holds sound only while loading and hands the chosen volume to
   expect(preview!.volume).toBeCloseTo(0.53, 4)
 })
 
+test('leaving during a break stops the commercial before its sound could return', async ({ page }) => {
+  await page.addInitScript(() => {
+    const muted = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'muted')!
+    Object.defineProperty(HTMLMediaElement.prototype, 'muted', { ...muted, set(this: HTMLMediaElement, value: boolean) {
+      if (!value && this.muted && !this.paused && this.matches('.main-video')) Reflect.set(window, 'commercialHeard', true)
+      muted.set!.call(this, value)
+    } })
+  })
+  await play(page)
+  await expect(picture(page)).toHaveJSProperty('muted', false)
+  await expect(main(page)).toHaveJSProperty('muted', true)
+  await expect(main(page)).toHaveJSProperty('paused', false)
+  await page.evaluate(() => Reflect.deleteProperty(window, 'commercialHeard'))
+  await page.getByRole('link', { name: 'Tally home' }).click()
+  await expect(main(page)).toHaveCount(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'commercialHeard'))).toBeUndefined()
+})
+
 test('a slow first preview keeps its single lookup and hands over both picture and audio when ready', async ({ page }) => {
   await page.addInitScript(() => Reflect.set(window, 'previewDelay', 2200))
   await play(page)

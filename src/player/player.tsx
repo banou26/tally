@@ -90,6 +90,11 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
     }
     return detach
   }, [player])
+  // During a break this video is the muted commercial, and leaving hands the sound back to it. Stop it before that.
+  useLayoutEffect(() => {
+    const video = element.current!
+    return () => video.pause()
+  }, [])
   const singleClick = useRef<number | undefined>(undefined)
   const seekTimer = useRef<number | undefined>(undefined)
   const lastTap = useRef<{ time: number, side: 'left' | 'right' | 'center' }>({ time: 0, side: 'center' })
