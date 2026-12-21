@@ -230,6 +230,35 @@ test('a rolling break preserves the full player quality and live timeline throug
 const pipButton = (page: Page) => page.getByRole('button', { name: 'Picture in picture', exact: true })
 const floating = (page: Page) => page.evaluate(() => document.pictureInPictureElement?.className ?? '')
 
+test('browsing with a native PiP window keeps its live picture until the viewer closes the window', async ({ page }) => {
+  await openBreak(page, pod(0, 24))
+  await expect(companion(page)).toHaveAttribute('data-size', 'large')
+  await pipButton(page).click()
+  await expect.poll(() => floating(page)).toBe('break-preview')
+  const picture = (await companion(page).elementHandle())!
+  await page.getByRole('link', { name: 'Browse', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Return to channel' })).toBeVisible()
+  expect(await picture.evaluate(el => el.isConnected && document.pictureInPictureElement === el)).toBe(true)
+  await page.evaluate(() => document.exitPictureInPicture())
+  await expect(companion(page)).toHaveCount(0)
+  await expect(main(page)).toHaveJSProperty('paused', false)
+  expect((await requests(page)).preview).toEqual(['twitchdev'])
+})
+
+test('native PiP opened in the mini player still follows the live picture when a break starts', async ({ page }) => {
+  await openBreak(page, pod(20, 4))
+  await page.locator('.player').press('i')
+  await expect(page.locator('.watch.mini')).toBeVisible()
+  await pipButton(page).click()
+  await expect.poll(() => floating(page)).toBe('main-video')
+  await main(page).evaluate((v: HTMLVideoElement) => { v.currentTime = 20.1 })
+  await expect.poll(() => floating(page), { timeout: 3000 }).toBe('break-preview')
+  await page.getByRole('button', { name: 'Return to channel' }).click()
+  await expect(page.getByRole('log')).toBeVisible()
+  expect(await floating(page)).toBe('break-preview')
+  await page.evaluate(() => document.exitPictureInPicture())
+})
+
 test('a browser PiP request that lands on the ad after handoff follows the live picture', async ({ page }) => {
   await openBreak(page, pod(0, 24))
   await expect(companion(page)).toHaveAttribute('data-size', 'large')

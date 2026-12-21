@@ -1,5 +1,5 @@
 import { render } from 'preact'
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { browserRoute, chatRoute, clickedChannel, fromRoute, leavePublicRoute, route, targetOf } from './routes'
 import type { Target } from './routes'
 import origins from './origins.json'
@@ -38,13 +38,15 @@ import { loadStored, onStoredChange, saveStored, type FollowOrder, type StoredCh
 import type { Recording } from './twitch'
 import { recordingPosition } from './media'
 import { Player, type DirectVideo, type PlayerPhase } from './player/player'
+import { MiniDock } from './player/mini-dock'
+import { defaultDock, dockPreference } from './player/mini-layout'
 import { playerAudio } from './player/audio'
 import { ambientDefaults, type AmbientOptions } from './player/ambient'
 import { sourceLink } from './player/source'
 import { Together, PartyBadge } from './together'
 import { watchParty } from './party'
 import { Rail } from './rail'
-import { ArrowLeftRight, Expand, Info, PanelRightOpen, X } from 'lucide-preact'
+import { Info, PanelRightOpen, X } from 'lucide-preact'
 import './style.css'
 
 const Privacy = () => <main class="privacy">
@@ -71,7 +73,6 @@ const App = () => {
   const { settings: feed, history: recent, hidden } = useCollection()
   const [panel, setPanel] = useState<AppPanel>()
   const [search, setSearch] = useState(0)
-  const [dockLeft, swapDock] = useState(false)
   const [stream, setStream] = useState<StreamControls>()
   const [board, setBoard] = useState<VodStoryboard>()
   const [published, setPublished] = useState(false)
@@ -84,6 +85,8 @@ const App = () => {
   }
   const [direct, setDirect] = useState<DirectVideo>()
   const [mini, setMini] = useState<Target>()
+  const [dock, setDock] = useState(initial.dock)
+  const [closeMiniOnHome, setCloseMiniOnHome] = useState(initial.closeMiniOnHome)
   const [keepPlaying, setKeepPlaying] = useState(initial.keepPlaying)
   const [lowLatency, setLowLatency] = useState(initial.lowLatency)
   const playable = useRef<{ video: HTMLVideoElement, target: Target } | undefined>(undefined)
@@ -185,10 +188,13 @@ const App = () => {
   const compact = !!(section || view) && !!mini
   const selected = direct ?? archive ?? target ?? (compact ? mini : undefined)
   const playerKey = selected && (selected.kind === 'direct' ? selected.sequence : selected.kind + '/' + selected.id)
+  // Browsing unmounts chat, but the same watch can return. Drop the text when
+  // playback ends, the viewer changes or anonymous chat is toggled.
+  const dockDraft = useMemo(() => ({ text: '' }), [playerKey, session, prefs.anonymous])
   const accountOnly = !!playerKey && playback.restricted === playerKey
   const publicTarget = !accountOnly && selected?.kind !== 'direct' ? selected : undefined
   const mediaTitle = direct?.source.type === 'hls' ? 'HLS stream' : 'MP4 video'
-  const watchClass = compact ? 'watch mini' + (dockLeft ? ' dock-left' : '') :
+  const watchClass = compact ? 'watch mini' :
     ['watch', prefs.left && 'left', prefs.theater && 'theater', !showChat && 'hide-chat'].filter(Boolean).join(' ')
   const watchPage = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -339,6 +345,9 @@ const App = () => {
       setError('')
     }
     const openChannel = (event: MouseEvent) => {
+      if (stored.current.closeMiniOnHome && !document.pictureInPictureElement &&
+        !event.defaultPrevented && !event.button && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey &&
+        event.target instanceof Element && event.target.closest('.topbar a.brand')) setMini(undefined)
       const next = clickedChannel(event)
       if (!next) return
       event.preventDefault()
@@ -405,6 +414,8 @@ const App = () => {
     stored.current = next
     setLight(next.light)
     setKeepPlaying(next.keepPlaying)
+    setDock(next.dock)
+    setCloseMiniOnHome(next.closeMiniOnHome)
     setLowLatency(next.lowLatency)
     setShowChat(next.showChat)
     setAmbient(next.ambient)
@@ -443,6 +454,7 @@ const App = () => {
     return () => window.removeEventListener('keydown', key)
   }, [!!selected, compact])
   const streamChat = channel && <Chat key={channel} login={channel} session={session} signIn={chatSignIn}
+    dockDraft={selected?.kind === 'live' ? dockDraft : undefined}
     stream={live ? playingStream : undefined} room={chatOnly ? undefined : extras.room}
     liveVideo={live && showChat && !compact && !stories && !purchase && !leaving ? playerVideo : undefined}
     avatar={directory.avatar} snapshot={actions.chatData} saveChat={actions.saveChat}
@@ -478,6 +490,10 @@ const App = () => {
     </Header>
     {panel && <Settings page={panel} show={setPanel} prefs={prefs} change={updateChat} light={light} toggleTheme={toggleTheme}
       keepPlaying={keepPlaying} togglePlaying={() => updateKeepPlaying(!keepPlaying)} ambient={ambient} setAmbient={updateAmbient}
+      closeMiniOnHome={closeMiniOnHome} toggleCloseMini={() => {
+        setCloseMiniOnHome(!closeMiniOnHome)
+        persist({ closeMiniOnHome: !closeMiniOnHome })
+      }}
       quality={quality} setQuality={updateQuality} playing={!compact && active ? playerVideo : undefined}
       openChat={!compact && (channel || vodChat) ? extras.openChat : undefined}
       channels={followed.filter(row => !hidden.includes(row.login))} connected={!!session} />}
@@ -501,7 +517,10 @@ const App = () => {
         openStories={openStories} stories={directory.stories}
         followOrder={railOrder} onFollowOrder={updateRailOrder}
         lists={rail} shortcuts={current?.shortcuts.length ? current.shortcuts : directory.guest} reselect={archive ? returnLive : undefined} />}
-      <div class="content">
+      <div class="content" style={compact && view?.kind === 'clips' ? {
+        '--clips-left': dock && dock.x < .5 ? dock.width + 16 + 'px' : '0px',
+        '--clips-right': !dock || dock.x >= .5 ? (dock ?? defaultDock).width + 16 + 'px' : '0px',
+      } : undefined}>
         {library ? <SavedLibrary tab={section.tab} session={session} restoring={restoring} expire={disconnect} revoke={revoke}
           moments={extras.marks} {...mediaActions} /> :
           section?.kind === 'creator' ? <CreatorPage key={section.login} login={section.login} tab={section.tab}
@@ -540,17 +559,7 @@ const App = () => {
                 prefs={prefs} change={updateChat}
                 details={info => setWatchInfo({ key: playerKey!, info })}
                 activity={active => setPlaying(active ? playerKey : undefined)}
-                overlay={compact ? <div class="mini-heading">
-                  <button type="button" class="icon-button move-mini" onClick={() => swapDock(side => !side)}
-                    aria-label="Swap sides" title="Swap sides"><ArrowLeftRight size={18} /></button>
-                  <button type="button" class="icon-button" onClick={restore}
-                    aria-label={mini.kind === 'live' ? 'Return to channel' : 'Return to video'} title="Expand player (I)">
-                    <Expand size={18} />
-                  </button>
-                  <strong>{entry?.name || entry?.title || info?.name || info?.title || mini.id}</strong>
-                  <button type="button" class="icon-button" onClick={() => setMini(undefined)}
-                    aria-label="Close mini player" title="Close"><X size={20} /></button>
-                </div> : (full || (prefs.theater && (!theaterDetails || showDetails))) && channelInfo(true)} />
+                overlay={!compact && (full || (prefs.theater && (!theaterDetails || showDetails))) && channelInfo(true)} />
               {(channel || vodChat) && !compact && !showChat && <button type="button" class="icon-button show-chat" title="Show chat"
                 aria-label="Show chat" onClick={() => updateShowChat(true)}><PanelRightOpen size={19} /></button>}
               {prefs.theater && !active && <button type="button" class="icon-button exit-theater" title="Exit theater"
@@ -581,6 +590,13 @@ const App = () => {
             </>}
           </article>
           {streamChat}
+          {compact && restore && <MiniDock root={watchPage} layout={dock} change={value => {
+            const next = dockPreference(value)
+            setDock(next)
+            persist({ dock: next })
+          }} live={mini.kind === 'live'} restore={restore} close={() => setMini(undefined)}
+            title={entry?.title || info?.title || details.name || mini.id}
+            byline={entry?.name || info?.name || (mini.kind === 'live' ? mini.id : mini.kind === 'clip' ? 'Clip' : 'Past broadcast')} />}
           {!channel && vodChat && !compact && <VodChat key={selected.id} videoId={selected.id} ownerId={media?.ownerId}
             login={details.login} room={extras.room} stream={playingStream}
             initialOffset={target?.kind === 'video' ? target.seconds : 0}

@@ -1,0 +1,167 @@
+.watch.mini {
+  display: block;
+  position: fixed;
+  z-index: 12;
+  top: var(--dock-top);
+  left: var(--dock-left);
+  width: var(--dock-width, 400px);
+  height: var(--dock-height, 301px);
+  background: var(--panel);
+  border-radius: 12px;
+  box-shadow: 0 4px 24px #0007, 0 0 0 1px var(--line);
+  user-select: none;
+  --transport-height: 0px;
+}
+.watch.mini > article { height: calc(100% - 76px) }
+.watch.mini .video-wrap, .watch.mini .player { height: 100%; width: 100%; min-height: 0; max-height: none }
+.watch.mini .player { border-radius: 12px 12px 0 0 }
+/* While native PiP is open the small dock mirrors only the selected picture. */
+.watch.mini .player:has(.break-preview[data-size=large]) > .main-video,
+.watch.mini .break-preview[data-size=small] { pointer-events: none; opacity: 0 }
+.watch.mini .swap-pictures { display: none }
+.watch.mini video, .dock-meta, .dock-resize { touch-action: none }
+.watch.mini .controls {
+  inset: 0;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  background: linear-gradient(#0008, #0004 32%, #0004 60%, #0009);
+}
+.watch.mini .controls > :not(.control-row), .watch.mini :is(.spacer, [aria-label^="Rewind"], .center-play) {
+  display: none;
+}
+.watch.mini .control-row {
+  display: flex;
+  height: 100%;
+  padding: 0;
+  color: white;
+}
+.watch.mini .control-row > button:first-child {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #0808108a;
+}
+.watch.mini .control-row > button:first-child:hover { background: #080810ce }
+.watch.mini .control-row > button:first-child svg { width: 22px; height: 22px }
+.watch.mini .control-row :is(.pip,.toggle-captions) {
+  position: absolute;
+  display: flex;
+  top: 5px;
+  right: 45px;
+  width: 34px;
+  height: 34px;
+}
+.watch.mini .control-row .toggle-captions:has(~ .pip) { right: 81px }
+.watch.mini .control-row :is(.edge, .playtime) {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  display: flex;
+  height: 32px;
+  gap: 4px;
+  margin: 0;
+  font-size: 12px;
+  color: white;
+  text-shadow: 0 1px 4px #000;
+}
+.watch.mini .control-row .playtime span { display: inline }
+.watch.mini .control-row .edge[data-live] { opacity: 1; cursor: default }
+.watch.mini .volume-control {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  height: 32px;
+  padding: 0 10px 0 1px;
+  background: #0808108a;
+  border-radius: 18px;
+  gap: 4px;
+}
+.watch.mini .control-row .volume-control input { display: block; width: clamp(42px, 17cqw, 86px) }
+.watch.mini .volume-control button { width: 32px; height: 32px; border-radius: 50% }
+.mini-heading {
+  position: absolute; z-index: 2; inset: 2px 2px auto;
+  display: flex; justify-content: space-between; pointer-events: none;
+  color: white;
+}
+.mini-heading .icon-button { pointer-events: auto; width: 40px; height: 40px; border-radius: 50% }
+.mini-heading .icon-button:hover { background: #ffffff32 }
+.mini-heading svg { filter: drop-shadow(0 1px 3px #0009) }
+.dock-meta {
+  display: flex; height: 76px; align-items: center; gap: 4px; padding-inline: 5px 12px;
+  cursor: grab; color: var(--text);
+}
+.dock-meta .dock-move { cursor: grab; color: var(--muted) }
+.dock-meta .dock-text {
+  display: grid; flex: 1; padding: 6px 0; gap: 4px; text-align: left; background: transparent;
+}
+.dock-text > * { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; line-height: 20px }
+.dock-title { font-size: 14px; font-weight: 620 }
+.dock-text:hover strong { color: var(--accent) }
+.dock-byline { color: var(--muted); font-size: 13px; font-weight: 450 }
+.watch.mini[data-dragging=move] { cursor: grabbing }
+.watch.mini[data-dragging] > :not(.dock-resize) { pointer-events: none }
+
+/* Resize outside the controls, including the expand and close buttons. */
+.dock-resize { position: absolute; z-index: 4 }
+.dock-resize:is([data-resize=left],[data-resize=right]) { inset-block: 12px; width: 12px; cursor: ew-resize }
+.dock-resize:is([data-resize=top],[data-resize=bottom]) { inset-inline: 12px; height: 12px; cursor: ns-resize }
+.dock-resize[data-resize=left] { left: -8px }
+.dock-resize[data-resize=right] { right: -8px }
+.dock-resize[data-resize=top] { top: -8px }
+.dock-resize[data-resize=bottom] { bottom: -8px }
+.dock-resize[data-resize*="-"] { width: 20px; height: 20px; cursor: nwse-resize; border-radius: 6px }
+.dock-resize[data-resize^="top-"] { top: -8px }
+.dock-resize[data-resize^="bottom-"] { bottom: -8px }
+.dock-resize[data-resize$="-left"] { left: -8px }
+.dock-resize[data-resize$="-right"] { right: -8px }
+.dock-resize:is([data-resize=top-right], [data-resize=bottom-left]) { cursor: nesw-resize }
+.dock-resize:is(:hover,:focus-visible)::before {
+  content: ''; position: absolute; inset: 4px; border-radius: 5px; background: var(--accent);
+}
+@media (min-width: 740px) and (min-height: 320px) and (hover: hover) {
+  .watch.mini:not(:hover, :has(:is(button, input, [role=slider]):focus-visible, :active)) :is(.mini-heading,.controls),
+  .watch.mini[data-dragging] :is(.mini-heading,.controls) { opacity: 0 }
+  .mini-heading { transition: opacity .16s ease }
+}
+@container (max-width: 305px) {
+  .watch.mini .control-row .edge:not([data-live]) svg { display: none }
+  .watch.mini .control-row :is(.edge,.playtime) { font-size: 11px }
+}
+@container (max-width: 255px) {
+  .watch.mini .control-row .volume-control input { display: none }
+  .watch.mini .volume-control { padding: 0 }
+}
+
+/* Phones keep one thumb-friendly strip above the navigation. Desktop geometry
+   stays intact across rotation or a temporary narrow window. */
+@media (max-width: 739px), (max-height: 319px) {
+  .watch.mini {
+    inset: auto 0 var(--bottom);
+    width: 100%;
+    height: 80px;
+    border-block: 1px solid var(--line);
+    border-radius: 0;
+  }
+  .content:has(> .watch.mini) { padding-bottom: 80px }
+  .watch.mini > article { height: 100% }
+  .watch.mini .player { border-radius: 0; background: var(--panel) }
+  .watch.mini .player video { width: min(34%, 140px); height: 100%; object-fit: cover; touch-action: auto }
+  .watch.mini .controls { left: min(34%, 140px); right: 80px; background: none }
+  .watch.mini .control-row { justify-content: flex-start; padding: 0 0 0 6px; gap: 2px; color: var(--text) }
+  .watch.mini .control-row :is(.edge,.playtime,.pip,.toggle-captions), .watch.mini .control-row .volume-control input,
+  .watch.mini :is(.dock-move,.swap-dock,.dock-resize) { display: none }
+  .watch.mini .control-row button, .watch.mini .control-row > button:first-child {
+    color: inherit; width: 38px; height: 38px; background: transparent;
+  }
+  .watch.mini .volume-control { padding: 0; position: static; background: none; height: 38px }
+  .mini-heading { inset: 0 4px 0 auto; align-items: center; color: var(--text) }
+  .mini-heading svg { filter: none }
+  .watch.mini .dock-meta {
+    position: absolute; bottom: 0; width: min(34%, 140px); height: auto; color: white;
+    background: linear-gradient(transparent, #07070bdb); padding: 14px 6px 5px; pointer-events: none;
+  }
+  .dock-meta .dock-text { padding: 0; pointer-events: auto }
+  .dock-title { font-size: 12px; line-height: 16px }
+  .dock-byline { display: none }
+}

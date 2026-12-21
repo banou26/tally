@@ -110,6 +110,22 @@ it('tolerates blocked storage and throwing localStorage getters without throwing
   expect(() => saveStored({ ...storedDefaults(), light: true })).not.toThrow()
 })
 
+it('keeps only the mini player geometry and explicit logo choice alongside existing settings', () => {
+  const store = memoryStorage()
+  vi.stubGlobal('localStorage', store)
+  store.setItem(PREFS_KEY, JSON.stringify({
+    dock: { width: 550, x: .8, y: .2, target: 'sample' }, closeMiniOnHome: true, playbackRate: 1.25,
+  }))
+  const loaded = loadStored()
+  expect(loaded.dock).toEqual({ width: 550, x: .8, y: .2 })
+  saveStored(loaded)
+  expect(JSON.parse(store.getItem(PREFS_KEY)!)).toEqual({
+    dock: { width: 550, x: .8, y: .2 }, closeMiniOnHome: true, playbackRate: 1.25,
+  })
+  saveStored({ ...loaded, dock: { width: 400, x: 1, y: 1 }, closeMiniOnHome: false })
+  expect(JSON.parse(store.getItem(PREFS_KEY)!)).toEqual({ playbackRate: 1.25 })
+})
+
 it('syncs cross-tab storage updates only for tally preferences in localStorage', () => {
   const store = memoryStorage()
   vi.stubGlobal('localStorage', store)

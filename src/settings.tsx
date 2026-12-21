@@ -13,7 +13,8 @@ const commands = [
   ['/', 'Search'], ['Space or K', 'Play or pause'], ['←, →, J, or L', 'Seek 10 seconds'], ['L', 'Go live during a broadcast'],
   ['0 to 9', 'Jump to percent in video'], ['↑ or ↓', 'Adjust volume'], ['M', 'Mute'], ['C', 'Captions'],
   ['B', 'Save this moment'], ['S', 'Switch channels'], ['I', 'Mini player'], ['T or Alt + T', 'Theater mode'],
-  ['F', 'Fullscreen'], ['Esc', 'Close a panel or exit theater'],
+  ['F', 'Fullscreen'], ['Esc', 'Close a panel, mini player or theater'],
+  ['Arrow keys', 'Move or resize a focused mini player handle'], ['Home or 0', 'Reset that handle'],
 ]
 
 const tabs = ['Playback', 'Chat', 'Following', 'Appearance'] as const
@@ -29,6 +30,8 @@ type Props = {
   toggleTheme: () => void
   keepPlaying: boolean
   togglePlaying: () => void
+  closeMiniOnHome: boolean
+  toggleCloseMini: () => void
   ambient: AmbientOptions
   setAmbient: (value: AmbientOptions) => void
   playing?: HTMLVideoElement
@@ -60,7 +63,7 @@ const Notifications = ({ channels, close, connected }: Pick<Props, 'channels' | 
 
 /** Group the same controls used in playback, live chat and the directory. */
 export const Settings = ({ page, show, prefs, change, light, toggleTheme, keepPlaying, togglePlaying, ambient, setAmbient,
-  quality, setQuality, playing, openChat, channels, connected }: Props) => {
+  closeMiniOnHome, toggleCloseMini, quality, setQuality, playing, openChat, channels, connected }: Props) => {
   const { settings } = useCollection()
   const [levels, setLevels] = useState(false)
   const close = () => show()
@@ -92,6 +95,7 @@ export const Settings = ({ page, show, prefs, change, light, toggleTheme, keepPl
       <OptionSwitch label="Open streams in theater" checked={prefs.autoTheater}
         toggle={() => change({ autoTheater: !prefs.autoTheater })} />
       <OptionSwitch label="Keep watching when browsing" checked={keepPlaying} toggle={togglePlaying} />
+      <OptionSwitch label="Close mini player with the Tally logo" checked={closeMiniOnHome} toggle={toggleCloseMini} />
       <button class="sheet-link" type="button" aria-expanded={playing ? undefined : levels} disabled={!!playing && !qualityPicker}
         onClick={() => {
           if (!playing) return setLevels(!levels)

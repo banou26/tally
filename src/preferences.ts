@@ -1,5 +1,6 @@
 import { coerceAmbientArea, coerceAmbientFillMode, coerceAmbientSpread } from '@banou/media-player/ambient'
 import { ambientDefaults, type AmbientOptions } from './player/ambient-options'
+import { dockPreference, type DockLayout } from './player/mini-layout'
 import { defaults as chatDefaults, type Preferences as ChatPreferences } from './chat/preferences'
 
 /** Local key storing non-default viewer preferences in browser storage without identifiers or URLs. */
@@ -16,6 +17,8 @@ export type StoredChatPreferences = Omit<ChatPreferences, 'theater' | 'trackedUs
 export type StoredPreferences = {
   light: boolean
   keepPlaying: boolean
+  dock?: DockLayout
+  closeMiniOnHome: boolean
   lowLatency: boolean
   showChat: boolean
   volume: number
@@ -41,6 +44,7 @@ const initialChat = (): StoredChatPreferences => {
 export const storedDefaults = (): StoredPreferences => ({
   light: false,
   keepPlaying: true,
+  closeMiniOnHome: false,
   lowLatency: true,
   showChat: true,
   volume: 1,
@@ -101,6 +105,8 @@ export const loadStored = (): StoredPreferences => {
   if (!plainObject(parsed)) return next
   if (typeof parsed.light === 'boolean') next.light = parsed.light
   if (typeof parsed.keepPlaying === 'boolean') next.keepPlaying = parsed.keepPlaying
+  if (typeof parsed.closeMiniOnHome === 'boolean') next.closeMiniOnHome = parsed.closeMiniOnHome
+  next.dock = dockPreference(parsed.dock)
   if (typeof parsed.lowLatency === 'boolean') next.lowLatency = parsed.lowLatency
   if (typeof parsed.showChat === 'boolean') next.showChat = parsed.showChat
   if (typeof parsed.muted === 'boolean') next.muted = parsed.muted
@@ -144,6 +150,9 @@ export const saveStored = (value: StoredPreferences) => {
   const diff: Record<string, unknown> = {}
   if (value.light !== base.light) diff.light = value.light
   if (value.keepPlaying !== base.keepPlaying) diff.keepPlaying = value.keepPlaying
+  if (value.closeMiniOnHome === true) diff.closeMiniOnHome = true
+  const dock = dockPreference(value.dock)
+  if (dock) diff.dock = dock
   if (value.lowLatency !== base.lowLatency) diff.lowLatency = value.lowLatency
   if (value.showChat !== base.showChat) diff.showChat = value.showChat
   const volume = unit(value.volume, 0) ?? base.volume

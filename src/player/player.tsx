@@ -95,6 +95,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, recordingSession, signI
   const [stream, setStream] = useState<StreamControls>()
   const resumeAt = useRef<number | null | undefined>(watchTools?.resumeAt)
   const [picture, setPicture] = useState<HTMLVideoElement>()
+  const [floating, setFloating] = useState(false)
   const [storyboard, setStoryboard] = useState<{ url: string, board: VodStoryboard }>()
   const [boosting, setBoosting] = useState(false)
   const boostRef = useRef<ReturnType<typeof createSpeedBoostController> | undefined>(undefined)
@@ -105,6 +106,28 @@ const WatchPlayer = ({ target, party, audio, subscriber, recordingSession, signI
   const [choosing, setChoosing] = useState(false)
   const [invalid, setInvalid] = useState(false)
   const live = target.kind === 'live'
+  useLayoutEffect(() => {
+    if (!live || !document.pictureInPictureEnabled) return
+    // A native window can outlive the watch page. Follow either picture within
+    // this player, including a handoff that briefly leaves the window unowned.
+    const surface = element.current!.parentElement!
+    let timer: number | undefined
+    const sync = () => {
+      clearTimeout(timer)
+      setFloating(!!document.pictureInPictureElement && surface.contains(document.pictureInPictureElement))
+    }
+    const leave = () => {
+      clearTimeout(timer)
+      timer = window.setTimeout(sync, 0)
+    }
+    surface.addEventListener('enterpictureinpicture', sync, true)
+    surface.addEventListener('leavepictureinpicture', leave, true)
+    return () => {
+      clearTimeout(timer)
+      surface.removeEventListener('enterpictureinpicture', sync, true)
+      surface.removeEventListener('leavepictureinpicture', leave, true)
+    }
+  }, [live])
   const position = target.kind === 'video' ? target.seconds : 0
   const appliedPosition = useRef(position)
   const latencyPreference = useRef(lowLatency)
@@ -492,7 +515,9 @@ const WatchPlayer = ({ target, party, audio, subscriber, recordingSession, signI
       if (restore || gesture.current !== 'pointer' || !document.fullscreenEnabled) return
       void player.toggleFullscreen().catch(() => {})
     },
-    onClick: restore ?? (clickable ? event => {
+    onClick: clickable || restore ? event => {
+      if (restore && matchMedia('(max-width: 739px), (max-height: 319px)').matches) return restore()
+      if (!clickable) return
       if (boostRef.current?.shouldSuppressClick()) return
       if (gesture.current === 'wake' || gesture.current === 'seek') return
       const video = element.current!
@@ -506,7 +531,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, recordingSession, signI
       if (!document.fullscreenEnabled && gesture.current === 'pointer') toggle()
       else if (!event.detail || gesture.current === 'tap') toggle()
       else if (event.detail === 1) singleClick.current = window.setTimeout(toggle, 240)
-    } : undefined),
+    } : undefined,
   }
   return <section class="player" tabIndex={0} aria-label="Tally player">
     {phase === 'active' && ambient.enabled && !storiesOpen && <Ambient video={picture ?? element.current!} options={ambient} />}
@@ -516,7 +541,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, recordingSession, signI
       {seekBadge.delta > 0 ? '+' : ''}{seekBadge.delta}s
     </span>}
     {boosting && <span class="speed-boost-pill" role="status" aria-live="polite">2× speed</span>}
-    {phase === 'active' && live && !restore && !storiesOpen && prefs.liveDuringBreaks && stream && source?.preview &&
+    {phase === 'active' && live && (!restore || floating) && !storiesOpen && prefs.liveDuringBreaks && stream && source?.preview &&
       <BreakPreview main={element.current!} stream={stream} resolve={source.preview} channel={target.id}
         audio={audio} onPicture={setPicture} gestures={gestures} />}
     {overlay}

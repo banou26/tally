@@ -52,7 +52,10 @@ test('the timeline clears the picture and yields to compact controls in the mini
   await expect(player.getByLabel('Playback position')).toBeHidden()
   const controls = (await player.locator('.control-row').boundingBox())!
   const screen = (await player.locator('.main-video').boundingBox())!
-  expect(controls.y).toBeGreaterThanOrEqual(screen.y + screen.height - .1)
+  // The floating version uses an overlay and a separate draggable title.
+  expect(controls).toEqual(screen)
+  const title = (await page.locator('.dock-meta').boundingBox())!
+  expect(title.y).toBeGreaterThanOrEqual(screen.y + screen.height - .1)
   await player.press('i')
   await expect(chat).toBeVisible()
   await assertEdges(player)

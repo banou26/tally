@@ -53,6 +53,7 @@ type Options = {
   snapshot?: ChatSnapshot
   liveVideo?: HTMLVideoElement
   room?: Room
+  dockDraft?: { text: string }
   stream?: StreamControls
   saveChat: SaveChat
   buyBits?: () => void
@@ -131,7 +132,7 @@ type Panel = { trigger: HTMLElement } & (ChatSelection | { kind: 'settings' | 't
   | { kind: 'send', id?: never, send: () => void })
 
 /** A single, native chat surface remains mounted through account, transport and room failures. */
-export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avatar, snapshot, saveChat, buyBits, liveVideo, room: watch, stream }: Options) => {
+export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avatar, snapshot, saveChat, buyBits, liveVideo, room: watch, stream, dockDraft }: Options) => {
   const [panel, setPanel] = useState<Panel>()
   const settingsButton = useRequestedSettings(watch?.settingsRequest, trigger => setPanel({ kind: 'settings', trigger }))
   const insert = useRef<((text: string) => void) | null>(null)
@@ -641,7 +642,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
           <Info size={20} aria-hidden="true" /><span id={modesId}>{mode}</span>
         </div>}
         {prefs.anonymous ? <div class="chat-actions"><p class="guest"><LockKeyhole size={15} />Anonymous chat</p>{tools}</div>
-          : <Composer emotes={emotes} emoteRevision={emoteRevision} rows={visible} insert={insert} avatar={auth ? avatar : undefined}
+          : <Composer emotes={emotes} emoteRevision={emoteRevision} rows={visible} insert={insert} avatar={auth ? avatar : undefined} dockDraft={dockDraft}
             modesId={mode ? modesId : undefined} ready={status === 'joined' || status === 'unavailable'}
             onSearch={find} review={holding ? (trigger, send) => setPanel({ kind: 'send', trigger, send }) : undefined}
             signIn={auth ? undefined : signIn} tools={tools} open={openSelection}

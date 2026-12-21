@@ -282,13 +282,22 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
       show()
     }
     const key = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
-        (e.target as Element).closest?.('button,input,select,textarea,a,[contenteditable=true],[role=log],dialog,.chat') ||
-        document.querySelector('dialog[open], .player-settings, .music-panel, .chat-panel, .emote-picker, .flyout')) return
       const lower = e.key.toLowerCase()
+      const target = e.target as Element
+      if (lower === 'i' && mini.current && !e.defaultPrevented && !e.isComposing && !e.repeat &&
+        !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !document.fullscreenElement &&
+        (target.closest?.('.player-settings') || target.closest?.('.watch.mini')) &&
+        !target.closest?.('select, textarea, [contenteditable=true], input:not([type=checkbox],[type=range])')) {
+        e.preventDefault()
+        mini.current()
+        return
+      }
+      if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
+        target.closest?.('button,input,select,textarea,a,[contenteditable=true],[role=log],dialog,.chat') ||
+        document.querySelector('dialog[open], .player-settings, .music-panel, .chat-panel, .emote-picker, .flyout')) return
       if (e.repeat && ['k', ' ', 'f', 'i', 'm', 'c', 's', 'b'].includes(lower)) return
       // Directory scrolling stays with the page unless the viewer focuses the mini player.
-      if (surface.closest('.mini') && !surface.contains(e.target as Node) && lower !== 'i') return
+      if (surface.closest('.mini') && (lower === 'f' || !surface.contains(target) && lower !== 'i')) return
       switch (lower) {
         case 'i':
           if (!mini.current || document.fullscreenElement) return
@@ -601,7 +610,7 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
           aria-description={qualityLabel(quality)} aria-expanded={tool === 'quality'} onClick={openFromButton(() => setTool('quality'))}>
           <span class="quality-name">Quality</span><span aria-hidden="true">{qualityLabel(quality)}</span><ChevronDown />
         </button> : video.videoHeight > 0 && <span class="single-quality">{video.videoHeight}p</span>)}
-        {!restore && captions && <button type="button" class="toggle-captions" title="Captions (C)" aria-label="Toggle captions"
+        {captions && <button type="button" class="toggle-captions" title="Captions (C)" aria-label="Toggle captions"
           aria-pressed={captions.selected >= 0} onClick={toggleCaptions}><Captions /></button>}
         {!restore && <button ref={musicButton} type="button" class="identify-music" aria-label="Identify music"
           title={automatic.song || (automatic.service ? 'Automatic recognition on' : 'Identify music')}
@@ -612,11 +621,11 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
         {!restore && <button ref={button} aria-label="Player settings" title="Player settings"
           aria-expanded={!!options} onClick={() => { setMusicOpen(false); setOptions(options ? undefined : 'main') }}><Settings /></button>}
         {minimize && !full && <button class="mini-mode" title="Mini player (I)" aria-label="Mini player" onClick={minimize}><Minimize2 /></button>}
-        {document.pictureInPictureEnabled && !restore && <button class="pip" title="Picture in picture" aria-label="Picture in picture"
+        {document.pictureInPictureEnabled && <button class="pip" title="Picture in picture" aria-label="Picture in picture"
           onClick={pip}><PictureInPicture2 /></button>}
         {!restore && !full && <button class="theater-toggle" aria-label="Theater mode" title="Theater mode (Alt + T)" aria-pressed={prefs.theater}
           onClick={() => change({ theater: !prefs.theater })}><RectangleHorizontal /></button>}
-        {document.fullscreenEnabled && <button aria-label={full ? 'Exit fullscreen' : 'Fullscreen'} onClick={fullscreen}>
+        {document.fullscreenEnabled && !restore && <button aria-label={full ? 'Exit fullscreen' : 'Fullscreen'} onClick={fullscreen}>
           {full ? <Minimize /> : <Maximize />}</button>}
       </div>
       {tip !== undefined && !options && end > start && (frame && frame.url !== brokenSprite ? <div aria-hidden="true" class="seek-preview"

@@ -103,6 +103,7 @@ type Options = {
   accepted?: string, slow?: number, reply?: Row, replying: boolean, cancelReply: () => void,
   open: (selection: ChatSelection, trigger: HTMLElement) => void,
   review?: (trigger: HTMLInputElement, send: () => void) => void
+  dockDraft?: { text: string }
 }
 
 /** Agree again when a channel's rules or the signed-in viewer change. */
@@ -110,8 +111,8 @@ export const rulesKey = (viewer: ChatViewer) => JSON.stringify([viewer.id, viewe
 
 /** A failed or superseded submission leaves the current draft in this composer. */
 export const Composer = ({ emotes, emoteRevision, rows, open, onSearch, signIn, ready, tools, insert, avatar, modesId,
-  account, viewer, ensure, accepted, reply, replying, cancelReply, slow, review }: Options) => {
-  const [draft, setDraft] = useState('')
+  account, viewer, ensure, accepted, reply, replying, cancelReply, slow, review, dockDraft }: Options) => {
+  const [draft, setDraft] = useState(dockDraft?.text ?? '')
   const [choosing, setChoosing] = useState(false)
   const listId = useId()
   const [active, setActive] = useState<number>()
@@ -160,12 +161,18 @@ export const Composer = ({ emotes, emoteRevision, rows, open, onSearch, signIn, 
     browsing.current = undefined
     setLastSent(0)
     if (signIn) {
-      edit('')
+      edit(dockDraft?.text ?? '')
       setChoosing(false)
       cycle.current = undefined
     }
     return () => { revision.current++ }
   }, [account])
+
+  // A reply without its context or an uncertain send must never come back
+  // as a fresh message. Only carry ordinary unsent text through the dock.
+  useLayoutEffect(() => {
+    if (dockDraft) dockDraft.text = replying || pending || locked ? '' : draft
+  }, [dockDraft, draft, replying, pending, locked])
 
   useLayoutEffect(() => setOwn(undefined), [account, viewer?.id, viewer?.channelID, emoteRevision])
   useLayoutEffect(() => {

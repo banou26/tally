@@ -65,6 +65,26 @@ test('the signed-out page and a declined list read do not open a creator documen
   expect(await clipActions(page)).toEqual([])
 })
 
+test('the mini player can still move and resize beside My clips', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await setup(page, 'open', '/#/live/lake', 'build')
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+  await button(page, 'User menu').click()
+  await page.getByRole('link', { name: 'My clips' }).click()
+  await expect(options(page)).toBeVisible()
+  const mini = page.getByRole('complementary', { name: 'Mini player' })
+  const initial = (await mini.boundingBox())!
+  await button(page, 'Swap sides').click()
+  await expect.poll(async () => (await mini.boundingBox())!.x).toBeLessThan(initial.x / 2)
+  await mini.getByRole('slider', { name: 'Resize mini player' }).press('ArrowLeft')
+  await expect(mini).toHaveCSS('width', initial.width + 40 + 'px')
+  await options(page).click()
+  await expect(pick(page)).toBeVisible()
+  const box = (await mini.boundingBox())!
+  const action = (await pick(page).boundingBox())!
+  expect(action.x >= box.x + box.width || action.y + action.height <= box.y).toBe(true)
+})
+
 test('a narrow creator library switches to an empty tab and cancels pending permission', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 })
   await setup(page, 'pending')

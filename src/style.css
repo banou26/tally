@@ -213,47 +213,6 @@ aside.chat {
 .watch.theater .video-wrap { height: var(--picture-height) }
 .watch.theater .player { height: 100%; max-height: none; min-height: 0; aspect-ratio: auto }
 .watch.theater .chat { min-height: 0 }
-.watch.mini {
-  position: fixed;
-  inset: auto 22px 22px auto;
-  width: clamp(252px,24vw,390px);
-  border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
-  z-index: 12;
-  background: black;
-  color: white;
-  box-shadow: 0 3px 16px #0009;
-}
-.watch.mini.dock-left { left: 22px; right: auto }
-.watch.mini .video-wrap { width: 100%; position: relative; top: auto }
-.watch.mini .player { min-height: 0; max-height: none }
-.watch.mini .player:not(:fullscreen) {
-  --transport-height: 46px;
-  background: var(--panel);
-}
-.watch.mini .player:not(:fullscreen) .controls {
-  display: flex;
-  justify-content: flex-start;
-  background: var(--panel);
-  padding: 0;
-}
-.watch.mini .player:not(:fullscreen) .controls > :not(.control-row),
-.watch.mini .player:not(:fullscreen) :is(.edge,.playtime,.spacer,.volume-control input,[aria-label^="Rewind"],[aria-label="Fullscreen"],.center-play) {
-  display: none;
-}
-.watch.mini .control-row { padding-inline: 8px }
-.watch.mini .control-row button { color: var(--text) }
-.mini-heading {
-  position: absolute; z-index: 2; inset: auto 0 0; height: var(--transport-height);
-  display: flex; align-items: center; justify-content: flex-end; padding: 0 8px; gap: 3px;
-  color: var(--text); pointer-events: none;
-}
-.mini-heading button { pointer-events: auto; background: none; border-radius: 8px }
-.mini-heading strong {
-  position: absolute; inset: auto 0 100%; padding: 24px 12px 8px; color: white;
-  font-size: 13px; font-weight: 570; background: linear-gradient(transparent, #07070bc7);
-  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-}
-.watch.mini .player:fullscreen .mini-heading { display: none }
 [role=alert] { background: #3b2820; color: #ffdac0; border-radius: 6px; padding: 10px 16px; margin: 12px auto; max-width: 560px }
 #app > [role=alert] { position: fixed; top: var(--top); left: 50%; transform: translateX(-50%); z-index: 20 }
 dialog { background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 10px; padding: 22px; width: min(390px, 94vw) }
@@ -325,15 +284,6 @@ output { color: var(--accent); font-size: 24px; letter-spacing: 2px }
   .phone-nav :is([aria-current],a:hover) { color: var(--accent) }
   .watch { --transport-height: 44px }
   .watch .chat { width: clamp(280px, 40vw, var(--chat-width)) }
-  .watch.mini, .watch.mini.dock-left { inset: auto 0 var(--bottom); width: 100%; border-radius: 0; background: var(--panel) }
-  .content:has(> .watch.mini) { padding-bottom: 78px }
-  .watch.mini .player:not(:fullscreen) { height: 78px; --transport-height: 0px }
-  .watch.mini .player:not(:fullscreen) video { width: 34%; height: 100%; object-fit: cover }
-  .watch.mini .player:not(:fullscreen) .controls { inset: 0 81px 0 34%; width: auto; height: 100% }
-  .watch.mini .control-row { padding: 0 5px }
-  .watch.mini .mini-heading { height: 100% }
-  .watch.mini .mini-heading strong { bottom: 0; width: 34%; padding: 16px 6px 5px; font-size: 12px }
-  .watch.mini .move-mini { display: none }
 }
 @media (max-width: 739px) and (max-height: 530px), (max-width: 739px) and (orientation:landscape) and (max-height: 620px) {
   :root { --bottom: 0px }
