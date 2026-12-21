@@ -78,11 +78,14 @@ const offerBonus = async (page: Page, defaults = false) => {
 }
 
 test('automatic bonuses start on and only claim the current free offer once', async ({ page }) => {
+  await page.clock.install()
   const { toggle, checks, draft } = await offerBonus(page, true)
   await draft.fill('Local draft')
   await button(page, 'Chat settings').click()
   await expect(page.getByLabel(autoClaim)).toBeChecked()
   await button(page, 'Done').click()
+  expect(await checks()).toBe(0)
+  await page.clock.fastForward(31_000)
   await expect.poll(() => writes(page)).toEqual([{ name: 'TallyClaimBonus', write: true, cookies: 'native',
     variables: { input: { channelID: '1', claimID: 'first' } } }])
   await expect(button(page, 'Channel Points balance')).toContainText('6.2K')

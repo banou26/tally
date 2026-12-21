@@ -40,7 +40,7 @@ export type BonusGuard = {
  * Never transfer attempted claim IDs or a stopped check to another account. */
 export const useBonusSession = (session: Session | undefined, automatic: boolean) => {
   const rooms = useMemo(() => new Map<string, BonusGuard['attempts']>(), [session])
-  const [choice, setChoice] = useState<{ rooms: typeof rooms, viewer: string, stopped: boolean }>()
+  const [choice, setChoice] = useState<{ rooms: typeof rooms, viewer: string, stopped: boolean, manual?: boolean }>()
   useLayoutEffect(() => setChoice(undefined), [rooms])
   return { rooms, choice: choice?.rooms === rooms ? choice : undefined, setChoice, automatic: !!session && automatic }
 }
@@ -124,6 +124,9 @@ export const useFreeBonuses = (account: ChatAccount | undefined, viewer: ChatVie
     let timer: number | undefined
     let busy = false
     let revision = 0
+    const schedule = (delay: number) => {
+      timer = window.setTimeout(() => { timer = undefined; void check() }, delay)
+    }
     const watching = () => !signal.aborted && !document.hidden && video.isConnected &&
       !video.paused && !video.ended && !video.seeking && video.readyState >= 3
     const check = async () => {
@@ -134,6 +137,10 @@ export const useFreeBonuses = (account: ChatAccount | undefined, viewer: ChatVie
         return
       }
       if (busy || timer != null) return
+      // The room's initial balance includes free offers. Do not open a second
+      // account page just to repeat an empty result on every channel change.
+      const next = !selected?.manual && viewer.noBonusAt ? viewer.noBonusAt + 30_000 - Date.now() : 0
+      if (next > 0) return schedule(next)
       busy = true
       const ticket = revision
       const current = () => ticket === revision && watching()
@@ -147,7 +154,7 @@ export const useFreeBonuses = (account: ChatAccount | undefined, viewer: ChatVie
       } finally {
         busy = false
       }
-      if (watching()) timer = window.setTimeout(() => { timer = undefined; void check() }, 30_000)
+      if (watching()) schedule(30_000)
     }
     document.addEventListener('visibilitychange', check, { signal })
     for (const event of ['playing', 'waiting', 'pause', 'ended', 'emptied', 'seeking', 'seeked']) {
@@ -159,7 +166,7 @@ export const useFreeBonuses = (account: ChatAccount | undefined, viewer: ChatVie
   return {
     guard, enabled, stopped: !!selected?.stopped,
     toggle: (on: boolean) => {
-      if (viewer && account) setChoice(on ? { rooms, viewer: viewer.id, stopped: false } : undefined)
+      if (viewer && account) setChoice(on ? { rooms, viewer: viewer.id, stopped: false, manual: true } : undefined)
     },
   }
 }

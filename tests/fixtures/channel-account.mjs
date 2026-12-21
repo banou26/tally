@@ -122,7 +122,8 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
     const channelID = config.channelID ?? '1'
     const me = { id: config.viewerID ?? '42', login: 'viewer', displayName: 'Viewer', chatColor: '#008000',
       bitsBalance: Number(options.bits ?? 2600), ...meBase() }
-    const channel = { id: channelID, self: { communityPoints: { balance: Number(options.points ?? 4100) } },
+    const channel = { id: channelID, self: { communityPoints: { balance: Number(options.points ?? 4100),
+      availableClaim: window.bonusId ? { id: window.bonusId } : null } },
       communityPointsSettings: { isEnabled: true } }
     const self = { isModerator: !!config.mod, isVIP: false, chatRestrictedReasons: config.restrictions ?? [],
       chatModeratorStrikeStatus: config.warning ? { warningDetails: { id: 'warning1', reason: 'No spoilers' } } : null }

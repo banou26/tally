@@ -23,7 +23,7 @@ const viewerFields = `
 const snapshot = `query TallyChat($login: String!) {
   ${viewerFields}
   user(login: $login) {
-    channel { id self { communityPoints { balance } } communityPointsSettings { isEnabled } }
+    channel { id self { communityPoints { balance availableClaim { id } } } communityPointsSettings { isEnabled } }
     cheer { id settings { emoteMinimumBits cheerMinimumBits } }
     ${recentFields}
   }
@@ -53,7 +53,7 @@ type ViewerData = {
     }
     channel?: {
       id?: string
-      self?: { communityPoints?: { balance?: number } }
+      self?: { communityPoints?: { balance?: number, availableClaim?: { id?: string } | null } }
       communityPointsSettings?: { isEnabled?: boolean }
       recentChatMessages?: unknown
     }
@@ -68,6 +68,7 @@ export type ChatViewer = {
   warning?: { id: string, text: string }
   timeout?: number
   bits?: number, points?: number, minimumCheer?: number
+  noBonusAt?: number
 }
 
 /** The toolbar and composer use the same viewer and balances. */
@@ -133,6 +134,7 @@ export const chatViewer = ({ currentUser: viewer, user }: ViewerData, login: str
     timeout: Number.isFinite(until) ? until : undefined,
     bits: count(viewer.bitsBalance),
     points: user.channel?.communityPointsSettings?.isEnabled ? count(user.channel.self?.communityPoints?.balance) : undefined,
+    ...(user.channel?.self?.communityPoints?.availableClaim === null && { noBonusAt: Date.now() }),
     minimumCheer: settings && count(settings.cheerMinimumBits) !== undefined && count(settings.emoteMinimumBits) !== undefined
       ? Math.max(settings.cheerMinimumBits!, settings.emoteMinimumBits!, 1) : undefined,
   }
