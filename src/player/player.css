@@ -315,6 +315,30 @@
   clip-path: polygon(0 0, 100% 0, 100% 25%, 60% 77%, 60% 100%, 40% 100%, 40% 77%, 0 25%);
 }
 .player .seek-track i { width: 10px; height: 10px; border-radius: 50%; background: #ffe28c; border: 1px solid #171121 }
+.chapter-break {
+  position: absolute; top: 0; bottom: 0; width: 3px; transform: translateX(-50%);
+  background: #101014; pointer-events: none;
+}
+.idle-progress .chapter-break { width: 2px }
+.player .control-row button.chapter-toggle {
+  flex: 0 1 auto; min-width: 30px; max-width: min(185px, 19cqw);
+  color: #eeeef3; font-size: 13px; font-weight: 550;
+}
+.chapter-toggle span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.player .control-row .chapter-toggle svg { flex: none; width: 18px }
+.player .control-row .chapter-toggle svg:last-child { width: 13px }
+.chapter-list { display: grid; gap: 3px }
+.chapter-list .marker-action[aria-current=true] { background: var(--soft); color: var(--accent) }
+.chapter-list .marker-action[aria-current=true] svg { color: inherit }
+.chapter-list .marker-action b { white-space: normal; overflow-wrap: anywhere }
+.chapter-list .marker-art { font-variant-numeric: tabular-nums }
+@container (max-width: 860px) {
+  .player .control-row .chapter-toggle :is(span, svg:last-child) { display: none }
+}
+@container (max-width: 420px) {
+  .player .control-row:has(.chapter-toggle) :is(.single-quality, .identify-music) { display: none }
+  .player:has(.chapter-toggle) .player-settings .music-action-link { display: flex }
+}
 .idle-progress { display: none }
 .controls[data-quiet]:not(:has(:focus-visible, :active, [data-seeking])) + .idle-progress {
   display: block;

@@ -112,10 +112,8 @@ export const useWatchRoom = ({ target, entry, details, session, video, stream, b
   }
   const save = entry && target?.kind !== 'clip' && !compact
     ? () => document.querySelector<HTMLButtonElement>('.watch .save-moment')?.click() : undefined
-  const markers = [
-    ...visible.flatMap(({ resolved }) => resolved ? [{ time: resolved.time, label: resolved.label, image: resolved.image }] : []),
-    ...details.chapters ?? [],
-  ].sort((a, b) => a.time - b.time)
+  const bookmarks = visible.flatMap(({ resolved }) => resolved ? [{ time: resolved.time, label: resolved.label, image: resolved.image }] : [])
+  const markers = [...bookmarks, ...details.chapters ?? []].sort((a, b) => a.time - b.time)
   const room: Room = {
     tab, select: setTab, openSettings, settingsRequest,
     markers: stream?.live ? items.flatMap(({ mark, resolved }) => resolved && entryKey(mark.entry.target) === key ? [resolved] : []) : markers,
@@ -132,7 +130,7 @@ export const useWatchRoom = ({ target, entry, details, session, video, stream, b
     },
     resumeAt: resume.current?.login === login ? resume.current?.broadcast : undefined,
     saveMoment: save ? saveMoment : undefined,
-    markers: markers.map(point => ({ name: point.label, position: point.time })),
+    markers: bookmarks.map(point => ({ name: point.label, position: point.time })),
     openRange: save ? () => openRange() : undefined, openSettings,
   } : undefined
   return {

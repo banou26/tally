@@ -90,6 +90,8 @@ test('VOD pages load rich metadata, sync chat replay with seeks, and jump on tim
 
   const video = page.locator('.player video')
   await expect(video).toHaveJSProperty('paused', false)
+  await expect(page.getByRole('button', { name: 'Chapters' })).toHaveCount(0)
+  await expect(page.locator('.chapter-break')).toHaveCount(0)
 
   const replay = page.getByRole('complementary', { name: 'Chat replay' })
   await expect(replay).toContainText('Opening wave')

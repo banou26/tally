@@ -17,7 +17,8 @@ type Props = {
   board?: VodStoryboard
 }
 
-const Picture = ({ point, board }: { point: Moment, board?: VodStoryboard }) => {
+/** Reuse the recording's existing storyboard tiles in both chapter lists. */
+export const MomentPicture = ({ point, board, number }: { point: Moment, board?: VodStoryboard, number?: number }) => {
   const sprite = !point.image && board && storyboardFrameAt(board, point.time)
   const url = point.image || sprite && sprite.url
   const [broken, setBroken] = useState('')
@@ -26,7 +27,7 @@ const Picture = ({ point, board }: { point: Moment, board?: VodStoryboard }) => 
       style={sprite ? {
         width: sprite.cols * 100 + '%', height: sprite.rows * 100 + '%',
         transform: 'translate(' + -100 * sprite.col / sprite.cols + '%, ' + -100 * sprite.row / sprite.rows + '%)',
-      } : undefined} /> : <Bookmark size={17} />}
+      } : undefined} /> : number ? String(number).padStart(2, '0') : <Bookmark size={17} />}
   </span>
 }
 
@@ -37,7 +38,7 @@ export const SavedMoments = ({ items, jump, edit, board }: Props) => <div class=
     const time = clock(mark.time) + (mark.end != null ? ' to ' + clock(mark.end) : '')
     return <div key={mark.id} class="marker-line">
       <button type="button" class="marker-action" disabled={!resolved} onClick={() => resolved && jump(resolved)}>
-        <Picture point={mark} board={board} />
+        <MomentPicture point={mark} board={board} />
         <span><b>{mark.label}</b><small>{channel && channel + ' · '}{time}</small></span>
         {resolved ? <CirclePlay size={18} /> : <small>Expired</small>}
       </button>
@@ -94,8 +95,8 @@ export const MomentPanel = ({ save, chapters, seek, ...props }: Sidebar) =>
     <SavedMoments {...props} />
     {chapters?.length ? <>
       <h3>Chapters</h3>
-      {chapters.map(point => <button key={point.time} type="button" class="marker-action" onClick={() => seek(point.time)}>
-        <Picture point={point} board={props.board} />
+      {chapters.map((point, index) => <button key={point.time} type="button" class="marker-action" onClick={() => seek(point.time)}>
+        <MomentPicture point={point} board={props.board} number={index + 1} />
         <span><b>{point.label}</b><small>{clock(point.time)}</small></span><Play size={15} />
       </button>)}
     </> : null}
@@ -110,7 +111,7 @@ export const StreamIndex = ({ items, jump, save, open }: Pick<Sidebar, 'items' |
     </div>
     <div class="moment-line">
       {available.length ? available.map(mark => <button key={mark.id} type="button" class="marker-action" onClick={() => jump(mark)}>
-        <Picture point={mark} /><span><b>{mark.label}</b><small>{clock(mark.time)}</small></span>
+        <MomentPicture point={mark} /><span><b>{mark.label}</b><small>{clock(mark.time)}</small></span>
       </button>) : <button type="button" class="marker-action" disabled={!save} onClick={save}><BookmarkPlus size={17} />Save a moment</button>}
     </div>
   </section>

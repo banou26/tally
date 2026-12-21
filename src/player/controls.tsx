@@ -1,10 +1,11 @@
 import type { StreamControls, TrackSetting } from './engine'
 import type { PlayerAudio } from './audio'
 import type { Preferences } from '../chat/preferences'
+import type { Chapter } from '../catalog'
 import { PLAYBACK_RATES } from '../preferences'
 import { usePlayer } from '@banou/media-player'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { ArrowRightLeft, Bookmark, Captions, ChevronDown, ChevronLeft, ChevronRight, CornerUpLeft, FastForward, Maximize, MessageSquare, Minimize, Minimize2, Music, Pause, PictureInPicture2, Play, Radio, RectangleHorizontal, RotateCcw, Scissors, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
+import { ArrowRightLeft, Bookmark, Captions, ChevronDown, ChevronLeft, ChevronRight, CornerUpLeft, FastForward, ListVideo, Maximize, MessageSquare, Minimize, Minimize2, Music, Pause, PictureInPicture2, Play, Radio, RectangleHorizontal, RotateCcw, Scissors, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
 import { openFromButton } from '../sheet'
 import { clock, replayTargets, seekWindow } from '../replay'
 import { SLEEP_PRESETS, formatSleepRemaining, sleepLabel } from './sleep-timer'
@@ -13,7 +14,7 @@ import { storyboardFrameAt } from './storyboard'
 import { VideoStats } from './video-stats'
 import { AmbientSettings, type AmbientOptions } from './ambient'
 import { IdentifyMusic, useAutomaticMusic } from './identify-music'
-import { LiveTiming, QualityMenu, SaveMoment, SwitchChannels, qualityLabel, type WatchTools } from './watch-tools'
+import { ChapterMenu, LiveTiming, QualityMenu, SaveMoment, SwitchChannels, qualityLabel, type WatchTools } from './watch-tools'
 
 export type { WatchTools } from './watch-tools'
 
@@ -68,6 +69,7 @@ const choices = {
 type Options = Pick<Preferences, keyof typeof choices | 'theater' | 'liveDuringBreaks'>
 /** Playback preferences owned by the current app tab. */
 export type PlayerSettings = {
+  chapters?: Chapter[]
   fullscreenChat?: { shown: boolean, toggle: () => void }
   openOverlay?: () => void
   watchTools?: WatchTools
@@ -98,7 +100,7 @@ type Props = PlayerSettings & {
 
 /** Keep the main watch page independent of playback events. All clock and control state stays here. */
 export const Controls = ({ video, picture, stream, audio, prefs, change, ambient, onAmbient, minimize, restore, hasPreview, allowAutomaticMusic,
-  storyboard, title, watchTools, fullscreenChat, openOverlay, onLowLatency, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
+  storyboard, chapters, title, watchTools, fullscreenChat, openOverlay, onLowLatency, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
   const mini = useRef(minimize)
   mini.current = restore ?? minimize
   const player = usePlayer()
@@ -109,7 +111,8 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
   const [state, setState] = useState(() => snapshot(video, stream, audio))
   const [options, setOptions] = useState<'main' | 'advanced'>()
   const [musicOpen, setMusicOpen] = useState(false)
-  const [tool, setTool] = useState<'switch' | 'quality' | 'moment' | 'timing'>()
+  const [tool, setTool] = useState<'switch' | 'quality' | 'moment' | 'timing' | 'chapters'>()
+  const chapterButton = useRef<HTMLButtonElement>(null)
   const closeTool = () => setTool(undefined)
   const bookmark = useRef<HTMLButtonElement>(null)
   const switcher = useRef<HTMLButtonElement>(null)
@@ -189,6 +192,13 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
     const x = width * (position - start) / (end - start)
     let nearest
     let limit = 5
+    for (const point of sections) {
+      const distance = Math.abs(x - width * (point.time - start) / (end - start))
+      if (distance <= limit) {
+        nearest = { name: point.label, position: point.time }
+        limit = distance
+      }
+    }
     for (const mark of markers) {
       const left = clamp(width * (mark.position - start) / (end - start), 10, width - 10)
       const distance = Math.abs(x - left)
@@ -407,6 +417,12 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
   const icon = paused ? <Play fill="currentColor" /> : <Pause fill="currentColor" />
   const label = paused ? 'Play' : 'Pause'
   const { start, end } = drag.current ?? state
+  const sections = !stream.live && !restore && end > start
+    ? chapters?.filter(point => point.time >= start && point.time < end) ?? [] : []
+  const chapter = sections.findLast(point => point.time <= state.pos)
+  const divisions = sections.filter(point => point.time > start)
+  const breaks = () => divisions.map(point => <span key={point.time} class="chapter-break"
+    style={{ left: 100 * (point.time - start) / (end - start) + '%' }} />)
   const markers = end > start && !restore ? watchTools?.markers?.filter(mark =>
     mark.position >= start && mark.position <= end && (!stream.live || !state.behind || mark.position <= state.pos)) ?? [] : []
   const quality = tracks.find(track => track.label === 'Quality')
@@ -420,6 +436,7 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
   const tip = preview === undefined ? hover : played / 100
   const marker = tip !== undefined && markers.length ? markerAt(start + tip * (end - start), start, end, video.parentElement!.clientWidth) : undefined
   const instant = marker?.position ?? start + (tip ?? 0) * (end - start)
+  const pointName = marker?.name ?? sections.findLast(point => point.time <= instant)?.label
   const hoverLabel = stream.live ? end - instant < 1 ? 'Live' : '-' + clock(end - instant) : clock(instant - start)
   const frame = !stream.live && tip !== undefined && end > start && storyboard
     ? storyboardFrameAt(storyboard, instant - start) : undefined
@@ -468,6 +485,9 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
     {!restore && tool === 'quality' && quality &&
       <QualityMenu track={quality} anchor={video.parentElement!} close={closeTool}
         choose={index => { quality.choose(index); refreshTracks() }} />}
+    {tool === 'chapters' && !!sections.length && chapterButton.current &&
+      <ChapterMenu chapters={sections} current={chapter} board={storyboard}
+        anchor={chapterButton.current} close={closeTool} choose={seek} />}
     {!restore && tool === 'timing' && stream.live &&
       <LiveTiming anchor={video.parentElement!} close={closeTool} start={start} end={end} pos={state.pos}
         target={stream.metrics?.().targetLatency} goLive={state.live !== undefined ? goLive : undefined}
@@ -609,6 +629,11 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
         </button> : <span class="playtime">{stream.live ? time : <>
           {clock(pos - start)}<span> / {clock(end - start)}</span>
         </>}</span>}
+        {!!sections.length && <button type="button" ref={chapterButton} class="chapter-toggle"
+          aria-label="Chapters" aria-description={chapter?.label} aria-haspopup="dialog" aria-expanded={tool === 'chapters'}
+          title={chapter ? 'Chapters · ' + chapter.label : 'Chapters'} onClick={openFromButton(() => setTool('chapters'))}>
+          <ListVideo /><span>{chapter?.label ?? 'Chapters'}</span><ChevronDown />
+        </button>}
         <span class="spacer" />
         {!restore && (quality ? <button type="button" class="direct-quality" title="Quality" aria-haspopup="dialog"
           aria-description={qualityLabel(quality)} aria-expanded={tool === 'quality'} onClick={openFromButton(() => setTool('quality'))}>
@@ -647,10 +672,10 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
             }}
             onError={() => setBrokenSprite(frame.url)} />
         </div>
-        <span class="seek-preview-time">{marker && <b>{marker.name} · </b>}{hoverLabel}</span>
+        <span class="seek-preview-time">{pointName && <b>{pointName} · </b>}{hoverLabel}</span>
       </div> : <span aria-hidden="true" class="hover-time"
-        style={{ left: marker ? 'clamp(38%, ' + tip * 100 + '%, 62%)' : 'clamp(50px, ' + tip * 100 + '%, 100% - 50px)' }}>
-        {marker && <b>{marker.name} · </b>}{hoverLabel}</span>)}
+        style={{ left: pointName ? 'clamp(38%, ' + tip * 100 + '%, 62%)' : 'clamp(50px, ' + tip * 100 + '%, 100% - 50px)' }}>
+        {pointName && <b>{pointName} · </b>}{hoverLabel}</span>)}
       <input type="range" aria-label="Playback position" aria-valuetext={time} min={start} max={end} step="0.1"
         disabled={end <= start} value={pos}
         data-seeking={preview !== undefined ? 'drag' : keyboardSeek ? 'keyboard' : undefined}
@@ -688,10 +713,11 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
         onPointerCancel={event => finishDrag(event.pointerId)}
         onLostPointerCapture={event => finishDrag(event.pointerId)} />
       <span class="seek-track" aria-hidden="true" style={{ '--played': played + '%', '--loaded': state.loaded + '%' }}>
+        {breaks()}
         {markers.map((mark, index) => <i key={index} title={mark.name}
           style={{ left: 'clamp(10px, ' + 100 * (mark.position - start) / (end - start) + '%, 100% - 10px)' }} />)}
       </span>
     </div>
-    {quiet && end > start && <span class="idle-progress" aria-hidden="true" style={{ '--played': played + '%' }} />}
+    {quiet && end > start && <span class="idle-progress" aria-hidden="true" style={{ '--played': played + '%' }}>{breaks()}</span>}
   </>
 }

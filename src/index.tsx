@@ -588,6 +588,7 @@ const App = () => {
               </DirectoryPreviews> : <Player target={selected} onPublished={setPublished} onStream={setStream} onStoryboard={setBoard} watchTools={extras.tools} key={playerKey} party={watch.party} audio={audio} storiesOpen={!!stories}
                 subscriber={actions.subscribed && selected.kind === 'live' && owner === selected.id ? session : undefined}
                 recordingSession={selected.kind === 'video' ? session : undefined} restoring={restoring}
+                chapters={selected.kind === 'video' ? media?.chapters : undefined}
                 signInForRecording={chatSignIn.disabled ? undefined : chatSignIn.onClick}
                 storyboardUrl={selected.kind === 'video' && !archive ? media?.storyboardUrl : undefined}
                 mediaMeta={selected.kind !== 'direct' ? {

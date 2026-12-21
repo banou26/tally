@@ -4,6 +4,9 @@ import { BookmarkCheck, Check, Circle, Compass, FastForward, Play, Rewind } from
 import { Avatar, Verified } from '../ui'
 import { OptionSwitch } from '../feed-settings'
 import { Sheet } from '../sheet'
+import type { Chapter } from '../catalog'
+import type { VodStoryboard } from './storyboard'
+import { MomentPicture } from '../moments'
 import { clock } from '../replay'
 import type { CoStream } from '../co-stream'
 import type { Channel } from '../twitch'
@@ -47,6 +50,44 @@ const PlayerMenu = ({ title, anchor, close, children }: Tool & { title: string, 
 }
 
 const adaptiveLevel = (track: TrackSetting) => track.defaultName?.match(/^Auto \((.+)\)$/)?.[1]
+
+/** Focus the current chapter only on opening. Playback must never pull focus
+ * away from a different chapter the viewer is about to choose. */
+export const ChapterMenu = ({ chapters, current, board, choose, ...tool }: Tool & {
+  chapters: Chapter[], current?: Chapter, board?: VodStoryboard, choose: (seconds: number) => void,
+}) => {
+  const list = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const root = list.current
+      const selected = root?.querySelector<HTMLButtonElement>('[aria-current=true]') ?? root?.querySelector('button')
+      selected?.focus({ preventScroll: true })
+      selected?.scrollIntoView({ block: 'nearest' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [])
+  return <PlayerMenu {...tool} title="Chapters">
+    <div class="chapter-list" ref={list} onKeyDown={event => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      const buttons = Array.from(event.currentTarget.querySelectorAll('button'))
+      const index = buttons.indexOf(event.target as HTMLButtonElement)
+      const next = event.key === 'ArrowUp' ? Math.max(0, index - 1)
+        : event.key === 'ArrowDown' ? Math.min(buttons.length - 1, index + 1)
+        : event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : undefined
+      if (next == null) return
+      event.preventDefault()
+      event.stopPropagation()
+      buttons[next]?.focus()
+    }}>
+      {chapters.map((point, i) => <button key={point.time} type="button" class="marker-action"
+        aria-current={current === point ? 'true' : undefined} onClick={() => { choose(point.time); tool.close() }}>
+        <MomentPicture point={point} board={board} number={i + 1} />
+        <span><b>{point.label}</b><small>{clock(point.time)}</small></span>
+        {current === point && <Check size={16} aria-hidden="true" />}
+      </button>)}
+    </div>
+  </PlayerMenu>
+}
 
 /** A manual choice takes precedence over the current adaptive rendition while the new level loads. */
 export const qualityLabel = (track: TrackSetting) =>
