@@ -90,6 +90,30 @@ test('autoplay denied with sound retries muted once and leaves the player usable
   await expect(video(page)).toHaveJSProperty('paused', false)
 })
 
+test('dragging the volume slider after muted autoplay keeps the selected level as the video advances', async ({ page }) => {
+  await autoplay(page, 'muted')
+  await expect.poll(() => frames(page)).toBeGreaterThan(5)
+  const slider = page.getByLabel('Volume', { exact: true })
+  await expect(slider).toHaveValue('0')
+  await slider.hover()
+  const box = (await slider.boundingBox())!
+  const level = () => slider.evaluate((el: HTMLInputElement) => el.valueAsNumber)
+  const drag = (fraction: number) => page.mouse.move(box.x + box.width * fraction, box.y + box.height / 2, { steps: 8 })
+  await drag(.05)
+  await page.mouse.down()
+  await drag(.63)
+  await page.mouse.up()
+  const chosen = await level()
+  expect(chosen).toBeGreaterThan(.58)
+  expect(chosen).toBeLessThan(.75)
+  const before = await frames(page)
+  await expect.poll(() => frames(page)).toBeGreaterThan(before + 8)
+  await expect(video(page)).toHaveJSProperty('muted', false)
+  await expect(video(page)).toHaveJSProperty('volume', chosen)
+  expect(await level()).toBe(chosen)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tally.prefs')!).volume)).toBe(chosen)
+})
+
 test('muted autoplay is local to that video and never replaces the viewer’s sound choice', async ({ page }) => {
   await autoplay(page, 'muted')
   await expect.poll(() => frames(page)).toBeGreaterThan(5)
