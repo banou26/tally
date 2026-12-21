@@ -11,10 +11,21 @@
   container-type: size;
   color: #fff;
 }
-.screen-lanes { position: absolute; inset: clamp(6px, 2.5cqh, 20px) clamp(8px, 2cqw, 24px); container-type: inline-size }
-.over-screen[data-clear] .screen-lanes { --clear: 25%; bottom: var(--clear) }
-.player:has(.controls:not([data-quiet])) > .over-screen .screen-lanes { top: min(56px, 30cqh); bottom: max(var(--clear, 0px), var(--transport-height)) }
-.player:has(> .stream-overlay):has(.controls:not([data-quiet])) > .over-screen .screen-lanes { top: min(130px, 45cqh) }
+.screen-lanes {
+  --pad: clamp(6px, 2.5cqh, 20px);
+  --lane-top: var(--pad);
+  --lane-bottom: var(--pad);
+  position: absolute; inset: var(--lane-top) clamp(8px, 2cqw, 24px) auto;
+  height: clamp(0px, 100% - var(--lane-top) - var(--lane-bottom), var(--message-area) * 1%);
+  container-type: inline-size;
+  overflow: clip;
+}
+.over-screen[data-position=bottom] .screen-lanes { top: auto; bottom: var(--lane-bottom) }
+.over-screen[data-clear] .screen-lanes { --clear: 25%; --lane-bottom: var(--clear) }
+.player:has(.controls:not([data-quiet])) > .over-screen .screen-lanes {
+  --lane-top: min(56px, 30cqh); --lane-bottom: max(var(--clear, 0px), var(--transport-height));
+}
+.player:has(> .stream-overlay):has(.controls:not([data-quiet])) > .over-screen .screen-lanes { --lane-top: min(130px, 45cqh) }
 .over-screen[data-font=rounded] { font-family: ui-rounded, "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold", sans-serif }
 .over-screen[data-font=mono] { font-family: ui-monospace, SFMono-Regular, Menlo, monospace }
 .over-screen[data-font=serif] { font-family: Georgia, "Times New Roman", serif }
@@ -30,7 +41,7 @@
   gap: .38em;
   /* Scale the selected size below 500px without flattening the upper half
      of the size slider into a single small-phone font size. */
-  font-size: min(var(--size), 21cqh, max(16px, var(--scaled)));
+  font-size: min(var(--size), 21cqh, max(16px, var(--scaled)), var(--message-area) * .56cqh);
   font-weight: 670;
   line-height: 1.25;
   letter-spacing: -.02em;

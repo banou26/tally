@@ -109,6 +109,8 @@ export const OverlaySettings = ({ settings: s, update, close }: {
         </details>
         <details open>
           <summary>On-screen layout<ChevronDown size={16} /></summary>
+          <Range label="Maximum message area" min={10} max={100} step={5} value={s.heightPercent}
+            text={s.heightPercent + '%'} change={heightPercent => update({ heightPercent })} />
           <Choice label="Vertical position" options={positions} buttons value={s.verticalPosition}
             change={verticalPosition => update({ verticalPosition })} />
           <Choice label="Horizontal alignment" options={alignments} buttons value={s.horizontalAlign}

@@ -23,5 +23,5 @@
 .picture-window .player .control-row { gap: 4px; padding-inline: 6px }
 .picture-window .player .control-row :is(.pip, .toggle-captions) { display: flex }
 .picture-window .player:has(.controls:not([data-quiet])) > .over-screen .screen-lanes {
-  top: 6px; bottom: 45px;
+  --lane-top: 6px; --lane-bottom: max(var(--clear, 0px), 45px);
 }

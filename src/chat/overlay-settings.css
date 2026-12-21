@@ -17,7 +17,7 @@
 /* In fullscreen the sheet inherits the picture's chat insets. The sample
    always has its own full-width stage, regardless of which side chat uses. */
 .screen-example .over-screen { inset: 0; width: 100%; height: 100% }
-.screen-example .screen-message { font-size: min(var(--size), 26cqh, 8cqw) }
+.screen-example .screen-message { font-size: min(var(--size), 26cqh, 8cqw, var(--message-area) * .56cqh) }
 .screen-options { padding: 0 10px 10px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin }
 .screen-options details { border-top: 1px solid var(--line) }
 .screen-options summary, .screen-choice, .screen-options-footer, .screen-options-footer button {

@@ -267,6 +267,53 @@ test('over-screen identity badges use the chat roles without adding an avatar or
   expect(await writes(page)).toEqual([])
 })
 
+test('the message area is a percentage of the picture, anchored above subtitles or at the top', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const { push } = await open(page)
+  await configure(page)
+  const dialog = settings(page)
+  const area = dialog.getByLabel('Maximum message area')
+  await expect(area).toHaveValue('100')
+  await area.fill('30')
+  await expect(area).toHaveAttribute('aria-valuetext', '30%')
+  await button(page, 'Preview messages').click()
+  const extent = () => {
+    const stage = document.querySelector('.over-screen')!
+    const box = stage.getBoundingClientRect()
+    const lanes = stage.querySelector('.screen-lanes')!.getBoundingClientRect()
+    return {
+      percent: Math.round(lanes.height / box.height * 100),
+      bottom: Math.round((box.bottom - lanes.bottom) / box.height * 100),
+      top: Math.round((lanes.top - box.top) / box.height * 100),
+    }
+  }
+  await expect(dialog.locator('.screen-message').first()).toBeVisible()
+  const preview = await page.evaluate(extent)
+  expect(preview.percent).toBe(30)
+  expect(preview.top).toBeLessThan(10)
+  await dialog.getByRole('button', { name: 'Bottom' }).click()
+  await dialog.getByRole('switch', { name: 'Enable over-screen messages' }).click()
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await page.mouse.move(10, 10)
+  await expect(overlay(page)).toBeVisible()
+  await expect.poll(() => page.evaluate(extent)).toMatchObject({ percent: 30, bottom: 25 })
+  for (let i = 0; i < 12; i++) push('@id=area' + i + ';user-id=10 :fern!f PRIVMSG #lake :Hello ' + i)
+  await expect(messages(page).first()).toBeVisible()
+  expect(await overlay(page).evaluate(el => {
+    const frame = el.getBoundingClientRect()
+    return [...el.querySelectorAll('.screen-message')].every(line => {
+      const rect = line.getBoundingClientRect()
+      return rect.top >= frame.top + .45 * frame.height - 1 && rect.bottom <= frame.top + .75 * frame.height + 1
+    })
+  })).toBe(true)
+  await page.reload()
+  await expect(overlay(page)).toBeVisible()
+  await expect.poll(() => page.evaluate(extent)).toMatchObject({ percent: 30, bottom: 25 })
+  await configure(page)
+  await button(page, 'Reset to defaults').click()
+  await expect(area).toHaveValue('100')
+})
+
 test('customization has an independent sample preview, persists choices and resets without storing messages', async ({ page }) => {
   const { push } = await open(page)
   await configure(page)

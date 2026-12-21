@@ -22,6 +22,14 @@ it('keeps only supported values, bounds ranges, and leaves missing settings at t
   expect(overlayOptions({ showBadges: false }).showBadges).toBe(false)
 })
 
+it('bounds the part of the picture reserved for messages and restores older preferences', () => {
+  expect(overlayOptions({}).heightPercent).toBe(100)
+  expect(overlayOptions({ heightPercent: -1 }).heightPercent).toBe(10)
+  expect(overlayOptions({ heightPercent: 45 }).heightPercent).toBe(45)
+  expect(overlayOptions({ heightPercent: 120 }).heightPercent).toBe(100)
+  expect(overlayOptions({ heightPercent: '30%' }).heightPercent).toBe(100)
+})
+
 it('uses the preview-safe text and never brings earlier or removed content over the picture', () => {
   expect(show('old', {}, { earlier: true })).toBeUndefined()
   expect(show('deleted', {}, { removed: true })).toBeUndefined()

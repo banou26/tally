@@ -32,6 +32,7 @@ export type OverlayOptions = Record<keyof typeof typeAnimations, TextEffect> & {
   styleByType: boolean
   emojiOnlyEnlarged: boolean
   verticalPosition: keyof typeof positions
+  heightPercent: number
   horizontalAlign: keyof typeof alignments
   keepClearOfSubtitles: boolean
 }
@@ -42,7 +43,7 @@ export const overlayDefaults: OverlayOptions = {
   fontFamily: 'system', fontSizePx: 28, opacity: 0.92, transparentBackground: false, showBadges: true, showAuthor: true,
   displayTimeMode: 'auto', displayTimeSec: 5, textAnimation: 'scroll', emojiAnimation: 'burst',
   styleByType: true, capsAnimation: 'pop', questionAnimation: 'bounce', exclamationAnimation: 'pop',
-  emojiOnlyEnlarged: true, verticalPosition: 'top', horizontalAlign: 'center', keepClearOfSubtitles: true,
+  emojiOnlyEnlarged: true, verticalPosition: 'top', heightPercent: 100, horizontalAlign: 'center', keepClearOfSubtitles: true,
 }
 
 const choice = <T extends string>(options: Record<T, string>, value: unknown, fallback: T): T =>
@@ -79,6 +80,7 @@ export const overlayOptions = (input: unknown): OverlayOptions => {
     questionAnimation: choice(textAnimations, v.questionAnimation, d.questionAnimation),
     exclamationAnimation: choice(textAnimations, v.exclamationAnimation, d.exclamationAnimation),
     verticalPosition: choice(positions, v.verticalPosition, d.verticalPosition),
+    heightPercent: bounded(v.heightPercent, 10, 100, d.heightPercent),
     horizontalAlign: choice(alignments, v.horizontalAlign, d.horizontalAlign),
     keepClearOfSubtitles: flag('keepClearOfSubtitles'),
   }
