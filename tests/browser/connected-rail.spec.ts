@@ -235,6 +235,24 @@ test('a sidebar can disappear completely and reopen over the same playing video'
   expect(await before!.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
 })
 
+test('the player has no sidebar button when the rail is unavailable on a phone', async ({ page }) => {
+  await serve(page, 'dist')
+  await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
+  await page.setViewportSize({ width: 390, height: 810 })
+  await page.goto('/#/live/studio')
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+  const toggle = page.getByRole('button', { name: /^(Hide|Show|Collapse) sidebar$/ })
+  await expect(toggle).toHaveCount(0, { timeout: 1200 })
+  await page.setViewportSize({ width: 960, height: 740 })
+  await expect(toggle).toBeVisible()
+  await toggle.click()
+  await expect(toggle).toHaveAccessibleName('Show sidebar')
+  await page.setViewportSize({ width: 820, height: 740 })
+  await expect(toggle).toHaveCount(0)
+  await page.setViewportSize({ width: 960, height: 740 })
+  await expect(toggle).toHaveAccessibleName('Show sidebar')
+})
+
 test('hovering a live row previews the room at either width and releases it on exit', async ({ page }) => {
   const { rail, followed } = await connect(page)
   await page.evaluate(() => { location.hash = '#/following/live' })

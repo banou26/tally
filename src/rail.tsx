@@ -211,7 +211,7 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
     onClick={() => changeSize(expanded ? 'compact' : size === 'compact' ? 'hidden' : 'wide')}>
     {size === 'hidden' ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
   </button>
-  const control = overPlayer ? createPortal(cycle, surface) : cycle
+  const control = width <= 820 ? null : overPlayer ? createPortal(cycle, surface) : cycle
   if (size === 'hidden') return control
   const row = (item: Row) => {
     const name = item.name || item.login
