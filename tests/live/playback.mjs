@@ -7,11 +7,11 @@ import { checkParty } from './party.mjs'
 const targets = process.argv.slice(2)
 const mode = targets[0]?.startsWith('--') ? targets.shift() : '--local'
 if (!['--local', '--site', '--fkn'].includes(mode)) throw Error('Choose --local, --site or --fkn')
-const liveTarget = path => /^(?:live|room|click|history|phone|picture|ambient)\/[a-z0-9_]{1,25}$/.test(path)
+const liveTarget = path => /^(?:live|room|messages|click|history|phone|picture|ambient)\/[a-z0-9_]{1,25}$/.test(path)
 const accountFixtures = ['following', 'recheck', 'second-tab', 'chat', 'actions', 'stories', 'creator-clips']
 if (!targets.length || targets.some(path => !['sign-in', 'direct', 'cards', ...accountFixtures].includes(path) && !liveTarget(path)
   && !/^(?:clip\/[\w-]+|(?:video|party)\/\d{1,24})$/.test(path))) {
-  throw Error('Pass cards, sign-in, following, recheck, second-tab, chat, actions, stories, creator-clips, direct, click/turtlesandchill, history/channel, phone/channel, picture/channel, ambient/channel, room/channel, live/channel, video/123, party/123 or clip/slug')
+  throw Error('Pass cards, sign-in, following, recheck, second-tab, chat, actions, stories, creator-clips, direct, click/turtlesandchill, history/channel, phone/channel, picture/channel, ambient/channel, room/channel, messages/channel, live/channel, video/123, party/123 or clip/slug')
 }
 
 const media = process.env.TALLY_TEST_MEDIA
@@ -66,8 +66,10 @@ if (targets.some(target => accountFixtures.includes(target)) && (mode !== '--loc
 if (targets.includes('sign-in') && !extension) throw Error('Without the extension, check sign-in with tests/live/cloud-login.mjs')
 if (extension && targets.some(path => path.startsWith('party/'))) throw Error('The party check uses two independent guest profiles')
 const launch = async () => {
+  // Size the browser window as well as the viewport. Otherwise clicks at
+  // the bottom of a fullscreen tenant can land on the host's iframe element.
   const options = {
-    headless: true, args: ['--mute-audio'], chromiumSandbox: true, timeout: 12_000,
+    headless: true, args: ['--mute-audio', '--window-size=1440,900'], chromiumSandbox: true, timeout: 12_000,
     executablePath: process.env.CHROMIUM_BIN || undefined,
   }
   if (!extension) return chromium.launch(options)
@@ -348,7 +350,7 @@ const check = async (page, path) => {
       (request.resourceType() === 'document' && /(^|\.)twitch\.tv$/.test(hostname))) embedRequests++
   })
   const fromSidebar = kind === 'click' || kind === 'history'
-  const app = await open(page, fromSidebar || kind === 'phone' ? '' : ['picture', 'ambient', 'room'].includes(kind) ? 'live/' + id : path)
+  const app = await open(page, fromSidebar || kind === 'phone' ? '' : ['picture', 'ambient', 'room', 'messages'].includes(kind) ? 'live/' + id : path)
   if (kind === 'sign-in') return checkLogin(app)
   if (fromSidebar) {
     const href = mode === '--fkn' ? '#/live/' + id : '/' + id
@@ -404,7 +406,39 @@ const check = async (page, path) => {
     expect(embedRequests).toBe(0)
   }
   console.log(kind, media ? 'explicit media' : 'resolved source', await measure())
-  if (kind === 'room') {
+  if (kind === 'messages') {
+    // Exercise one public room without posting or logging any message content.
+    const chat = app.getByRole('complementary', { name: 'Stream chat' })
+    const local = chat.getByLabel('Chat draft')
+    const button = name => app.getByRole('button', { name, exact: true })
+    if (mode === '--fkn') await expect(page.locator('[data-fkn-automatic-permission]')).toBeHidden({ timeout: 15_000 })
+    const original = await video.elementHandle()
+    const log = await chat.getByRole('log').elementHandle()
+    await local.fill('Keep this draft local')
+    await button('Over-screen chat messages').click()
+    await expect(player.locator('.over-screen')).toHaveAttribute('aria-hidden', 'true')
+    await expect.poll(() => player.locator('.screen-message').count(), { timeout: 30_000 }).toBeGreaterThan(0)
+    const fullscreen = await player.evaluate(el => el.ownerDocument.fullscreenEnabled)
+    if (fullscreen) {
+      await player.hover()
+      await button('Fullscreen').click()
+      await button('Show fullscreen chat').click()
+      await expect(player.locator('aside.chat')).toBeVisible()
+      await expect(local).toHaveValue('Keep this draft local')
+      await expect(player.locator('.over-screen')).toHaveCSS('pointer-events', 'none')
+      await button('Exit fullscreen').click()
+    }
+    await expect(app.locator('.watch > aside.chat')).toBeVisible()
+    await button('Over-screen chat messages').click()
+    await expect(player.locator('.over-screen')).toHaveCount(0)
+    await expect(local).toHaveValue('Keep this draft local')
+    expect(await log.evaluate(node => node.isConnected)).toBe(true)
+    expect(await original.evaluate(v => v.isConnected && !v.paused)).toBe(true)
+    await expect.poll(async () => (await measure()).frames, { timeout: 10_000 }).toBeGreaterThan(start.frames + 40)
+    await expect(player.locator('.idle-progress')).toBeVisible()
+    expect(embedRequests).toBe(0)
+    console.log('Guest chat over video, same draft and playback', { fullscreen, ...await measure() })
+  } else if (kind === 'room') {
     const chat = app.getByRole('complementary', { name: 'Stream chat' })
     const feed = chat.getByRole('log', { name: 'Messages' })
     const rows = feed.locator('.chat-text')

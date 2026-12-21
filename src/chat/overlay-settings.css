@@ -1,0 +1,46 @@
+.app-sheet:has(.screen-editor) .sheet-body { display: flex; min-height: 0; padding: 0; overflow: hidden }
+.screen-editor { display: flex; flex-direction: column; width: 100%; min-height: 0; max-height: min(690px, 76dvh) }
+.screen-editor > .option-switch { flex: none; padding: 12px 20px; border-radius: 0; font-weight: 620 }
+.screen-example {
+  position: relative; flex: none; height: min(19dvh, 148px);
+  margin-inline: 12px; margin-bottom: 10px; border-radius: 10px;
+  background: linear-gradient(160deg, #555985, #bc8aa2 65%, #ffbc90);
+  overflow: hidden;
+}
+.screen-example::before, .screen-example::after {
+  content: ''; position: absolute; inset: 0; background: #4a4564;
+  clip-path: polygon(0 78%, 25% 46%, 38% 62%, 46% 53%, 63% 74%, 86% 42%, 100% 60%, 100% 100%, 0 100%);
+}
+.screen-example::after {
+  background: #23283f; clip-path: polygon(0 59%, 18% 75%, 39% 91%, 63% 81%, 80% 73%, 100% 51%, 100% 100%, 0 100%);
+}
+/* In fullscreen the sheet inherits the picture's chat insets. The sample
+   always has its own full-width stage, regardless of which side chat uses. */
+.screen-example .over-screen { inset: 0; width: 100%; height: 100% }
+.screen-example .screen-message { font-size: min(var(--size), 26cqh, 8cqw) }
+.screen-options { padding: 0 10px 10px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin }
+.screen-options details { border-top: 1px solid var(--line) }
+.screen-options summary, .screen-choice, .screen-options-footer, .screen-options-footer button {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.screen-options summary {
+  padding: 14px 10px; cursor: pointer; list-style: none; color: var(--accent); font-weight: 630;
+}
+.screen-options summary::-webkit-details-marker { display: none }
+.screen-options details[open] summary svg { transform: rotate(180deg) }
+.screen-options summary:focus-visible { outline-offset: -2px }
+.screen-choice { min-height: 43px; padding: 5px 10px; flex-wrap: wrap; font-weight: 540 }
+.screen-choice select { max-width: 100%; padding: 5px 9px }
+.screen-choice input[type=number] { width: 94px; padding: 5px 8px; text-align: right }
+.screen-choice [role=group] { display: flex; gap: 2px; border-radius: 9px; padding: 3px; background: var(--well) }
+.screen-choice [role=group] button { font-size: 13px; border-radius: 7px; min-height: 30px; padding: 4px 9px; background: transparent }
+.screen-choice [role=group] button[aria-pressed=true] { background: var(--primary); color: var(--on-primary) }
+.screen-range { display: flex; align-items: center; gap: 6px; margin-left: auto }
+.screen-range input[type=range] { width: min(124px, 40vw); margin: 0; padding: 0; accent-color: var(--primary); cursor: pointer }
+.screen-range output { min-width: 48px; text-align: end; font-size: 13px; color: var(--muted); letter-spacing: normal; font-variant-numeric: tabular-nums }
+.screen-options-footer { flex: none; padding: 12px 20px; border-top: 1px solid var(--line) }
+.screen-options-footer button { min-height: 37px; font-weight: 580; border-radius: 9px; font-size: 13px }
+@media (max-width: 380px) {
+  .screen-options-footer { padding-inline: 10px }
+  .screen-options-footer button { font-size: 12px; padding-inline: 8px }
+}

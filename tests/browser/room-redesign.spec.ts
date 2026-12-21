@@ -43,6 +43,27 @@ const rewind = async (page: Page, dated: boolean) => {
     remove: (id: string) => push('@target-msg-id=' + id + ' :tmi.twitch.tv CLEARMSG #lake :Gone') }
 }
 
+test('over-screen messages follow a delayed broadcast with chat collapsed and clear on seek', async ({ page }) => {
+  const { video, post } = await rewind(page, true)
+  await button(page, 'Over-screen chat messages').click()
+  const lines = page.locator('.player .screen-message')
+  await button(page, 'Hide chat').click()
+  post('soon', 8, 'By the river')
+  post('later', 15, 'Beyond the bridge')
+  await expect(lines).toHaveCount(0)
+  await video.evaluate((node: HTMLVideoElement) => node.play())
+  await expect(lines).toContainText('By the river')
+  await expect(lines).not.toContainText('Beyond the bridge')
+  await video.evaluate((node: HTMLVideoElement) => { node.currentTime = 2 })
+  await expect(lines).toHaveCount(0)
+  await video.evaluate((node: HTMLVideoElement) => { node.currentTime = 7.5 })
+  await expect(lines).toContainText('By the river')
+  await expect(lines).not.toContainText('Beyond the bridge')
+  await expect(page.locator('.watch > .chat')).toBeHidden()
+  await button(page, 'Show chat').click()
+  await expect(page.getByRole('log')).not.toContainText('Beyond the bridge')
+})
+
 test('live timestamps become clickable when the broadcast clock arrives after playback starts', async ({ page }) => {
   const { log, video, addClock } = await rewind(page, false)
   const original = (await video.elementHandle())!

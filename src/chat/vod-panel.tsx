@@ -4,6 +4,7 @@ import { clock } from '../replay'
 import type { StreamControls } from '../player/engine'
 import { ReadingSettings, RoomSearch, RoomShell, RoomTools, useRequestedSettings, type Room } from './room'
 import { useChatScroll } from './scroll'
+import { OverScreen } from './over-screen'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Preferences } from './preferences'
 import { matchesSearch, toggleUserInList } from './filters'
@@ -133,7 +134,8 @@ export const VodChat = ({ videoId, ownerId, login, room, initialOffset = 0, vide
   }, [videoId, fetchAt, attempt])
 
   const at = held == null ? seconds : Math.min(seconds, held)
-  const shown = visibleVodComments(comments, at).filter(row => classify(row, prefs) !== 'hidden')
+  const timeline = visibleVodComments(comments, at)
+  const shown = timeline.filter(row => classify(row, prefs) !== 'hidden')
   const filtered = query?.trim() ? shown.filter(row => matchesSearch(row, query)) : shown
   const find = (value: string) => {
     room?.select('chat')
@@ -181,7 +183,11 @@ export const VodChat = ({ videoId, ownerId, login, room, initialOffset = 0, vide
           tracked={isTracked(viewer.login, prefs)}
           onToggleTrack={() => change({ ...prefs, trackedUsers: toggleUserInList(prefs.trackedUsers, viewer.login) })} />}
         {panel.kind === 'settings' && <div class="chat-options">
-          <ReadingSettings prefs={prefs} change={change} replay />
+          <ReadingSettings prefs={prefs} change={change} replay openOverlay={room?.overlay && (() => {
+            setPanel(undefined)
+            panel.trigger.focus({ preventScroll: true })
+            room.overlay?.open()
+          })} />
           <button class="room-link" type="button" onClick={() => toggle('chatters', panel.trigger)}>
             <UsersRound size={17} />People in chat
           </button>
@@ -195,6 +201,8 @@ export const VodChat = ({ videoId, ownerId, login, room, initialOffset = 0, vide
           </label>)}
         </div>}
       </ChatPanel>}>
+        {room?.projection && <OverScreen projection={room.projection} timeline={timeline} visible={shown}
+          held={held != null} emotes={emotes} hideEmotes={prefs.hideEmotes} />}
         {query != null ? <RoomSearch query={query} change={setQuery} count={filtered.length}
           close={() => setQuery(undefined)} trigger={searchButton} /> :
           <div class="replay-clock">

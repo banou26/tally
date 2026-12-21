@@ -125,6 +125,41 @@ test('VOD pages load rich metadata, sync chat replay with seeks, and jump on tim
   }
 })
 
+test('replay over-screen messages follow playback, skip history and reappear only on replay', async ({ page }) => {
+  await serve(page, 'dist')
+  await page.addInitScript(() => {
+    localStorage.setItem('tally.prefs', JSON.stringify({ overScreen: { enabled: true, textAnimation: 'none' } }))
+    Object.assign(window, { mediaPage: true, catalogPage: true })
+  })
+  await page.route('https://gql.twitch.tv/gql', route => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    const { query, variables } = route.request().postDataJSON()
+    if (!query.includes('query TallyVideoComments')) return route.fulfill({ headers, json: { data: {} } })
+    const edges = variables.offset === 0 ? [1, 4, 10, 18].map(time => ({ node: {
+      id: String(time), contentOffsetSeconds: time, commenter: { displayName: 'Hazel', login: 'hazel' },
+      message: { fragments: [{ text: 'At second ' + time }] },
+    } })) : []
+    return route.fulfill({ headers, json: { data: { video: { comments: { edges } } } } })
+  })
+  await page.goto('/#/video/123')
+  const log = page.getByRole('log')
+  const video = page.locator('.main-video')
+  const lines = page.locator('.player .screen-message')
+  await expect(log).toContainText('At second 1')
+  await video.evaluate((node: HTMLVideoElement) => { node.currentTime = 12 })
+  await expect(log).toContainText('At second 10')
+  await expect(log).not.toContainText('At second 18')
+  await expect(lines).toHaveCount(0)
+  await video.evaluate((node: HTMLVideoElement) => { node.currentTime = 3.25 })
+  await expect(lines).toHaveCount(1)
+  await expect(lines).toContainText('At second 4')
+  await video.evaluate((node: HTMLVideoElement) => { node.currentTime = 2 })
+  await expect(lines).toHaveCount(0)
+  await expect(lines).toContainText('At second 4')
+  await expect(lines).toHaveCount(1)
+})
+
 test('clip pages display curator and broadcaster metadata', async ({ page }) => {
   await serve(page, 'dist')
   await page.addInitScript(() => {

@@ -2,9 +2,10 @@ import type { ComponentChildren, RefObject } from 'preact'
 import { createPortal } from 'preact/compat'
 import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import {
-  AtSign, ChevronRight, Ellipsis, History, PanelLeftClose, PanelRightClose, Pause, Play, Search, Settings, UsersRound, X,
+  AtSign, ChevronRight, Ellipsis, History, MessageSquareText, PanelLeftClose, PanelRightClose, Pause, Play, Search, Settings, UsersRound, X,
 } from 'lucide-preact'
 import type { Preferences } from './preferences'
+import type { Projection } from './over-screen'
 import { ChatSize } from './messages'
 import { searchesMentions } from './filters'
 
@@ -14,6 +15,8 @@ export type RoomTab = 'chat' | 'moments' | 'channel'
 /** Marker times use the current player's media timeline. Reveal later labels only on request. */
 export type Room = {
   fullscreen?: Element | null
+  projection?: Projection
+  overlay?: { enabled: boolean, toggle: () => void, open: () => void }
   tab: RoomTab
   select: (tab: RoomTab) => void
   moments: ComponentChildren
@@ -97,6 +100,9 @@ export const RoomShell = ({ room, heading, replay, hide, left, panel, toolsOpen,
         </div> : <strong>{heading}</strong>}
         <div class="chat-head-tools">
           {extra}
+          {room?.overlay && <button type="button" class="chat-icon screen-toggle" aria-label="Over-screen chat messages"
+            title={room.overlay.enabled ? 'Hide messages over video' : 'Show messages over video'}
+            aria-pressed={room.overlay.enabled} onClick={room.overlay.toggle}><MessageSquareText size={17} /></button>}
           <button type="button" class="chat-icon" title="More chat tools" aria-label="More chat tools" aria-haspopup="dialog"
             aria-expanded={toolsOpen} onClick={event => tools(event.currentTarget)}><Ellipsis size={18} /></button>
           {hide && <button type="button" class="chat-icon" title="Hide chat" aria-label="Hide chat" onClick={hide}>
@@ -191,10 +197,13 @@ export const RoomSearch = ({ query, change, count, thread, mentions, close, trig
 }
 
 /** The first screen of settings covers frequent adjustments. The remaining controls scroll in place. */
-export const ReadingSettings = ({ prefs, change, replay }: {
-  prefs: Preferences, change: (next: Preferences) => void, replay?: boolean,
+export const ReadingSettings = ({ prefs, change, replay, openOverlay }: {
+  prefs: Preferences, change: (next: Preferences) => void, replay?: boolean, openOverlay?: () => void,
 }) => <>
   <ChatSize prefs={prefs} change={change} />
+  {openOverlay && <button class="room-link" type="button" aria-haspopup="dialog" onClick={openOverlay}>
+    <MessageSquareText size={17} />Customize over-screen messages<ChevronRight size={16} />
+  </button>}
   <label class="toggle"><input type="checkbox" checked={prefs.timestamps}
     onChange={event => change({ ...prefs, timestamps: event.currentTarget.checked })} />Show timestamps</label>
   {!replay && <>

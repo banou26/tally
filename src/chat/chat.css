@@ -26,6 +26,12 @@
 }
 .chat-head > strong { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .chat-head-tools { margin-inline-start: auto; display: flex; align-items: center; gap: 2px }
+.chat .chat-head .screen-toggle[aria-pressed=true] { color: var(--accent); background: var(--ambient-action, var(--well)) }
+@container (max-width: 330px) {
+  .chat-head:has(.screen-toggle) [role=tab] { padding-inline: 5px; font-size: 12px }
+  .chat-head:has(.screen-toggle) .chat-head-tools { gap: 0 }
+  .chat .chat-head:has(.screen-toggle) button.chat-icon { width: 27px }
+}
 .chat-head [role=tablist] { display: flex; height: 100%; gap: 1px; min-width: 0 }
 .chat-head [role=tab] {
   height: 100%;

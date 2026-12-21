@@ -1,0 +1,94 @@
+/* The picture can shrink on three sides for fullscreen chat. Use the same
+   rectangle for messages, leaving the transport and side panel interactive. */
+.over-screen {
+  position: absolute;
+  inset: 0 auto auto var(--space-left, 0px);
+  width: var(--screen-width, 100%);
+  height: var(--screen-height, calc(100% - var(--under-video, var(--transport-height, 0px))));
+  z-index: 1;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+  container-type: size;
+  color: #fff;
+}
+.screen-lanes { position: absolute; inset: clamp(6px, 2.5cqh, 20px) clamp(8px, 2cqw, 24px); container-type: inline-size }
+.over-screen[data-clear] .screen-lanes { bottom: 25% }
+.player:has(.controls:not([data-quiet])) > .over-screen .screen-lanes { top: min(56px, 30cqh) }
+.player:has(> .stream-overlay):has(.controls:not([data-quiet])) > .over-screen .screen-lanes { top: min(130px, 45cqh) }
+.over-screen[data-font=rounded] { font-family: ui-rounded, "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold", sans-serif }
+.over-screen[data-font=mono] { font-family: ui-monospace, SFMono-Regular, Menlo, monospace }
+.over-screen[data-font=serif] { font-family: Georgia, "Times New Roman", serif }
+.over-screen[data-font=display] { font-family: Impact, "Arial Black", fantasy }
+.screen-message {
+  position: absolute;
+  inset: var(--lane, 0px) auto auto 0;
+  visibility: hidden;
+  display: flex;
+  width: max-content;
+  max-width: 100%;
+  align-items: center;
+  gap: .38em;
+  /* Scale the selected size below 500px without flattening the upper half
+     of the size slider into a single small-phone font size. */
+  font-size: min(var(--size), 21cqh, max(16px, var(--scaled)));
+  font-weight: 670;
+  line-height: 1.25;
+  letter-spacing: -.02em;
+  padding: .19em .46em;
+  border-radius: .46em;
+  text-shadow: 0 1px 3px #000d;
+  background: #09090fd4;
+  box-shadow: inset 0 0 0 1px #ffffff14;
+}
+.over-screen[data-position=bottom] .screen-message { top: auto; bottom: var(--lane, 0px) }
+.over-screen[data-align=center] .screen-message { left: 50%; translate: -50% 0 }
+.over-screen[data-align=right] .screen-message { left: auto; right: 0 }
+.screen-message .avatar { max-width: 1.15em; max-height: 1.15em }
+.screen-author {
+  max-width: 32%; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: .72em; font-weight: 700;
+}
+.screen-body {
+  min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+}
+.screen-body img { width: 1.22em; height: 1.22em; object-fit: contain; vertical-align: -.23em }
+.screen-message[data-emoji] { background: #09090f99; padding: .09em .32em }
+.screen-message[data-emoji] .screen-author { font-size: .55em }
+@media (prefers-reduced-motion: no-preference) {
+  .over-screen .screen-message[data-effect=scroll] {
+    left: 0; right: auto; translate: none;
+    animation: screen-scroll var(--duration) linear both;
+  }
+  .screen-message[data-effect=shake] { animation: screen-shake .52s ease-out }
+  .screen-message[data-effect=pop] { animation: screen-pop .28s ease-out }
+  .screen-message[data-effect=bounce] { animation: screen-bounce .6s ease-out }
+  .screen-message[data-effect=fade] { animation: screen-fade var(--duration) ease both }
+  .screen-message[data-effect=burst] { animation: screen-burst .52s ease-out }
+  .screen-message[data-effect=shatter] { animation: screen-shatter var(--duration) ease-in both }
+}
+@keyframes screen-scroll { from { transform: translateX(100cqw) } to { transform: translateX(-100%) } }
+@keyframes screen-shake {
+  15%, 45% { transform: translateX(-5px) }
+  30%, 60% { transform: translateX(5px) }
+  80% { transform: translateX(-2px) }
+}
+@keyframes screen-pop { from { transform: scale(.68) } 72% { transform: scale(1.03) } }
+@keyframes screen-bounce {
+  from { transform: scale(.8) translateY(5px) }
+  34%, 75% { transform: translateY(-3px) }
+  54% { transform: translateY(2px) }
+}
+@keyframes screen-fade { 0%, 100% { filter: opacity(0) } 10%, 86% { filter: opacity(1) } }
+@keyframes screen-burst {
+  from { transform: scale(.3); filter: blur(4px) }
+  55% { transform: scale(1.04); filter: blur(0) }
+  76% { transform: scale(.94) }
+}
+@keyframes screen-shatter {
+  0%, 82% { transform: scale(1); filter: none }
+  86%, 90% { transform: translateX(-4px) }
+  88%, 92% { transform: translateX(4px) }
+  100% { transform: scale(1.06); filter: blur(6px) opacity(0) }
+}

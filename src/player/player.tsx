@@ -67,7 +67,7 @@ const load = async () => (await import('../platform')).default.fetch
 export const Player = (props: Props) => <SharedPlayer.Provider><WatchPlayer {...props} /></SharedPlayer.Provider>
 
 const WatchPlayer = ({ target, party, audio, subscriber, recordingSession, signInForRecording, restoring, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
-  offlineImage, storyboardUrl, mediaMeta, onPhase, onVideo, onStream, onStoryboard, onPublished, watchTools, fullscreenChat, minimize, restore, handoff,
+  offlineImage, storyboardUrl, mediaMeta, onPhase, onVideo, onStream, onStoryboard, onPublished, watchTools, fullscreenChat, openOverlay, minimize, restore, handoff,
   lowLatency = true, onLowLatency, preferredQuality, onQuality, playbackRate = 1, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
   const player = usePlayer()
@@ -551,7 +551,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, recordingSession, signI
         return current instanceof HTMLVideoElement ? current : undefined
       }} />}
     {phase === 'active' && stream && <Controls video={element.current!} stream={stream} audio={audio}
-      fullscreenChat={fullscreenChat}
+      fullscreenChat={fullscreenChat} openOverlay={openOverlay}
       watchTools={share ? watchTools : undefined} title={mediaMeta?.title}
       picture={picture} hasPreview={live && !!source?.preview} allowAutomaticMusic={!!share && !restore && !storiesOpen}
       storyboard={board}

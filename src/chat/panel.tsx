@@ -21,6 +21,7 @@ import { ChatPanel } from './chat-panel'
 import { ReadingSettings, RoomSearch, RoomShell, RoomTools, useRequestedSettings, withoutMentions, type Room } from './room'
 import { CatchUp } from './catch-up'
 import { useChatTiming } from './timing'
+import { OverScreen } from './over-screen'
 import { Composer, rulesKey } from './composer'
 import type { ChatSelection } from './commands'
 import { canDelete } from './submit'
@@ -506,7 +507,10 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
             insert.current?.('@' + viewer.login)
           }} />}
         {panel.kind === 'settings' && <div class="chat-options">
-          <ReadingSettings prefs={prefs} change={change} />
+          <ReadingSettings prefs={prefs} change={change} openOverlay={watch?.overlay && (() => {
+            dismiss()
+            watch.overlay?.open()
+          })} />
           <button type="button" class="room-link" onClick={() => showPanel(account ? 'people' : 'chatters', panel.trigger)}>
             <UsersRound size={17} />People in chat<ChevronRight size={16} />
           </button>
@@ -561,6 +565,8 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
           </label>)}
         </div>}
       </ChatPanel>}>
+        {watch?.projection && <OverScreen projection={watch.projection} timeline={timing.shown} visible={visible}
+          held={timing.held || timing.missing} emotes={emotes} hideEmotes={prefs.hideEmotes} viewer={self?.login} avatar={avatar} />}
         {modView && <div class="moderator-tools" role="group" aria-label="Moderator tools">
           <button onClick={event => showPanel('moderation', event.currentTarget)}>Moderation</button>
           <button onClick={event => showPanel('moderators', event.currentTarget)}>Moderators</button>

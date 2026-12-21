@@ -2,6 +2,7 @@ import { coerceAmbientArea, coerceAmbientFillMode, coerceAmbientSpread } from '@
 import { ambientDefaults, type AmbientOptions } from './player/ambient-options'
 import { dockPreference, type DockLayout } from './player/mini-layout'
 import { defaults as chatDefaults, type Preferences as ChatPreferences } from './chat/preferences'
+import { overlayDefaults, overlayOptions, type OverlayOptions } from './chat/overlay-options'
 
 /** Local key storing non-default viewer preferences in browser storage without identifiers or URLs. */
 export const PREFS_KEY = 'tally.prefs'
@@ -28,6 +29,7 @@ export type StoredPreferences = {
   quality?: number
   railOrder: FollowOrder
   ambient: AmbientOptions
+  overScreen: OverlayOptions
   chat: StoredChatPreferences
 }
 
@@ -54,6 +56,7 @@ export const storedDefaults = (): StoredPreferences => ({
   quality: undefined,
   railOrder: 'recommended',
   ambient: { ...ambientDefaults },
+  overScreen: { ...overlayDefaults },
   chat: initialChat(),
 })
 
@@ -124,6 +127,7 @@ export const loadStored = (): StoredPreferences => {
     next.railOrder = parsed.railOrder as FollowOrder
   }
   next.ambient = validateAmbient(parsed.ambient)
+  next.overScreen = overlayOptions(parsed.overScreen)
   next.chat = validateChat(parsed.chat)
   return next
 }
@@ -168,6 +172,8 @@ export const saveStored = (value: StoredPreferences) => {
   if (orders.has(value.railOrder) && value.railOrder !== base.railOrder) diff.railOrder = value.railOrder
   const ambientDiff = diffRecord(validatedAmbient, base.ambient)
   if (ambientDiff) diff.ambient = ambientDiff
+  const overlayDiff = diffRecord(overlayOptions(value.overScreen), base.overScreen)
+  if (overlayDiff) diff.overScreen = overlayDiff
   const chatDiff = diffRecord(validatedChat, base.chat)
   if (chatDiff) diff.chat = chatDiff
   try {

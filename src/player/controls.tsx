@@ -69,6 +69,7 @@ type Options = Pick<Preferences, keyof typeof choices | 'theater' | 'liveDuringB
 /** Playback preferences owned by the current app tab. */
 export type PlayerSettings = {
   fullscreenChat?: { shown: boolean, toggle: () => void }
+  openOverlay?: () => void
   watchTools?: WatchTools
   prefs: Options
   change: (patch: Partial<Options>) => void
@@ -97,7 +98,7 @@ type Props = PlayerSettings & {
 
 /** Keep the main watch page independent of playback events. All clock and control state stays here. */
 export const Controls = ({ video, picture, stream, audio, prefs, change, ambient, onAmbient, minimize, restore, hasPreview, allowAutomaticMusic,
-  storyboard, title, watchTools, fullscreenChat, onLowLatency, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
+  storyboard, title, watchTools, fullscreenChat, openOverlay, onLowLatency, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
   const mini = useRef(minimize)
   mini.current = restore ?? minimize
   const player = usePlayer()
@@ -564,6 +565,8 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
           <label key={key}>{choices[key]}<input type="checkbox" checked={prefs[key]}
             onChange={event => change({ [key]: event.currentTarget.checked })} /></label>)}
         <AmbientSettings options={ambient} change={onAmbient} />
+        {openOverlay && <button type="button" class="overlay-open" aria-haspopup="dialog"
+          onClick={() => fromSettings(openOverlay)}>Over-screen messages<ChevronRight size={17} /></button>}
         <button class="advanced-open" type="button" onClick={() => setOptions('advanced')}
           onKeyDown={event => { if (event.key === 'ArrowRight') setOptions('advanced') }}>
           Advanced<ChevronRight size={18} />

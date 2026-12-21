@@ -33,6 +33,8 @@ import { Following } from './following-view'
 import { CreatorClips } from './creator-clips'
 import { Chat } from './chat/panel'
 import { VodChat } from './chat/vod-panel'
+import { OverlaySettings } from './chat/overlay-settings'
+import type { OverlayOptions } from './chat/overlay-options'
 import type { Preferences } from './chat/preferences'
 import { loadStored, onStoredChange, saveStored, type FollowOrder, type StoredChatPreferences, type StoredPreferences } from './preferences'
 import type { Recording } from './twitch'
@@ -106,6 +108,13 @@ const App = () => {
   const [audio] = useState(() => playerAudio(initial, sound => persist(sound)))
   const [ambient, setAmbient] = useState<AmbientOptions>(initial.ambient)
   const [showChat, setShowChat] = useState(initial.showChat)
+  const [overScreen, setOverScreen] = useState(initial.overScreen)
+  const [editingOverlay, setEditingOverlay] = useState(false)
+  const updateOverlay = (patch: Partial<OverlayOptions>) => {
+    const next = { ...overScreen, ...patch }
+    setOverScreen(next)
+    persist({ overScreen: next })
+  }
   const [quality, setQuality] = useState<number | undefined>(initial.quality)
   const [playbackRate, setPlaybackRate] = useState(initial.playbackRate)
   const [railOrder, setRailOrder] = useState<FollowOrder>(initial.railOrder)
@@ -189,6 +198,7 @@ const App = () => {
   const compact = !!(section || view) && !!mini
   const selected = direct ?? archive ?? target ?? (compact ? mini : undefined)
   const playerKey = selected && (selected.kind === 'direct' ? selected.sequence : selected.kind + '/' + selected.id)
+  useLayoutEffect(() => setEditingOverlay(false), [playerKey, compact])
   // Browsing unmounts chat, but the same watch can return. Drop the text when
   // playback ends, the viewer changes or anonymous chat is toggled.
   const dockDraft = useMemo(() => ({ text: '' }), [playerKey, session, prefs.anonymous])
@@ -424,6 +434,7 @@ const App = () => {
     setCloseMiniOnHome(next.closeMiniOnHome)
     setLowLatency(next.lowLatency)
     setShowChat(next.showChat)
+    setOverScreen(next.overScreen)
     setAmbient(next.ambient)
     setQuality(next.quality)
     setPlaybackRate(next.playbackRate)
@@ -459,11 +470,17 @@ const App = () => {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [!!selected, compact])
-  const room = { ...extras.room, fullscreen: full && chatVisible ? document.fullscreenElement : undefined }
+  const openOverlay = (channel || vodChat) && !compact && !chatOnly ? () => setEditingOverlay(true) : undefined
+  const projection = overScreen.enabled && active && playerVideo && !compact && !stories && !purchase && !leaving
+    ? { settings: overScreen, video: playerVideo, broadcaster: owner, avatar: details.avatar } : undefined
+  const room = {
+    ...extras.room, fullscreen: full && chatVisible ? document.fullscreenElement : undefined, projection,
+    overlay: openOverlay && { enabled: overScreen.enabled, toggle: () => updateOverlay({ enabled: !overScreen.enabled }), open: openOverlay },
+  }
   const streamChat = channel && <Chat key={channel} login={channel} session={session} signIn={chatSignIn}
     dockDraft={selected?.kind === 'live' ? dockDraft : undefined}
     stream={live ? playingStream : undefined} room={chatOnly ? undefined : room}
-    liveVideo={live && chatVisible && !compact && !stories && !purchase && !leaving ? playerVideo : undefined}
+    liveVideo={live && (chatVisible || projection) && !compact && !stories && !purchase && !leaving ? playerVideo : undefined}
     avatar={directory.avatar} snapshot={actions.chatData} saveChat={actions.saveChat}
     buyBits={session ? () => openPurchase({ kind: 'bits' }) : undefined}
     badges={current?.badges} hide={chatOnly ? undefined : () => showRoom(false)} prefs={prefs} change={updateChat} />
@@ -504,6 +521,7 @@ const App = () => {
       quality={quality} setQuality={updateQuality} playing={!compact && active ? playerVideo : undefined}
       openChat={!compact && (channel || vodChat) ? extras.openChat : undefined}
       channels={followed.filter(row => !hidden.includes(row.login))} connected={!!session} />}
+    {editingOverlay && openOverlay && <OverlaySettings settings={overScreen} update={updateOverlay} close={() => setEditingOverlay(false)} />}
     {prompt}
     {session && stories === session && <StoryViewer session={session} close={() => {
       setStories(undefined)
@@ -566,6 +584,7 @@ const App = () => {
                 keepPlaying={keepPlaying} onKeepPlaying={updateKeepPlaying}
                 handoff={video => { playable.current = video && target ? { video, target } : undefined }}
                 prefs={prefs} change={updateChat}
+                openOverlay={openOverlay}
                 fullscreenChat={full && (channel || vodChat) ? { shown: chatVisible, toggle: () => {
                   if (!chatVisible) room.select('chat')
                   showRoom(!chatVisible)
