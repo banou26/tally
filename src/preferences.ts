@@ -15,7 +15,7 @@ export type FollowOrder = 'recommended' | 'viewers' | 'name'
 export type StoredChatPreferences = Omit<ChatPreferences, 'theater' | 'trackedUsers'>
 
 /** All directory previews share sound, separately from the main player. */
-export type PreviewOptions = { enabled: boolean, autoplay: boolean, sound: boolean }
+export type PreviewOptions = { enabled: boolean, autoplay: boolean, sound: boolean, volume: number }
 
 /** Persisted viewer preferences with safe fallback defaults. */
 export type StoredPreferences = {
@@ -60,7 +60,7 @@ export const storedDefaults = (): StoredPreferences => ({
   quality: undefined,
   railOrder: 'recommended',
   ambient: { ...ambientDefaults },
-  previews: { enabled: true, autoplay: true, sound: false },
+  previews: { enabled: true, autoplay: true, sound: false, volume: 1 },
   overScreen: { ...overlayDefaults },
   chat: initialChat(),
 })
@@ -84,6 +84,7 @@ const validatePreviews = (value: unknown): PreviewOptions => ({
   enabled: !plainObject(value) || value.enabled !== false,
   autoplay: !plainObject(value) || value.autoplay !== false,
   sound: plainObject(value) && value.sound === true,
+  volume: plainObject(value) ? unit(value.volume, .01) ?? 1 : 1,
 })
 
 const validateChat = (raw: unknown): StoredChatPreferences => {

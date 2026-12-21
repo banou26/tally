@@ -85,6 +85,7 @@ const PreviewPlayer = ({ target, slot, exit, paused, rememberPause, sidebar = fa
   const manual = useRef(!!paused)
   const [phase, setPhase] = useState<'idle' | 'loading' | 'playing' | 'unavailable'>('idle')
   const [muted, setMuted] = useState(sidebar || !slot.options.sound)
+  const [volume, setVolume] = useState(slot.options.volume)
   const active = phase === 'loading' || phase === 'playing'
   const stop = () => {
     pending.current?.abort()
@@ -189,6 +190,8 @@ const PreviewPlayer = ({ target, slot, exit, paused, rememberPause, sidebar = fa
       await startPlayback(video, source, send, 0, signal, play, fail, undefined, true, card ? 360 : undefined)
     }
     video.muted = sidebar || !slot.options.sound
+    video.volume = slot.options.volume
+    setVolume(video.volume)
     setMuted(video.muted)
     video.addEventListener('error', fail, { signal })
     video.addEventListener('pause', stop, { signal })
@@ -210,15 +213,36 @@ const PreviewPlayer = ({ target, slot, exit, paused, rememberPause, sidebar = fa
   const action = active ? 'Pause preview' : 'Play preview'
   const sound = (muted ? 'Unmute' : 'Mute') + (card ? ' card previews' : ' preview')
   const art = exit && phase === 'playing' && layer.current?.closest('.media-art')
-  const speaker = <button type="button" class={card ? 'icon-button card-sound' : 'icon-button'}
-    disabled={phase !== 'playing'} aria-label={sound} title={sound} onPointerLeave={exit} onClick={() => {
-      slot.update({ sound: muted })
-      if (!card && !automatic) manual.current = true
-      element.current!.muted = !muted
-      setMuted(!muted)
+  const adjust = (value: number) => {
+    const video = element.current
+    if (!video || phase !== 'playing' || sidebar) return
+    const level = Math.max(0, Math.min(1, Math.round(value * 100) / 100))
+    if (!card && !automatic) manual.current = true
+    // Zero mutes the preview and keeps the last audible value for the speaker.
+    if (level) {
+      video.volume = level
+      setVolume(level)
+    }
+    video.muted = !level
+    setMuted(!level)
+    slot.update({ sound: !!level, volume: level || volume })
+  }
+  const speaker = <span class={'preview-sound' + (card ? ' card-sound' : '')} onPointerLeave={exit}
+    onWheel={event => {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || !event.deltaY ||
+        Math.abs(event.deltaX) > Math.abs(event.deltaY) || phase !== 'playing') return
+      event.preventDefault()
+      event.stopPropagation()
+      adjust((muted ? 0 : volume) - Math.sign(event.deltaY) * .05)
     }}>
-    {muted ? <VolumeX size={card ? 17 : 20} /> : <Volume2 size={card ? 17 : 20} />}
-  </button>
+    <button type="button" class="icon-button" disabled={phase !== 'playing'} aria-label={sound} title={sound}
+      onClick={() => adjust(muted ? volume : 0)}>
+      {muted ? <VolumeX size={card ? 17 : 20} /> : <Volume2 size={card ? 17 : 20} />}
+    </button>
+    {phase === 'playing' && <input type="range" aria-label="Preview volume" aria-orientation="vertical"
+      min="0" max="1" step=".01" value={muted ? 0 : volume} aria-valuetext={Math.round((muted ? 0 : volume) * 100) + '%'}
+      onInput={event => adjust(event.currentTarget.valueAsNumber)} />}
+  </span>
   return <span class="live-preview" ref={layer} data-recording={recordingAt != null || undefined}>
     {active && <video aria-hidden="true" ref={element} playsInline muted={muted} loop={recordingAt != null} preload="metadata"
       disablePictureInPicture={card} data-playing={phase === 'playing' || undefined} />}

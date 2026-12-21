@@ -21,11 +21,25 @@
   inset: 4px 4px auto; max-width: none; padding: 3px; font-size: 11px; line-height: 13px;
 }
 .media-art .tile .live-preview:has(video, [role=status]) ~ .card-play { display: none }
+.preview-sound {
+  display: inline-flex; position: relative; pointer-events: auto;
+}
+.preview-sound > input {
+  display: none; writing-mode: vertical-lr; direction: rtl; cursor: pointer;
+  position: absolute; inset: auto auto 100% 50%; transform: translateX(-50%);
+  width: 30px; height: 96px; padding: 9px 4px; margin: 0; border: 0;
+  border-radius: 9px; background: #090911eb; accent-color: #c7acff; color-scheme: dark;
+}
+.preview-sound:is(:hover, :focus-within) > input { display: block }
+.featured-media .preview-sound > input { top: 100%; bottom: auto }
 .media-art .card-sound {
   position: absolute; bottom: 8px; left: 8px; width: 30px; height: 30px;
   background: #090911c9; color: #fff; border-radius: 7px;
 }
-.media-art .card-sound:hover:not(:disabled) { background: #090911f0 }
+.media-art .card-sound > button { width: 100%; height: 100%; background: transparent; color: inherit }
+.media-art .card-sound:hover { background: #090911f0 }
+.media-art .card-sound > input { height: clamp(60px, 35cqw, 98px) }
+.resume-card .card-sound > input { height: 58px; width: 25px }
 /* Replacing the icon on click must not remove the pointerleave target. */
 .card-sound svg { pointer-events: none }
 .resume-card .card-sound { left: 4px; bottom: 6px; width: 25px; height: 25px }
