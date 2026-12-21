@@ -354,6 +354,11 @@
   letter-spacing: -.02em;
 }
 .chat button:is(.live-time, .vod-time) { padding: 0; background: transparent; border-radius: 2px }
+.chat :is(.messages,.pin) button.live-time {
+  color: var(--accent);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
 .chat .messages button:is(.live-time, .vod-time):hover { color: var(--text); text-decoration: underline }
 .reply-preview {
   color: var(--muted);

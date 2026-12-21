@@ -14,8 +14,9 @@ const rewind = async (page: Page, dated: boolean) => {
     sessionStorage.setItem('tally.reconnect', '1')
   })
   const media = readFileSync('tests/fixtures/media/tiles.m3u8', 'utf8').replace('#EXT-X-ENDLIST', '')
-  const body = dated ? media.replace('#EXTINF:', '#EXT-X-PROGRAM-DATE-TIME:' + new Date(start).toISOString() + '\n#EXTINF:') : media
-  await page.route('**/fixture/tiles.m3u8', route => route.fulfill({ body }))
+  const withClock = media.replace('#EXTINF:', '#EXT-X-PROGRAM-DATE-TIME:' + new Date(start).toISOString() + '\n#EXTINF:')
+  let clockAvailable = dated
+  await page.route('**/fixture/tiles.m3u8', route => route.fulfill({ body: clockAvailable ? withClock : media }))
   let push: (line: string) => void
   await page.routeWebSocket(/irc-ws\.chat\.twitch\.tv/, socket => {
     push = line => socket.send(line + '\r\n')
@@ -38,8 +39,44 @@ const rewind = async (page: Page, dated: boolean) => {
   await expect.poll(() => video.evaluate((node: HTMLVideoElement) =>
     !node.seeking && node.readyState >= 2 && Math.abs(node.currentTime - 7) < 0.2)).toBe(true)
   await expect(button(page, 'Live chat')).toBeVisible()
-  return { log, video, post, remove: (id: string) => push('@target-msg-id=' + id + ' :tmi.twitch.tv CLEARMSG #lake :Gone') }
+  return { log, video, post, addClock: () => { clockAvailable = true },
+    remove: (id: string) => push('@target-msg-id=' + id + ' :tmi.twitch.tv CLEARMSG #lake :Gone') }
 }
+
+test('live timestamps become clickable when the broadcast clock arrives after playback starts', async ({ page }) => {
+  const { log, video, addClock } = await rewind(page, false)
+  const original = (await video.elementHandle())!
+  const times = log.locator('button.live-time')
+  await expect(times).toHaveCount(0)
+  addClock()
+  await expect(times).toHaveCount(1, { timeout: 7000 })
+  await expect(times).toHaveCSS('text-decoration-line', 'underline')
+  await expect(times).toHaveAccessibleName(/Jump to .*:04/)
+  await times.click()
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(4 + 2 / 12, 1)
+  await expect(video).toHaveJSProperty('paused', true)
+  expect(await original.evaluate(v => v.isConnected)).toBe(true)
+  expect(await writes(page)).toEqual([])
+})
+
+test('clicking a playable timestamp at the live edge rewinds without changing the draft or starting another player', async ({ page }) => {
+  const { log, video, post } = await rewind(page, true)
+  const draft = page.getByLabel('Message', { exact: true })
+  await draft.fill('Draft at the live edge')
+  await button(page, 'Go live').click()
+  await expect(video).toHaveJSProperty('paused', false)
+  post('ahead', 55, 'Waiting for the stream')
+  await expect(log).toContainText('Waiting for the stream')
+  const stamps = log.locator('button.live-time')
+  await expect(stamps).toHaveCount(1)
+  await expect(stamps).toHaveAccessibleName(/Jump to .*:04/)
+  await stamps.click()
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeLessThan(6)
+  await expect(video).toHaveJSProperty('paused', false)
+  await expect(draft).toHaveValue('Draft at the live edge')
+  await expect(log).not.toContainText('Waiting for the stream')
+  expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['lake'])
+})
 
 test('room tabs preserve the draft and log, including keyboard changes and incoming removals', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })

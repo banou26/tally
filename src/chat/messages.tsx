@@ -66,6 +66,9 @@ const Author = ({ row, readable, badges, hideBadges, inspect, list }: AuthorProp
 }
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', numberingSystem: 'latn' })
+const exactClock = new Intl.DateTimeFormat(undefined, {
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', numberingSystem: 'latn',
+})
 
 const Spoiler = ({ children }: { children: ComponentChildren }) => {
   const [open, setOpen] = useState(false)
@@ -301,13 +304,16 @@ export const Message = memo(({
   </span>
   const actions = onMark && !notice && kind !== 'removed' && kind !== 'hidden' && row.text &&
     /^[a-z0-9_]{1,25}$/.test(row.login) && /^[\w-]{1,128}$/.test(row.id)
-  const label = offset != null ? vodClock(offset).padStart(seekStamp ? 5 : 0, '0')
+  // Keep the same wall clock label as messages enter and leave the live buffer.
+  // Local decoder seconds are useful for a recording, but reset on every join.
+  const label = offset != null && !seekStamp ? vodClock(offset)
     : row.sentAt != null ? clock.format(row.sentAt) : undefined
   const jump = offset != null && seek ? () => seek(offset)
     : offset != null && row.sentAt != null && seekStamp && !row.removed ? () => seekStamp(row.sentAt!) : undefined
+  const instant = jump && seekStamp && row.sentAt != null ? 'Jump to ' + exactClock.format(row.sentAt) : undefined
   const timestamp = prefs.timestamps && label && (jump
     ? <button type="button" class={seekStamp ? 'live-time' : 'vod-time'} tabIndex={actions ? -1 : undefined}
-        title={'Jump to ' + label} onClick={jump}>{label}</button>
+        aria-label={instant} title={instant ?? 'Jump to ' + label} onClick={jump}>{label}</button>
     : <time dateTime={row.sentAt == null ? undefined : new Date(row.sentAt).toISOString()}>{label}</time>)
   if (notice) {
     return <div class={classes} data-announcement={announcement} onClick={handleClick}>

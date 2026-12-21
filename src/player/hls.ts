@@ -186,8 +186,15 @@ export const startHls = (
       return { start, end: Math.min(end, level.edge) }
     }
     let activeBreak: ReturnType<typeof breakRange>
+    // Twitch can add program dates on a later refresh. A chat timestamp can
+    // become playable without replacing the video or changing its seek window.
+    const clock = startedLive ? programClock(() => {
+      const current = hls.latestLevelDetails
+      return current?.live ? [...history.retired, ...current.fragments] : []
+    }, () => seekWindow(video, true, stream.window())) : undefined
     const stream: StreamControls = {
       get live() { return hls.latestLevelDetails?.live ?? startedLive },
+      get program() { return hls.latestLevelDetails?.hasProgramDateTime ? clock : undefined },
       // Only a mounted, enabled preview asks for break detection.
       get broadcast() {
         const level = hls.latestLevelDetails
@@ -264,12 +271,6 @@ export const startHls = (
             .filter(codec => codec && /^[\w.-]{1,45}$/.test(codec)).join(', '),
         }
       },
-    }
-    if (startedLive && details.hasProgramDateTime) {
-      stream.program = programClock(() => {
-        const current = hls.latestLevelDetails
-        return current?.live ? [...history.retired, ...current.fragments] : []
-      }, () => seekWindow(video, true, stream.window()))
     }
     if (startedLive) video.addEventListener('play', () => {
       if (!hls.hasEnoughToStart) return
