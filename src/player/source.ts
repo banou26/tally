@@ -244,11 +244,14 @@ const selectionPage = async (target: Target, send: MediaFetch, signal: AbortSign
   return { page, response, url, deadline, lookup }
 }
 
-/** Ask for Twitch's hover player directly. A missing or denied preview never opens
- * the main stream, a publisher's alternate link or a signed-in account. */
-export const thumbnailSource = async (login: string, send: MediaFetch, signal: AbortSignal) => {
-  if (!/^[a-z0-9_]{1,25}$/.test(login)) return
-  const target = { kind: 'live' as const, id: login }
+/** A thumbnail can request a listed live channel or a public recording. */
+export type ThumbnailTarget = Exclude<Target, { kind: 'clip' }>
+
+/** A recording's resume point stays local. Never ask an account for permission,
+ * follow an alternate link or substitute the full live player on a hover. */
+export const thumbnailSource = async (item: ThumbnailTarget, send: MediaFetch, signal: AbortSignal) => {
+  const target = item.kind === 'video' ? { ...item, seconds: 0 } : item
+  if (!(target.kind === 'live' ? /^[a-z0-9_]{1,25}$/ : /^\d{1,24}$/).test(target.id)) return
   const configured = import.meta.env.VITE_TALLY_MEDIA_ORIGIN
   if (configured) return channelSource(target, configured)
   const { page, response, url, deadline, lookup } = await selectionPage(target, send, signal)
@@ -257,7 +260,7 @@ export const thumbnailSource = async (login: string, send: MediaFetch, signal: A
     return
   }
   const markup = new TextDecoder().decode(await readBytes(response, deadline, 1024 * 1024))
-  return lookup(() => twitchSource(target, markup, send, deadline, 'animated_thumbnails'))
+  return lookup(() => twitchSource(target, markup, send, deadline, target.kind === 'live' ? 'animated_thumbnails' : 'site'))
 }
 
 /** Resolve playback and optionally report public details from the same watch document. */

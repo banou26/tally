@@ -11,6 +11,7 @@ import { route } from './routes'
 import { Loading } from './loading'
 import { useCollection } from './collection'
 import { BookmarkButton } from './discovery-video'
+import { useCardPreview } from './player/preview'
 import './library.css'
 
 type LibraryProps = {
@@ -29,11 +30,13 @@ const Tile = ({ item, remember }: { item: LibraryCard, remember: () => void }) =
   const [missing, setMissing] = useState('')
   const { target, thumbnail, title, duration, views, date, game } = item
   const Icon = target.kind === 'video' ? Video : Clapperboard
-  return <a class="tile" href={route(target)} onClick={remember}>
+  const preview = useCardPreview(target.kind === 'video' ? target : undefined)
+  return <a class="tile" href={route(target)} onClick={remember} {...preview.events}>
     <div class="preview">
       <Icon size={28} aria-hidden="true" />
       {thumbnail && <img hidden={missing === thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" src={thumbnail}
         onError={() => setMissing(thumbnail)} />}
+      {preview.picture}
       {duration && <span class="video-length">{duration}</span>}
       {views && <span class="view-count">{views}</span>}
       {date && <time dateTime={date}>{published.format(new Date(date))}</time>}

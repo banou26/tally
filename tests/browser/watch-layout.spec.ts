@@ -49,6 +49,50 @@ const open = async (page: Page, path = '#/live/studio', connected = false) => {
   return calls
 }
 
+test('hovering a past broadcast below live playback preserves the main video, sound and draft', async ({ page }) => {
+  await open(page)
+  const main = player(page)
+  await expect(main).toHaveJSProperty('paused', false)
+  const original = (await main.elementHandle())!
+  const draft = page.getByLabel('Chat draft')
+  await draft.fill('Keep this in live chat')
+  const sound = () => main.evaluate((v: HTMLVideoElement) => [v.volume, v.muted])
+  const before = await sound()
+  await button(page, 'Recent broadcasts').click()
+  const tile = page.locator('.library-card .tile').first()
+  await tile.hover()
+  const movie = tile.locator('video')
+  await expect(movie).toHaveAttribute('data-playing', 'true')
+  await expect(movie).toHaveJSProperty('muted', true)
+  await expect(main).toHaveJSProperty('paused', false)
+  expect(await sound()).toEqual(before)
+  await expect(draft).toHaveValue('Keep this in live chat')
+  await main.hover()
+  await expect(movie).toHaveCount(0)
+  expect(await original.evaluate(node => node.isConnected && !(node as HTMLVideoElement).paused)).toBe(true)
+  expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['studio', '401'])
+})
+
+test('a creator recording preview respects reduced motion and the browsing preference, and skips clips', async ({ page }) => {
+  await page.clock.install()
+  await open(page, '#/channel/studio')
+  const recording = page.locator('.creator-shelf .tile[href="#/video/401"]')
+  await expect(recording).toBeVisible()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await recording.hover()
+  await page.clock.fastForward(900)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.locator('.creator-shelf .tile[href="#/clip/LastBird"]').hover()
+  await page.clock.fastForward(900)
+  await button(page, 'Settings').click()
+  await page.getByRole('switch', { name: 'Play previews while browsing' }).click()
+  await page.keyboard.press('Escape')
+  await recording.hover()
+  await page.clock.fastForward(900)
+  await expect(page.locator('video')).toHaveCount(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups') ?? [])).toEqual([])
+})
+
 test('creator tabs group public media, schedule reminders, profile and account actions without autoplay', async ({ page }) => {
   const calls = await open(page, '#/channel/studio')
   const profile = page.getByRole('navigation', { name: 'Channel sections' })

@@ -66,7 +66,7 @@ export const VideoCard = ({ entry, row, compact, remember, onDownload, onRemove,
   const progress = entry.progress ?? (length && seconds ? 100 * seconds / length : 0)
   const left = seconds > 0 && length > seconds ? clock(length - seconds) + ' left' : undefined
   const live = target.kind === 'live'
-  const preview = useCardPreview(live && row?.live ? target.id : undefined)
+  const preview = useCardPreview(target.kind === 'video' || (live && row?.live) ? target : undefined)
   const title = entry.title || entry.name || target.id
   const name = entry.name || channel
   const publisher = channel && '#/channel/' + channel

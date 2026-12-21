@@ -16,6 +16,10 @@
   position: absolute; inset: auto 6px 6px; padding: 4px 6px; font-size: 12px; text-align: center;
   background: #090911d9; border-radius: 6px;
 }
+.media-art .live-preview[data-recording] [role=status] { inset: auto; max-width: calc(100% - 12px) }
+.resume-card .media-art .live-preview[data-recording] [role=status] {
+  inset: 4px 4px auto; max-width: none; padding: 3px; font-size: 11px; line-height: 13px;
+}
 .media-art .tile .live-preview:has(video, [role=status]) ~ .card-play { display: none }
 .preview-controls {
   position: absolute;

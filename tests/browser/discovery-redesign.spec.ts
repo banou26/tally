@@ -56,6 +56,76 @@ test('Following live cards hand one muted preview between rooms in grid and list
   expect(await changes(page)).toEqual([])
 })
 
+test('recording cards preview at the saved point without changing progress, the quality preference or the click target', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.assign(window, { recordingLevels: [2160, 0, 720, 480, 360, 160] })
+    localStorage.setItem('tally.prefs', JSON.stringify({ quality: 2160 }))
+  })
+  await connected(page)
+  const card = page.locator('.resume-card').first()
+  const tile = card.locator('.tile')
+  const title = card.locator('.media-title')
+  await expect(tile).toHaveAttribute('href', '#/video/100?t=10s')
+  await expect(card.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50')
+  const saved = await persisted(page)
+  const movie = tile.locator('video')
+  await expect(movie).toHaveCount(0)
+  await tile.hover()
+  await expect(movie).toHaveAttribute('data-playing', 'true')
+  await expect(movie).toHaveJSProperty('muted', true)
+  await expect.poll(() => movie.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(10)
+  const first = (await movie.elementHandle())!
+  const height = await movie.evaluate(node => node.clientHeight * devicePixelRatio)
+  const expected = height <= 160 ? 160 : height <= 360 ? 360 : 480
+  const variants = () => page.evaluate(() => [...new Set((Reflect.get(window, 'mediaVisits') ?? [])
+    .map((v: { pathname: string }) => v.pathname).filter((s: string) => /^\/vod\/\d+\/tiles\.m3u8$/.test(s)))])
+  expect(await variants()).toEqual(['/vod/' + expected + '/tiles.m3u8'])
+  await expect(tile.locator('.card-play')).toBeHidden()
+  await expect(tile.locator('.video-length')).toBeVisible()
+  await expect(card.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50')
+  await title.hover()
+  await expect.poll(() => first.evaluate(v => !v.isConnected && !(v as HTMLVideoElement).src)).toBe(true)
+  await expect(movie).toHaveAttribute('data-playing', 'true')
+  expect(await persisted(page)).toBe(saved)
+  expect(await changes(page)).toEqual([])
+  await title.click()
+  await expect(page).toHaveURL(/#\/video\/100\?t=10s$/)
+  await expect(page.locator('video.main-video')).toHaveJSProperty('paused', false)
+  await expect(page.locator('video')).toHaveCount(1)
+})
+
+for (const scenario of ['refused', 'only HD', 'pending'] as const) {
+  test('an unavailable recording preview stays local and clickable when ' + scenario, async ({ page }) => {
+    await connected(page)
+    await page.evaluate(state => Object.assign(window, state === 'refused' ? { recordingStatus: 403 }
+      : state === 'only HD' ? { recordingLevels: [720, 1080, 0] } : { slowPart: true }), scenario)
+    const card = page.locator('.resume-card').first()
+    const tile = card.locator('.tile')
+    await tile.hover()
+    if (scenario === 'pending') {
+      await expect.poll(() => page.evaluate(() => Reflect.get(window, 'mediaVisits')?.some(
+        (item: { pathname: string }) => item.pathname.endsWith('.mp4')))).toBe(true)
+      await page.locator('header.topbar').hover()
+      await expect.poll(() => page.evaluate(() => Reflect.get(window, 'partCancelled'))).toBe(true)
+    } else {
+      await expect(tile.getByText('Preview unavailable')).toBeVisible()
+      const status = (await tile.getByRole('status').boundingBox())!
+      const duration = (await tile.locator('.video-length').boundingBox())!
+      expect(status.y + status.height).toBeLessThanOrEqual(duration.y)
+      expect(await page.evaluate(() => Reflect.get(window, 'mediaVisits')?.some(
+        (item: { pathname: string }) => item.pathname.endsWith('.mp4')))).toBe(false)
+    }
+    await expect(tile.locator('video')).toHaveCount(0)
+    await expect(tile.locator('img')).toBeVisible()
+    expect(await page.evaluate(() => Reflect.get(window, 'recordingChecks') ?? [])).toEqual([])
+    expect(await changes(page)).toEqual([])
+    await page.evaluate(() => Object.assign(window, { recordingStatus: null, recordingLevels: null, slowPart: false }))
+    await tile.click()
+    await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+    await expect(page).toHaveURL(/#\/video\/100\?t=10s$/)
+  })
+}
+
 test('Following puts actionable resume entries beside a manual, deduplicated spotlight', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await connected(page)

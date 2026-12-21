@@ -10,8 +10,9 @@ if (!['--local', '--site', '--fkn'].includes(mode)) throw Error('Choose --local,
 const liveTarget = path => /^(?:live|room|messages|click|history|phone|picture|ambient)\/[a-z0-9_]{1,25}$/.test(path)
 const accountFixtures = ['following', 'recheck', 'second-tab', 'chat', 'actions', 'stories', 'creator-clips']
 if (!targets.length || targets.some(path => !['sign-in', 'direct', 'cards', ...accountFixtures].includes(path) && !liveTarget(path)
+  && !/^recording-card\/[a-z0-9_]{1,25}\/\d{1,24}$/.test(path)
   && !/^(?:clip\/[\w-]+|(?:video|party)\/\d{1,24})$/.test(path))) {
-  throw Error('Pass cards, sign-in, following, recheck, second-tab, chat, actions, stories, creator-clips, direct, click/turtlesandchill, history/channel, phone/channel, picture/channel, ambient/channel, room/channel, messages/channel, live/channel, video/123, party/123 or clip/slug')
+  throw Error('Pass cards, recording-card/channel/123, sign-in, following, recheck, second-tab, chat, actions, stories, creator-clips, direct, click/turtlesandchill, history/channel, phone/channel, picture/channel, ambient/channel, room/channel, messages/channel, live/channel, video/123, party/123 or clip/slug')
 }
 
 const media = process.env.TALLY_TEST_MEDIA
@@ -325,8 +326,36 @@ const checkCards = async page => {
 }
 
 const check = async (page, path) => {
-  const [kind, id] = path.split('/')
+  const [kind, id, recording] = path.split('/')
   if (kind === 'cards') return checkCards(page)
+  if (kind === 'recording-card') {
+    const app = await open(page, '')
+    await app.locator('.topbar').evaluate((node, login) => {
+      node.ownerDocument.defaultView.location.hash = '#/channel/' + login + '/videos'
+    }, id)
+    const tile = app.locator('.creator-shelf .tile[href="#/video/' + recording + '"]')
+    await expect(tile).toBeVisible({ timeout: 20_000 })
+    await tile.hover()
+    const video = tile.locator('video')
+    await expect(video).toHaveAttribute('data-playing', 'true', { timeout: 20_000 })
+    const read = () => video.evaluate(v => ({
+      card: [v.clientWidth, v.clientHeight], density: v.ownerDocument.defaultView.devicePixelRatio,
+      width: v.videoWidth, height: v.videoHeight, frames: v.getVideoPlaybackQuality().totalVideoFrames,
+      seconds: v.currentTime, muted: v.muted, local: v.currentSrc.startsWith('blob:'),
+    }))
+    const first = await read()
+    await expect.poll(async () => (await read()).frames, { timeout: 10_000 }).toBeGreaterThan(first.frames + 30)
+    const next = await read()
+    expect(next.seconds).toBeGreaterThan(first.seconds)
+    expect(next.muted && next.local).toBe(true)
+    expect(Math.max(next.width, next.height)).toBeLessThanOrEqual(854)
+    expect(Math.min(next.width, next.height)).toBeLessThanOrEqual(480)
+    await expect(app.locator('.main-video')).toHaveCount(0)
+    await app.locator('.topbar').hover({ position: { x: 10, y: 25 } })
+    await expect(video).toHaveCount(0)
+    console.log('Moving muted recording card', next)
+    return
+  }
   if (kind === 'chat') return (await import('./chat.mjs')).checkChat(page)
   if (kind === 'creator-clips') return (await import('./creator-clips.mjs')).checkCreatorClips(page)
   if (kind === 'actions' || kind === 'stories') return (await import('./actions.mjs')).checkActions(page, kind === 'stories')

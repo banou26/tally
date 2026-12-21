@@ -464,6 +464,11 @@ const media = async (address, init) => {
       }
       if (window.downloadFixture?.master) return new Response(window.downloadFixture.master)
       if (window.recordingStatus) return new Response(null, { status: window.recordingStatus })
+      if (window.recordingLevels) return new Response(['#EXTM3U', ...window.recordingLevels.flatMap(height => [
+        '#EXT-X-STREAM-INF:BANDWIDTH=' + (height || 64) * 1000 +
+          (height ? ',RESOLUTION=' + Math.round(16 * height / 9) + 'x' + height : ',VIDEO="audio_only"'),
+        'https://d2nvs31859zcd8.cloudfront.net/vod/' + height + '/tiles.m3u8',
+      ])].join('\n'))
       return new Response('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=98000,RESOLUTION=192x108\nhttps://d2nvs31859zcd8.cloudfront.net/vod/tiles.m3u8\n')
     }
     if (pathname !== '/api/channel/hls/' + channel + '.m3u8' || searchParams.get('token') !== 'sample&=+' + channel ||

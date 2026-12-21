@@ -471,6 +471,8 @@ const App = () => {
     return () => window.removeEventListener('keydown', key)
   }, [!!selected, compact])
   const openOverlay = (channel || vodChat) && !compact && !chatOnly ? () => setEditingOverlay(true) : undefined
+  const canPreview = feed.autopreview && !feed.reduce && !compact && !full && !stories && !chatSignIn.disabled &&
+    !panel && !purchase && !editingOverlay && !download && !clipRange
   const projection = overScreen.enabled && active && playerVideo && !compact && !stories && !purchase && !leaving
     ? { settings: overScreen, video: playerVideo, broadcaster: owner, avatar: details.avatar } : undefined
   const room = {
@@ -546,7 +548,7 @@ const App = () => {
         '--clips-left': dock && dock.x < .5 ? dock.width + 16 + 'px' : '0px',
         '--clips-right': !dock || dock.x >= .5 ? (dock ?? defaultDock).width + 16 + 'px' : '0px',
       } : undefined}>
-        <DirectoryPreviews enabled={!compact && feed.autopreview && !feed.reduce && !stories && !chatSignIn.disabled && !panel}>
+        <DirectoryPreviews enabled={canPreview}>
           {library ? <SavedLibrary tab={section.tab} session={session} restoring={restoring} expire={disconnect} revoke={revoke}
             moments={extras.marks} {...mediaActions} /> :
             section?.kind === 'creator' ? <CreatorPage key={section.login} login={section.login} tab={section.tab}
@@ -609,14 +611,16 @@ const App = () => {
                 })}</div>
               </div>}
               {extras.index}
-              {owner && !channel && publicTarget && <CreatorShelf key={owner} login={owner} name={details.name || owner}
-                avatar={details.avatar} verified={details.verified} kind="videos" exclude={publicTarget.id} {...mediaActions} />}
-              {channel && <Broadcasts key={channel + (session ? '/account' : '')} select={setRecording} remember={setArchiveLabel}
-                session={session} expire={disconnect} login={channel}
-                onDownload={(item, title) => setDownload({ target: item.target, title })}
-                onPlayArchive={openArchive}
-                onDownloadArchive={(archive, title) => setDownload({ target: { kind: 'video', id: 'archive', seconds: 0 }, archive, title })}
-                autoOpen={playback.phase === 'offline' && !session && !!current?.offline} />}
+              <DirectoryPreviews enabled={canPreview}>
+                {owner && !channel && publicTarget && <CreatorShelf key={owner} login={owner} name={details.name || owner}
+                  avatar={details.avatar} verified={details.verified} kind="videos" exclude={publicTarget.id} {...mediaActions} />}
+                {channel && <Broadcasts key={channel + (session ? '/account' : '')} select={setRecording} remember={setArchiveLabel}
+                  session={session} expire={disconnect} login={channel}
+                  onDownload={(item, title) => setDownload({ target: item.target, title })}
+                  onPlayArchive={openArchive}
+                  onDownloadArchive={(archive, title) => setDownload({ target: { kind: 'video', id: 'archive', seconds: 0 }, archive, title })}
+                  autoOpen={playback.phase === 'offline' && !session && !!current?.offline} />}
+              </DirectoryPreviews>
               {channel && <ChannelAbout login={channel} name={details.name || channel}
                 description={details.description} verified={details.verified} session={session} />}
             </>}

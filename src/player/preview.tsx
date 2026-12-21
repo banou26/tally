@@ -2,7 +2,7 @@ import { LoaderCircle, Pause, Play, Volume2, VolumeX } from 'lucide-preact'
 import { createContext, type ComponentChildren, type RefObject, type TargetedPointerEvent } from 'preact'
 import { useContext, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { startPlayback } from './engine'
-import { thumbnailSource } from './source'
+import { thumbnailSource, type ThumbnailTarget } from './source'
 import './preview.css'
 
 const suppressHover = '(prefers-reduced-motion: reduce), (prefers-reduced-data: reduce), (hover: none), (pointer: coarse)'
@@ -17,30 +17,32 @@ export const DirectoryPreviews = ({ enabled, children }: { enabled: boolean, chi
   return <PreviewSlot.Provider value={enabled ? slot : undefined}>{children}</PreviewSlot.Provider>
 }
 
-/** Only the hovered channel installs an observer or starts a timer. A bookmark,
+/** Only the hovered card installs an observer or starts a timer. A bookmark,
  * profile, menu or recycled tile under a stationary mouse never starts playback. */
-export const useCardPreview = (login?: string) => {
+export const useCardPreview = (target?: ThumbnailTarget) => {
   const slot = useContext(PreviewSlot)
+  const key = target && target.kind + '/' + target.id
   const [hovered, setHovered] = useState<string>()
   const leave = () => setHovered(undefined)
-  useLayoutEffect(() => { if (!slot || !login) leave() }, [slot, login])
+  useLayoutEffect(leave, [slot, key])
   const move = (event: TargetedPointerEvent<HTMLAnchorElement>) => {
-    if (login && hovered !== login && slot && event.pointerType === 'mouse' &&
-      !event.buttons && hoverAllowed()) setHovered(login)
+    if (key && hovered !== key && slot && event.pointerType === 'mouse' &&
+      !event.buttons && hoverAllowed()) setHovered(key)
   }
   return {
-    events: login ? { onPointerMove: move, onPointerLeave: leave, onPointerDown: leave } : undefined,
-    picture: login && slot && hovered === login ? <PreviewPlayer key={login} login={login} slot={slot} card /> : null,
+    events: target ? { onPointerMove: move, onPointerLeave: leave, onPointerDown: leave } : undefined,
+    picture: target && slot && hovered === key ? <PreviewPlayer key={key} target={target} slot={slot} card /> : null,
   }
 }
 
 /** The featured stream also has explicit play and sound controls. */
 export const LivePreview = ({ login }: { login: string }) => {
   const slot = useContext(PreviewSlot)
-  return slot ? <PreviewPlayer login={login} card={false} slot={slot} /> : null
+  return slot ? <PreviewPlayer target={{ kind: 'live', id: login }} card={false} slot={slot} /> : null
 }
 
-const PreviewPlayer = ({ login, card, slot }: { login: string, card: boolean, slot: Slot }) => {
+const PreviewPlayer = ({ target, card, slot }: { target: ThumbnailTarget, card: boolean, slot: Slot }) => {
+  const recordingAt = target.kind === 'video' ? target.seconds : undefined
   const layer = useRef<HTMLSpanElement>(null)
   const element = useRef<HTMLVideoElement>(null)
   const pending = useRef<AbortController | undefined>(undefined)
@@ -100,7 +102,7 @@ const PreviewPlayer = ({ login, card, slot }: { login: string, card: boolean, sl
       controller.abort()
       observer.disconnect()
     }
-  }, [login, card, slot])
+  }, [target.id, card, slot])
 
   useLayoutEffect(() => {
     if (!active) return
@@ -122,12 +124,13 @@ const PreviewPlayer = ({ login, card, slot }: { login: string, card: boolean, sl
       const send = (await import('../platform')).default.fetch
       signal.throwIfAborted()
       const [source, thumbnails] = await Promise.all([
-        thumbnailSource(login, send, signal), import.meta.env.VITE_TALLY_MEDIA_ORIGIN ? undefined : import('./thumbnail-hls'),
+        thumbnailSource(target, send, signal),
+        import.meta.env.VITE_TALLY_MEDIA_ORIGIN && target.kind === 'live' ? undefined : import('./thumbnail-hls'),
       ])
       signal.throwIfAborted()
       if (!source) return fail()
-      if (thumbnails) return thumbnails.startThumbnail(video, source, send, signal, fail)
-      // A build configured for another provider has its own HLS contract.
+      if (thumbnails) return thumbnails.startThumbnail(video, source, send, signal, fail, recordingAt)
+      // A configured live provider has its own playlist labels.
       await startPlayback(video, source, send, 0, signal, () => {
         if (!signal.aborted) void video.play().catch(fail)
       }, fail, undefined, true, card ? 360 : undefined)
@@ -146,12 +149,12 @@ const PreviewPlayer = ({ login, card, slot }: { login: string, card: boolean, sl
       video.removeAttribute('src')
       video.load()
     }
-  }, [active, login, card, slot])
+  }, [active, target.id, recordingAt, card, slot])
 
   const action = active ? 'Pause preview' : 'Play preview'
   const sound = muted ? 'Unmute preview' : 'Mute preview'
-  return <span class="live-preview" ref={layer}>
-    {active && <video aria-hidden="true" ref={element} playsInline muted={muted} preload="metadata"
+  return <span class="live-preview" ref={layer} data-recording={recordingAt != null || undefined}>
+    {active && <video aria-hidden="true" ref={element} playsInline muted={muted} loop={recordingAt != null} preload="metadata"
       disablePictureInPicture={card} data-playing={phase === 'playing' || undefined} />}
     {card && phase === 'loading' && <LoaderCircle class="preview-loading" size={24} aria-hidden="true" />}
     {card && phase === 'unavailable' && <span role="status">Preview unavailable</span>}

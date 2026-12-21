@@ -15,7 +15,9 @@ it('resolves a provider using only the public target and never a playback positi
   const send = vi.fn()
   const resolved = await watchSource({ kind: 'video', id: '1234', seconds: 37 }, send, controller().signal)
   expect(resolved.source).toEqual({ type: 'hls', url: origin + '/video/1234.m3u8' })
-  expect(await thumbnailSource('studio', send, controller().signal)).toEqual({ type: 'hls', url: origin + '/live/studio.m3u8' })
+  expect(await thumbnailSource({ kind: 'live', id: 'studio' }, send, controller().signal)).toEqual({ type: 'hls', url: origin + '/live/studio.m3u8' })
+  expect(await thumbnailSource({ kind: 'video', id: '1234', seconds: 37 }, send, controller().signal))
+    .toEqual({ type: 'hls', url: origin + '/video/1234.m3u8' })
   expect(send).not.toHaveBeenCalled()
   for (const bad of [origin + '/extra', origin + '?q=1', origin + '#x', 'https://user@media.example', 'https://localhost']) {
     expect(() => channelSource({ kind: 'live', id: 'art' }, bad)).toThrow()

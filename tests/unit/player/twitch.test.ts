@@ -42,7 +42,7 @@ it('requests public playback for the selected channel without forwarding an acco
 
 it('asks for animated thumbnails directly, without requesting the full stream, audio-only or picture-by-picture', async () => {
   const send = vi.fn<MediaFetch>().mockResolvedValueOnce(new Response(previewPage)).mockResolvedValueOnce(reply(sample))
-  const thumbnail = await thumbnailSource('studio', send, signal)
+  const thumbnail = await thumbnailSource({ kind: 'live', id: 'studio' }, send, signal)
   expect(send).toHaveBeenCalledTimes(2)
   expect(send.mock.calls[0]?.[0]).toBe('https://www.twitch.tv/studio?no-mobile-redirect=true')
   const [, init] = send.mock.calls[1]!
@@ -59,18 +59,38 @@ it('asks for animated thumbnails directly, without requesting the full stream, a
 it('never substitutes a regular player, alternate link or another channel for a declined or missing thumbnail', async () => {
   const denied = vi.fn<MediaFetch>().mockResolvedValueOnce(new Response(previewPage))
     .mockResolvedValueOnce(reply({ ...sample, authorization: { isForbidden: true } }))
-  await expect(thumbnailSource('studio', denied, signal)).rejects.toThrow()
+  await expect(thumbnailSource({ kind: 'live', id: 'studio' }, denied, signal)).rejects.toThrow()
   expect(denied).toHaveBeenCalledTimes(2)
   const send = vi.fn<MediaFetch>()
-  expect(await thumbnailSource('studio/other', send, signal)).toBeUndefined()
+  expect(await thumbnailSource({ kind: 'live', id: 'studio/other' }, send, signal)).toBeUndefined()
   expect(send).not.toHaveBeenCalled()
   for (const template of [page, previewPage.replace('playerType: $playerType', 'playerType: "site"')
     .replace('signature', 'signature videoPlaybackAccessToken(params: {playerType: $playerType})')]) {
     send.mockResolvedValueOnce(new Response(template, {
       headers: { Link: '<https://vod-secure.twitch.tv/file.m3u8>; rel="alternate"; type="application/x-mpegURL"' },
     }))
-    expect(await thumbnailSource('studio', send, signal)).toBeUndefined()
+    expect(await thumbnailSource({ kind: 'live', id: 'studio' }, send, signal)).toBeUndefined()
   }
+  expect(send).toHaveBeenCalledTimes(2)
+})
+
+it('requests a public recording preview by ID, keeping the local playback position private', async () => {
+  const send = vi.fn<MediaFetch>().mockResolvedValueOnce(new Response(previewPage))
+    .mockResolvedValueOnce(Response.json({ data: { videoPlaybackAccessToken: sample } }))
+  const target = { kind: 'video' as const, id: '123', seconds: 12839 }
+  const source = await thumbnailSource(target, send, signal)
+  expect(source?.type).toBe('hls')
+  expect(new URL(source!.url).pathname).toBe('/vod/123.m3u8')
+  expect(source?.preview).toBeUndefined()
+  expect(send.mock.calls[0]?.[0]).toBe('https://www.twitch.tv/videos/123?no-mobile-redirect=true')
+  expect(JSON.parse(String(send.mock.calls[1]?.[1].body)).variables).toMatchObject({
+    isLive: false, isVod: true, vodID: '123', login: '', playerType: 'site',
+  })
+  for (const [url, init] of send.mock.calls) {
+    expect(init.credentials).toBe('omit')
+    expect(url + init.body).not.toContain('12839')
+  }
+  expect(await thumbnailSource({ ...target, id: 'archive' }, send, signal)).toBeUndefined()
   expect(send).toHaveBeenCalledTimes(2)
 })
 
