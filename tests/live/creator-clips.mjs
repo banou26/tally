@@ -14,8 +14,8 @@ const dashboard = `<!doctype html>
     <button aria-label="Share clip: River at dawn">Share</button>
   </div></div>
   <template><div role="dialog">
-    <a href="${media}">Download Landscape</a>
-    <button disabled>Download Portrait</button>
+    <a href="${media}">Download Landscape Version</a>
+    <button disabled>Download Portrait Version</button>
   </div></template>
   <script>
     document.querySelector('button').onclick = () =>

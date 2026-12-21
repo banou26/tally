@@ -112,7 +112,8 @@ const offers = async (frame: Frame) => {
     const item = links.nth(i)
     if (!await item.isVisible({ timeout: 1000 })) continue
     const label = (await item.textContent({ reason: openOptions, timeout: 1200 })).trim()
-    if (!/^Download (Landscape|Portrait)$/i.test(label)) continue
+    // The dashboard says "Download Landscape Version" now. It used to leave out the last word.
+    if (!/^Download (Landscape|Portrait)( Version)?$/i.test(label)) continue
     const key = /portrait/i.test(label) ? 'Download Portrait' : 'Download Landscape'
     if (available.has(key)) throw Error('Ambiguous clip format')
     available.set(key, item)

@@ -49,7 +49,7 @@ test('My clips checks the selected row and only uses an offered native download 
   }
   await pick(page).click()
   await expect(page.locator('iframe[title="My clips"]')).toHaveCount(0)
-  expect(await clipActions(page)).toEqual(['open created', 'open created', 'Share River at dawn', 'Download Landscape'])
+  expect(await clipActions(page)).toEqual(['open created', 'open created', 'Share River at dawn', 'Download Landscape Version'])
   expect(await video!.evaluate(node => node.isConnected && !(node as HTMLVideoElement).paused)).toBe(true)
   expect(await page.evaluate(() => [{ ...localStorage }, sessionStorage.length])).toEqual([{ 'tally.reconnect': '1' }, 0])
 })
@@ -108,7 +108,7 @@ test('an empty hidden dashboard dialog leaves the selected format available', as
   await options(page).click()
   await expect(pick(page)).toBeVisible()
   await pick(page).click()
-  await expect.poll(() => clipActions(page)).toEqual(['open created', 'open created', 'Share River at dawn', 'Download Landscape'])
+  await expect.poll(() => clipActions(page)).toEqual(['open created', 'open created', 'Share River at dawn', 'Download Landscape Version'])
 })
 
 for (const mode of ['wrong-host', 'ambiguous', 'two-dialogs', 'denied-interaction']) {
