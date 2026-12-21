@@ -7,7 +7,7 @@ import type { Preferences } from './preferences'
 
 import {
   ArrowDown, ArrowDownUp, ArrowUp, ChevronRight, FastForward, History, Keyboard, LockKeyhole, BookOpen, Pin, SlidersHorizontal,
-  Activity, Coins, Diamond, Info, Search, Settings, Shield, UsersRound, X,
+  Activity, Coins, Diamond, Search, Settings, Shield, UsersRound, X,
 } from 'lucide-preact'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
@@ -19,6 +19,7 @@ import { useChatAccount } from './use-account'
 import { useChatScroll } from './scroll'
 import { ChatPanel } from './chat-panel'
 import { ReplyThread } from './reply-thread'
+import { activeModes, ModeIndicator } from './mode-indicator'
 import { ReadingSettings, RoomSearch, RoomShell, RoomTools, useRequestedSettings, withoutMentions, type Room } from './room'
 import { CatchUp } from './catch-up'
 import { useChatTiming } from './timing'
@@ -103,23 +104,6 @@ const settingsGroups: ReadonlyArray<{ heading: string, items: ReadonlyArray<[Cha
   },
 ]
 
-const modeLabel = ({ followers, slow, subscribers, emotes, unique }: ChatModes) => {
-  const labels: string[] = []
-  if (followers !== undefined && followers >= 0) {
-    labels.push('Followers-only chat')
-    if (followers > 0) {
-      const duration = followers % 1440 === 0 ? followers / 1440 + (followers === 1440 ? ' day' : ' days')
-        : followers % 60 === 0 ? followers / 60 + ' hr' : followers + ' min'
-      labels.push(duration + ' minimum')
-    }
-  }
-  if (subscribers) labels.push('Subscribers-only chat')
-  if (emotes) labels.push('Emote-only chat')
-  if (slow) labels.push('Slow mode (' + slow + 's)')
-  if (unique) labels.push('Unique chat')
-  return labels.join(' · ')
-}
-
 const chime = (context: AudioContext) => {
   const note = context.createOscillator()
   const gain = context.createGain()
@@ -176,7 +160,8 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const [notice, setNotice] = useState('')
   const [modes, setModes] = useState<ChatModes>({})
   const modesId = useId()
-  const mode = modeLabel(modes)
+  const restrictions = activeModes(modes)
+  const mode = restrictions.length ? <ModeIndicator items={restrictions} id={modesId} /> : null
   const [emotes, setEmotes] = useState<EmoteMap>(new Map())
   const [emoteRevision, setEmoteRevision] = useState(0)
   const auth = prefs.anonymous ? undefined : session
@@ -644,12 +629,9 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
         {status !== 'joined' && <p role="status">{status === 'unavailable' ? <>
           Guest chat unavailable. <button onClick={() => setAttempt(n => n + 1)}>Retry chat</button>
         </> : 'Connecting…'}</p>}
-        {mode && <div class="chat-modes" role="status" aria-label="Chat modes" aria-atomic="true">
-          <Info size={20} aria-hidden="true" /><span id={modesId}>{mode}</span>
-        </div>}
-        {prefs.anonymous ? <div class="chat-actions"><p class="guest"><LockKeyhole size={15} />Anonymous chat</p>{tools}</div>
+        {prefs.anonymous ? <>{mode}<div class="chat-actions"><p class="guest"><LockKeyhole size={15} />Anonymous chat</p>{tools}</div></>
           : <Composer emotes={emotes} emoteRevision={emoteRevision} rows={visible} insert={insert} avatar={auth ? avatar : undefined} dockDraft={dockDraft}
-            modesId={mode ? modesId : undefined} ready={status === 'joined' || status === 'unavailable'}
+            mode={mode} modesId={mode ? modesId : undefined} ready={status === 'joined' || status === 'unavailable'}
             onSearch={find} review={holding ? (trigger, send) => setPanel({ kind: 'send', trigger, send }) : undefined}
             signIn={auth ? undefined : signIn} tools={tools} open={openSelection}
             slow={modes.slow} account={account} viewer={self} accepted={accepted} ensure={ensure}

@@ -462,25 +462,25 @@ button.reply-preview:hover { color: var(--text); text-decoration: underline }
 .chat-empty { position: absolute; top: 23px; inset-inline: 8px; font-size: 13px; text-align: center; color: var(--muted) }
 .chat-body { --entry-pad: 13px }
 .chat-entry { position: relative; padding: 12px var(--entry-pad) 10px; border-top: 1px solid var(--line); flex: none }
+.mode-indicator { position: relative; display: flex; justify-content: center; flex: none; margin-bottom: 6px }
+.chat-entry:has(.mode-indicator) { padding-top: 6px }
+.chat-body > .mode-indicator { margin: 6px var(--entry-pad) }
 .chat-modes {
-  --mode-base: color-mix(in srgb, var(--text) 17%, var(--well));
-  display: flex;
-  flex: none;
-  align-items: flex-start;
-  gap: 6px;
-  margin: 10px var(--entry-pad) 0;
-  padding: 6px 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px 6px 0 0;
-  background: var(--mode-base);
-  font-weight: 600;
-  font-size: 14px;
-  overflow-wrap: anywhere;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 26px; padding: 4px 9px; border-radius: 16px; font-size: 12px; font-weight: 560;
+  color: var(--muted); background: var(--well);
 }
-.chat-modes svg { flex: none; fill: var(--text); color: var(--mode-base) }
-.chat-modes span { text-wrap: balance }
-.chat-modes + .chat-entry { padding-top: 0; border-top: none }
-.chat-modes:has(+ .chat-actions) { border-radius: 6px }
+.chat-modes[aria-expanded=true] { color: var(--text); background: var(--hover) }
+.chat-modes[aria-expanded=true] svg:last-child { transform: rotate(180deg) }
+.chat-modes span { font-variant-numeric: tabular-nums }
+.mode-details {
+  position: absolute; inset: auto auto calc(100% + 6px);
+  width: max-content; max-width: 100%; z-index: 4;
+  padding: 9px 12px; background: var(--panel); border-radius: 8px;
+  color: var(--text); font-size: 13px; font-weight: 540; box-shadow: var(--shadow);
+}
+.mode-details[role=tooltip] { pointer-events: none; font-size: 12px; text-align: center }
+.mode-details > div + div { margin-top: 5px }
 .chat-actions, .draft, .emote-picker > div:first-child { display: flex; align-items: center; gap: 6px }
 .compose { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px }
 .chat-actions { flex-wrap: wrap; gap: 4px }
@@ -659,7 +659,7 @@ button.reply-preview:hover { color: var(--text); text-decoration: underline }
   .chat .chat-actions button.chat-icon { height: 30px }
   .room-sync, .replay-clock, .chat-search { height: 41px; padding-block: 4px }
   .chat-panel { --gap: 8px }
-  .chat-modes { font-size: 12px; line-height: 1.35; max-height: 24%; overflow-y: auto; margin-top: 4px }
+  .mode-indicator { margin-bottom: 4px }
   .chat-body > p { padding-block: 4px; font-size: 12px }
 }
 @container (width < 320px) {

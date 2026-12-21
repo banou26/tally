@@ -56,7 +56,6 @@
     background-color: var(--ambient-control);
     border-color: var(--ambient-line);
   }
-  & .chat-modes { --mode-base: var(--base) }
   & :is(.topbar > nav > button.primary, .toolbar .channel-actions > button,
     .toolbar .support-options > button, .chat-actions > button.primary, .chat button.jump-chat,
     .room-sync button[aria-pressed=true], .library .tabs button[aria-pressed=true]) {

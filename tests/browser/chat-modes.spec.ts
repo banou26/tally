@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { open as connected, writes } from './chat-fixture'
 import { serve } from './fixture'
 
 const open = async (page: Page) => {
@@ -28,22 +29,38 @@ const open = async (page: Page) => {
   return { chat, notice, push: (line: string) => push(line), joins: () => joins }
 }
 
-test('the followers-only notice touches the composer and updates in place without changing the draft', async ({ page }) => {
+test('a small centered chat mode control previews limits on hover and opens details on request', async ({ page }) => {
   const { notice, push } = await open(page)
+  const trigger = page.getByRole('button', { name: 'Chat modes' })
+  const details = page.getByRole('region', { name: 'Chat mode details' })
   const input = page.getByLabel('Chat draft')
   const entry = page.locator('.draft')
   await input.fill('Still here')
   await expect(input).toHaveAccessibleDescription('Followers-only chat')
-  const first = (await notice.boundingBox())!
+  await expect(trigger).toHaveText('Followers only')
+  const first = (await trigger.boundingBox())!
   const field = (await entry.boundingBox())!
-  expect(first.x).toBeCloseTo(field.x, 0)
-  expect(first.width).toBeCloseTo(field.width, 0)
-  expect(first.y + first.height).toBeCloseTo(field.y, 0)
-  expect(first.height).toBeLessThanOrEqual(38)
+  expect(first.x + first.width / 2).toBeCloseTo(field.x + field.width / 2, 0)
+  expect(first.width).toBeLessThan(field.width * .8)
+  expect(first.y + first.height).toBeLessThanOrEqual(field.y)
+  expect(first.height).toBeLessThanOrEqual(30)
   push('@slow=8 :tmi.twitch.tv ROOMSTATE #twitchdev')
   await expect(notice).toHaveText('Followers-only chat · Slow mode (8s)')
   push('@followers-only=10 :tmi.twitch.tv ROOMSTATE #twitchdev')
   await expect(notice).toHaveText('Followers-only chat · 10 min minimum · Slow mode (8s)')
+  await expect(trigger).not.toContainText('10 min')
+  await expect(details).toHaveCount(0)
+  await trigger.hover()
+  await expect(page.getByRole('tooltip')).toHaveText('Followers only · 10 min · Slow mode · 8s')
+  await trigger.click()
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+  await expect(details).toContainText('10 min minimum')
+  await expect(details).toContainText('Slow mode (8s)')
+  await trigger.press('Escape')
+  await expect(details).toHaveCount(0)
+  await expect(input).toHaveValue('Still here')
+  await input.focus()
   push('@followers-only=none;slow=0 :tmi.twitch.tv ROOMSTATE #twitchdev')
   await expect(notice).toHaveText('Followers-only chat · 10 min minimum')
   push('@followers-only=-1 :tmi.twitch.tv ROOMSTATE #twitchdev')
@@ -51,6 +68,49 @@ test('the followers-only notice touches the composer and updates in place withou
   await expect(input).toHaveAccessibleDescription('')
   await expect(input).toBeFocused()
   await expect(input).toHaveValue('Still here')
+})
+
+test('reply context stays above the mode button and chat input with keyboard controls', async ({ page }) => {
+  const { draft, log, push } = await connected(page)
+  push('@followers-only=10 :tmi.twitch.tv ROOMSTATE #lake')
+  await draft.fill('My answer')
+  await log.locator('.normal').first().hover()
+  await page.getByRole('button', { name: 'Reply to @river' }).click()
+  const control = page.getByRole('button', { name: 'Chat modes' })
+  await expect(control).toBeVisible()
+  for (const width of [1280, 390, 280]) {
+    await page.setViewportSize({ width, height: 830 })
+    const reply = (await page.locator('.reply-to').boundingBox())!
+    const mode = (await control.boundingBox())!
+    const field = (await page.locator('.draft').boundingBox())!
+    expect(reply.y + reply.height).toBeLessThanOrEqual(mode.y + 1)
+    expect(mode.y + mode.height).toBeLessThanOrEqual(field.y + 1)
+    expect(mode.x + mode.width / 2).toBeCloseTo(field.x + field.width / 2, 0)
+  }
+  await control.press('Enter')
+  await expect(page.getByRole('region', { name: 'Chat mode details' })).toBeVisible()
+  await control.press('Escape')
+  await expect(page.locator('.reply-to')).toBeVisible()
+  await expect(draft).toHaveValue('My answer')
+  expect(await writes(page)).toEqual([])
+})
+
+test.describe('touch chat mode details', () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 680 } })
+  test('tapping shows all restrictions and returning to the draft dismisses them', async ({ page }) => {
+    const { push } = await open(page)
+    const trigger = page.getByRole('button', { name: 'Chat modes' })
+    const details = page.getByRole('region', { name: 'Chat mode details' })
+    push('@followers-only=10;emote-only=1;subs-only=1;slow=12;r9k=1 :tmi.twitch.tv ROOMSTATE #twitchdev')
+    await expect(trigger).toContainText('+4')
+    await trigger.tap()
+    await expect(details).toContainText('10 min minimum')
+    await expect(details).toContainText('Slow mode (12s)')
+    await expect(details).toBeInViewport({ ratio: 1 })
+    await page.getByLabel('Chat draft').tap()
+    await expect(details).toHaveCount(0)
+    await expect(page.getByRole('tooltip')).toHaveCount(0)
+  })
 })
 
 test('a new connection and a different channel cannot inherit the last room’s modes', async ({ page }) => {

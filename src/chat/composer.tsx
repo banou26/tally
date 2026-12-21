@@ -98,7 +98,7 @@ const EmotePicker = ({ emotes, select, close, loading, recent }: {
 type Options = {
   emotes: EmoteMap, emoteRevision: number, rows: Row[], onSearch: (query: string) => void,
   signIn?: ButtonHTMLAttributes<HTMLButtonElement>, ready: boolean, tools: ComponentChildren,
-  insert: Ref<(text: string) => void>, avatar?: string, modesId?: string,
+  insert: Ref<(text: string) => void>, avatar?: string, modesId?: string, mode?: ComponentChildren,
   account?: ChatAccount, viewer?: ChatViewer, ensure: (refresh?: boolean) => Promise<ChatViewer>,
   accepted?: string, slow?: number, reply?: Row, replying: boolean, cancelReply: () => void,
   open: (selection: ChatSelection, trigger: HTMLElement) => void,
@@ -110,7 +110,7 @@ type Options = {
 export const rulesKey = (viewer: ChatViewer) => JSON.stringify([viewer.id, viewer.channelID, viewer.rules])
 
 /** A failed or superseded submission leaves the current draft in this composer. */
-export const Composer = ({ emotes, emoteRevision, rows, open, onSearch, signIn, ready, tools, insert, avatar, modesId,
+export const Composer = ({ emotes, emoteRevision, rows, open, onSearch, signIn, ready, tools, insert, avatar, modesId, mode,
   account, viewer, ensure, accepted, reply, replying, cancelReply, slow, review, dockDraft }: Options) => {
   const [draft, setDraft] = useState(dockDraft?.text ?? '')
   const [choosing, setChoosing] = useState(false)
@@ -375,6 +375,7 @@ export const Composer = ({ emotes, emoteRevision, rows, open, onSearch, signIn, 
         <strong>{name}</strong><span>{description}</span>
       </button>)}
     </div>}
+    {mode}
     <form class="compose" onSubmit={event => {
       event.preventDefault()
       void submit()
