@@ -74,5 +74,6 @@
   .creator-page .schedule-item > svg { display: none }
   .creator-page .tab-strip, .saved-library .tab-strip { gap: 10px }
   .creator-page .tab-strip > a, .saved-library .tab-strip > a { font-size: 12px }
-  .creator-identity { margin-left: 0 }
+  .creator-identity { margin-left: 0; gap: 6px }
+  .creator-identity > .avatar { width: 40px !important; height: 40px !important; margin-top: 0 }
 }
