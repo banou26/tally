@@ -613,6 +613,9 @@
   gap: 2px;
   overflow-wrap: anywhere;
 }
+.music-record { display: flex; align-items: center; gap: 10px }
+.music-record img { flex: none; border-radius: 5px; object-fit: cover }
+.music-record > div { display: grid; gap: 2px; min-width: 0 }
 .music-artist { color: #dedee3; font-size: 12px }
 .music-links {
   display: flex;

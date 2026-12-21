@@ -39,6 +39,7 @@
   "Live chat": ["irc-ws.chat.twitch.tv"],
   "Optional guest chat history": ["recent-messages.robotty.de"],
   "Channel information cards": ["panels.twitch.tv", "extensions-discovery-images.twitch.tv"],
+  "Music recognition artwork": ["*.mzstatic.com", "*.scdn.co", "*.gstatic.com", "*.googleusercontent.com", "*.ytimg.com"],
   "Thumbnails, clips and Twitch emotes": ["static-cdn.jtvnw.net", "vod-secure.twitch.tv", "vod-metro.twitch.tv", "clips-media-assets.twitch.tv", "clips-media-assets2.twitch.tv", "production.assets.clips.twitchcdn.net"],
   "BetterTTV": ["api.betterttv.net", "cdn.betterttv.net"],
   "7TV": ["7tv.io", "cdn.7tv.app"],

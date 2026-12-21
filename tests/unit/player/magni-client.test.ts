@@ -32,6 +32,17 @@ describe('checkClip', () => {
 })
 
 describe('trackOf', () => {
+  it('only accepts secure artwork from the matching service', () => {
+    const shazam = { provider: 'shazam', title: 'Midnight', artist: 'Luna' }
+    for (const artwork of ['http://is1.mzstatic.com/b', 'https://a.mzstatic.com.test/b', 'https://user@i.scdn.co/b',
+      'https://i.scdn.co:8200/b', 'https://encrypted-tbn0.gstatic.com/b', 'data:image/svg+xml,foo']) {
+      expect(trackOf({ ...shazam, artwork })?.artwork).toBeUndefined()
+    }
+    const artwork = 'https://i.scdn.co/b'
+    expect(trackOf({ ...shazam, artwork })?.artwork).toBe(artwork)
+    expect(trackOf({ ...shazam, provider: 'google', artwork })?.artwork).toBeUndefined()
+  })
+
   it('validates Shazam and AudD links against allowed https hosts only', () => {
     expect(trackOf({
       provider: 'shazam',

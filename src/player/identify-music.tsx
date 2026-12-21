@@ -56,6 +56,14 @@ export const useAutomaticMusic = (video: HTMLVideoElement, audio: PlayerAudio, s
   return { service, result, song, change: allowed ? change : undefined }
 }
 
+const SongCover = ({ song }: { song: Recording }) => {
+  const [failed, setFailed] = useState<string[]>([])
+  const tracks = sources(song).filter(track => track.artwork && !failed.includes(track.artwork))
+  const image = (tracks.find(track => track.provider !== 'google') ?? tracks[0])?.artwork
+  return image ? <img key={image} alt="" width={56} height={56} referrerPolicy="no-referrer" src={image}
+    onError={() => setFailed(old => [...old, image])} /> : null
+}
+
 const linksOf = (song: Recording) => {
   const entries: { label: string, url?: string, key: string }[] = []
   const seen = new Set<string>()
@@ -234,9 +242,14 @@ export const IdentifyMusic = ({ open, close, trigger, output, video, automatic }
         const meta = [song.track.album, song.track.year].filter(Boolean).join(' · ')
         const links = linksOf(song)
         return <section key={song.track.title + '/' + song.track.artist + '/' + index} class="music-match">
-          <strong>{song.track.title}</strong>
-          <span class="music-artist">{song.track.artist}</span>
-          {meta && <small class="music-meta">{meta}</small>}
+          <div class="music-record">
+            <SongCover song={song} />
+            <div>
+              <strong>{song.track.title}</strong>
+              <span class="music-artist">{song.track.artist}</span>
+              {meta && <small class="music-meta">{meta}</small>}
+            </div>
+          </div>
           <div class="music-links">
             {links.map(entry => !entry.url ? <span key={entry.key}>{entry.label}</span>
               : !framed ? <a key={entry.key} href={entry.url} target="_blank" rel="noopener noreferrer">{entry.label}</a>

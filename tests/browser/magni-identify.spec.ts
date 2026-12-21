@@ -48,11 +48,13 @@ const openChannel = async (page: Page, dir = 'build', muted = false) => {
               return {
                 shazam: {
                   status: 'match',
-                  track: { provider: 'shazam', title: 'Echoes', artist: 'Dawn', url: 'https://www.shazam.com/track/77' },
+                  track: { provider: 'shazam', title: 'Echoes', artist: 'Dawn', url: 'https://www.shazam.com/track/77',
+                    artwork: 'https://is1-ssl.mzstatic.com/cover.jpg' },
                 },
                 google: {
                   status: 'match',
-                  track: { provider: 'google', title: 'Echoes', artist: 'Dawn', youtubeId: 'abcDEF123_-' },
+                  track: { provider: 'google', title: 'Echoes', artist: 'Dawn', youtubeId: 'abcDEF123_-',
+                    artwork: 'https://encrypted-tbn0.gstatic.com/echoes' },
                 },
                 audd: { status: 'error', reason: 'limit' },
               }
@@ -85,6 +87,13 @@ const openChannel = async (page: Page, dir = 'build', muted = false) => {
 for (const dir of ['build', 'dist'] as const) {
   test(dir + ' defaults to All services and waits for Listen before sending one sample', async ({ page }) => {
     const video = await openChannel(page, dir)
+    const covers: string[] = []
+    await page.route(/^https:\/\/(is1-ssl\.mzstatic\.com|encrypted-tbn0\.gstatic\.com)\//, route => {
+      expect(route.request().headers().referer).toBeUndefined()
+      covers.push(new URL(route.request().url()).hostname)
+      if (dir === 'dist' && covers.length === 1) return route.fulfill({ status: 404, body: '' })
+      return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/>' })
+    })
     await button(page, 'Identify music').click()
     const panel = page.getByRole('group', { name: 'Identify music' })
     await expect(panel).toBeVisible()
@@ -95,6 +104,10 @@ for (const dir of ['build', 'dist'] as const) {
     await expect(panel.getByText('Listening…')).toBeVisible()
     await expect(panel.getByText('Echoes')).toBeVisible({ timeout: 14_000 })
     await expect(panel.getByText('Dawn')).toBeVisible()
+    const cover = panel.locator('.music-match img')
+    await expect(cover).toBeVisible({ timeout: 1200 })
+    await expect.poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(100)
+    expect(covers).toEqual(dir === 'dist' ? ['is1-ssl.mzstatic.com', 'encrypted-tbn0.gstatic.com'] : ['is1-ssl.mzstatic.com'])
     await expect(panel.getByRole('link', { name: 'Shazam', exact: true })).toHaveAttribute('href', 'https://www.shazam.com/track/77')
     await expect(panel.getByRole('link', { name: 'Google', exact: true })).toHaveAttribute('href', 'https://youtu.be/abcDEF123_-')
     await expect(panel.getByText('AudD · Search limit reached. Try again later.')).toBeVisible()
@@ -117,6 +130,7 @@ test('a viewer can still choose Shazam alone before capturing audio', async ({ p
   await expect(panel).toContainText('audio fingerprint to Shazam')
   await panel.getByRole('button', { name: 'Listen', exact: true }).click()
   await expect(panel.getByText('Night Drive')).toBeVisible({ timeout: 14_000 })
+  await expect(panel.locator('.music-match img')).toHaveCount(0)
   await expect(panel.getByRole('link', { name: 'Shazam', exact: true })).toHaveAttribute('href', 'https://www.shazam.com/track/42')
   const calls = await page.evaluate(() => Reflect.get(window, 'magniCalls'))
   expect(calls.at(-1)).toMatchObject({ kind: 'identify', provider: 'shazam' })
