@@ -14,6 +14,7 @@ const openChannel = async (page: Page, dir = 'build', muted = false) => {
     Reflect.set(window, 'magniCalls', calls)
     Reflect.set(window, 'magniDeclineInstall', false)
     Reflect.set(window, 'fixturePackages', {
+      list: async () => installed ? [{ uri: 'https:magni.fkn.app' }] : [],
       install: async (uri: string, options?: { noConfirm?: boolean }) => {
         calls.push({ kind: 'install', uri, ...options })
         if (Reflect.get(window, 'magniDeclineInstall')) return null
@@ -157,7 +158,7 @@ test('automatic identification waits for music, keeps its title in the bar, and 
   const music = button(page, 'Identify music')
   await music.click()
   const panel = page.getByRole('group', { name: 'Identify music' })
-  const auto = panel.getByRole('checkbox', { name: 'Auto-identify songs in this video' })
+  const auto = panel.getByRole('checkbox', { name: 'Auto-identify songs' })
   await expect(auto).not.toBeChecked()
   await expect(panel.getByLabel('Recognition service')).toHaveValue('all')
   await video.evaluate(async node => {
@@ -209,19 +210,19 @@ test('automatic identification waits for music, keeps its title in the bar, and 
   await page.evaluate(() => Reflect.get(window, 'closeMusic')())
 })
 
-test('automatic listening stays off while muted and cancels immediately when switching channels', async ({ page }) => {
+test('automatic listening stops the old capture and restores the saved service after channel changes', async ({ page }) => {
   const video = await openChannel(page, 'dist', true)
   await video.evaluate(node => {
     const player = node as HTMLVideoElement & { captureStream: () => MediaStream }
     const capture = player.captureStream.bind(player)
     player.captureStream = () => {
       const stream = capture()
-      Reflect.set(window, 'autoTracks', stream.getTracks())
+      if (!Reflect.has(window, 'autoTracks')) Reflect.set(window, 'autoTracks', stream.getTracks())
       return stream
     }
   })
   await button(page, 'Identify music').click()
-  await page.getByLabel('Auto-identify songs in this video').check()
+  await page.getByLabel('Auto-identify songs').check()
   await button(page, 'Close identify music').click()
   await expect(page.locator('.now-playing')).toHaveText('Auto')
   expect(await page.evaluate(() => Reflect.has(window, 'autoTracks'))).toBe(false)
@@ -230,9 +231,11 @@ test('automatic listening stays off while muted and cancels immediately when swi
   await page.evaluate(() => { location.hash = '#/live/studio' })
   await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'autoTracks') as MediaStreamTrack[])
     .every(track => track.readyState === 'ended'))).toBe(true)
-  await expect(page.locator('.now-playing')).toHaveCount(0)
+  await expect(page.locator('.now-playing')).toHaveText('Auto')
   await button(page, 'Identify music').click()
-  await expect(page.getByLabel('Auto-identify songs in this video')).not.toBeChecked()
+  await expect(page.getByLabel('Auto-identify songs')).toBeChecked()
+  await page.getByLabel('Auto-identify songs').uncheck()
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tally.prefs')!).autoMusic)).toBe(false)
   expect(await page.evaluate(() => Reflect.get(window, 'magniCalls'))).toEqual([
     { kind: 'install', uri: 'https:magni.fkn.app', noConfirm: true },
   ])
@@ -244,7 +247,7 @@ test('only enabling automatic recognition installs Magni without a second confir
   await button(page, 'Identify music').click()
   const calls = () => page.evaluate(() => Reflect.get(window, 'magniCalls'))
   expect(await calls()).toEqual([])
-  const auto = page.getByLabel('Auto-identify songs in this video')
+  const auto = page.getByLabel('Auto-identify songs')
   await auto.click()
   await expect.poll(calls).toEqual([{ kind: 'install', uri: 'https:magni.fkn.app', noConfirm: true }])
   await expect(auto).not.toBeChecked()

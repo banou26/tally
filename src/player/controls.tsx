@@ -16,6 +16,7 @@ import { usePictureWindow } from './picture-window'
 import { VideoStats } from './video-stats'
 import { AmbientSettings, type AmbientOptions } from './ambient'
 import { IdentifyMusic, useAutomaticMusic } from './identify-music'
+import type { Selection } from './magni-client'
 import { ChapterMenu, LiveTiming, QualityMenu, SaveMoment, SwitchChannels, qualityLabel, type WatchTools } from './watch-tools'
 
 export type { WatchTools } from './watch-tools'
@@ -118,6 +119,8 @@ export type PlayerSettings = {
   onPlaybackRate?: (rate: number) => void
   keepPlaying?: boolean
   onKeepPlaying?: (enabled: boolean) => void
+  autoMusic?: Selection | false
+  onAutoMusic: (next: Selection | false) => void
 }
 
 type Props = PlayerSettings & {
@@ -134,7 +137,8 @@ type Props = PlayerSettings & {
 
 /** Keep the main watch page independent of playback events. All clock and control state stays here. */
 export const Controls = ({ video, picture, stream, recording, audio, prefs, change, ambient, onAmbient, minimize, restore, hasPreview, allowAutomaticMusic,
-  storyboard, chapters, title, watchTools, fullscreenChat, openOverlay, onLowLatency, onPlaybackRate, keepPlaying, onKeepPlaying, onChatWindow }: Props) => {
+  storyboard, chapters, title, watchTools, fullscreenChat, openOverlay, onLowLatency, onPlaybackRate, keepPlaying, onKeepPlaying, onChatWindow,
+  autoMusic, onAutoMusic }: Props) => {
   const pip = usePictureWindow(video, picture, onChatWindow)
   usePictureInsets(picture ?? video, !!restore && !pip.child)
   const mini = useRef(minimize)
@@ -157,7 +161,7 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
   useLayoutEffect(() => {
     if (!canSwitch && tool === 'switch') closeTool()
   }, [canSwitch, tool])
-  const automatic = useAutomaticMusic(video, audio, stream, allowAutomaticMusic)
+  const automatic = useAutomaticMusic(video, audio, stream, allowAutomaticMusic, autoMusic, onAutoMusic)
   const [stats, setStats] = useState(false)
   const backToAdvanced = useRef(false)
   const back = () => { backToAdvanced.current = true; setOptions('main') }

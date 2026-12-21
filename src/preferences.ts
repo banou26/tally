@@ -1,6 +1,7 @@
 import { coerceAmbientArea, coerceAmbientFillMode, coerceAmbientSpread } from '@banou/media-player/ambient'
 import { ambientDefaults, type AmbientOptions } from './player/ambient-options'
 import { dockPreference, type DockLayout } from './player/mini-layout'
+import { isProvider, type Selection } from './player/magni-client'
 import { defaults as chatDefaults, type Preferences as ChatPreferences } from './chat/preferences'
 import { overlayDefaults, overlayOptions, type OverlayOptions } from './chat/overlay-options'
 import { feedDefaults, interests, type FeedOptions } from './collection'
@@ -23,6 +24,7 @@ export type StoredPreferences = {
   light: boolean
   keepPlaying: boolean
   autoWatchTogether: boolean
+  autoMusic?: Selection | false
   dock?: DockLayout
   closeMiniOnHome: boolean
   lowLatency: boolean
@@ -149,6 +151,7 @@ export const parsePreferences = (parsed: unknown): StoredPreferences => {
   if (typeof parsed.light === 'boolean') next.light = parsed.light
   if (typeof parsed.keepPlaying === 'boolean') next.keepPlaying = parsed.keepPlaying
   next.autoWatchTogether = parsed.autoWatchTogether === true
+  if (parsed.autoMusic === false || parsed.autoMusic === 'all' || isProvider(parsed.autoMusic)) next.autoMusic = parsed.autoMusic
   if (typeof parsed.closeMiniOnHome === 'boolean') next.closeMiniOnHome = parsed.closeMiniOnHome
   next.dock = dockPreference(parsed.dock)
   if (typeof parsed.lowLatency === 'boolean') next.lowLatency = parsed.lowLatency
@@ -196,6 +199,7 @@ export const preferenceValues = (value: StoredPreferences) => {
   if (value.light !== base.light) diff.light = value.light
   if (value.keepPlaying !== base.keepPlaying) diff.keepPlaying = value.keepPlaying
   if (value.autoWatchTogether === true) diff.autoWatchTogether = true
+  if (value.autoMusic === false || value.autoMusic === 'all' || isProvider(value.autoMusic)) diff.autoMusic = value.autoMusic
   if (value.closeMiniOnHome === true) diff.closeMiniOnHome = true
   const dock = dockPreference(value.dock)
   if (dock) diff.dock = dock

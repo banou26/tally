@@ -68,7 +68,8 @@ export const Player = (props: Props) => <SharedPlayer.Provider><WatchPlayer {...
 
 const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, recordingSession, signInForRecording, restoring, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
   storyboardUrl, chapters, mediaMeta, onPhase, onVideo, onStream, onStoryboard, onPublished, watchTools, fullscreenChat, openOverlay, minimize, restore, handoff, onChatWindow,
-  lowLatency = true, onLowLatency, preferredQuality, onQuality, playbackRate = 1, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
+  lowLatency = true, onLowLatency, preferredQuality, onQuality, playbackRate = 1, onPlaybackRate, keepPlaying, onKeepPlaying,
+  autoMusic, onAutoMusic }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
   const player = usePlayer()
   // Tally owns the Twitch MediaSource. Attach it before the first gesture without mounting a second decoder.
@@ -572,6 +573,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
       storyboard={board} chapters={chapters}
       minimize={share ? minimize : undefined} restore={restore}
       onLowLatency={onLowLatency} onPlaybackRate={onPlaybackRate} keepPlaying={keepPlaying} onKeepPlaying={onKeepPlaying}
+      autoMusic={autoMusic} onAutoMusic={onAutoMusic}
       prefs={prefs} change={change} ambient={ambient} onAmbient={onAmbient} />}
     {(phase === 'resolving' || phase === 'loading' || (restricted && restoring)) && <span class="buffering" role="status" aria-label="Loading video" />}
     {phase === 'ready' && source && <button class="center-play" onClick={() => void play(source)}

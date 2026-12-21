@@ -33,6 +33,16 @@ test('the first mini player move survives a concurrent account read on a fresh d
   expect(preferenceValues(mergePreferences(local, base, { ...remote, dock }))).toEqual({ light: true, autoWatchTogether: true })
 })
 
+test('only sync a music service or explicit off, never recognition results or installation state', () => {
+  const base = storedDefaults()
+  for (const autoMusic of ['all', 'shazam', 'google', 'audd', false]) {
+    const local = parsePreferences({ autoMusic, magniInstalled: true, song: 'private', samples: [1] })
+    const next = mergePreferences(base, local, parsePreferences({ light: true }))
+    expect(preferenceValues(next)).toEqual({ light: true, autoMusic })
+  }
+  for (const autoMusic of ['other', {}, true, null, '']) expect(preferenceValues(parsePreferences({ autoMusic }))).toEqual({})
+})
+
 test('a three-way merge resets individual overrides, keeps independent edits and treats the speaker as a unit', () => {
   const base = parsePreferences({
     quality: 720, volume: .4, dock: { width: 320, x: 0, y: 1 }, previews: { sound: true, volume: .4 },

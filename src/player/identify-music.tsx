@@ -24,17 +24,57 @@ const disclosures: Record<Selection, string> = {
   audd: 'Sends an 8-second audio clip to AudD through Magni.',
 }
 
-/** Scope the choice to this public player, independent of the popover's lifetime. */
-export const useAutomaticMusic = (video: HTMLVideoElement, audio: PlayerAudio, stream: StreamControls, allowed: boolean) => {
+/** Restore only a saved service on an eligible public video. Only a direct user choice can install Magni. */
+export const useAutomaticMusic = (video: HTMLVideoElement, audio: PlayerAudio, stream: StreamControls, allowed: boolean,
+  preference: Selection | false | undefined, save: (value: Selection | false) => void) => {
   const [service, setService] = useState<Selection>()
+  const [installing, setInstalling] = useState(false)
   const [result, setResult] = useState<Result>()
-  const change = (next?: Selection) => {
-    setService(next)
+  const ticket = useRef(0)
+  const clear = () => {
+    ticket.current++
     setResult(undefined)
   }
   useLayoutEffect(() => {
-    if (!service) return
-    if (!allowed) return change()
+    const id = ++ticket.current
+    setInstalling(false)
+    setResult(undefined)
+    if (!allowed || !preference) setService(undefined)
+    else if (service !== preference) {
+      setService(undefined)
+      void import('../platform').then(async ({ default: platform }) => {
+        const packages = await platform.packages()
+        const list = await packages.list()
+        if (id === ticket.current && list.some(item => item.uri === MAGNI_URI)) setService(preference)
+      }).catch(() => {})
+    }
+    return () => { ticket.current++ }
+  }, [allowed, preference, video])
+  const change = async (next?: Selection) => {
+    clear()
+    if (!next) {
+      setService(undefined)
+      save(false)
+      return
+    }
+    const id = ticket.current
+    setInstalling(true)
+    try {
+      const packages = await (await import('../platform')).default.packages()
+      if (id !== ticket.current) return
+      const installed = await packages.install(MAGNI_URI, { noConfirm: true })
+      if (id !== ticket.current) return
+      if (!installed) return setResult({ status: 'cancelled' })
+      setService(next)
+      save(next)
+    } catch {
+      if (id === ticket.current) setResult({ status: 'error', reason: 'plugin' })
+    } finally {
+      if (id === ticket.current) setInstalling(false)
+    }
+  }
+  useLayoutEffect(() => {
+    if (!service || !allowed) return
     const controller = new AbortController()
     const report = (answer?: Result) => {
       if (controller.signal.aborted) return
@@ -42,18 +82,14 @@ export const useAutomaticMusic = (video: HTMLVideoElement, audio: PlayerAudio, s
       setResult(answer)
     }
     const eligible = () => audio.output(video) === video && stream.broadcast?.kind !== 'break'
-    void import('./automatic-music').then(async ({ watchMusic }) => {
-      const packages = await (await import('../platform')).default.packages()
+    void import('./automatic-music').then(({ watchMusic }) => {
       if (controller.signal.aborted) return
-      const installed = await packages.install(MAGNI_URI, { noConfirm: true })
-      if (controller.signal.aborted) return
-      if (!installed) return report({ status: 'cancelled' })
       watchMusic(video, service, eligible, controller.signal, report)
     }).catch(() => report({ status: 'error', reason: 'plugin' }))
     return () => controller.abort()
   }, [video, audio, stream, service, allowed])
   const song = result?.status === 'match' ? result.track.title + ' · ' + result.track.artist : undefined
-  return { service, result, song, change: allowed ? change : undefined }
+  return { service, result, song, installing, clear, change: allowed ? change : undefined }
 }
 
 const SongCover = ({ song }: { song: Recording }) => {
@@ -109,6 +145,13 @@ export const IdentifyMusic = ({ open, close, trigger, output, video, automatic }
   useEffect(() => () => stop(), [])
 
   useLayoutEffect(() => {
+    if (!automatic.service) return
+    stop()
+    setProvider(automatic.service)
+    setResult(undefined)
+  }, [automatic.service])
+
+  useLayoutEffect(() => {
     if (!open) return
     const outside = (event: Event) => {
       const node = event.target as Node
@@ -137,7 +180,7 @@ export const IdentifyMusic = ({ open, close, trigger, output, video, automatic }
 
   const listen = async () => {
     if (automatic.service) return
-    automatic.change?.()
+    automatic.clear()
     if (active.current) {
       stop()
       return
@@ -206,9 +249,9 @@ export const IdentifyMusic = ({ open, close, trigger, output, video, automatic }
       }}><X size={16} /></button>
     </div>
     <label class="music-service">Recognition service
-      <select aria-label="Recognition service" value={provider} disabled={!!phase || !!automatic.service}
+      <select aria-label="Recognition service" value={provider} disabled={!!phase || !!automatic.service || automatic.installing}
         onChange={event => {
-          automatic.change?.()
+          automatic.clear()
           setProvider(event.currentTarget.value as Selection)
           setResult(undefined)
         }}>
@@ -220,18 +263,19 @@ export const IdentifyMusic = ({ open, close, trigger, output, video, automatic }
     </label>
     <p class="music-note" id="music-disclosure">{disclosures[provider]}</p>
     {automatic.change && <label class="music-automatic">
-      <input type="checkbox" aria-describedby="music-disclosure auto-disclosure" checked={!!automatic.service} disabled={!!phase} onChange={event => {
+      <input type="checkbox" aria-describedby="music-disclosure auto-disclosure" checked={!!automatic.service || automatic.installing}
+        disabled={!!phase || automatic.installing} onChange={event => {
         setResult(undefined)
         setCopiedUrl(undefined)
         setFallbackUrl(undefined)
-        automatic.change?.(event.currentTarget.checked ? provider : undefined)
+        void automatic.change?.(event.currentTarget.checked ? provider : undefined)
       }} />
-      Auto-identify songs in this video
+      Auto-identify songs
     </label>}
     {automatic.change && <p class="music-note" id="auto-disclosure">Auto checks locally and sends likely songs at most once every 90 seconds.</p>}
     {automatic.service && !result && <p class="music-status" role="status">Waiting for music…</p>}
     {automatic.result?.status === 'cancelled' && <p class="music-status" role="status">Automatic recognition stopped.</p>}
-    {!automatic.service && <button type="button" class={phase ? 'music-action' : 'music-action primary'} onClick={() => void listen()}>
+    {!automatic.service && <button type="button" disabled={automatic.installing} class={phase ? 'music-action' : 'music-action primary'} onClick={() => void listen()}>
       {phase ? 'Cancel' : result && result.status !== 'cancelled' ? 'Listen again' : 'Listen'}
     </button>}
     {phase && <p class="music-status" role="status" aria-live="polite">

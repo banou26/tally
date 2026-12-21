@@ -228,6 +228,38 @@ test('a missing cloud reply does not wedge the settings dialog or undo a later r
   expect(store.writes()).toBe(0)
 })
 
+test('a synced music service follows the current player and turning it off reaches another device', async ({ page, browser }) => {
+  const store = cloud(file({ autoMusic: 'shazam', muted: true }))
+  const second = await browser.newPage()
+  try {
+    for (const device of [page, second]) {
+      await device.addInitScript(() => {
+        Object.assign(window, {
+          channelPage: true,
+          fixturePackages: {
+            list: async () => [{ uri: 'https:magni.fkn.app' }],
+            install: async () => { Reflect.set(window, 'unexpectedInstall', true); return null },
+          },
+        })
+      })
+      await store.attach(device)
+      await device.evaluate(() => { location.hash = '#/live/twitchdev' })
+      await expect(device.locator('.now-playing')).toHaveText('Auto', { timeout: 2500 })
+      await device.locator('.main-video').hover()
+      await device.getByRole('button', { name: 'Identify music' }).click()
+      await expect(device.getByLabel('Recognition service')).toHaveValue('shazam')
+      expect(await device.evaluate(() => Reflect.has(window, 'unexpectedInstall'))).toBe(false)
+    }
+    const songToggle = page.getByRole('checkbox', { name: /Auto-identify songs/ })
+    await songToggle.uncheck()
+    await expect.poll(store.data).toEqual({ muted: true, autoMusic: false })
+    await second.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect(second.getByRole('checkbox', { name: /Auto-identify songs/ })).not.toBeChecked()
+    await expect(second.locator('.main-video')).toHaveJSProperty('muted', true)
+    expect(await page.evaluate(() => localStorage.getItem('tally.prefs'))).toBeNull()
+  } finally { await second.close() }
+})
+
 test('a remote appearance change cannot unmute video that the browser started muted', async ({ page }) => {
   const store = cloud(file({}))
   await page.addInitScript(() => Reflect.set(window, 'channelPage', true))

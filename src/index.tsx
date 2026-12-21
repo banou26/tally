@@ -74,7 +74,7 @@ const Privacy = () => <main class="privacy">
   <p>Tally requests public playback data, playlists and video segments through FKN. With your permission, Tally checks live playback options on subscribed channels and uses your signed-in Twitch account for recordings that require access. When Twitch declines a recording playback token, Tally may read public archive playlists and video segments from Twitch’s CloudFront hosts through FKN. Playback links stay out of the address bar and room messages.</p>
   <p>Chat reads public messages over a guest connection. With your permission, Tally uses your Twitch session in the account directory for earlier messages, chat identity, emotes, room permissions, balances and rewards. Twitch receives the messages, actions, votes, predictions and redemptions you confirm. If you turn on automatic bonuses, Tally checks for and claims free Channel Points bonuses while you watch this room. Chat history, drafts and muted names stay in this tab until you leave the room. Auto-claim follows your current Twitch connection across live channels and clears on reload or sign-out.</p>
   <p>When you open Tally inside magni.fkn.app, choosing Share 8 seconds sends a short audio clip from the current player to Magni for one song search. Identify music starts with All services selected. When you choose Listen, Magni sends an 8-second fingerprint to Shazam and audio clips to Google and AudD. You can select a single service first.</p>
-  <p>Auto-identify is off by default. Turning it on checks this player’s audio locally and sends likely songs to your selected services through Magni, at most once every 90 seconds. A sample can include speech or other sounds. Muting, pausing or hiding the tab suspends these checks. Changing videos stops them. Tally does not use your microphone or save samples or song history.</p>
+  <p>Auto-identify is off by default. Turning it on checks this player’s audio locally and sends likely songs to your selected services through Magni, at most once every 90 seconds. A sample can include speech or other sounds. Muting, pausing or hiding the tab suspends these checks. Changing videos discards the current sample. Tally syncs only your automatic recognition choice and service. Tally does not use your microphone or save samples or song history.</p>
   <p>Watch Together shares the leader’s Twitch link, position, speed and pause state with the room through FKN. Live streams use broadcast timestamps when available. Entered media links and their timing stay private. If you share activity, Social can display the title, artwork, playback status and link on Discord. With automatic Watch Together enabled, that link invites viewers to your party. Anyone with it can join.</p>
   <a href="#/">Back to Tally</a>
 </main>
@@ -122,6 +122,7 @@ const App = () => {
   const [watch] = useState(() => watchParty(select))
   const [sharing, setSharing] = useState(false)
   const [autoWatchTogether, setAutoWatchTogether] = useState(initial.autoWatchTogether)
+  const [autoMusic, setAutoMusic] = useState(initial.autoMusic)
   const toggleAutoWatchTogether = () => {
     setAutoWatchTogether(!autoWatchTogether)
     persist({ autoWatchTogether: !autoWatchTogether })
@@ -486,6 +487,7 @@ const App = () => {
     setLight(next.light)
     setKeepPlaying(next.keepPlaying)
     setAutoWatchTogether(next.autoWatchTogether)
+    setAutoMusic(next.autoMusic)
     setDock(next.dock)
     setCloseMiniOnHome(next.closeMiniOnHome)
     setLowLatency(next.lowLatency)
@@ -654,6 +656,8 @@ const App = () => {
                 ambient={compact || inChatWindow ? ambientDefaults : ambient} onAmbient={updateAmbient}
                 minimize={minimize} restore={restore}
                 lowLatency={lowLatency} onLowLatency={updateLowLatency}
+                autoMusic={sync.state === 'checking' || sync.state === 'locked' ? false : autoMusic}
+                onAutoMusic={autoMusic => { setAutoMusic(autoMusic); persist({ autoMusic }) }}
                 preferredQuality={quality} onQuality={updateQuality}
                 playbackRate={playbackRate} onPlaybackRate={updatePlaybackRate}
                 onPhase={(phase, restricted) => setPlayback({ key: playerKey, phase, restricted: restricted ? playerKey : undefined })} onVideo={setPlayerVideo}
