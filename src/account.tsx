@@ -1,7 +1,7 @@
 import type { Backend, Session } from './auth'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { RefreshCw, X } from 'lucide-preact'
-import { connect, directoryFrame, accountClient } from './auth'
+import { connect, directoryFrame, accountClient, signedOutFrames } from './auth'
 
 const flag = 'tally.reconnect'
 // This preference is only a request to recheck Twitch. No account data crosses tabs.
@@ -95,7 +95,7 @@ export const useAccount = (clearLists: () => void) => {
   const recheck = useRef<(() => void) | undefined>(undefined)
   const reopen = useRef(false)
   const [verification, setVerification] = useState<Verification>('idle')
-  const [cloudForm, setCloudForm] = useState(false)
+  const [cloudForm, setCloudForm] = useState<false | 'browser' | 'desktop'>(false)
   const [session, setSession] = useState<Session>()
   const [busy, setBusy] = useState(() => !!returning())
   const [restoring, setRestoring] = useState(busy)
@@ -182,14 +182,15 @@ export const useAccount = (clearLists: () => void) => {
       if (!connected) {
         if (!native) {
           const promote = () => {
-            if (signal.aborted || pending.current !== controller || !client.isExtensionExposed()) return
+            if (signal.aborted || pending.current !== controller || !client.isExtensionExposed() || signedOutFrames(client)) return
             finish()
             void start(false, signup)
           }
           client.extensionEvents.addEventListener('statuschange', promote)
           signal.addEventListener('abort', () => client.extensionEvents.removeEventListener('statuschange', promote), { once: true })
-          if (client.isExtensionExposed()) return promote()
-          setCloudForm(true)
+          const desktop = signedOutFrames(client)
+          if (!desktop && client.isExtensionExposed()) return promote()
+          setCloudForm(desktop ? 'desktop' : 'browser')
         }
         const frame = document.createElement('iframe')
         frame.title = 'Twitch sign-in'
@@ -275,7 +276,8 @@ export const useAccount = (clearLists: () => void) => {
         </button>
         <button type="button" aria-label="Close sign-in" onClick={finish}><X size={18} /></button>
       </div>
-      {cloudForm && <p class="auth-mode">Using FKN cloud. If the FKN extension is enabled, allow it on all sites or click it to use your browser’s Twitch session.</p>}
+      {cloudForm && <p class="auth-mode">Using FKN cloud.{cloudForm === 'browser' &&
+        ' If the FKN extension is enabled, allow it on all sites or click it to use your browser’s Twitch session.'}</p>}
       {verification === 'guest' && <p role="status">You’re still signed out. {cloudForm
         ? 'Finish signing in, then check again.'
         : <a href="https://www.twitch.tv/login" target="_blank" rel="noopener noreferrer">Log in on Twitch</a>}</p>}

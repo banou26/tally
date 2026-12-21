@@ -15,7 +15,14 @@ const avatar = menu + ' img'
 const logOut = '[data-a-target="dropdown-logout"]'
 const leaving = 'Log out of Twitch'
 
-/** The browser's own Twitch session when FKN's extension is present, FKN's cloud jar otherwise. */
+/** Desktop announces the extension bridge too, but its native frames open
+ * signed out and cannot grant the directory's text and attribute reads. */
+export const signedOutFrames = (client: typeof platform) => {
+  const host = client.readExtensionHandshake()
+  return host.status === 'ok' && !!host.operations?.includes('signedOutFrames')
+}
+
+/** Choose one account backend before attaching any Twitch page. A refusal never changes that choice. */
 export const accountClient = async (restore: Backend | undefined, signal: AbortSignal): Promise<Client | undefined> => {
   const client = (await import('./platform')).default
   signal.throwIfAborted()
@@ -38,7 +45,7 @@ export const accountClient = async (restore: Backend | undefined, signal: AbortS
     })
     signal.throwIfAborted()
   }
-  if (client.isExtensionExposed()) return { ...client, backend: 'native' }
+  if (client.isExtensionExposed() && !signedOutFrames(client)) return { ...client, backend: 'native' }
   return restore ? undefined : { ...client, backend: 'cloud' }
 }
 

@@ -31,7 +31,7 @@ Tally reads public directory data, badges and images directly from Twitch in the
 
 Choose **Log In**, **Sign Up** or **Sign in to chat**. With the FKN extension, Tally uses [`attachFrame`](https://docs.fkn.dev/guides/frames/) with `cookies: 'native'` to check for an existing Twitch session in your browser. If **Check sign-in** still shows you as signed out, choose **Log in on Twitch** and return to Tally after signing in. Tally checks again and closes its dialog when it sees your account.
 
-Without the extension, Twitch’s form opens through FKN’s cloud with `cookies: 'persistent'`. Finish in the form inside Tally. Twitch’s cookies stay in FKN’s jar in this browser, which other fkn.app apps share. A saved connection rechecks the same path on reload and never switches to the other one by itself.
+On FKN Desktop or without the extension, Twitch’s form opens through FKN’s cloud with `cookies: 'persistent'`. Finish in the form inside Tally. Twitch’s cookies stay in FKN’s jar in this browser, which other fkn.app apps share. A saved connection rechecks the same path on reload and never switches to the other one by itself. If Desktop previously showed **Twitch access declined**, log in once in the updated app.
 
 Twitch handles account requests inside its own pages. Tally never reads or stores your password, browser cookies or account tokens. With permission, Tally reads your profile image, visible directory cards, follow status, notification preference and the balances displayed in chat. Your account lists stay in memory. After sign-in, Tally remembers one preference in this browser and checks Twitch when you open a new tab or reload. If local storage is blocked, the preference lasts only in that tab. **Log Out** signs Tally out of Twitch, then clears the preference and account lists across Tally tabs. After a sign-in with the FKN extension, that is Twitch’s own Log Out. It asks your permission first and changes nothing if you decline. twitch.tv tabs in the same browser that share the session are logged out too. After a cloud sign-in, even if you have installed the extension since, Tally removes Twitch’s cookies from FKN’s jar, which signs other fkn.app apps out of Twitch too. Twitch is not told, so that session stays valid at Twitch until it lapses, and twitch.tv in the browser stays as it was. If Twitch’s session expires, Tally only clears its own state.
 
@@ -234,6 +234,8 @@ To refresh the artwork, install Playwright Chromium and FFmpeg with libx264, the
 To check an archive, run `npm pack ./dist`, install the resulting tarball in an empty temporary directory with `npm install --offline --ignore-scripts`, and set `TALLY_TEST_PACKAGE` to that installation's `node_modules/@banou/tally` directory when running the `--fkn` check. This serves only the local files for a test session in fkn.app. It does not sign or publish anything.
 
 ### Cloud sign-in checks
+
+Run `node tests/live/cloud-login.mjs chromium --desktop-bridge` to exercise the real SDK with Desktop's signed-out frame capability.
 
 The browser tests use fictional accounts. The live check needs a memory-capped runner and a fresh headless browser without the extension. After `npm run build`, run `node tests/live/cloud-login.mjs firefox`. The check opens the Twitch form without entering credentials, observes it for 26 seconds and closes it. It ends early at 24 frames, since a page that keeps creating nested frames would exhaust the browser.
 

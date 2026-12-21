@@ -152,6 +152,7 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
       return '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=98000,RESOLUTION=192x108\nhttps://region.playlist.ttvnw.net/member/tiles.m3u8\n'
     },
     requestPermissions: async asks => {
+      if (window.desktopBridge && !cloud) return asks.map(ask => ({ allow: ask.category === 'network' }))
       if (extPanel) {
         if (asks.length !== 1 || asks[0].category !== 'evaluation' || !asks[0].reason) throw Error('Wrong extension request')
         return [{ allow: extGrant = window.extCase !== 'denied' }]
@@ -693,6 +694,11 @@ export default {
   attachFrame,
   cloudLogin: options => attachFrame(options, true),
   extensionEvents: window.extensionEvents = new EventTarget(),
+  readExtensionHandshake: () => window.extensionMissing ? { status: 'absent' } : {
+    status: 'ok', abi: 7, operations: window.desktopBridge
+      ? ['exists', 'count', 'isVisible', 'videoElement', 'addStyleTag', 'evaluate', 'currentUrl', 'waitForUrl', 'signedOutFrames']
+      : ['count', 'isVisible', 'getAttribute', 'textContent', 'click', 'evaluate', 'currentUrl'],
+  },
   isExtensionExposed: () => {
     window.checkedExtension = true
     return !window.extensionMissing

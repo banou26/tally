@@ -1,6 +1,60 @@
 import { expect, test } from '@playwright/test'
 import { serve } from './fixture'
 
+test('Desktop sign-in and Following stay in one persistent session when native frames only open signed out', async ({ page }) => {
+  await serve(page, 'dist')
+  await page.addInitScript(() => Object.assign(window, {
+    desktopBridge: true, fixtureReturning: localStorage.getItem('tally.reconnect') === 'cloud',
+  }))
+  await page.goto('/#/privacy')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('Sign in').click()
+  const form = page.frameLocator('iframe[title="Twitch sign-in"]').getByText('Continue')
+  await expect(form).toBeVisible()
+  await page.evaluate(() => Reflect.get(window, 'extensionEvents').dispatchEvent(new Event('statuschange')))
+  await form.click()
+  const following = page.getByRole('link', { name: 'Following', exact: true })
+  await following.click()
+  const live = page.locator('main .tile[href="#/live/studio"]')
+  await expect(live).toBeVisible()
+  await expect(page.getByText('Twitch access declined.')).toHaveCount(0)
+  await page.reload()
+  await expect(live).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('tally.reconnect'))).toBe('cloud')
+  expect(await page.evaluate(() => [...new Set(Reflect.get(window, 'twitchVisits').map(([, jar]: string[]) => jar))])).toEqual(['persistent'])
+  await button('User menu').click()
+  await button('Log Out').click()
+  await expect(button('Sign in')).toBeVisible()
+  expect(await page.evaluate(() => Reflect.get(window, 'cookieClears'))).toBe(1)
+})
+
+test('Desktop waits for a new login instead of opening a different account on native restore', async ({ page }) => {
+  await serve(page)
+  await page.addInitScript(() => {
+    localStorage.setItem('tally.reconnect', '1')
+    Object.assign(window, { desktopBridge: true, fixtureReturning: true })
+  })
+  await page.goto('/#/privacy')
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+  expect(await page.evaluate(() => Reflect.has(window, 'twitchVisits'))).toBe(false)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page.frameLocator('iframe[title="Twitch sign-in"]').getByText('Continue')).toBeVisible()
+  await expect(page.locator('.twitch-auth')).not.toContainText('allow it on all sites')
+})
+
+test('a refusal in the Desktop cloud session never tries the native account or reads Following', async ({ page }) => {
+  await serve(page)
+  await page.addInitScript(() => {
+    localStorage.setItem('tally.reconnect', 'cloud')
+    Object.assign(window, { desktopBridge: true, fixtureReturning: true, denyDirectory: true })
+  })
+  await page.goto('/#/following')
+  await expect(page.getByText('Twitch access declined.', { exact: false })).toBeVisible()
+  expect(await page.evaluate(() => Reflect.get(window, 'twitchVisits'))).toEqual([
+    ['https://www.twitch.tv/directory?no-mobile-redirect=true', 'persistent'],
+  ])
+})
+
 test('without an extension, cloud sign-in uses a single backend for login, Following and restore', async ({ page }) => {
   await serve(page)
   await page.addInitScript(() => {

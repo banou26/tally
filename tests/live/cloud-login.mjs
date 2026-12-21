@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 
 // Run only in a fresh, capped browser. Stop before sign-in or excessive nested frame creation.
 const engine = process.argv[2]
+const desktop = process.argv.includes('--desktop-bridge')
 if (engine !== 'firefox' && engine !== 'chromium') throw Error('Choose firefox or chromium')
 const directory = resolve(process.env.TALLY_CLOUD_BUILD ?? 'build')
 const browser = await (engine === 'firefox'
@@ -14,6 +15,21 @@ let stopped = false
 try {
   const page = await browser.newPage()
   page.setDefaultTimeout(8000)
+  // Advertise Desktop's frame capabilities to the real SDK. Never use a signed-in profile.
+  if (desktop) await page.addInitScript(() => {
+    if (location.origin !== 'https://localhost' || window !== top) return
+    const mark = () => Object.assign(document.documentElement.dataset, {
+      fknExtension: 'true', fknExtensionAbi: '7',
+      fknExtensionOps: 'exists,count,isVisible,videoElement,addStyleTag,evaluate,currentUrl,waitForUrl,signedOutFrames',
+    })
+    if (document.documentElement) mark()
+    else {
+      const observer = new MutationObserver(() => {
+        if (document.documentElement) { observer.disconnect(); mark() }
+      })
+      observer.observe(document, { childList: true })
+    }
+  })
   page.on('frameattached', () => {
     peak = Math.max(peak, page.frames().length)
     if (peak < 24 || stopped) return
@@ -26,6 +42,7 @@ try {
   })
   await page.goto('https://localhost/#/privacy', { waitUntil: 'domcontentloaded' })
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  if (desktop) await expect(page.locator('.auth-mode')).toHaveText('Using FKN cloud.')
   const form = async () => {
     for (const frame of page.frames()) {
       if (await frame.locator('[data-a-target="passport-login-button"]').first().isVisible().catch(() => false)) return true
