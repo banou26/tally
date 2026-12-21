@@ -16,13 +16,23 @@ const start = async (page: Page, target = 'live/twitchdev') => {
 const assertEdges = async (player: Locator) => {
   if (await player.locator('.controls').getAttribute('data-quiet')) await player.hover({ position: { x: 20, y: 80 } })
   await expect(player.locator('.controls')).toHaveCSS('opacity', '1')
-  const frame = (await player.boundingBox())!
-  const picture = (await player.locator('.main-video').boundingBox())!
-  const ratio = await player.locator('.main-video').evaluate((v: HTMLVideoElement) => v.videoHeight / v.videoWidth)
+  // The decoded picture and the controls can resize on different updates.
+  // Read a single layout after the video reports its new size.
+  const { frame, picture, ratio, row, range, paint } = await player.evaluate(async root => {
+    const video = root.querySelector<HTMLVideoElement>('video.main-video')!
+    await new Promise<void>(resolve => {
+      const observer = new ResizeObserver(() => { observer.disconnect(); resolve() })
+      observer.observe(video)
+    })
+    const bounds = (selector: string) => root.querySelector(selector)!.getBoundingClientRect().toJSON()
+    return {
+      frame: root.getBoundingClientRect().toJSON(), picture: video.getBoundingClientRect().toJSON(),
+      ratio: video.videoHeight / video.videoWidth,
+      row: bounds('.control-row'), range: bounds('[aria-label="Playback position"]'), paint: bounds('.seek-track'),
+    }
+  })
   const barHeight = Math.max(0, picture.height - picture.width * ratio) / 2
   const bottom = picture.y + picture.height - barHeight
-  const row = (await player.locator('.control-row').boundingBox())!
-  const range = (await player.getByLabel('Playback position').boundingBox())!
   expect(picture.height).toBeGreaterThan(100)
   expect(row.y).toBeGreaterThanOrEqual(bottom - .1)
   expect(range.x).toBeCloseTo(frame.x, 1)
@@ -30,7 +40,6 @@ const assertEdges = async (player: Locator) => {
   expect(range.y).toBeLessThanOrEqual(bottom + .1)
   expect(range.y + range.height).toBeGreaterThan(bottom)
   expect(range.height).toBeGreaterThanOrEqual(24)
-  const paint = (await player.locator('.seek-track').boundingBox())!
   expect(paint.x).toBeCloseTo(frame.x, 1)
   expect(paint.width).toBeCloseTo(frame.width, 1)
   expect(paint.y).toBeCloseTo(bottom, 1)

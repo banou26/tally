@@ -12,15 +12,17 @@ test('live previews use decoded frames only, fall back to time for unseen video 
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
   const at = await video.evaluate((v: HTMLVideoElement) => v.currentTime)
   const before = await page.evaluate(() => Reflect.get(window, 'playbackLookups'))
-  const seek = await slider.evaluate((el: HTMLInputElement) => ({
-    start: Number(el.min), end: Number(el.max), x: el.getBoundingClientRect().x,
-    y: el.getBoundingClientRect().y + el.offsetHeight / 2, width: el.offsetWidth,
-  }))
-  const x = seek.x + (at - seek.start) / (seek.end - seek.start) * seek.width
+  // The live target keeps moving while paused and may briefly trail the
+  // decoded position. Aim at the visible playhead inside this slider.
   const image = page.locator('.seek-thumb img')
   await expect.poll(async () => {
-    await page.mouse.move(seek.x + 1, seek.y)
-    await page.mouse.move(x, seek.y)
+    const cursor = await slider.evaluate((el: HTMLInputElement, time) => {
+      const box = el.getBoundingClientRect()
+      const part = (time - Number(el.min)) / (Number(el.max) - Number(el.min))
+      return { x: Math.max(1, Math.min(box.width - 1, part * box.width)), y: box.height / 2 }
+    }, at)
+    await slider.hover({ position: { x: 1, y: cursor.y } })
+    await slider.hover({ position: cursor })
     return image.isVisible()
   }).toBe(true)
   await expect(image).toHaveAttribute('src', /^blob:/)
@@ -28,7 +30,7 @@ test('live previews use decoded frames only, fall back to time for unseen video 
     await img.decode()
     return img.currentSrc
   })
-  await page.mouse.move(seek.x + 1, seek.y)
+  await slider.hover({ position: { x: 1, y: 12 } })
   await expect(page.locator('.hover-time')).toBeVisible()
   await expect(image).toHaveCount(0)
   expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(before)
