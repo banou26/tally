@@ -1,15 +1,47 @@
 import { LoaderCircle, Pause, Play, Volume2, VolumeX } from 'lucide-preact'
-import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { createContext, type ComponentChildren, type RefObject, type TargetedPointerEvent } from 'preact'
+import { useContext, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { startPlayback } from './engine'
 import { watchSource } from './source'
 import './preview.css'
 
-const hoverAllowed = () => !document.hidden && !Reflect.get(navigator, 'connection')?.saveData &&
-  !matchMedia('(prefers-reduced-motion: reduce), (prefers-reduced-data: reduce), (hover: none), (pointer: coarse)').matches
+const suppressHover = '(prefers-reduced-motion: reduce), (prefers-reduced-data: reduce), (hover: none), (pointer: coarse)'
+const hoverAllowed = () => !document.hidden && !Reflect.get(navigator, 'connection')?.saveData && !matchMedia(suppressHover).matches
 
-/** One featured slide owns the preview. The cover link remains the only action on the picture. */
+type Slot = RefObject<(() => void) | undefined>
+const PreviewSlot = createContext<Slot | undefined>(undefined)
+
+/** One preview per directory. A manually playing spotlight takes priority over hovering a card. */
+export const DirectoryPreviews = ({ enabled, children }: { enabled: boolean, children: ComponentChildren }) => {
+  const slot = useRef<(() => void) | undefined>(undefined)
+  return <PreviewSlot.Provider value={enabled ? slot : undefined}>{children}</PreviewSlot.Provider>
+}
+
+/** Only the hovered channel installs an observer or starts a timer. A bookmark,
+ * profile, menu or recycled tile under a stationary mouse never starts playback. */
+export const useCardPreview = (login?: string) => {
+  const slot = useContext(PreviewSlot)
+  const [hovered, setHovered] = useState<string>()
+  const leave = () => setHovered(undefined)
+  useLayoutEffect(() => { if (!slot || !login) leave() }, [slot, login])
+  const move = (event: TargetedPointerEvent<HTMLAnchorElement>) => {
+    if (login && hovered !== login && slot && event.pointerType === 'mouse' &&
+      !event.buttons && hoverAllowed()) setHovered(login)
+  }
+  return {
+    events: login ? { onPointerMove: move, onPointerLeave: leave, onPointerDown: leave } : undefined,
+    picture: login && slot && hovered === login ? <PreviewPlayer key={login} login={login} slot={slot} card /> : null,
+  }
+}
+
+/** The featured stream also has explicit play and sound controls. */
 export const LivePreview = ({ login }: { login: string }) => {
-  const layer = useRef<HTMLDivElement>(null)
+  const slot = useContext(PreviewSlot)
+  return slot ? <PreviewPlayer login={login} card={false} slot={slot} /> : null
+}
+
+const PreviewPlayer = ({ login, card, slot }: { login: string, card: boolean, slot: Slot }) => {
+  const layer = useRef<HTMLSpanElement>(null)
   const element = useRef<HTMLVideoElement>(null)
   const pending = useRef<AbortController | undefined>(undefined)
   const manual = useRef(false)
@@ -38,38 +70,50 @@ export const LivePreview = ({ login }: { login: string }) => {
       if (!visible) dismiss()
     }, { threshold: 0.25 })
     observer.observe(media)
-    // Removing a dialog or loading a new slide can fire pointerenter under a stationary mouse.
-    media.addEventListener('pointermove', event => {
-      if (event.pointerType !== 'mouse' || event.buttons || timer !== undefined || pending.current || manual.current || !hoverAllowed()) return
+    const schedule = () => {
+      if (timer !== undefined || pending.current || manual.current || !hoverAllowed()) return
       timer = window.setTimeout(() => {
         timer = undefined
-        if (!visible || manual.current || !hoverAllowed()) return
+        if (!visible || manual.current || !hoverAllowed() || card && slot.current) return
         setPhase(value => value === 'idle' ? 'loading' : value)
-      }, 600)
-    }, { signal })
-    media.addEventListener('pointerleave', () => {
-      clearTimeout(timer)
-      timer = undefined
-      if (!manual.current) stop()
-    }, { signal })
+      }, card ? 400 : 600)
+    }
+    if (card) schedule()
+    else {
+      // Removing a dialog or changing slides can fire pointerenter without any movement.
+      media.addEventListener('pointermove', event => {
+        if (event.pointerType === 'mouse' && !event.buttons) schedule()
+      }, { signal })
+      media.addEventListener('pointerleave', () => {
+        clearTimeout(timer)
+        timer = undefined
+        if (!manual.current) stop()
+      }, { signal })
+    }
     window.addEventListener('pagehide', dismiss, { signal })
     document.addEventListener('visibilitychange', () => { if (document.hidden) dismiss() }, { signal })
+    const preferenceChanged = () => { if (!manual.current && !hoverAllowed()) dismiss() }
+    matchMedia(suppressHover).addEventListener('change', preferenceChanged, { signal })
+    Reflect.get(navigator, 'connection')?.addEventListener?.('change', preferenceChanged, { signal })
     return () => {
       clearTimeout(timer)
       controller.abort()
       observer.disconnect()
     }
-  }, [login])
+  }, [login, card, slot])
 
   useLayoutEffect(() => {
     if (!active) return
+    if (card && slot.current) return setPhase('idle')
+    slot.current?.()
+    slot.current = stop
     const video = element.current!
     const controller = new AbortController()
     pending.current = controller
     const { signal } = controller
     const fail = () => {
       if (signal.aborted) return
-      // A refused or stalled preview needs an explicit Play before another lookup.
+      // A refused or stalled preview needs a new hover or explicit Play to retry.
       manual.current = true
       setPhase('unavailable')
       setMuted(true)
@@ -81,7 +125,7 @@ export const LivePreview = ({ login }: { login: string }) => {
       if (!source) return fail()
       await startPlayback(video, source, send, 0, signal, () => {
         if (!signal.aborted) void video.play().catch(fail)
-      }, fail)
+      }, fail, undefined, true, card ? 360 : undefined)
     }
     video.muted = true
     video.addEventListener('error', fail, { signal })
@@ -90,20 +134,23 @@ export const LivePreview = ({ login }: { login: string }) => {
     video.addEventListener('playing', () => setPhase('playing'), { signal })
     void load().catch(fail)
     return () => {
+      if (slot.current === stop) slot.current = undefined
       pending.current = undefined
       controller.abort()
       video.pause()
       video.removeAttribute('src')
       video.load()
     }
-  }, [active, login])
+  }, [active, login, card, slot])
 
   const action = active ? 'Pause preview' : 'Play preview'
   const sound = muted ? 'Unmute preview' : 'Mute preview'
-  return <div class="live-preview" ref={layer}>
+  return <span class="live-preview" ref={layer}>
     {active && <video aria-hidden="true" ref={element} playsInline muted={muted} preload="metadata"
-      data-playing={phase === 'playing' || undefined} />}
-    <div class="preview-controls" role="group" aria-label="Live preview">
+      disablePictureInPicture={card} data-playing={phase === 'playing' || undefined} />}
+    {card && phase === 'loading' && <LoaderCircle class="preview-loading" size={24} aria-hidden="true" />}
+    {card && phase === 'unavailable' && <span role="status">Preview unavailable</span>}
+    {!card && <span class="preview-controls" role="group" aria-label="Live preview">
       <button type="button" class="icon-button" aria-label={action} title={action} onClick={() => {
         manual.current = true
         if (active) stop()
@@ -120,6 +167,6 @@ export const LivePreview = ({ login }: { login: string }) => {
         {muted ? <VolumeX size={20} /> : <Volume2 size={20} />}
       </button>
       {phase === 'unavailable' && <span role="status">Preview unavailable</span>}
-    </div>
-  </div>
+    </span>}
+  </span>
 }

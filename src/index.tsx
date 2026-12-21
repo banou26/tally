@@ -39,6 +39,7 @@ import type { Recording } from './twitch'
 import { recordingPosition } from './media'
 import { Player, type DirectVideo, type PlayerPhase } from './player/player'
 import { MiniDock } from './player/mini-dock'
+import { DirectoryPreviews } from './player/preview'
 import { defaultDock, dockPreference } from './player/mini-layout'
 import { playerAudio } from './player/audio'
 import { ambientDefaults, type AmbientOptions } from './player/ambient'
@@ -521,18 +522,20 @@ const App = () => {
         '--clips-left': dock && dock.x < .5 ? dock.width + 16 + 'px' : '0px',
         '--clips-right': !dock || dock.x >= .5 ? (dock ?? defaultDock).width + 16 + 'px' : '0px',
       } : undefined}>
-        {library ? <SavedLibrary tab={section.tab} session={session} restoring={restoring} expire={disconnect} revoke={revoke}
-          moments={extras.marks} {...mediaActions} /> :
-          section?.kind === 'creator' ? <CreatorPage key={section.login} login={section.login} tab={section.tab}
-            profile={current?.profile} offline={current?.offline} session={session} directory={directory} expire={disconnect} revoke={revoke}
-            signIn={chatSignIn.onClick} connecting={chatSignIn.disabled} purchase={openPurchase} {...mediaActions} /> :
-          view?.kind === 'clips' ? <CreatorClips key={view.tab} tab={view.tab} session={session} signIn={chatSignIn} restoring={restoring} /> :
-          view?.kind === 'following' ? session || restoring ?
-          <Following session={session} expire={disconnect} revoke={revoke} openStories={openStories} key={view.tab} tab={view.tab} directory={directory} remember={setArchiveLabel}
-            onDownload={(item, title) => setDownload({ target: item.target, title })} /> : <main class="directory">
-          <h1>Following</h1>
-          <button class="primary" {...chatSignIn}>Sign in to see followed channels</button>
-        </main> : view && <Explore key={hash} openSearch={() => setSearch(n => n + 1)} view={view} directory={directory} connected={!!session} preview={!compact} />}
+        <DirectoryPreviews enabled={!compact && feed.autopreview && !feed.reduce && !stories && !chatSignIn.disabled && !panel}>
+          {library ? <SavedLibrary tab={section.tab} session={session} restoring={restoring} expire={disconnect} revoke={revoke}
+            moments={extras.marks} {...mediaActions} /> :
+            section?.kind === 'creator' ? <CreatorPage key={section.login} login={section.login} tab={section.tab}
+              profile={current?.profile} offline={current?.offline} session={session} directory={directory} expire={disconnect} revoke={revoke}
+              signIn={chatSignIn.onClick} connecting={chatSignIn.disabled} purchase={openPurchase} {...mediaActions} /> :
+            view?.kind === 'clips' ? <CreatorClips key={view.tab} tab={view.tab} session={session} signIn={chatSignIn} restoring={restoring} /> :
+            view?.kind === 'following' ? session || restoring ?
+            <Following session={session} expire={disconnect} revoke={revoke} openStories={openStories} key={view.tab} tab={view.tab} directory={directory} remember={setArchiveLabel}
+              onDownload={(item, title) => setDownload({ target: item.target, title })} /> : <main class="directory">
+            <h1>Following</h1>
+            <button class="primary" {...chatSignIn}>Sign in to see followed channels</button>
+          </main> : view && <Explore key={hash} openSearch={() => setSearch(n => n + 1)} view={view} directory={directory} connected={!!session} />}
+        </DirectoryPreviews>
         {selected && <div ref={watchPage} class={watchClass} role={compact ? 'complementary' : 'main'} aria-label={compact ? 'Mini player' : undefined}>
           <article>
             <div class="video-wrap">

@@ -13,6 +13,7 @@ Use Node 24 with npm. Run `npm ci`, then `npm run dev`. Open http://localhost:45
 Home, Browse, public search and public channel pages work as a guest. A channel has a short address such as [tally.fkn.app/drunge_](https://tally.fkn.app/drunge_). Existing channel fragments still work. Watch Together and the packaged app keep using internal fragments.
 
 - On **Home**, click the featured picture to watch, or use the arrows or swipe to switch channels. Hovering over the picture briefly starts a muted preview. Touch, reduced motion and data saving require **Play preview**. Leaving the page or moving the preview out of view releases its player.
+- Rest the mouse on a live card’s thumbnail or title to preview it silently. Move away to stop. Click to watch. A manually playing featured stream or an open mini player takes priority. **Settings** > **Playback** > **Play previews while browsing** turns previews off.
 - In **Browse**, filter category artwork by name, type or tag. Sort by audience or name. **Smaller live rooms** has its own list of channels with fewer than 2500 viewers. **Follow category** adds a local favorite to this tab. Open **Live Channels** for all public streams.
 - On **Live Channels** or a game page, open **Language** and search by English or native name. Pick one or more broadcast languages or choose **All languages** to clear the filter. The selection stays in this tab while you browse.
 - Press **/** to search. Suggestions come from cards, bookmarks and recordings already in the tab. Use the arrow keys and Enter to open a suggestion. Select **Search for** to separate live rooms, channels, categories and videos. Video matches include available recordings from the first two public channel results. If Twitch search is unavailable, **Limited results** combines matches from the public directory, the exact public channel you typed, and recordings already in your tab. Use **Retry search** to request the full list again. A pasted channel name or Twitch link opens the player.
@@ -163,6 +164,7 @@ Use `tests/live/playback.mjs` after a build to check the local site, an existing
 
 ```sh
 node tests/live/playback.mjs --local click/turtlesandchill
+node tests/live/playback.mjs --site cards
 node tests/live/playback.mjs --site phone/turtlesandchill
 node tests/live/playback.mjs --site live/turtlesandchill
 node tests/live/playback.mjs --local room/fps_shaka

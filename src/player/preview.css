@@ -9,6 +9,14 @@
 }
 .live-preview video { object-fit: cover; opacity: 0 }
 .live-preview video[data-playing] { opacity: 1 }
+.media-art .live-preview { display: grid; place-items: center; color: #fff }
+.media-art .live-preview video { background: #000 }
+.media-art .live-preview .preview-loading { filter: drop-shadow(0 1px 4px #000) }
+.media-art .live-preview [role=status] {
+  position: absolute; inset: auto 6px 6px; padding: 4px 6px; font-size: 12px; text-align: center;
+  background: #090911d9; border-radius: 6px;
+}
+.media-art .tile .live-preview:has(video, [role=status]) ~ .card-play { display: none }
 .preview-controls {
   position: absolute;
   inset: auto 0 0;

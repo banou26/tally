@@ -8,6 +8,7 @@ import { clock } from './replay'
 import { channelHref, route, shareLink } from './routes'
 import type { Channel } from './twitch'
 import { Avatar, CopyLink, Menu, Verified } from './ui'
+import { useCardPreview } from './player/preview'
 import './discovery-video.css'
 
 const posted = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', numberingSystem: 'latn' })
@@ -65,6 +66,7 @@ export const VideoCard = ({ entry, row, compact, remember, onDownload, onRemove,
   const progress = entry.progress ?? (length && seconds ? 100 * seconds / length : 0)
   const left = seconds > 0 && length > seconds ? clock(length - seconds) + ' left' : undefined
   const live = target.kind === 'live'
+  const preview = useCardPreview(live && row?.live ? target.id : undefined)
   const title = entry.title || entry.name || target.id
   const name = entry.name || channel
   const publisher = channel && '#/channel/' + channel
@@ -83,12 +85,13 @@ export const VideoCard = ({ entry, row, compact, remember, onDownload, onRemove,
   const detail = [left, dateLabel(date), !settings.hideCounts && views].filter(Boolean).join(' · ')
   return <article class={'media-card ' + (row ? 'stream-card' : 'following-video') + (compact ? ' resume-card' : '')}>
     <div class="media-art">
-      <a class="tile" href={targetLink} onClick={open}>
+      <a class="tile" href={targetLink} onClick={open} {...preview.events}>
         <span class="preview">
           {thumbnail && thumbnail !== failed
             ? <img alt="" loading="lazy" referrerPolicy="no-referrer" src={thumbnail} onError={() => setFailed(thumbnail)} />
             : <Icon size={28} aria-hidden="true" />}
           <span class="announce">{play} {label}</span>
+          {preview.picture}
           {row && <LiveBadges row={row} hideCounts={settings.hideCounts} />}
           {duration && <span class="video-length">{duration}</span>}
           <span class="card-play"><Play aria-hidden="true" fill="currentColor" size={23} /></span>
@@ -100,7 +103,7 @@ export const VideoCard = ({ entry, row, compact, remember, onDownload, onRemove,
     </div>
     <div class="card-line">
       <div class={'card-copy' + (name && !compact ? ' with-avatar' : '')}>
-        <a class="media-title" href={targetLink} onClick={open} title={title}><strong>{title}</strong></a>
+        <a class="media-title" href={targetLink} onClick={open} title={title} {...preview.events}><strong>{title}</strong></a>
         {byline && (publisher ? <a class="video-owner" href={publisher}>{byline}</a> : <span class="video-owner">{byline}</span>)}
         {(category || game) && !compact && <div class="card-meta">{category || game}</div>}
         {compact ? left && <small>{left}</small> : detail && <small>{detail}</small>}

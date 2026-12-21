@@ -126,8 +126,8 @@ export const useSpotlight = (rows: Channel[]) => {
 }
 
 /** The home preview stays opt-in on touch. Manual navigation never advances a timed carousel. */
-export const Featured = ({ current, shift, multiple, preview = false, home = false }:
-  ReturnType<typeof useSpotlight> & { preview?: boolean, home?: boolean }) => {
+export const Featured = ({ current, shift, multiple, home = false }:
+  ReturnType<typeof useSpotlight> & { home?: boolean }) => {
   const touch = useRef<number | undefined>(undefined)
   const [failed, setFailed] = useState('')
   const { settings, saved } = useCollection()
@@ -152,7 +152,7 @@ export const Featured = ({ current, shift, multiple, preview = false, home = fal
           <img alt="" referrerPolicy="no-referrer" src={current.thumbnail} onError={() => setFailed(current.thumbnail)} />
           : <Radio size={32} />}
       </a>
-      {preview && settings.autopreview && !settings.reduce && current.live && current.viewers && <LivePreview key={current.login} login={current.login} />}
+      {current.live && current.viewers && <LivePreview key={current.login} login={current.login} />}
     </div>
     <LiveBadges row={current} hideCounts={settings.hideCounts} />
     <div class="feature-caption" aria-live="polite">

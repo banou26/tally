@@ -15,11 +15,10 @@ type Props = {
   view: Exclude<View, { kind: 'following' | 'clips' }>
   directory: Directory
   connected: boolean
-  preview: boolean
   openSearch?: () => void
 }
 
-const Home = ({ directory, connected, preview }: Omit<Props, 'view'>) => {
+const Home = ({ directory, connected }: Omit<Props, 'view'>) => {
   const { data, failed, retry, pending } = directory
   const { hidden } = useCollection()
   const fallback = usePreviewFallback(!!failed && !connected)
@@ -34,7 +33,7 @@ const Home = ({ directory, connected, preview }: Omit<Props, 'view'>) => {
   if (pending && !data) return <Loading label="Loading channels" kind="home" />
   if (failed && connected) return <DirectoryError directory={directory} />
   return <>
-    <Featured {...spotlight} preview={preview} home />
+    <Featured {...spotlight} home />
     {data ? <>
       {!!rows.length && <Channels rows={rows.slice(0, 12)} shelf heading={<a href="#/directory/all">Live on Twitch</a>} />}
       {!channels.length && <p class="no-results">No live channels.</p>}
@@ -124,7 +123,7 @@ const Game = ({ game }: { game?: Category }) => {
 }
 
 /** Public categories and the connected viewer's own lists use the same cards and keyboard links. */
-export const Explore = ({ view, directory, connected, preview, openSearch }: Props) => {
+export const Explore = ({ view, directory, connected, openSearch }: Props) => {
   const { data, failed, pending, languages, setLanguages } = directory
   const { hidden, pins, categories: followed } = useCollection()
   const [sort, setSort] = useState<SortOrder>('')
@@ -133,7 +132,7 @@ export const Explore = ({ view, directory, connected, preview, openSearch }: Pro
   const [asList, setList] = useState(false)
   const loading = pending && (!data || !!languages.length)
   if (view.kind === 'home') return <main class="directory discovery">
-    <Home directory={directory} connected={connected} preview={preview} />
+    <Home directory={directory} connected={connected} />
   </main>
   if (view.kind === 'search') return <main class="directory">
     <SearchResults query={view.query} data={data} retrySearch={directory.retry} pending={loading} languages={languages} choose={setLanguages} edit={openSearch} />

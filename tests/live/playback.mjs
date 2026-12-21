@@ -9,9 +9,9 @@ const mode = targets[0]?.startsWith('--') ? targets.shift() : '--local'
 if (!['--local', '--site', '--fkn'].includes(mode)) throw Error('Choose --local, --site or --fkn')
 const liveTarget = path => /^(?:live|room|click|history|phone|picture|ambient)\/[a-z0-9_]{1,25}$/.test(path)
 const accountFixtures = ['following', 'recheck', 'second-tab', 'chat', 'actions', 'stories', 'creator-clips']
-if (!targets.length || targets.some(path => !['sign-in', 'direct', ...accountFixtures].includes(path) && !liveTarget(path)
+if (!targets.length || targets.some(path => !['sign-in', 'direct', 'cards', ...accountFixtures].includes(path) && !liveTarget(path)
   && !/^(?:clip\/[\w-]+|(?:video|party)\/\d{1,24})$/.test(path))) {
-  throw Error('Pass sign-in, following, recheck, second-tab, chat, actions, stories, creator-clips, direct, click/turtlesandchill, history/channel, phone/channel, picture/channel, ambient/channel, room/channel, live/channel, video/123, party/123 or clip/slug')
+  throw Error('Pass cards, sign-in, following, recheck, second-tab, chat, actions, stories, creator-clips, direct, click/turtlesandchill, history/channel, phone/channel, picture/channel, ambient/channel, room/channel, live/channel, video/123, party/123 or clip/slug')
 }
 
 const media = process.env.TALLY_TEST_MEDIA
@@ -278,8 +278,46 @@ const checkPicture = async (player, video, measure) => {
   console.log('Original video restored', await measure())
 }
 
+// Check the decoded picture rather than counting an inserted video or a loading icon.
+const checkCards = async page => {
+  const app = await open(page, '')
+  const directory = app.locator('main a[href="#/directory/all"]').first()
+  await expect(directory).toBeVisible({ timeout: 20_000 })
+  await directory.click()
+  await expect(app.getByRole('heading', { name: 'Live channels', exact: true })).toBeVisible({ timeout: 20_000 })
+  const tiles = app.locator('.stream-card .tile:has(.live-badges)')
+  await expect(tiles.nth(1)).toBeVisible({ timeout: 20_000 })
+  const before = page.url()
+  for (const index of [0, 1]) {
+    const tile = tiles.nth(index)
+    const start = Date.now()
+    await tile.hover()
+    const video = tile.locator('.live-preview video')
+    await expect(video).toHaveAttribute('data-playing', 'true', { timeout: 20_000 })
+    const firstFrame = Date.now() - start
+    const read = () => video.evaluate(v => {
+      const stats = v.getVideoPlaybackQuality()
+      return { frames: stats.totalVideoFrames - stats.droppedVideoFrames, width: v.videoWidth, height: v.videoHeight }
+    })
+    const first = await read()
+    await expect.poll(async () => (await read()).frames).toBeGreaterThan(first.frames + 12)
+    await expect(video).toHaveJSProperty('muted', true)
+    await expect(app.locator('video')).toHaveCount(1)
+    await expect(tile.locator('.card-play')).toBeHidden()
+    expect(page.url()).toBe(before)
+    const old = await video.elementHandle()
+    console.log('Moving muted card', index + 1, { firstFrame, ...await read() })
+    // Land inside the tenant. A synthetic jump straight to the host's bar
+    // can skip the entire pointerleave sequence in an embedded document.
+    await app.locator('header.topbar').hover({ position: { x: 10, y: 25 } })
+    await expect(app.locator('video')).toHaveCount(0)
+    expect(await old.evaluate(v => !v.isConnected && v.paused && !v.getAttribute('src'))).toBe(true)
+  }
+}
+
 const check = async (page, path) => {
   const [kind, id] = path.split('/')
+  if (kind === 'cards') return checkCards(page)
   if (kind === 'chat') return (await import('./chat.mjs')).checkChat(page)
   if (kind === 'creator-clips') return (await import('./creator-clips.mjs')).checkCreatorClips(page)
   if (kind === 'actions' || kind === 'stories') return (await import('./actions.mjs')).checkActions(page, kind === 'stories')

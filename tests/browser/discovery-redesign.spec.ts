@@ -33,6 +33,29 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 const changes = (page: Page) => page.evaluate(() => Reflect.get(window, 'accountChanges') ?? [])
 const persisted = (page: Page) => page.evaluate(() => JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)]))
 
+test('Following live cards hand one muted preview between rooms in grid and list view', async ({ page }) => {
+  await connected(page, '/live')
+  const cards = page.locator('.streams .stream-card .tile')
+  const first = cards.first()
+  const second = cards.nth(1)
+  const lookups = () => page.evaluate(() => Reflect.get(window, 'playbackLookups') ?? [])
+  await first.hover()
+  await expect(first.locator('video')).toHaveAttribute('data-playing', 'true', { timeout: 3000 })
+  const movie = (await first.locator('video').elementHandle())!
+  await second.hover()
+  await expect(second.locator('video')).toHaveAttribute('data-playing', 'true')
+  await expect(page.locator('video')).toHaveCount(1)
+  expect(await movie.evaluate((v: HTMLVideoElement) => v.paused && !v.isConnected && !v.getAttribute('src'))).toBe(true)
+  await button(page, 'List view').click()
+  await first.hover()
+  await expect(first.locator('video')).toHaveAttribute('data-playing', 'true')
+  await expect(first.locator('video')).toHaveJSProperty('muted', true)
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  await expect(page.locator('video')).toHaveCount(0)
+  expect(await lookups()).toEqual(['studio', 'bluehour', 'studio'])
+  expect(await changes(page)).toEqual([])
+})
+
 test('Following puts actionable resume entries beside a manual, deduplicated spotlight', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await connected(page)
