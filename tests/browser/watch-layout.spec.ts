@@ -368,6 +368,41 @@ test('Playback settings use the actual stream levels and reduced motion suspends
   expect(await image.evaluate(node => node.isConnected)).toBe(true)
 })
 
+test('Follow, Subscribe and Notifications have the same visual and keyboard order across channel views', async ({ page, browserName }) => {
+  await open(page, '#/live/studio', true)
+  const next = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'
+  const check = async (host: string) => {
+    const group = page.locator(host + ' .channel-actions')
+    const follow = group.getByRole('button', { name: 'Unfollow', exact: true })
+    const subscribe = group.getByRole('button', { name: 'Subscribe', exact: true })
+    const bell = group.getByRole('button', { name: /^Notifications/ })
+    await expect(follow).toBeEnabled()
+    await expect(subscribe).toBeVisible()
+    await expect(bell).toBeEnabled()
+    const [heart, star, alerts] = await Promise.all([follow.boundingBox(), subscribe.boundingBox(), bell.boundingBox()])
+    expect(heart!.x + heart!.width).toBeLessThanOrEqual(star!.x)
+    expect(star!.x + star!.width).toBeLessThanOrEqual(alerts!.x)
+    expect(alerts!.x + alerts!.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+    await follow.focus()
+    await page.keyboard.press(next)
+    await expect(subscribe).toBeFocused()
+    await page.keyboard.press(next)
+    await expect(bell).toBeFocused()
+  }
+  await check('.toolbar')
+  await page.keyboard.press('Alt+t')
+  await button(page, 'Channel details').click()
+  await check('.stream-overlay')
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await check('.toolbar')
+  await page.evaluate(() => { location.hash = '#/channel/studio' })
+  await check('.creator-identity')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await check('.creator-identity')
+  expect(await page.evaluate(() => Reflect.get(window, 'accountChanges') ?? [])).toEqual([])
+})
+
 test('full-page ambient light shines through channel and chat actions without dimming their contents', async ({ page }) => {
   await open(page, '#/live/studio', true)
   await expect(button(page, 'Unfollow')).toBeEnabled()

@@ -18,7 +18,6 @@
 .creator-identity h1 { font-size: 26px }
 .creator-identity h1 .verified { font-size: 16px; vertical-align: .03em }
 .creator-identity small, .schedule-item small { display: block; margin-top: 5px; font-size: 13px; color: var(--muted) }
-.creator-identity .channel-notifications { order: -1 }
 .creator-page .channel-about { margin-inline: 0; padding: 0; background: none; white-space: normal }
 .creator-filters { margin-bottom: 16px; flex-wrap: wrap }
 .creator-filters select { font-size: 13px; border-radius: 9px; padding: 7px 10px }
@@ -57,7 +56,8 @@
   .creator-identity h1 { font-size: 18px }
   .creator-identity small { font-size: 11px }
   .creator-identity .channel-actions { gap: 4px }
-  .creator-identity .support-options { display: none }
+  .creator-identity .channel-actions .support-options > button.icon-button { width: 35px; padding: 0 }
+  .creator-identity .support-options > button span { display: none }
   .creator-identity .channel-actions .follow { width: auto; padding-inline: 8px; font-size: 12px }
   .creator-page .creator-banner { height: 146px }
   .creator-banner { padding: 12px }
@@ -66,8 +66,12 @@
   .schedule-item { gap: 8px }
   .schedule-item button { font-size: 12px; padding-inline: 10px }
 }
+@container (max-width: 410px) {
+  .creator-identity .channel-actions .follow span { display: none }
+  .creator-identity small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+}
 @container (max-width: 350px) {
-  .creator-identity .channel-actions .follow span, .creator-page .schedule-item > svg { display: none }
+  .creator-page .schedule-item > svg { display: none }
   .creator-page .tab-strip, .saved-library .tab-strip { gap: 10px }
   .creator-page .tab-strip > a, .saved-library .tab-strip > a { font-size: 12px }
   .creator-identity { margin-left: 0 }

@@ -219,6 +219,19 @@ export const ChannelActions = ({ login, state, signIn, overlay, subscribable, ch
         <Heart size={18} fill={followed ? 'currentColor' : 'none'} />
         {creator && <span>{followed ? 'Following' : 'Follow'}</span>}
       </button>}
+    {subscribable && <Menu name={subscriptionLabel} groupName="Support channel"
+      className={'support-options' + (subscribed ? ' subscribed' : '')} disabled={!signed && busy}
+      icon={<><Star size={17} fill={subscribed ? 'currentColor' : 'none'} />{!overlay && <span>{subscriptionLabel}</span>}</>}>
+      <button type="button" aria-haspopup="dialog" onClick={event => support(event, {
+        kind: 'subscribe', login, name: channelName, subscribed: state.subscribed ?? 'unknown',
+      })}><Star size={17} />{subscribed ? 'Manage subscription' : 'View subscription options'}</button>
+      <button type="button" aria-haspopup="dialog"
+        onClick={event => support(event, { kind: 'gift', login, name: channelName })}><Gift size={17} />Gift a Sub</button>
+      <button type="button" aria-haspopup="dialog" aria-label={state.bits ? 'Get Bits, ' + state.bits + ' Bits' : 'Get Bits'}
+        onClick={event => support(event, { kind: 'bits' })}>
+        <Diamond size={16} />Get Bits{state.bits && <small>{state.bits} Bits</small>}
+      </button>
+    </Menu>}
     {followed && <>
       <Menu name={level ? 'Notifications: ' + levels[level] : 'Notifications'} groupName="Channel notifications"
         className="channel-notifications" icon={<><Icon size={18} /><ChevronDown size={15} /></>}
@@ -242,19 +255,6 @@ export const ChannelActions = ({ login, state, signIn, overlay, subscribable, ch
         </form>
       </dialog>
     </>}
-    {subscribable && <Menu name={subscriptionLabel} groupName="Support channel"
-      className={'support-options' + (subscribed ? ' subscribed' : '')} disabled={!signed && busy}
-      icon={<><Star size={17} fill={subscribed ? 'currentColor' : 'none'} />{!overlay && <span>{subscriptionLabel}</span>}</>}>
-      <button type="button" aria-haspopup="dialog" onClick={event => support(event, {
-        kind: 'subscribe', login, name: channelName, subscribed: state.subscribed ?? 'unknown',
-      })}><Star size={17} />{subscribed ? 'Manage subscription' : 'View subscription options'}</button>
-      <button type="button" aria-haspopup="dialog"
-        onClick={event => support(event, { kind: 'gift', login, name: channelName })}><Gift size={17} />Gift a Sub</button>
-      <button type="button" aria-haspopup="dialog" aria-label={state.bits ? 'Get Bits, ' + state.bits + ' Bits' : 'Get Bits'}
-        onClick={event => support(event, { kind: 'bits' })}>
-        <Diamond size={16} />Get Bits{state.bits && <small>{state.bits} Bits</small>}
-      </button>
-    </Menu>}
     {message && <small role="status" class="channel-error">{message}</small>}
   </div>
 }
