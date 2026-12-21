@@ -5,7 +5,7 @@ import { sourceRequest, type Source } from './source'
 import { liveRoot } from './twitch'
 import { bufferCodecs, LiveHls } from './live-hls'
 import { bufferedAhead, liveCatchUpRate } from './live-catchup'
-import { bufferedSoundDelay, compatibleCodecs, hasStreamAudio, pictureLevels, pictureOffset, picturePosition } from './breaks'
+import { bufferedSoundDelay, compatibleCodecs, hasStreamAudio, pictureLevels, pictureOffset, picturePosition, previewRequest } from './breaks'
 import type { StreamControls } from './engine'
 import type { MediaFetch } from './request'
 
@@ -56,7 +56,7 @@ export const startPreview = (
   const request = sourceRequest(send, source)
   const hls = new LiveHls({
     loader: streamLoader(async (...args) => {
-      try { return await request(...args) } catch (error) {
+      try { return await previewRequest(() => request(...args), args[1]) } catch (error) {
         if (!args[1].aborted) fail('Picture unavailable', error)
         throw error
       }

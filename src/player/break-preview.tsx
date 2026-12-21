@@ -4,7 +4,7 @@ import { ArrowRightLeft } from 'lucide-preact'
 import type { StreamControls } from './engine'
 import type { Source } from './source'
 import type { PlayerAudio } from './audio'
-import { hasStreamAudio, keepBreakChoice, type BreakReport } from './breaks'
+import { hasStreamAudio, keepBreakChoice, previewRequest, type BreakReport } from './breaks'
 import { MediaError } from './request'
 
 export type VideoGestures = Pick<VideoHTMLAttributes<HTMLVideoElement>, 'onClick' | 'onPointerDown' | 'onDblClick'>
@@ -210,8 +210,9 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       report({ ...stream.breakReport, state: 'original_fallback', reason })
       setStage('idle')
     }
-    // A slow lookup never holds up the already playing broadcast.
-    let timer = window.setTimeout(() => fail('Lookup timed out'), main.buffered.length ? 1500 : 1000)
+    // The first break also loads the decoder module. Give that lookup time
+    // to finish independently of the short audio hold. The main video keeps playing.
+    let timer = window.setTimeout(() => fail('Lookup timed out'), 4500)
     const show = (hasAudio: boolean, offset: number) => {
       const start = entered.current
       if (start == null || signal.aborted || refused.current || main.paused || !needsPreview(main, stream, audio)) return false
@@ -221,7 +222,7 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       setReady(true)
       return true
     }
-    void Promise.all([resolve(signal), import('./picture-hls'), import('../platform')])
+    void Promise.all([previewRequest(() => resolve(signal), signal), import('./picture-hls'), import('../platform')])
       .then(([source, { startPreview }, { default: client }]) => {
         if (signal.aborted || refused.current) return
         clearTimeout(timer)

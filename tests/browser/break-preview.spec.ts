@@ -120,13 +120,27 @@ test('the smaller picture sits above either chat column and becomes an inset on 
     const chat = box('aside.chat')
     const heading = box('.chat-head')
     const small = box('.swap-pictures')
+    const video = box(document.querySelector('.break-preview[data-size=large]') ? '.main-video' : '.break-preview')
+    if (Math.abs(video.x - small.x) > 1 || Math.abs(video.y - small.y) > 1 ||
+      Math.abs(video.width - small.width) > 1 || Math.abs(video.height - small.height) > 1) return 'detached'
     const hit = document.elementFromPoint(small.x + small.width / 2, small.y + small.height / 2)?.closest('.swap-pictures')
     if (!hit) return 'covered'
-    if (small.left >= frame.left && small.right <= frame.right + 1 && small.top >= frame.top && small.bottom <= frame.bottom) return 'inset'
+    if (small.left >= frame.left && small.right <= frame.right + 1 && small.top >= frame.top && small.bottom <= frame.bottom) {
+      if (small.top - frame.top > 20 || frame.right - small.right > 56) return 'misplaced'
+      const buttons = Array.from(document.querySelectorAll('.watch-actions button'))
+      if (buttons.some(b => {
+        const rect = b.getBoundingClientRect()
+        return rect.left < small.right && rect.right > small.left && rect.top < small.bottom && rect.bottom > small.top
+      })) return 'overlap'
+      return 'inset'
+    }
     if (Math.abs(small.bottom - heading.top) > 1 || Math.abs(small.x - chat.x) > 1 || Math.abs(small.width - chat.width) > 1) return 'outside'
     return small.x < frame.x ? 'left' : 'right'
   })
   await expect.poll(position, { timeout: 1300 }).toBe('right')
+  await page.setViewportSize({ width: 1024, height: 720 })
+  await expect.poll(position, { timeout: 1300 }).toBe('right')
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.getByRole('button', { name: 'Chat settings' }).click()
   await page.getByLabel('Chat on the left').check()
   await page.getByRole('button', { name: 'Done' }).click()
@@ -139,6 +153,10 @@ test('the smaller picture sits above either chat column and becomes an inset on 
   await page.setViewportSize({ width: 390, height: 844 })
   await expect.poll(position).toBe('inset')
   await expect(swaps(page)).toBeInViewport({ ratio: 1 })
+  await swaps(page).click()
+  await expect(companion(page)).toHaveAttribute('data-size', 'large')
+  await page.setViewportSize({ width: 320, height: 600 })
+  await expect.poll(position).toBe('inset')
   expect((await requests(page)).preview).toEqual(['twitchdev'])
 })
 

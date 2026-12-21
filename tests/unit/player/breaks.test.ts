@@ -1,11 +1,49 @@
-import { expect, it } from 'vite-plus/test'
+import { expect, it, vi } from 'vite-plus/test'
+import { MediaError } from '../../../src/player/request'
 import {
   breakAhead, breakRange, bufferedSoundDelay, compatibleCodecs, hasStreamAudio,
-  pendingLiveEdge, pictureLevels, pictureOffset, picturePosition, refillingAtEdge,
+  pendingLiveEdge, pictureLevels, pictureOffset, picturePosition, previewRequest, refillingAtEdge,
 } from '../../../src/player/breaks'
 
 const commercial = { class: 'twitch-stitched-ad', startDate: new Date(10_000), endDate: new Date(22_000), plannedDuration: null }
 const part = { programDateTime: 12_000, duration: 2, title: 'commercial' }
+
+it('refreshes one temporary preview failure in the next second and stops when the viewer leaves', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.setSystemTime(15_250)
+    const stop = new AbortController()
+    const error = new MediaError(new Response(null, { status: 503 }))
+    const read = vi.fn().mockRejectedValueOnce(error).mockResolvedValueOnce('ready')
+    const answer = previewRequest(read, stop.signal)
+    await vi.advanceTimersByTimeAsync(749)
+    expect(read).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await answer).toBe('ready')
+    expect(read).toHaveBeenCalledTimes(2)
+
+    const offline = vi.fn().mockRejectedValue(new TypeError('Interrupted'))
+    const failed = expect(previewRequest(offline, stop.signal)).rejects.toThrow('Interrupted')
+    await vi.advanceTimersByTimeAsync(1000)
+    await failed
+    expect(offline).toHaveBeenCalledTimes(2)
+    const canceled = previewRequest(offline, stop.signal)
+    await vi.advanceTimersByTimeAsync(1)
+    stop.abort()
+    await expect(canceled).rejects.toMatchObject({ name: 'AbortError' })
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(offline).toHaveBeenCalledTimes(3)
+  } finally { vi.useRealTimers() }
+})
+
+it('never repeats a preview refusal or an explicit cooldown', async () => {
+  for (const status of [401, 403, 429, 503]) {
+    const error = new MediaError(new Response(null, { status, headers: status === 503 ? { 'Retry-After': '15' } : {} }))
+    const read = vi.fn().mockRejectedValue(error)
+    await expect(previewRequest(read, new AbortController().signal)).rejects.toBe(error)
+    expect(read).toHaveBeenCalledOnce()
+  }
+})
 
 it('only a running preview can wait up to half a second past the last dated fragment', () => {
   const active = { state: 'alternate_playing' } as const

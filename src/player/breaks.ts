@@ -1,10 +1,22 @@
 import type { DateRange, Fragment } from 'hls.js'
+import { delay } from '../delay'
+import { MediaError } from './request'
 
 type Marker = Pick<DateRange, 'class' | 'startDate' | 'endDate' | 'plannedDuration'>
 type BreakRange = { start: number, end: number }
 type Segment = Pick<Fragment, 'programDateTime' | 'duration' | 'title'>
 type PlaylistSegment = Segment & Pick<Fragment, 'start' | 'gap'>
 const decisionWindow = 5
+
+/** Retry an interrupted preview request once. Never repeat a refusal or a server cooldown. */
+export const previewRequest = async <T>(read: () => Promise<T>, signal: AbortSignal) => {
+  try { return await read() } catch (error) {
+    if (!(error instanceof MediaError ? error.temporary : error instanceof TypeError)) throw error
+    // Playlist and playback lookups share a cache key for one second.
+    await delay(error instanceof MediaError ? 1000 - Date.now() % 1000 : 100, signal)
+    return read()
+  }
+}
 
 /** A rolling playlist can contain completed and future breaks at once. Match the actual playing fragment. */
 export const breakRange = (segment: Segment, ranges: Record<string, Marker | undefined>, previous?: BreakRange) => {

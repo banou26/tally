@@ -59,8 +59,6 @@
     --side: 0px;
     --below: max(195px, 100% - var(--chat-floor) - 56.25vw);
     & > aside.chat { top: auto; width: 100%; height: var(--below) }
-    &:has(.watch-actions):has(.break-preview[data-size=large]) > .main-video,
-    & :is(.break-preview[data-size=small], .swap-pictures) { bottom: calc(var(--chat-floor) + var(--below) + 8px) }
   }
 }
 .player video { position: absolute; inset: 0; width: 100%; height: calc(100% - var(--under-video, var(--transport-height))); object-fit: contain }
@@ -79,13 +77,18 @@
 .player video[data-clickable] { cursor: pointer }
 .player .break-preview:not([data-size]) { opacity: 0; pointer-events: none }
 .player:has(video[data-clickable]) .break-preview { cursor: pointer }
+.player:has(.break-preview[data-size]) {
+  --inset-width: min(35%, clamp(116px, 22%, 360px));
+  --inset-space: calc(var(--inset-width) + 12px);
+  & > :is(.watch-actions, .stream-overlay) { margin-right: var(--inset-space) }
+}
 .player:has(.break-preview[data-size=large]) > .main-video,
 .player .break-preview[data-size=small],
 .player .swap-pictures {
   z-index: 1;
   position: absolute;
   inset: min(14px, 1.8cqw) var(--picture-right, min(14px, 1.8cqw)) auto auto;
-  width: min(35%, clamp(116px, 22%, 360px));
+  width: var(--inset-width);
   height: auto;
   aspect-ratio: 16 / 9;
   border-radius: 5px;
@@ -102,23 +105,19 @@
   color: #fff;
 }
 .player .swap-pictures:is(:hover,:focus-visible) { background: transparent; outline: 2px solid #bf94ff }
-.hide-chat:not(.left) .player:not(:fullscreen):not(:has(.stream-overlay)) { --picture-right: 50px }
+.hide-chat:not(.left) .player:not(:fullscreen) { --picture-right: 50px }
 .swap-pictures span {
   display: flex; align-items: center; gap: 5px; border-radius: 3px; padding: 3px 5px;
   background: #000b; color: #fff; font-size: 12px; font-weight: 600;
 }
-.player:has(.watch-actions):has(.break-preview[data-size=large]) > .main-video,
-.player:has(.watch-actions) :is(.break-preview[data-size=small], .swap-pictures) {
-  top: auto;
-  bottom: calc(var(--transport-height) + 10px);
-}
 /* Keep the primary video in its MediaSource tree when the smaller picture moves above chat. */
-@media (min-width: 1061px) and (min-height: 560px) {
+@media (min-width: 821px) and (min-height: 560px) {
   .watch:not(.hide-chat):has(> aside.chat):has(.player:not(:fullscreen) > .break-preview[data-size]) {
     --column: var(--top) 0 auto auto;
     &.left { --column: var(--top) auto auto var(--rail-width, 0px) }
     & > aside.chat { padding-top: calc(var(--chat-width) * 9 / 16) }
     & .video-wrap { z-index: 2 }
+    & .player { --inset-space: 0px }
     & .player:has(.break-preview[data-size=large]) > .main-video,
     & .player :is(.break-preview[data-size=small], .swap-pictures) {
       position: fixed;

@@ -30,6 +30,11 @@ const media = async (address, init) => {
     window.earlyCheck = document.querySelector('video.main-video')?.readyState < 2
   }
   if (url.pathname.startsWith('/preview/')) {
+    if (window.failOnePreviewRead) {
+      window.failOnePreviewRead = false
+      return new Response(null, { status: 503 })
+    }
+    if (window.failOnePreviewRead === false) window.recoveredPreviewRead = true
     if (window.clockFailure) return new Response(null, { status: window.clockFailure, headers: { 'Retry-After': '30' } })
     return new Response(null, { status: 302, headers: { Location: '/companion/' + url.pathname.split('/').at(-1) + '?fixture=1' } })
   }
