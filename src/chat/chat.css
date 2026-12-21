@@ -431,6 +431,11 @@ button.reply-preview:hover { color: var(--text); text-decoration: underline }
 .chat .removed { color: var(--muted) }
 .chat .removed .chat-text { text-decoration: line-through }
 .chat .emote { height: 26px; max-width: 100%; vertical-align: middle }
+.chat button.chat-gif {
+  display: inline-block; vertical-align: middle; max-width: 100%; padding: 0; border-radius: 6px;
+  background: transparent; color: var(--accent); font: inherit; text-align: left; overflow-wrap: anywhere;
+}
+.chat-gif img { display: block; max-width: min(100%, 210px); max-height: 152px; border-radius: inherit }
 .pin {
   display: flex;
   align-items: flex-start;

@@ -22,6 +22,66 @@ const enter = async (page: Page, setup?: () => Promise<void>) => {
   return (line: string) => push(line)
 }
 
+test('Twitch GIFs render inline only from a valid message tag and disappear on deletion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const push = await enter(page)
+  const caption = '[Happy Cookie Run GIF by DEVSISTERS]'
+  const url = 'https://media4.giphy.com/media/joSNxeswxuc74Juo8X/giphy.gif?cid=example&ep=v1_gifs_trending&rid=giphy.gif&ct=g'
+  const reads: string[] = []
+  await page.route('https://media4.giphy.com/**', route => {
+    expect(route.request().headers().referer).toBeUndefined()
+    reads.push(route.request().url())
+    const gif = 'R0lGODdhIAAYAIAAAAAAAP///yH5BAQAAAAALAAAAAAgABgAAAIajI+py+0Po5y02ouz3rz7D4biSJbmiabqVwAAOw=='
+    return route.fulfill({ contentType: 'image/gif', body: Buffer.from(gif, 'base64') })
+  })
+  const tag = '2-' + (caption.length + 1) + '|joSNxeswxuc74Juo8X|' + url
+  push('@id=missing :river!r PRIVMSG #twitchdev :' + caption)
+  const log = page.getByRole('log')
+  await expect(log.getByText(caption)).toBeVisible()
+  expect(reads).toEqual([])
+  push('@id=media;gifs=' + tag + ' :river!r PRIVMSG #twitchdev :🎨 ' + caption + ' Nice')
+  const image = log.getByAltText(caption)
+  await expect(image).toBeVisible({ timeout: 1700 })
+  await expect.poll(() => image.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(32)
+  expect(reads).toEqual([url])
+  await expect(log).toContainText('Nice')
+  await image.click()
+  await expect(image).toHaveCount(0)
+  await log.getByRole('button', { name: 'Show GIF' }).click()
+  await expect(image).toBeVisible()
+  push('@target-msg-id=media :tmi.twitch.tv CLEARMSG #twitchdev :Removed')
+  await expect(image).toHaveCount(0)
+  await expect(log.getByText(caption)).toBeVisible()
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain('giphy.com')
+})
+
+for (const mode of ['reduced motion', 'data saver', 'hidden emotes']) {
+  test('GIFs start as captions with ' + mode + ' and failed requests keep the caption', async ({ page }) => {
+    if (mode === 'reduced motion') await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.addInitScript(mode => {
+      if (mode === 'data saver') Object.defineProperty(navigator, 'connection', { value: { saveData: true } })
+      if (mode === 'hidden emotes') localStorage.setItem('tally.prefs', JSON.stringify({ chat: { hideEmotes: true } }))
+    }, mode)
+    const push = await enter(page)
+    const log = page.getByRole('log')
+    let reads = 0
+    await page.route('https://media.giphy.com/**', route => {
+      reads++
+      return route.fulfill({ status: 404, body: '' })
+    })
+    push('@id=one;gifs=0-9|abc|https://media.giphy.com/media/abc/giphy.gif :river!r PRIVMSG #twitchdev :[Wave GIF]')
+    await expect(log).toContainText('[Wave GIF]')
+    await expect(log.locator('.chat-gif img')).toHaveCount(0)
+    expect(reads).toBe(0)
+    if (mode !== 'hidden emotes') {
+      await log.getByRole('button', { name: 'Show GIF' }).click()
+      await expect.poll(() => reads).toBe(1)
+    }
+    await expect(log.locator('.chat-gif')).toHaveCount(0)
+    await expect(log).toContainText('[Wave GIF]')
+  })
+}
+
 test('alternating chat colors stay with messages through rollover, a read mark and newest first', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('tally.prefs', JSON.stringify({ chat: { stripes: true } }))
@@ -50,6 +110,24 @@ test('alternating chat colors stay with messages through rollover, a read mark a
   await expect(log.locator('.normal').first()).toContainText('Line 301')
   expect(await color(299)).toBe(last)
   expect(await color(301)).toBe(last)
+})
+
+test('a GIF that finishes loading after its message keeps the last line in view', async ({ page }) => {
+  const push = await enter(page)
+  const log = page.getByRole('log')
+  const behind = () => log.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)
+  const ready = Promise.withResolvers<void>()
+  await page.route('https://media0.giphy.com/**', async route => {
+    await ready.promise
+    await route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="150"/>' })
+  })
+  push(Array.from({ length: 45 }, (_, i) => '@id=m' + i + ' :river!r PRIVMSG #twitchdev :Line ' + i).join('\r\n'))
+  push('@id=gif;gifs=0-9|abc|https://media0.giphy.com/media/abc/giphy.gif :river!r PRIVMSG #twitchdev :[Wave GIF]')
+  await expect(log.locator('.chat-gif')).toBeAttached()
+  await expect.poll(behind).toBeLessThan(2)
+  ready.resolve()
+  await expect(log.getByAltText('[Wave GIF]')).toHaveJSProperty('naturalWidth', 200)
+  await expect.poll(behind, { timeout: 1200 }).toBeLessThan(2)
 })
 
 test('resizing keeps chat on the latest message unless the viewer scrolled up', async ({ page }) => {

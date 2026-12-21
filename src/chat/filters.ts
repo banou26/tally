@@ -1,5 +1,5 @@
 import type { Row } from './history'
-import type { ChatBadge, ChatMessage, TwitchEmote } from './irc'
+import type { ChatBadge, ChatGif, ChatMessage, TwitchEmote } from './irc'
 
 export const KNOWN_BOTS: ReadonlySet<string> = new Set([
   'nightbot',
@@ -24,6 +24,7 @@ export type TextSegment = {
   text: string
   spoiler: boolean
   emotes: TwitchEmote[]
+  gif?: string
 }
 
 const botBadges = new Set(['bot-badge', 'bot', 'chatbot'])
@@ -74,26 +75,34 @@ const sliceEmotes = (native: readonly TwitchEmote[], start: number, end: number)
     .filter(span => span.start >= start && span.end <= end)
     .map(span => ({ id: span.id, start: span.start - start, end: span.end - start }))
 
-/** Split ||spoiler|| spans and preserve shifted Twitch native emote indices within each segment. */
-export const splitSpoilers = (text: string, native: readonly TwitchEmote[]): TextSegment[] => {
+/** Preserve native emote offsets and only expose GIFs completely outside spoilers. */
+export const splitSpoilers = (text: string, native: readonly TwitchEmote[], gifs?: readonly ChatGif[]): TextSegment[] => {
   if (!text) return []
   const segments: TextSegment[] = []
+  const visible = (start: number, end: number) => {
+    const plain = (until: number) => {
+      if (start < until) segments.push({ text: text.slice(start, until), spoiler: false, emotes: sliceEmotes(native, start, until) })
+    }
+    if (gifs) for (const gif of gifs) {
+      if (gif.start < start || gif.end > end) continue
+      plain(gif.start)
+      segments.push({ text: text.slice(gif.start, gif.end), spoiler: false, emotes: [], gif: gif.url })
+      start = gif.end
+    }
+    plain(end)
+  }
   let cursor = 0
   for (const match of text.matchAll(/\|\|([^\r\n]+?)\|\|/g)) {
     const index = match.index
     const full = match[0]
     const inner = match[1]!
-    if (index > cursor) {
-      segments.push({ text: text.slice(cursor, index), spoiler: false, emotes: sliceEmotes(native, cursor, index) })
-    }
+    if (index > cursor) visible(cursor, index)
     const innerStart = index + 2
     const innerEnd = innerStart + inner.length
     segments.push({ text: inner, spoiler: true, emotes: sliceEmotes(native, innerStart, innerEnd) })
     cursor = index + full.length
   }
-  if (cursor < text.length) {
-    segments.push({ text: text.slice(cursor), spoiler: false, emotes: sliceEmotes(native, cursor, text.length) })
-  }
+  if (cursor < text.length) visible(cursor, text.length)
   return segments
 }
 

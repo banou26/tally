@@ -144,6 +144,8 @@ Serve all variants and segments from the same origin. The player also recognizes
 
 Tally renders its own chat, including the composer and error states. It never loads Twitch’s chat page. With your permission, Tally uses Twitch’s non-playing account directory to check your channel and identity and apply signed-in actions. If a request fails, the feed stays open.
 
+Tally displays a GIF when Twitch includes its GIPHY link in chat. Click the image to hide it or the caption to show it again. With reduced motion or data saving on, GIFs start as captions. **Hide emotes** keeps them as text. Replays that only include a caption show the original text.
+
 Switch between **Chat** or **Replay**, **Moments** and **Channel** without losing the draft. On rewind, **With video** holds messages beyond the picture’s broadcast time. **Live chat** restores the current conversation. Click an underlined live timestamp to jump to that message. Plain timestamps fall outside the available video or have no matching broadcast clock. When delayed, confirm before posting to the current room or keep the draft.
 
 Use the message icon at the top of chat to show new messages on the picture. This starts off and works with the sidebar open or closed, including in fullscreen. Live chat follows the selected clock. Replay comments appear as playback reaches them. Pausing or seeking clears the overlay. Removed messages and hidden spoiler text stay off the picture.

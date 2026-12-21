@@ -60,6 +60,21 @@ it('splits ||spoiler|| spans and preserves shifted native Twitch emote positions
   }
 })
 
+it('splits visible GIFs around spoilers without disclosing hidden media or moving emotes', () => {
+  const text = '[one] ||[two]|| [three] Kappa'
+  const start = text.indexOf('Kappa')
+  const gifs = [...text.matchAll(/\[\w+\]/g)].map(({ 0: word, index }) =>
+    ({ url: word, start: index, end: index + word.length }))
+  expect(splitSpoilers(text, [{ id: '25', start, end: text.length }], gifs)).toEqual([
+    { text: '[one]', spoiler: false, emotes: [], gif: '[one]' },
+    { text: ' ', spoiler: false, emotes: [] },
+    { text: '[two]', spoiler: true, emotes: [] },
+    { text: ' ', spoiler: false, emotes: [] },
+    { text: '[three]', spoiler: false, emotes: [], gif: '[three]' },
+    { text: ' Kappa', spoiler: false, emotes: [{ id: '25', start: 1, end: 6 }] },
+  ])
+})
+
 it('parses /search commands without confusing partial words or normal chat', () => {
   expect(parseSearchCommand('/search')).toEqual({ matched: true, query: '' })
   expect(parseSearchCommand('  /SEARCH   from:alice boss  ')).toEqual({ matched: true, query: 'from:alice boss' })

@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact'
 import type { EmoteMap } from './emotes'
 import { rowStripes, type Row } from './history'
-import type { ChatBadge, ChatNoticeKind, TwitchEmote } from './irc'
+import type { ChatBadge, ChatGif, ChatNoticeKind, TwitchEmote } from './irc'
 import type { Preferences } from './preferences'
 
 import {
@@ -114,11 +114,25 @@ export const ChatSize = ({ prefs, change }: { prefs: Preferences, change: (next:
       onClick={() => change({ ...prefs, fontSize: prefs.fontSize + 1 })}><Plus size={17} /></button>
   </div>
 
-/** Compact text inside a pin keeps emotes but cannot nest links or spoiler buttons inside its toggle. */
-export const MessageText = ({ text, native, emotes, hideEmotes, viewer, compact }: {
-  text: string, native: readonly TwitchEmote[], emotes: EmoteMap, hideEmotes: boolean, viewer?: string, compact?: boolean,
+const Gif = ({ caption, url }: { caption: string, url: string }) => {
+  const [shown, show] = useState(() => !document.documentElement.hasAttribute('data-reduce') &&
+    !Reflect.get(navigator, 'connection')?.saveData &&
+    !matchMedia('(prefers-reduced-motion: reduce), (prefers-reduced-data: reduce)').matches)
+  const [failed, fail] = useState(false)
+  if (failed) return <>{caption}</>
+  return <button type="button" class="chat-gif" aria-label={shown ? 'Hide GIF' : 'Show GIF'} title={caption}
+    onClick={event => { event.stopPropagation(); show(!shown) }}>
+    {shown ? <img alt={caption} loading="lazy" referrerPolicy="no-referrer" src={url} onError={() => fail(true)} /> : caption}
+  </button>
+}
+
+/** Compact text inside a pin keeps emotes but cannot nest links or buttons inside its toggle. */
+export const MessageText = ({ text, native, emotes, hideEmotes, viewer, compact, gifs }: {
+  text: string, native: readonly TwitchEmote[], emotes: EmoteMap, hideEmotes: boolean, viewer?: string,
+  compact?: boolean, gifs?: readonly ChatGif[],
 }) => <>
-  {splitSpoilers(text, native).map((segment, index) => {
+  {splitSpoilers(text, native, hideEmotes || compact ? undefined : gifs).map((segment, index) => {
+    if (segment.gif) return <Gif key={index} url={segment.gif} caption={segment.text} />
     if (compact && segment.spoiler) return '[spoiler]'
     const plain = (value: string) => compact || segment.spoiler ? value : linkText(value, viewer)
     const content = hideEmotes ? plain(segment.text)
@@ -330,7 +344,7 @@ export const Message = memo(({
       {row.text && <div class="notice-body">
         {timestamp}
         {row.login && <><Author row={row} readable={prefs.readable} badges={badges} hideBadges={prefs.hideBadges} inspect={inspect} />{': '}</>}
-        <span class="chat-text" dir="auto"><MessageText viewer={prefs.mentions ? viewer : undefined} text={row.text} native={row.emotes} emotes={emotes} hideEmotes={prefs.hideEmotes} /></span>
+        <span class="chat-text" dir="auto"><MessageText viewer={prefs.mentions ? viewer : undefined} text={row.text} gifs={row.gifs} native={row.emotes} emotes={emotes} hideEmotes={prefs.hideEmotes} /></span>
       </div>}
     </div>
   }
@@ -352,7 +366,7 @@ export const Message = memo(({
     {!row.removed && row.bits && ' '}
     {row.removed && <em>Removed </em>}
     {(!row.removed || prefs.restore) && <span class="chat-text" dir="auto">
-      <MessageText viewer={prefs.mentions ? viewer : undefined} text={row.text} native={row.emotes} emotes={emotes} hideEmotes={prefs.hideEmotes} />
+      <MessageText viewer={prefs.mentions ? viewer : undefined} text={row.text} gifs={row.gifs} native={row.emotes} emotes={emotes} hideEmotes={prefs.hideEmotes} />
     </span>}
   </div>
 })

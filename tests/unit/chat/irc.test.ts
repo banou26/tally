@@ -37,6 +37,24 @@ const setup = () => {
   return { client, events, sockets, join, ...first }
 }
 
+it('uses authenticated GIF positions from Twitch tags, with Unicode offsets and the complete media link', () => {
+  const url = 'https://media4.giphy.com/media/joSNxeswxuc74Juo8X/giphy.gif?cid=example&ep=v1_gifs_trending&rid=giphy.gif&ct=g'
+  const caption = '[Y A Y Yes GIF by Djemilah Birnie]'
+  const raw = '🎨 ' + caption + ' Kappa'
+  const end = 2 + caption.length - 1
+  const read = (tag: string) => earlierMessage('@id=abc;gifs=' + tag + ' :river!r PRIVMSG #studio :' + raw, 'studio')
+  const tag = '2-' + end + '|joSNxeswxuc74Juo8X|' + url
+  expect(read(tag)?.gifs).toEqual([{ start: 3, end: 3 + caption.length, url }])
+  for (const invalid of [tag.replace('media4.', 'media4.fake.'), tag.replace('https:', 'http:'),
+    tag.replace('|joSNxeswxuc74Juo8X|', '|otherid|'), tag.replace('/giphy.gif', '/elsewhere'),
+    tag.replace('media4.', 'third@media4.'), tag.replace('2-', '90-'), tag.replace('2-', '0-'),
+    tag.replace('giphy.com/', 'giphy.com.example/'), tag.replace('giphy.com/', 'giphy.com:444/')]) {
+    expect(read(invalid)?.gifs).toBeUndefined()
+  }
+  expect(read(tag + ',' + tag)?.gifs).toHaveLength(1)
+  expect(read('')?.text).toBe(raw)
+})
+
 afterEach(() => vi.useRealTimers())
 
 it('keeps guests read only, answers pings before joining and leaves just once', () => {

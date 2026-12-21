@@ -43,8 +43,8 @@ export const prependHistory = (rows: Row[], earlier: ChatMessage[], changes: Mod
   return history.filter(row => !row.removed).concat(live).slice(-300)
 }
 
-const remove = (row: Row, restore: boolean): Row => restore ? { ...row, removed: true }
-  : { ...row, removed: true, text: '', emotes: [] }
+const remove = (row: Row, restore: boolean): Row => restore ? { ...row, removed: true, gifs: undefined }
+  : { ...row, removed: true, text: '', emotes: [], gifs: undefined }
 
 /** Keep one bounded room in memory. Clear events apply either to one account or to everybody. */
 export const updateRows = (rows: Row[], event: ChatEvent, restore: boolean) => {

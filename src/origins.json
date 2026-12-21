@@ -37,6 +37,7 @@
   ],
   "Clip playback": ["d1ndex63qxojbr.cloudfront.net"],
   "Live chat": ["irc-ws.chat.twitch.tv"],
+  "GIFs supplied by Twitch chat": ["media.giphy.com", "media0.giphy.com", "media1.giphy.com", "media2.giphy.com", "media3.giphy.com", "media4.giphy.com"],
   "Optional guest chat history": ["recent-messages.robotty.de"],
   "Channel information cards": ["panels.twitch.tv", "extensions-discovery-images.twitch.tv"],
   "Music recognition artwork": ["*.mzstatic.com", "*.scdn.co", "*.gstatic.com", "*.googleusercontent.com", "*.ytimg.com"],

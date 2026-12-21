@@ -1,5 +1,7 @@
 /** Native emote spans use text.slice(start, end), including after emoji. */
 export type TwitchEmote = { id: string, start: number, end: number }
+/** The exact GIF URL and its caption span from Twitch's IRC gifs tag. */
+export type ChatGif = { url: string, start: number, end: number }
 
 /** A Twitch badge set and version. Only the separate badge-info tag supplies subscriber tenure. */
 export type ChatBadge = { set: string, version: string, months?: number, url?: string, title?: string }
@@ -30,6 +32,7 @@ export type ChatMessage = {
   first: boolean
   text: string
   emotes: TwitchEmote[]
+  gifs?: ChatGif[]
   badges?: ChatBadge[]
   sentAt?: number
   replyTo?: string
@@ -87,12 +90,17 @@ const modeChanges = (tags: Tags) => {
   return changes
 }
 
+// IRC counts Unicode code points and includes both ends of each span.
+const textOffsets = (text: string) => {
+  const offsets = [0]
+  for (const char of text) offsets.push(offsets.at(-1)! + char.length)
+  return offsets
+}
+
 const parseEmotes = (text: string, value?: string) => {
   const spans: TwitchEmote[] = []
   if (!value) return spans
-  // IRC counts Unicode code points and includes both ends of each span.
-  const offsets = [0]
-  for (const char of text) offsets.push(offsets.at(-1)! + char.length)
+  const offsets = textOffsets(text)
   for (const item of value.split('/')) {
     const [id, positions] = item.split(':')
     if (!id || !/^[\w-]+$/.test(id) || !positions) continue
@@ -105,6 +113,23 @@ const parseEmotes = (text: string, value?: string) => {
     }
   }
   return spans.sort((a, b) => a.start - b.start)
+}
+
+const parseGifs = (text: string, tag: string) => {
+  const offsets = textOffsets(text)
+  const gifs: ChatGif[] = []
+  // Twitch requires the complete URL, including the provider's query string.
+  // Captions and links pasted by a chatter never supply an image URL.
+  for (const item of tag.split(',', 8)) {
+    const match = /^(\d+)-(\d+)\|([a-zA-Z0-9]{1,64})\|(https:\/\/media[0-4]?\.giphy\.com\/media\/(?:v1\.[\w.=-]+\/)?\3\/[a-zA-Z0-9_-]+\.gif(?:\?[^\s|#\\]*)?)$/.exec(item)
+    if (!match || match[4]!.length > 2048) continue
+    const start = offsets[Number(match[1])]
+    const end = offsets[Number(match[2]) + 1]
+    if (start == null || end == null || start < (gifs.at(-1)?.end ?? 0) || start >= end ||
+      !/^\[[^\r\n\]]+\]$/.test(text.slice(start, end))) continue
+    gifs.push({ start, end, url: match[4]! })
+  }
+  return gifs.length ? gifs : undefined
 }
 
 const parseBadges = (tags: Tags) => {
@@ -177,6 +202,7 @@ const baseMessage = (id: string, login: string, displayName: string, text: strin
   first: false,
   text,
   emotes: parseEmotes(text, tags.emotes),
+  ...(tags.gifs && { gifs: parseGifs(text, tags.gifs) }),
   badges: parseBadges(tags),
   ...(/^\d{1,20}$/.test(tags['source-room-id'] ?? '') && tags['source-room-id'] !== tags['room-id'] && { shared: true }),
   ...(tags['msg-id'] === 'highlighted-message' ? { reward: 'highlight' as const }
