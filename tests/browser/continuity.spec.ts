@@ -10,7 +10,7 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 const reads = (page: Page) => page.evaluate(() => Reflect.get(window, 'previewLookups') ?? [])
 const status = (page: Page) => page.locator('[data-break-state]').first()
 const advanced = async (page: Page) => {
-  await page.locator('.player').hover({ position: { x: 12, y: 12 } })
+  await page.locator('.player').hover({ position: { x: 12, y: 72 } })
   await button(page, 'Player settings').click()
   await button(page, 'Advanced').click()
   return page.getByLabel('Live during breaks', { exact: true })
@@ -669,7 +669,7 @@ test('a moving live target keeps an aligned preview but an intentional rewind re
   await expect.poll(delay, { intervals: [100] }).toBeLessThan(5.5)
   expect(await preview!.evaluate(node => node.isConnected && node.getAttribute('data-size') === 'large')).toBe(true)
   expect(await reads(page)).toHaveLength(1)
-  await page.locator('.player').hover({ position: { x: 10, y: 8 } })
+  await page.locator('.player').hover({ position: { x: 10, y: 68 } })
   await button(page, 'Rewind up to 10 seconds').click()
   await expect(page.locator('.break-preview')).toHaveCount(0, { timeout: 1500 })
   await expect(main(page)).toHaveJSProperty('muted', false)

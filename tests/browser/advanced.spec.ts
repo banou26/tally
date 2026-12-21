@@ -13,7 +13,7 @@ const start = async (page: Page, path = 'live/twitchdev') => {
 }
 const settings = (page: Page) => page.getByRole('button', { name: 'Player settings' })
 const advanced = async (page: Page) => {
-  await page.locator('.player').hover({ position: { x: 12, y: 12 } })
+  await page.locator('.player').hover({ position: { x: 12, y: 72 } })
   await settings(page).click()
   await page.getByRole('button', { name: 'Advanced', exact: true }).click({ timeout: 1800 })
   return page.getByRole('group', { name: 'Advanced settings' })

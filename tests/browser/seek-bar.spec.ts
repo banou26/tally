@@ -8,13 +8,13 @@ const start = async (page: Page, target = 'live/twitchdev') => {
   await page.goto('/#/' + target)
   const player = page.getByRole('region', { name: 'Tally player' })
   await expect(player.getByLabel('Playback position')).toBeEnabled()
-  await player.hover({ position: { x: 12, y: 12 } })
+  await player.hover({ position: { x: 12, y: 72 } })
   await player.getByRole('button', { name: 'Pause', exact: true }).click()
   return player
 }
 
 const assertEdges = async (player: Locator) => {
-  if (await player.locator('.controls').getAttribute('data-quiet')) await player.hover({ position: { x: 20, y: 20 } })
+  if (await player.locator('.controls').getAttribute('data-quiet')) await player.hover({ position: { x: 20, y: 80 } })
   await expect(player.locator('.controls')).toHaveCSS('opacity', '1')
   const frame = (await player.boundingBox())!
   const picture = (await player.locator('.main-video').boundingBox())!
@@ -83,7 +83,7 @@ test('the recording strip stays slim until targeted and keeps each time preview 
   const tooltip = player.locator('.hover-time')
   for (const width of [1440, 821, 390, 280]) {
     await page.setViewportSize({ width, height: 820 })
-    await player.hover({ position: { x: 12, y: 12 } })
+    await player.hover({ position: { x: 12, y: 72 } })
     await assertEdges(player)
     await expect.poll(async () => (await track.boundingBox())!.height).toBeLessThanOrEqual(3)
     const rect = (await position.boundingBox())!
@@ -104,7 +104,7 @@ test('the recording strip stays slim until targeted and keeps each time preview 
       }
     }
     await assertEdges(player)
-    await player.hover({ position: { x: 12, y: 12 } })
+    await player.hover({ position: { x: 12, y: 72 } })
     await expect(player.getByRole('button', { name: 'Resume playback', exact: true })).toBeVisible()
   }
 })
@@ -136,7 +136,7 @@ test('the timeline touches the picture above the buttons without stealing a butt
   const player = await start(page)
   for (const [width, height] of [[1600, 900], [1030, 800], [390, 844], [320, 580]] as const) {
     await page.setViewportSize({ width, height })
-    await player.hover({ position: { x: 20, y: 20 } })
+    await player.hover({ position: { x: 20, y: 80 } })
     await expect(player.locator('.controls')).toHaveCSS('opacity', '1')
     const gap = await player.evaluate(node => {
       const row = node.querySelector('.control-row')!.getBoundingClientRect()
@@ -170,7 +170,7 @@ test('the painted timeline itself reaches both sides at the lower edge of the pi
   const player = await start(page)
   for (const [width, height] of [[1440, 900], [821, 720], [390, 844], [320, 580]] as const) {
     await page.setViewportSize({ width, height })
-    await player.hover({ position: { x: 15, y: 20 } })
+    await player.hover({ position: { x: 15, y: 80 } })
     const paint = await player.locator('.seek-track').evaluate(line => {
       const rule = getComputedStyle(line, '::before')
       return { inset: [rule.left, rule.right, rule.bottom], clip: rule.clipPath, shift: rule.transform }

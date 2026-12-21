@@ -31,7 +31,7 @@ test('rewind uses retained video beyond a moving playlist and keeps loading new 
   }))
   const filled = () => expect.poll(async () => (await sample()).end).toBeGreaterThan(first + 14.8)
   const goLive = async () => {
-    await player.hover({ position: { x: 15, y: 15 } })
+    await player.hover({ position: { x: 15, y: 75 } })
     await player.getByRole('button', { name: 'Go live', exact: true }).click()
     await expect.poll(async () => {
       const state = await sample()
@@ -72,7 +72,7 @@ test('rewind uses retained video beyond a moving playlist and keeps loading new 
   expect(earlier.time).toBeLessThan(first)
   expect(earlier.time).toBeGreaterThan(held.time)
   // Switching quality must not flush the only copy of the part that has left the playlist.
-  await player.hover({ position: { x: 35, y: 18 } })
+  await player.hover({ position: { x: 35, y: 78 } })
   await player.getByRole('button', { name: 'Player settings' }).click()
   const quality = player.getByLabel('Quality')
   const next = (await quality.locator('option').first().textContent())?.includes('216p') ? '0' : '1'

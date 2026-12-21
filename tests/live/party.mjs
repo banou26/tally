@@ -15,7 +15,7 @@ export const checkParty = async (host, guest) => {
   expect(length).toBeGreaterThan(20)
   const first = Math.floor(length / 4)
   const second = Math.floor(length / 2)
-  await host.locator('.player').hover({ position: { x: 20, y: 20 } })
+  await host.locator('.player').hover({ position: { x: 20, y: 80 } })
   await button(host, 'Pause').click()
   await host.getByLabel('Playback position').fill(String(first))
   await button(host, 'Player settings').click()

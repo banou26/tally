@@ -13,7 +13,7 @@ export const checkAmbient = async (app, player, video, measure) => {
     return { width, height, painted, visible: getComputedStyle(canvas).visibility === 'visible' }
   }, undefined, { timeout: 2500 })
   await expect(glow).toHaveCount(0)
-  await player.hover({ position: { x: 12, y: 12 } })
+  await player.hover({ position: { x: 12, y: 72 } })
   await controls.click()
   await toggle.check()
   await expect(glow).toHaveCount(1)
