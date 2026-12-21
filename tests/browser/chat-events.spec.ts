@@ -43,7 +43,10 @@ test('a free vote and prediction require separate viewer choices, and removing a
       data: { user: { id: '1', login: 'lake', viewablePoll: poll, channel: {
         id: '1', activePredictionEvents: [prediction], pinnedChatMessages: { edges: [{ node: {
           id: 'pin', type: 'MOD', startsAt: startedAt, endsAt: null, pinnedMessage: {
-            id: 'message', sentAt: startedAt, deletedAt: null, sender: { id: '2', login: 'owl' }, content: { text: 'No ||spoilers||' },
+            id: 'message', sentAt: startedAt, deletedAt: null, sender: { id: '2', login: 'owl' },
+            content: { text: 'No ||spoilers|| Kappa', fragments: request.includes('emoteID') ? [
+              { text: 'No ||spoilers|| ' }, { text: 'Kappa', content: { emoteID: '25' } },
+            ] : undefined },
           },
         } }] },
       } } },
@@ -62,6 +65,10 @@ test('a free vote and prediction require separate viewer choices, and removing a
   const button = (name: string) => chat.getByRole('button', { name, exact: true })
   const writes = () => page.evaluate(() => Reflect.get(window, 'chatOperations').filter((op: { write: boolean }) => op.write))
   await expect(button('Pinned message')).toContainText('No [spoiler]')
+  const emote = button('Pinned message').getByAltText('Kappa')
+  await expect(emote).toBeVisible()
+  await expect(emote).toHaveAttribute('src', /emoticons\/v2\/25\//)
+  await expect(button('Pinned message').locator('a, button')).toHaveCount(0)
   await button('Poll').click()
   await expect(chat.getByRole('radio')).toHaveCount(0)
   await button('Sign in to chat').click()

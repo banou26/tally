@@ -1,6 +1,14 @@
 import { readBytes } from '../player/request'
 import { earlierMessage, type ChatBadge, type ChatMessage, type TwitchEmote } from './irc'
 
+/** A pin can predate the loaded history. Read its original emote spans with the same fragment fields. */
+export const contentFields = `content {
+  text fragments { text content {
+    ... on Emote { emoteID: id }
+    ... on CheermoteToken { bitsAmount }
+  } }
+}`
+
 /** Include under the channel owner's user selection in a signed-in request. */
 export const recentFields = `
   channel {
@@ -13,16 +21,7 @@ export const recentFields = `
       senderBadges { setID version title imageURL(size: DOUBLE) }
       parentMessage { id deletedAt sender { id } }
       threadParentMessage { id deletedAt }
-      content {
-        text
-        fragments {
-          text
-          content {
-            ... on Emote { emoteID: id }
-            ... on CheermoteToken { bitsAmount }
-          }
-        }
-      }
+      ${contentFields}
     }
   }
 `

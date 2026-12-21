@@ -114,11 +114,13 @@ export const ChatSize = ({ prefs, change }: { prefs: Preferences, change: (next:
       onClick={() => change({ ...prefs, fontSize: prefs.fontSize + 1 })}><Plus size={17} /></button>
   </div>
 
-const MessageText = ({ text, native, emotes, hideEmotes, viewer }: {
-  text: string, native: readonly TwitchEmote[], emotes: EmoteMap, hideEmotes: boolean, viewer?: string,
+/** Compact text inside a pin keeps emotes but cannot nest links or spoiler buttons inside its toggle. */
+export const MessageText = ({ text, native, emotes, hideEmotes, viewer, compact }: {
+  text: string, native: readonly TwitchEmote[], emotes: EmoteMap, hideEmotes: boolean, viewer?: string, compact?: boolean,
 }) => <>
   {splitSpoilers(text, native).map((segment, index) => {
-    const plain = (value: string) => segment.spoiler ? value : linkText(value, viewer)
+    if (compact && segment.spoiler) return '[spoiler]'
+    const plain = (value: string) => compact || segment.spoiler ? value : linkText(value, viewer)
     const content = hideEmotes ? plain(segment.text)
       : tokenize(segment.text, segment.emotes, emotes).map(token =>
         typeof token === 'string' ? plain(token) :

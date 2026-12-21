@@ -7,7 +7,9 @@ import { useConfirmation } from './controls'
 import { previewText } from './filters'
 import { prependHistory, withOrigin, type Moderation, type Row } from './history'
 import { classify, type Preferences } from './preferences'
-import { twitchHistory } from './recent'
+import { contentFields, twitchHistory } from './recent'
+import type { EmoteMap } from './emotes'
+import { MessageText } from './messages'
 import './events.css'
 
 const pollFields = `id title status startedAt endedAt durationSeconds remainingDurationMilliseconds
@@ -21,7 +23,7 @@ const roomQuery = `query TallyRoomEvents($login: String!) {
       id
       pinnedChatMessages(first: 1, messageType: MOD) {
         edges { node { id type startsAt endsAt pinnedMessage {
-          id deletedAt sentAt sourceChannel { id } content { text } sender { id login displayName } senderBadges { setID version }
+          id deletedAt sentAt sourceChannel { id } ${contentFields} sender { id login displayName } senderBadges { setID version }
         } } }
       }
       activePredictionEvents { ${predictionFields} }
@@ -84,6 +86,7 @@ type Ballot = {
 }
 type Room = { id: string, poll?: Ballot, prediction?: Ballot, pin?: { id: string, row: Row, ends: number } }
 type Options = {
+  emotes: EmoteMap
   account?: ChatAccount, viewer?: ChatViewer, login: string, prefs: Preferences, rows: Row[],
   moderation: Moderation[], muted?: string[], onPoints: (n: number) => void,
   hidden?: boolean, fallback?: ComponentChildren, actions?: ComponentChildren,
@@ -249,7 +252,9 @@ const Unpin = ({ account, id, done }: { account: ChatAccount, id: string, done: 
   </div>
 }
 
-const Pinned = ({ row, id, account, done }: { row: Row, id: string, account?: ChatAccount, done: () => void }) => {
+const Pinned = ({ row, id, account, done, emotes, prefs }: Pick<Options, 'emotes' | 'prefs'> & {
+  row: Row, id: string, account?: ChatAccount, done: () => void,
+}) => {
   const [open, setOpen] = useState(false)
   const label = useId()
   return <div class="room-pin">
@@ -257,7 +262,9 @@ const Pinned = ({ row, id, account, done }: { row: Row, id: string, account?: Ch
       aria-expanded={open} onClick={() => setOpen(!open)}>
       <Pin size={15} aria-hidden="true" />
       {row.shared && <Radio size={14} role="img" aria-label="Shared chat" />}
-      <span id={label}><bdi>{row.displayName}</bdi>: <bdi>{previewText(row.text)}</bdi></span>
+      <span id={label}><bdi>{row.displayName}</bdi>: <bdi>
+        <MessageText compact text={row.text} native={row.emotes} emotes={emotes} hideEmotes={prefs.hideEmotes} />
+      </bdi></span>
       <ChevronDown size={15} aria-hidden="true" />
     </button>
     {open && account && <Unpin account={account} id={id} done={done} />}
@@ -412,7 +419,7 @@ export const RoomEvents = (props: Options) => {
   if (props.hidden) return <div class="room-events" ref={root} />
   return <div class="room-events" ref={root}>
     <div class="room-banner">
-      {pin && room.pin ? <Pinned key={room.pin.id} row={pin} id={room.pin.id}
+      {pin && room.pin ? <Pinned key={room.pin.id} row={pin} id={room.pin.id} emotes={props.emotes} prefs={prefs}
         account={signed?.mod && !pin.shared ? account : undefined}
         done={() => setRoom(old => old?.pin?.id === room.pin?.id ? { ...old!, pin: undefined } : old)} /> : props.fallback}
       {props.actions}

@@ -569,7 +569,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
           <button onClick={event => showPanel('moderators', event.currentTarget)}>Moderators</button>
           <button onClick={event => showPanel('vips', event.currentTarget)}>VIPs</button>
         </div>}
-        <RoomEvents account={account} viewer={self} login={login} prefs={prefs} rows={rows}
+        <RoomEvents account={account} viewer={self} login={login} prefs={prefs} rows={rows} emotes={emotes}
           moderation={moderation.current} muted={muted} onPoints={onPoints}
           hidden={searchOpen || timing.delayed || timing.held}
           actions={actions} fallback={<button type="button" class="room-summary" aria-haspopup="dialog"
