@@ -7,6 +7,8 @@ import type { BroadcastRef } from './stream-together'
 
 /** Public catalog metadata. Playback and account access remain separate. */
 export type Category = { name: string, slug: string, cover: string, viewers: string, tags: string[] }
+/** A public archive explicitly attached to the current broadcast, starting at a UTC second. */
+export type LiveRecording = { id: string, start: number, seconds: number }
 export type Catalog = {
   channels: Channel[], games: Category[], liveUnavailable?: boolean
   /** Only public catalog rows may supply logins for recording shelves. */
@@ -17,7 +19,7 @@ export type Catalog = {
   profile?: Channel
   offline?: boolean
   /** Watch-only facts never add a broadcast to a public shelf. */
-  watchStream?: { viewers: string, startedAt: string, game?: { name: string, slug: string } }
+  watchStream?: { viewers: string, startedAt: string, game?: { name: string, slug: string }, recording?: LiveRecording }
   coStream?: CoStream
   collaborations?: BroadcastRef[]
   moreStreams?: boolean
@@ -78,7 +80,10 @@ const views = {
   }`,
   channel: `query TallyChannel($login: String!, $badges: Boolean!, $global: Boolean!, $rail: Boolean!) {
     user(login: $login) {
-      id ${profile} bannerImageURL offlineImageURL stream { ${stream} collaborationViewersCount ${coStreamFields} }
+      id ${profile} bannerImageURL offlineImageURL stream {
+        ${stream} collaborationViewersCount ${coStreamFields}
+        archiveVideo { id createdAt status broadcastType lengthSeconds restriction { type } owner { login } }
+      }
       broadcastBadges @include(if: $badges) { ${badgeFields} }
     }
     badges @include(if: $global) { ${badgeFields} }
@@ -97,6 +102,10 @@ type Broadcaster = {
   broadcastBadges?: Badge[]
 }
 type Stream = {
+  archiveVideo?: {
+    id?: string, createdAt?: string, status?: string, broadcastType?: string,
+    lengthSeconds?: number, restriction?: unknown, owner?: { login?: string }
+  } | null
   collaborationViewersCount?: number | null
   costreamDetails?: unknown
   broadcaster?: Broadcaster, game?: Game, title?: string, viewersCount?: number, type?: string, isMature?: boolean,
@@ -193,6 +202,18 @@ const collaboration = (user?: Broadcaster, video = user?.stream): BroadcastRef[]
   return [{ login, id: user.id, start }]
 }
 
+const liveRecording = (user?: Broadcaster): LiveRecording | undefined => {
+  const stream = user?.stream
+  const vod = stream?.archiveVideo
+  if (!user?.login || !vod || vod.owner?.login !== user.login || !vod.id || !/^\d{1,24}$/.test(vod.id) ||
+    vod.status !== 'RECORDING' || vod.broadcastType !== 'ARCHIVE' || vod.restriction !== null ||
+    !vod.lengthSeconds || !Number.isSafeInteger(vod.lengthSeconds) || vod.lengthSeconds < 1) return
+  const start = Date.parse(vod.createdAt ?? '') / 1000
+  const broadcast = Date.parse(stream?.createdAt ?? '') / 1000
+  if (!Number.isFinite(start) || !Number.isFinite(broadcast) || Math.abs(start - broadcast) > 120) return
+  return { id: vod.id, start, seconds: vod.lengthSeconds }
+}
+
 /** Extract display fields only, omitting malformed cards and duplicate channels. */
 export const parseCatalog = (data: Directory): Catalog => {
   const users = data.searchFor?.channels?.edges?.flatMap(row => channel(row?.item))
@@ -228,6 +249,7 @@ export const parseCatalog = (data: Directory): Catalog => {
     offline: data.user ? !data.user.stream : undefined,
     watchStream: selected?.type === 'live' ? {
       viewers: count(selected.viewersCount), startedAt: string(selected.createdAt, 38),
+      recording: liveRecording(data.user),
       game: name && slug && !/[/?#]/.test(slug) ? { name, slug } : undefined,
     } : undefined,
     coStream: readCoStream(data.user, eligible),

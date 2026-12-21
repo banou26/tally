@@ -1,6 +1,18 @@
 /** Seconds in the presentation's timeline, including live windows that no longer start at zero. */
 export type SeekWindow = { start: number, end: number }
 
+/** Project the first recorded frame onto the live player's clock. Away from
+ * the rolling window these positions are for display and recording seeks only. */
+export const recordingOrigin = (range: SeekWindow, broadcastEnd: number | undefined,
+  archive?: { start: number, seconds: number }) => {
+  if (!archive || range.end <= range.start || broadcastEnd == null || !Number.isFinite(broadcastEnd)) return
+  const elapsed = broadcastEnd - archive.start
+  // Channel metadata refreshes every 90 seconds. Ignore a stale recording on a restarted channel.
+  if (Math.abs(elapsed - archive.seconds) > 150) return
+  const origin = range.end - elapsed
+  return origin < range.start - 1 ? origin : undefined
+}
+
 /** The live sync point can step forward by a two-second segment before the next decoded frame.
  * Only absorb that step while following live. A held or deliberately selected position stays exact. */
 export const followsLive = (video: Pick<HTMLVideoElement, 'paused' | 'seeking'>, delay: number, following: boolean) =>

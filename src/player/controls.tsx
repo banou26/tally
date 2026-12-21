@@ -7,7 +7,7 @@ import { usePlayer } from '@banou/media-player'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ArrowRightLeft, Bookmark, Captions, ChevronDown, ChevronLeft, ChevronRight, CornerUpLeft, FastForward, ListVideo, Maximize, MessageSquare, Minimize, Minimize2, Music, Pause, PictureInPicture2, Play, Radio, RectangleHorizontal, RotateCcw, Scissors, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
 import { openFromButton } from '../sheet'
-import { clock, followsLive, replayTargets, seekWindow } from '../replay'
+import { clock, followsLive, recordingOrigin, replayTargets, seekWindow } from '../replay'
 import { SLEEP_PRESETS, formatSleepRemaining, sleepLabel } from './sleep-timer'
 import type { VodStoryboard } from './storyboard'
 import { SeekBar, type Scrub } from './seek-bar'
@@ -87,7 +87,7 @@ const snapshot = (video: HTMLVideoElement, stream: StreamControls, audio: Player
   const atLive = stream.live && !!range && followsLive(video, end - pos, following)
   const jumps = stream.live ? replayTargets(video, playlist) : undefined
   return {
-    start, end, pos, atLive, loaded: end > start ? 100 * clamp((buffered - start) / (end - start), 0, 1) : 0,
+    start, end, pos, atLive, buffered, broadcastEnd: stream.program?.broadcast(end),
     muted: output.muted, volume: output.volume,
     back: stream.live ? jumps?.back : pos > start ? Math.max(start, pos - 10) : undefined,
     live: jumps?.live,
@@ -149,6 +149,10 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
     playbackRate: state.playbackRate, userActive: state.userActive,
   }))
   const [state, setState] = useState(() => snapshot(video, stream, audio))
+  const archive = stream.live ? watchTools?.archive : undefined
+  const origin = recordingOrigin(state, state.broadcastEnd, archive)
+  const earlier = useRef<{ open: (seconds: number) => void, start: number, seconds: number } | undefined>(undefined)
+  earlier.current = archive && origin !== undefined ? { ...archive, start: origin } : undefined
   const volumeHint = useVolumeHint(state.muted ? 0 : state.volume)
   const [options, setOptions] = useState<'main' | 'advanced'>()
   const [musicOpen, setMusicOpen] = useState(false)
@@ -255,9 +259,15 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
   }
   const seek = (value: number) => {
     const range = seekWindow(video, stream.live, stream.window())
-    if (range && Number.isFinite(value)) void player.seek(clamp(value, range.start, range.end))
+    if (!range || !Number.isFinite(value)) return
+    const recording = earlier.current
+    if (recording && value < range.start - .05) {
+      return recording.open(Math.floor(clamp(value - recording.start, 0, recording.seconds - 1)))
+    }
+    void player.seek(clamp(value, range.start, range.end))
   }
   const rewind = () => {
+    if (earlier.current) return seek(video.currentTime - 10)
     const destination = snapshot(video, stream, audio).back
     if (destination !== undefined) seek(destination)
   }
@@ -428,7 +438,8 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
   const silent = state.muted || state.volume === 0
   const icon = paused ? <Play fill="currentColor" /> : <Pause fill="currentColor" />
   const label = paused ? 'Play' : 'Pause'
-  const { start, end } = scrub ?? state
+  const start = scrub?.start ?? origin ?? state.start
+  const end = scrub?.end ?? state.end
   const sections = !stream.live && !restore && end > start
     ? chapters?.filter(point => point.time >= start && point.time < end) ?? [] : []
   const chapter = sections.findLast(point => point.time <= state.pos)
@@ -443,6 +454,7 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
   const shown = preview ?? (state.atLive && !paused ? end : state.pos)
   const pos = clamp(shown, start, end)
   const played = end > start ? (pos - start) / (end - start) * 100 : 0
+  const loaded = end > start ? clamp((state.buffered - start) / (end - start), 0, 1) * 100 : 0
   const delay = end - shown
   const time = stream.live ? delay >= 1 ? '-' + clock(delay) : 'Live'
     : clock(pos - start) + ' / ' + clock(end - start)
@@ -465,7 +477,7 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
         aria-label={'Back to ' + previous.name} title={'Back to ' + previous.name} onClick={() => watchTools.switchTo?.(previous.login)}>
         <CornerUpLeft size={16} /><span>{previous.name}</span>
       </button>}
-      {watchTools?.switchTo && watchTools.login && !stream.live && <button class="previous-room" type="button"
+      {watchTools?.switchTo && watchTools.login && !stream.live && !watchTools.returnLive && <button class="previous-room" type="button"
         title="Watch live" onClick={() => watchTools.switchTo?.(watchTools.login!)}>
         <Radio size={16} /><span>Watch live</span>
       </button>}
@@ -494,8 +506,9 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
         anchor={chapterButton.current} close={closeTool} choose={seek} />}
     {!restore && tool === 'timing' && stream.live &&
       <LiveTiming anchor={video.parentElement!} close={closeTool} start={start} end={end} pos={state.pos}
+        fromStart={archive && (() => archive.open(0))}
         target={stream.metrics?.().targetLatency} goLive={state.live !== undefined ? goLive : undefined}
-        rewind={state.back !== undefined ? () => seek(Math.max(start + .1, video.currentTime - 30)) : undefined} />}
+        rewind={origin !== undefined || state.back !== undefined ? () => seek(Math.max(start + .1, video.currentTime - 30)) : undefined} />}
     {stats && !restore && <VideoStats video={video} stream={stream} close={() => {
       setStats(false)
       button.current?.focus({ preventScroll: true })
@@ -615,7 +628,7 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
       }}>
       <div class="control-row">
         <button aria-label={label} title={label} onClick={toggle}>{icon}</button>
-        <button aria-label="Rewind up to 10 seconds" title="Rewind up to 10 seconds" disabled={state.back === undefined} onClick={rewind}>
+        <button aria-label="Rewind up to 10 seconds" title="Rewind up to 10 seconds" disabled={state.back === undefined && origin === undefined} onClick={rewind}>
           <RotateCcw />
         </button>
         <div class="volume-control" ref={volume}>
@@ -626,7 +639,9 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
             aria-valuetext={Math.round((silent ? 0 : state.volume) * 100) + '%'}
             onInput={event => { audio.set(video, event.currentTarget.valueAsNumber); volumeHint.reveal() }} />
         </div>
-        {stream.live && preview === undefined ? <button class="edge" data-live={!state.behind || undefined}
+        {watchTools?.returnLive ? <button class="edge" onClick={watchTools.returnLive} aria-label="Go live" title="Return to live">
+          <b>{clock(pos - start)}</b><FastForward fill="currentColor" /><span>Go live</span>
+        </button> : stream.live && preview === undefined ? <button class="edge" data-live={!state.behind || undefined}
           disabled={state.behind ? state.live === undefined : !!restore}
           title={state.behind ? 'Go live (L)' : 'Live delay and buffer'} aria-haspopup={!state.behind ? 'dialog' : undefined}
           onClick={state.behind ? goLive : openFromButton(() => setTool('timing'))} aria-label={state.behind ? 'Go live' : 'Live'}>
@@ -669,7 +684,7 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
       <SeekBar video={video} stream={stream} recording={recording} mini={!!restore} blocked={!!(options || musicOpen || tool)}
         storyboard={storyboard} sections={sections} markers={markers} start={start} end={end}
         time={time} pos={pos} preview={preview} update={setScrub} seek={seek} />
-      <span class="seek-track" aria-hidden="true" style={{ '--played': played + '%', '--loaded': state.loaded + '%' }}>
+      <span class="seek-track" aria-hidden="true" style={{ '--played': played + '%', '--loaded': loaded + '%' }}>
         {breaks()}
         {markers.map((mark, index) => <i key={index} title={mark.name}
           style={{ left: 'clamp(10px, ' + 100 * (mark.position - start) / (end - start) + '%, 100% - 10px)' }} />)}

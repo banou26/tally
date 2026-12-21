@@ -83,7 +83,8 @@ export const startHls = (
         return surface?.classList.contains('player') ? surface.getBoundingClientRect() : super.getDimensions()
       }
     },
-    startPosition: position || -1,
+    // A recording in progress can lack ENDLIST. Its zero is the first frame, never the live sync point.
+    startPosition: url.startsWith(recordingRoot) ? position : position || -1,
     ...bufferLimits,
     maxBufferSize: 24 * 1024 * 1024,
   })

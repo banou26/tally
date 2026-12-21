@@ -45,7 +45,7 @@ export const SeekBar = ({ video, stream, recording, mini, blocked, storyboard, s
   const [broken, setBroken] = useState(() => new Set<string>())
   const [width, setWidth] = useState(0)
   const images = useSeekImages(video, stream, storyboard, mini)
-  const origin = stream.live ? 0 : start
+  const origin = stream.live ? Math.min(start, 0) : start
   const interval = images.interval ?? 1
   const ratio = storyboard ? storyboard.height / storyboard.width : 9 / 16
   const tileWidth = clamp(Math.round(Math.min(clamp(width / 7, 78, 138), 78 / ratio)), 32, 138)
@@ -171,7 +171,7 @@ export const SeekBar = ({ video, stream, recording, mini, blocked, storyboard, s
   const marker = !fine && tip !== undefined && markers.length ? markerAt(proposed, width) : undefined
   const instant = marker?.position ?? proposed
   const name = marker?.name ?? sections.findLast(point => point.time <= instant)?.label
-  const frame = tip !== undefined && !fine && images.frame(instant - origin)
+  const frame = tip !== undefined && !fine && images.frame(stream.live ? instant : instant - origin)
   const thumbWidth = frame ? Math.min(frame.width, 240, width * .4, 124 * frame.width / frame.height) : 0
   const edge = Math.min(width / 2, Math.max(thumbWidth / 2 + 8, name ? 108 : 60))
   const left = clamp((tip ?? 0) * width, edge, width - edge)
@@ -187,7 +187,7 @@ export const SeekBar = ({ video, stream, recording, mini, blocked, storyboard, s
         onPointerDown={event => begin(event, true)} onPointerMove={move} onPointerUp={release}
         onPointerCancel={cancel} onLostPointerCapture={cancel}>
         {filmstripWindow(pos, start, end, interval, width, tileWidth, origin, storyboard?.count).map(tile => {
-          const image = images.frame(tile.position - origin)
+          const image = images.frame(stream.live ? tile.position : tile.position - origin)
           return <button key={tile.position} type="button" class="filmstrip-tile"
             aria-label={'Seek to ' + label(tile.position)} data-time={tile.position}
             tabIndex={tile.x < 0 || tile.x + tileWidth > width ? -1 : 0}

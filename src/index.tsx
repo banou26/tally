@@ -287,6 +287,7 @@ const App = () => {
     archiveLabel.target.id === selected.id ? archiveLabel : undefined
   const offlineImage = extra?.offlineImage || match?.offlineImage
   const broadcast = channel ? current?.watchStream : undefined
+  const replay = broadcast?.recording
   const game = broadcast?.game?.name || extra?.game || info?.game || match?.game
   const details = selected?.kind === 'live' ?
     { ...match, ...info, ...extra, name: extra?.name || info?.name || match?.name || selected.id,
@@ -641,7 +642,14 @@ const App = () => {
                   remember={setArchiveLabel} retry={retryLive} />
                 {import.meta.env.MODE !== 'package' && window.parent !== window && !stories &&
                   <MagniShare phase="offline" published={false} output={() => undefined} />}
-              </> : <Player target={selected} onPublished={setPublished} onStream={setStream} onStoryboard={setBoard} watchTools={extras.tools} key={playerKey} party={watch.party} audio={audio} storiesOpen={!!stories}
+              </> : <Player target={selected} onPublished={setPublished} onStream={setStream} onStoryboard={setBoard}
+                watchTools={extras.tools && { ...extras.tools,
+                  archive: live && replay ? { ...replay, open: seconds => setRecording({
+                    target: { kind: 'video', id: replay.id, seconds },
+                    title: details.title || label, thumbnail: '', duration: clock(replay.seconds),
+                  }) } : undefined,
+                  returnLive: replay && archive?.kind === 'video' && archive.id === replay.id ? returnLive : undefined,
+                }} key={playerKey} party={watch.party} audio={audio} storiesOpen={!!stories}
                 subscriber={actions.subscribed && playingChannel ? session : undefined}
                 checkingSubscription={!!playingChannel && (restoring || !!session && !actions.subChecked && details.subscribable !== false)}
                 recordingSession={selected.kind === 'video' ? session : undefined} restoring={restoring}

@@ -20,6 +20,21 @@ it('keeps live audience and uptime on an unlisted watch page without promoting i
 const cdn = 'https://static-cdn.jtvnw.net/'
 const game = { name: 'Art', slug: 'art', viewersCount: 21800, boxArtURL: cdn + 'art.jpg' }
 const person = { login: 'studio', displayName: 'Studio', primaryColorHex: 'ff81fc', roles: { isPartner: true } }
+
+it('offers only the live broadcast’s own public recording, never a recent upload or a different channel', () => {
+  const createdAt = '2026-12-21T15:11:55Z'
+  const archiveVideo = { id: '777', owner: { login: 'studio' }, status: 'RECORDING',
+    broadcastType: 'ARCHIVE', restriction: null, lengthSeconds: 500, createdAt }
+  const read = (patch = {}) => parseCatalog({ user: { ...person, stream: {
+    type: 'live', createdAt: '2026-12-21T15:11:48Z', archiveVideo: { ...archiveVideo, ...patch },
+  } } }).watchStream?.recording
+  expect(read()).toEqual({ id: '777', start: Date.parse(createdAt) / 1000, seconds: 500 })
+  for (const patch of [
+    { status: 'RECORDED' }, { broadcastType: 'HIGHLIGHT' }, { owner: { login: 'elsewhere' } },
+    { lengthSeconds: 0 }, { lengthSeconds: Infinity }, { restriction: {} }, { restriction: undefined },
+    { id: 'not-a-video' }, { createdAt: '2026-12-20T15:11:55Z' }, { createdAt: 'bad' },
+  ]) expect(read(patch)).toBeUndefined()
+})
 const stream = { type: 'live', game, title: 'Field sketches', viewersCount: 2087, broadcaster: person,
   freeformTags: [{ name: 'Drawing' }, { name: 'Drawing' }] }
 

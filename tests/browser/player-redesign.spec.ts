@@ -38,6 +38,61 @@ const openLive = async (page: Page) => {
   await expect.poll(() => position(page)).toBeGreaterThan(14)
 }
 
+test('the live timeline seeks through the current recording and returns without losing chat', async ({ page }) => {
+  await serve(page, 'dist')
+  await page.addInitScript(() => Object.assign(window, { catalogPage: true, channelPage: true, mediaPage: true }))
+  const createdAt = '2026-01-01T12:00:00Z'
+  const user = { login: 'lake', stream: { type: 'live', createdAt, title: 'Painting a lake',
+    archiveVideo: { id: '123', owner: { login: 'lake' }, status: 'RECORDING', broadcastType: 'ARCHIVE',
+      restriction: null, lengthSeconds: 120, createdAt } } }
+  await page.route('https://gql.twitch.tv/gql', request => {
+    if (request.request().method() === 'OPTIONS') return request.fulfill({ headers, status: 204 })
+    const { query } = request.request().postDataJSON()
+    const data = query.includes('query TallyChannel') && query.includes('archiveVideo') ? { user } : {}
+    return request.fulfill({ headers, json: { data } })
+  })
+  const playlist = readFileSync('tests/fixtures/media/tiles.m3u8', 'utf8')
+  await page.route('**/fixture/tiles.m3u8', r => r.fulfill({
+    body: playlist.replace('#EXTINF:', '#EXT-X-PROGRAM-DATE-TIME:2026-01-01T12:01:40Z\n#EXTINF:'),
+  }))
+  await page.goto('/#/live/lake')
+  await expect.poll(() => position(page)).toBeGreaterThan(14)
+  const room = await page.getByRole('log').elementHandle()
+  const track = page.getByLabel('Playback position')
+  const lookups = () => page.evaluate(() => Reflect.get(window, 'playbackLookups'))
+  await expect.poll(async () => Number(await track.getAttribute('min')), { timeout: 1800 }).toBeCloseTo(-100, 0)
+  const select = async (seconds: number) => {
+    const point = await track.evaluate((slider: HTMLInputElement, seconds) => {
+      const box = slider.getBoundingClientRect()
+      return { x: box.left + (seconds + .35) * box.width / (Number(slider.max) - Number(slider.min)),
+        y: box.bottom - 4 }
+    }, seconds)
+    await page.mouse.click(point.x, point.y)
+  }
+  await select(108)
+  await expect.poll(() => position(page)).toBeLessThan(11)
+  expect(await lookups()).toEqual(['lake'])
+  await select(6)
+  await expect.poll(lookups).toEqual(['lake', '123'])
+  await expect.poll(() => position(page)).toBeGreaterThanOrEqual(5.9)
+  expect(await position(page)).toBeLessThan(10)
+  await expect(page).toHaveURL(/#\/live\/lake$/)
+  await expect(page.getByText('Recording · Painting a lake')).toBeVisible()
+  await button(page, 'Go live').click()
+  await expect.poll(lookups).toEqual(['lake', '123', 'lake'])
+  await expect.poll(() => position(page)).toBeGreaterThan(14)
+  expect(await room?.evaluate(el => el.isConnected)).toBe(true)
+  await expect(page.locator('.main-video')).toHaveCount(1)
+  await main(page).hover()
+  await button(page, 'Live').click()
+  await page.getByRole('button', { name: 'Watch from the beginning' }).click()
+  await expect.poll(lookups).toEqual(['lake', '123', 'lake', '123'])
+  await expect(main(page)).toHaveJSProperty('paused', false)
+  await expect.poll(() => position(page)).toBeGreaterThan(0)
+  expect(await position(page)).toBeLessThan(4)
+  expect(await room?.evaluate(el => el.isConnected)).toBe(true)
+})
+
 test('the transport keeps the live delay and actual quality choices over the picture at every width', async ({ page }) => {
   await openLive(page)
   await button(page, 'Live').click()

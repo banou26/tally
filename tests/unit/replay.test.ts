@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { clock, followsLive, replayTargets, resumeTarget, seekWindow } from '../../src/replay'
+import { clock, followsLive, recordingOrigin, replayTargets, resumeTarget, seekWindow } from '../../src/replay'
 
 const ranges = (...spans: [number, number][]): TimeRanges => ({
   length: spans.length,
@@ -25,6 +25,17 @@ it('absorbs a playlist step only after playback has reached live', () => {
 it('ignores the placeholder live duration and returns inside the actual buffer', () => {
   expect(replayTargets(live)).toEqual({ back: 41, live: 53.5 })
   expect(replayTargets({ ...live, currentTime: 53 })).toEqual({ back: 43, live: undefined })
+})
+
+it('aligns earlier frames from the recording start only for the same dated live window', () => {
+  const range = { start: 200, end: 245 }
+  const archive = { start: 1000, seconds: 1200 }
+  expect(recordingOrigin(range, 2245, archive)).toBe(-1000)
+  expect(recordingOrigin({ start: 1310, end: 1355 }, 2245, archive)).toBe(110)
+  expect(recordingOrigin(range, undefined, archive)).toBeUndefined()
+  expect(recordingOrigin(range, 2500, archive)).toBeUndefined()
+  expect(recordingOrigin(range, 1020, { ...archive, seconds: 20 })).toBeUndefined()
+  expect(recordingOrigin(range, 2245, undefined)).toBeUndefined()
 })
 
 it('keeps a margin at the oldest sample and follows the moving buffer', () => {

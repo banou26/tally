@@ -4,7 +4,7 @@ import { BookmarkCheck, Check, Circle, FastForward, Play, Rewind } from 'lucide-
 import { Avatar, Verified } from '../ui'
 import { OptionSwitch } from '../feed-settings'
 import { Sheet } from '../sheet'
-import type { Chapter } from '../catalog'
+import type { Chapter, LiveRecording } from '../catalog'
 import type { VodStoryboard } from './storyboard'
 import { MomentPicture } from '../moments'
 import { clock } from '../replay'
@@ -15,6 +15,8 @@ import './watch-tools.css'
 /** Page-owned actions for the current public selection. Positions are media seconds, broadcast times UTC seconds. */
 export type WatchTools = {
   login?: string
+  archive?: LiveRecording & { open: (seconds: number) => void }
+  returnLive?: () => void
   badge?: ComponentChildren
   viewpoints?: { rooms: Room[], expires: number }
   previous?: { login: string, name: string }
@@ -101,8 +103,9 @@ export const QualityMenu = ({ track, choose, ...tool }: Tool & {
 }
 
 /** Report the current playable window and the engine's actual target, even when the playlist shrinks. */
-export const LiveTiming = ({ start, end, pos, target, rewind, goLive, ...tool }: Tool & {
+export const LiveTiming = ({ start, end, pos, target, rewind, goLive, fromStart, ...tool }: Tool & {
   start: number, end: number, pos: number, target?: number, rewind?: () => void, goLive?: () => void,
+  fromStart?: () => void
 }) => <PlayerMenu title="Live timing" {...tool}>
   <dl class="live-timing">
     <div><dt>Behind live</dt><dd>{clock(end - pos)}</dd></div>
@@ -111,6 +114,8 @@ export const LiveTiming = ({ start, end, pos, target, rewind, goLive, ...tool }:
   </dl>
   {rewind && <button type="button" class="sheet-link" onClick={() => { rewind(); tool.close() }}>
     <Rewind size={17} />Rewind up to 30 seconds</button>}
+  {fromStart && <button type="button" class="sheet-link" onClick={() => { tool.close(); fromStart() }}>
+    <Play size={17} />Watch from the beginning</button>}
   {goLive && <button type="button" class="sheet-link" onClick={() => { goLive(); tool.close() }}>
     <FastForward size={17} />Go live</button>}
 </PlayerMenu>
