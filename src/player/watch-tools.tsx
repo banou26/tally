@@ -56,18 +56,8 @@ const adaptiveLevel = (track: TrackSetting) => track.defaultName?.match(/^Auto \
 export const ChapterMenu = ({ chapters, current, board, choose, ...tool }: Tool & {
   chapters: Chapter[], current?: Chapter, board?: VodStoryboard, choose: (seconds: number) => void,
 }) => {
-  const list = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      const root = list.current
-      const selected = root?.querySelector<HTMLButtonElement>('[aria-current=true]') ?? root?.querySelector('button')
-      selected?.focus({ preventScroll: true })
-      selected?.scrollIntoView({ block: 'nearest' })
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [])
   return <PlayerMenu {...tool} title="Chapters">
-    <div class="chapter-list" ref={list} onKeyDown={event => {
+    <div class="chapter-list" onKeyDown={event => {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
       const buttons = Array.from(event.currentTarget.querySelectorAll('button'))
       const index = buttons.indexOf(event.target as HTMLButtonElement)
@@ -79,7 +69,7 @@ export const ChapterMenu = ({ chapters, current, board, choose, ...tool }: Tool 
       event.stopPropagation()
       buttons[next]?.focus()
     }}>
-      {chapters.map((point, i) => <button key={point.time} type="button" class="marker-action"
+      {chapters.map((point, i) => <button key={point.time} type="button" class="marker-action" autoFocus={current ? current === point : i === 0}
         aria-current={current === point ? 'true' : undefined} onClick={() => { choose(point.time); tool.close() }}>
         <MomentPicture point={point} board={board} number={i + 1} />
         <span><b>{point.label}</b><small>{clock(point.time)}</small></span>

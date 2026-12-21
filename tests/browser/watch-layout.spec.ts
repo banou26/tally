@@ -137,6 +137,25 @@ test('creator tabs group public media, schedule reminders, profile and account a
   await expect(page.getByText('No bookmarks yet')).toBeVisible()
 })
 
+test('chapter arrows work on opening before the next animation frame and keep the new focus', async ({ page }) => {
+  const start = new Date('2026-03-01T12:00:00Z')
+  await page.clock.install({ time: start })
+  await open(page, '#/video/401')
+  await expect(player(page)).toHaveJSProperty('paused', false)
+  await button(page, 'Pause').click()
+  await page.clock.pauseAt(start.getTime() + 30_000)
+  await button(page, 'Chapters').dispatchEvent('click')
+  const menu = page.getByRole('dialog', { name: 'Chapters' })
+  await expect(menu.getByRole('button', { name: /Mixing colors/ })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await page.clock.runFor(40)
+  await expect(menu.getByRole('button', { name: /Painting the cabin/ })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(button(page, 'Chapters')).toHaveAccessibleDescription('Painting the cabin')
+  await button(page, 'Chapters').dispatchEvent('click')
+  await expect(menu.getByRole('button', { name: /Painting the cabin/ })).toBeFocused()
+})
+
 test('recording chapter selection, hover labels and bar divisions follow the same paused video', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 820 })
   await open(page, '#/video/401')
