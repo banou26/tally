@@ -479,6 +479,15 @@
   .player-settings input[type=checkbox] { margin-block: 1px }
   .player .video-stats { --stats-top: 6px; left: 6px; width: min(305px, 100% - 12px); font-size: 12px; max-height: calc(100% - var(--stats-top) - 58px) }
 }
+@media (max-width: 475px) {
+  .watch:not(.mini) .player:not(:fullscreen) .player-settings {
+    position: fixed;
+    inset: auto 10px calc(var(--bottom) + 10px) auto;
+    max-height: calc(100dvh - var(--top) - var(--bottom) - 20px);
+    padding-block: 8px;
+    & :is(button, label) { min-height: 36px }
+  }
+}
 @container (max-width: 425px) {
   .player:has(.edge:not([data-live])) .control-row .identify-music { display: none }
   .player:has(.edge:not([data-live])) .player-settings .music-action-link { display: flex }
