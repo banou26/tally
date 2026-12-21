@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Link2, Puzzle, X } from 'lucide-preact'
 import { channelAbout, parsePanelMarkdown, type DefaultAboutPanel, type ExtensionAboutPanel, type MarkdownInline, type ProfileLink } from './about'
 import type { Session } from './auth'
@@ -73,10 +73,10 @@ const ExtensionPanelCard = ({ login, panel, session }: { login: string, panel: E
   const host = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<'idle' | 'loading' | 'open' | 'denied' | 'unavailable'>('idle')
   const [iconFailed, setIconFailed] = useState(false)
-  const [attempt, setAttempt] = useState(0)
+  const active = state === 'loading' || state === 'open'
 
   useEffect(() => {
-    if (state !== 'loading' && state !== 'open') return
+    if (!active) return
     const container = host.current
     if (!container) return
     const controller = new AbortController()
@@ -116,19 +116,22 @@ const ExtensionPanelCard = ({ login, panel, session }: { login: string, panel: E
       controller.abort()
       iframe.remove()
     }
-  }, [login, panel.extId, panel.slot, session, attempt, state === 'loading' || state === 'open'])
+  }, [login, panel.extId, panel.slot, session, active])
 
-  const active = state === 'loading' || state === 'open'
-  return <div class="creator-panel extension-panel-card">
+  return <div class="creator-panel extension-panel-card" data-active={active || undefined}>
+    {active && <div class="extension-panel-stage" style={{ height: panel.height + 'px' }}>
+      <div class="extension-panel-frame" ref={host} data-ready={state === 'open' || undefined} />
+      {state === 'loading' && <div class="extension-panel-loading" role="status">Loading {panel.name}…</div>}
+    </div>}
     <div class="extension-panel-head">
       <div class="extension-panel-title">
-        {panel.icon && !iconFailed
+        {!active && (panel.icon && !iconFailed
           ? <img class="extension-panel-icon" loading="lazy" referrerPolicy="no-referrer" src={panel.icon} alt=""
             onError={() => setIconFailed(true)} />
-          : <Puzzle size={20} aria-hidden="true" />}
+          : <Puzzle size={20} aria-hidden="true" />)}
         <div>
-          <h3>{panel.name}</h3>
-          {panel.author && <span class="extension-panel-author">{panel.author}</span>}
+          <h3>{active ? <ExternalLink href={panel.twitchHref} label={panel.name}>{panel.name}</ExternalLink> : panel.name}</h3>
+          {!active && panel.author && <span class="extension-panel-author">{panel.author}</span>}
         </div>
       </div>
       {active && <button type="button" class="icon-button" aria-label={'Close ' + panel.name} onClick={() => setState('idle')}>
@@ -141,17 +144,12 @@ const ExtensionPanelCard = ({ login, panel, session }: { login: string, panel: E
         {state === 'denied' ? 'Permission declined to load this extension.' : 'Extension widget unavailable here.'}
       </p>}
       <div class="extension-panel-actions">
-        <button type="button" class="primary" onClick={() => {
-          setAttempt(n => n + 1)
-          setState('loading')
-        }}>{state === 'denied' || state === 'unavailable' ? 'Retry' : 'Load widget'}</button>
+        <button type="button" class="primary" onClick={() => setState('loading')}>
+          {state === 'denied' || state === 'unavailable' ? 'Retry' : 'Load widget'}
+        </button>
         <ExternalLink href={panel.twitchHref} label="Open on Twitch" />
       </div>
     </>}
-    {active && <div class="extension-panel-stage" style={{ height: panel.height + 'px' }}>
-      <div class="extension-panel-frame" ref={host} data-ready={state === 'open' || undefined} />
-      {state === 'loading' && <div class="extension-panel-loading" role="status">Loading {panel.name}…</div>}
-    </div>}
   </div>
 }
 
@@ -162,9 +160,41 @@ export const ChannelAbout = ({ login, name, description, verified, session }: {
   login: string, name: string, description?: string, verified?: boolean, session?: Session,
 }) => {
   const marker = useRef<HTMLDivElement>(null)
+  const panels = useRef<HTMLDivElement>(null)
   const [result, setResult] = useState<{ login: string, data?: About }>()
   const current = result?.login === login ? result : undefined
   const data = current?.data
+  // Twitch orders panels across each row, then stacks each column independently.
+  // Keep the same DOM parents across resizes so an open widget never reloads.
+  useLayoutEffect(() => {
+    const grid = panels.current
+    if (!grid) return
+    const cards = Array.from(grid.children) as HTMLElement[]
+    const place = () => {
+      const style = getComputedStyle(grid)
+      const gap = parseFloat(style.columnGap)
+      const width = parseFloat(style.getPropertyValue('--panel-width'))
+      const columns = Math.min(cards.length, Math.max(1, Math.floor((grid.clientWidth + gap) / (width + gap))))
+      grid.style.setProperty('--columns', String(columns))
+      cards.forEach((card, index) => { card.style.gridColumn = String(index % columns + 1) })
+      const tops = Array<number>(columns).fill(0)
+      const heights = cards.map(card => card.getBoundingClientRect().height)
+      cards.forEach((card, index) => {
+        const col = index % columns
+        card.style.marginTop = tops[col] + 'px'
+        tops[col] = tops[col]! + heights[index]! + gap
+      })
+    }
+    place()
+    let pending = 0
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(pending)
+      pending = requestAnimationFrame(place)
+    })
+    observer.observe(grid)
+    for (const card of cards) observer.observe(card)
+    return () => { observer.disconnect(); cancelAnimationFrame(pending) }
+  }, [data?.panels])
   useEffect(() => {
     if (!marker.current) return
     const controller = new AbortController()
@@ -197,7 +227,7 @@ export const ChannelAbout = ({ login, name, description, verified, session }: {
       </div>}
     </div>}
     <div class="about-marker" ref={marker} />
-    {!!data?.panels.length && <div class="creator-panels">
+    {!!data?.panels.length && <div class="creator-panels" ref={panels}>
       {data.panels.map((panel, i) => panel.kind === 'extension'
         ? <ExtensionPanelCard key={panel.id ?? panel.slot + ':' + i} login={login} panel={panel} session={session} />
         : <CreatorPanel key={panel.id ?? i} panel={panel} />)}

@@ -90,7 +90,7 @@ export const openExtensionPanel = async ({
     active.throwIfAborted()
     const [permission] = await frame.requestPermissions([{
       category: 'evaluation',
-      reason: 'Display the ' + panel.name + ' Twitch extension widget',
+      reason: 'Display the ' + panel.name.slice(0, 60) + ' Twitch extension widget',
     }])
     active.throwIfAborted()
     if (!permission?.allow) return 'denied'

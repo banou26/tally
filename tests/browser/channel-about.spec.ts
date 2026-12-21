@@ -162,6 +162,32 @@ test('scrolling to About loads complete panels, markdown links and extension car
   expect(await mounted?.evaluate(el => el.isConnected)).toBe(true)
 })
 
+test('About fills columns in creator order, keeps icons small and packs each column independently', async ({ page }) => {
+  await page.setViewportSize({ width: 1720, height: 900 })
+  const { about } = await open(page, login => ({ login, ...details }))
+  await about.scrollIntoViewIfNeeded()
+  const cards = about.locator('.creator-panel')
+  await expect(cards).toHaveCount(5)
+  const icon = about.locator('.extension-panel-icon')
+  await expect(icon).toHaveCSS('width', '32px', { timeout: 1200 })
+  await expect(icon).toHaveCSS('height', '32px')
+  const positions = () => cards.evaluateAll(els => els.map(el => {
+    const { x, y, bottom } = el.getBoundingClientRect()
+    return { x: Math.round(x), y: Math.round(y), bottom: Math.round(bottom) }
+  }))
+  await expect.poll(async () => {
+    const [a, b, c, d, e] = await positions()
+    return a!.x < b!.x && b!.x < c!.x && a!.y === b!.y && b!.y === c!.y &&
+      a!.x === d!.x && b!.x === e!.x && Math.abs(d!.y - a!.bottom - 20) < 2 && Math.abs(e!.y - b!.bottom - 20) < 2
+  }, { timeout: 1600 }).toBe(true)
+  await page.setViewportSize({ width: 390, height: 820 })
+  await expect.poll(async () => {
+    const boxes = await positions()
+    return boxes.every((box, index) => box.x === boxes[0]!.x && (!index || box.y > boxes[index - 1]!.bottom))
+  }).toBe(true)
+  await expect(about.locator('iframe')).toHaveCount(0)
+})
+
 test('loading an extension widget attaches a Twitch frame on demand and cleans it up on close', async ({ page }) => {
   const { about } = await open(page, login => ({ login, ...details }))
   await about.scrollIntoViewIfNeeded()
@@ -170,9 +196,31 @@ test('loading an extension widget attaches a Twitch frame on demand and cleans i
   await about.getByRole('button', { name: 'Load widget' }).click()
   await expect(about.locator('iframe[title="Twitch extension: Sound Alerts"]')).toBeVisible()
   await expect(about.locator('.extension-panel-frame')).toHaveAttribute('data-ready', 'true')
+  const frame = about.locator('.extension-panel-frame')
+  await expect(frame).toHaveCSS('width', '320px', { timeout: 1200 })
+  await expect(frame).toHaveCSS('height', '420px')
+  const original = await frame.elementHandle()
+  await page.setViewportSize({ width: 390, height: 820 })
+  await expect.poll(() => frame.evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(280)
+  expect(await original?.evaluate(el => el.isConnected)).toBe(true)
   expect(await page.evaluate(() => Reflect.get(window, 'extVisits'))).toEqual(['https://www.twitch.tv/lake/about?no-mobile-redirect=true'])
   await about.getByRole('button', { name: 'Close Sound Alerts' }).click()
   await expect(about.locator('iframe')).toHaveCount(0)
+})
+
+test('a declined widget leaves a usable card and only retries on request', async ({ page }) => {
+  const { about } = await open(page, login => ({ ...details, login }))
+  await page.evaluate(() => Reflect.set(window, 'extCase', 'denied'))
+  await about.scrollIntoViewIfNeeded()
+  await about.getByRole('button', { name: 'Load widget' }).click()
+  await expect(about.getByRole('status')).toContainText('Permission declined')
+  await expect(about.locator('iframe')).toHaveCount(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'extVisits'))).toBeUndefined()
+  await page.evaluate(() => Reflect.deleteProperty(window, 'extCase'))
+  await about.getByRole('button', { name: 'Retry' }).click()
+  await expect(about.locator('.extension-panel-frame')).toHaveAttribute('data-ready', 'true')
+  await page.evaluate(() => { location.hash = '#/live/river' })
+  await expect(page.locator('.extension-panel-frame')).toHaveCount(0)
 })
 
 test('a channel change ignores late panels and a missing profile keeps the original description', async ({ page }) => {
