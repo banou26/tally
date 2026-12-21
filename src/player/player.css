@@ -1,4 +1,5 @@
 .player {
+  --picture-gap: var(--letterbox-y, 0px);
   color-scheme: dark;
   position: relative;
   display: grid;
@@ -16,6 +17,7 @@
 /* Keep the transport across the whole window. Both pictures and their
    controls use the remaining area, including when the chat is on the left. */
 .watch .player:fullscreen:has(> .chat) {
+  --picture-gap: 0px;
   --side: min(55vw, var(--custom-chat-width, clamp(278px, 30vw, var(--auto-chat-width))));
   --chat-floor: max(var(--transport-height), 100dvh - var(--visible-height, 100dvh));
   --space-left: 0px;
@@ -176,7 +178,7 @@
 @keyframes buffer-spin { to { transform: rotate(1turn) } }
 .player .controls {
   position: absolute;
-  inset: auto 0 0;
+  inset: auto 0 var(--picture-gap);
   display: grid;
   --seek-height: 8px;
   height: var(--transport-height);
@@ -196,11 +198,11 @@
   min-height: calc(184px - var(--collapsed));
   height: calc(56.25cqw + var(--under-video));
   max-height: calc(100dvh - var(--header) - 82px - var(--collapsed));
-  & > .controls { bottom: calc(-1 * var(--collapsed)) }
+  & > .controls { bottom: calc(var(--picture-gap) - var(--collapsed)) }
   /* A stationary press over a faded button must wake it, never click the channel beneath it. */
   &:has(> .controls:hover) {
     --under-video: var(--transport-height);
-    & > .idle-progress { bottom: calc(var(--transport-height) - 2px) }
+    & > .idle-progress { bottom: calc(var(--picture-gap) + var(--transport-height) - 2px) }
   }
 }
 /* Only letterbox the picture. The reserved controls row shares the page's
@@ -210,7 +212,7 @@
   &::before {
     content: '';
     position: absolute;
-    inset: 0 0 var(--under-video, var(--transport-height));
+    inset: 0 0 calc(var(--under-video, var(--transport-height)) + var(--picture-gap));
     background: #000;
   }
   & .controls { color: var(--text) }
@@ -317,7 +319,7 @@
 .controls[data-quiet]:not(:has(:focus-visible, :active, [data-seeking])) + .idle-progress {
   display: block;
   position: absolute;
-  inset: auto 0 0;
+  inset: auto 0 var(--picture-gap);
   height: 2px;
   pointer-events: none;
   background: linear-gradient(to right, #bda3fa var(--played), #94949c70 var(--played));

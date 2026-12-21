@@ -20,6 +20,32 @@ export type { WatchTools } from './watch-tools'
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(n, hi))
 
+// ResizeObserver sees the video element, including its bars. A quality
+// switch can also change the decoded ratio without resizing the element.
+const usePictureInsets = (picture: HTMLVideoElement, mini: boolean) => {
+  useLayoutEffect(() => {
+    const player = picture.parentElement
+    if (mini || !player) return
+    const measure = () => {
+      const { width, height } = picture.getBoundingClientRect()
+      const w = picture.videoWidth, h = picture.videoHeight
+      const scale = w && h ? Math.min(width / w, height / h) : 0
+      player.style.setProperty('--letterbox-x', (scale ? Math.max(0, width - w * scale) / 2 : 0) + 'px')
+      player.style.setProperty('--letterbox-y', (scale ? Math.max(0, height - h * scale) / 2 : 0) + 'px')
+    }
+    const resize = new ResizeObserver(measure)
+    resize.observe(picture)
+    picture.addEventListener('resize', measure)
+    measure()
+    return () => {
+      resize.disconnect()
+      picture.removeEventListener('resize', measure)
+      player.style.removeProperty('--letterbox-x')
+      player.style.removeProperty('--letterbox-y')
+    }
+  }, [picture, mini])
+}
+
 // hls.js listens to native text track changes. A single list covers its WebVTT tracks and
 // in-band captions, which the browser can otherwise switch on at the same time.
 const captionOptions = (video: HTMLVideoElement): TrackSetting | undefined => {
@@ -102,6 +128,7 @@ type Props = PlayerSettings & {
 /** Keep the main watch page independent of playback events. All clock and control state stays here. */
 export const Controls = ({ video, picture, stream, recording, audio, prefs, change, ambient, onAmbient, minimize, restore, hasPreview, allowAutomaticMusic,
   storyboard, chapters, title, watchTools, fullscreenChat, openOverlay, onLowLatency, onPlaybackRate, keepPlaying, onKeepPlaying }: Props) => {
+  usePictureInsets(picture ?? video, !!restore)
   const mini = useRef(minimize)
   mini.current = restore ?? minimize
   const player = usePlayer()

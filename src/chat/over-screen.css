@@ -1,10 +1,9 @@
-/* The picture can shrink on three sides for fullscreen chat. Use the same
-   rectangle for messages, leaving the transport and side panel interactive. */
+/* Use the decoded picture inside the space left by fullscreen chat and the controls. */
 .over-screen {
   position: absolute;
-  inset: 0 auto auto var(--space-left, 0px);
-  width: var(--screen-width, 100%);
-  height: var(--screen-height, calc(100% - var(--under-video, var(--transport-height, 0px))));
+  inset: var(--letterbox-y, 0px) auto auto calc(var(--space-left, 0px) + var(--letterbox-x, 0px));
+  width: calc(var(--screen-width, 100%) - 2 * var(--letterbox-x, 0px));
+  height: calc(var(--screen-height, 100% - var(--under-video, var(--transport-height, 0px))) - 2 * var(--letterbox-y, 0px));
   z-index: 1;
   pointer-events: none;
   user-select: none;

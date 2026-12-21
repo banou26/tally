@@ -18,21 +18,24 @@ const assertEdges = async (player: Locator) => {
   await expect(player.locator('.controls')).toHaveCSS('opacity', '1')
   const frame = (await player.boundingBox())!
   const picture = (await player.locator('.main-video').boundingBox())!
+  const ratio = await player.locator('.main-video').evaluate((v: HTMLVideoElement) => v.videoHeight / v.videoWidth)
+  const barHeight = Math.max(0, picture.height - picture.width * ratio) / 2
+  const bottom = picture.y + picture.height - barHeight
   const row = (await player.locator('.control-row').boundingBox())!
   const range = (await player.getByLabel('Playback position').boundingBox())!
   expect(picture.height).toBeGreaterThan(100)
-  expect(row.y).toBeGreaterThanOrEqual(picture.y + picture.height - .1)
+  expect(row.y).toBeGreaterThanOrEqual(bottom - .1)
   expect(range.x).toBeCloseTo(frame.x, 1)
   expect(range.width).toBeCloseTo(frame.width, 1)
-  expect(range.y).toBeLessThanOrEqual(picture.y + picture.height + .1)
-  expect(range.y + range.height).toBeGreaterThan(picture.y + picture.height)
+  expect(range.y).toBeLessThanOrEqual(bottom + .1)
+  expect(range.y + range.height).toBeGreaterThan(bottom)
   expect(range.height).toBeGreaterThanOrEqual(24)
   const paint = (await player.locator('.seek-track').boundingBox())!
   expect(paint.x).toBeCloseTo(frame.x, 1)
   expect(paint.width).toBeCloseTo(frame.width, 1)
-  expect(paint.y).toBeCloseTo(picture.y + picture.height, 1)
+  expect(paint.y).toBeCloseTo(bottom, 1)
   expect(row.y).toBeGreaterThanOrEqual(paint.y + paint.height - .1)
-  expect(row.y + row.height).toBeCloseTo(frame.y + frame.height, 1)
+  expect(row.y + row.height).toBeCloseTo(frame.y + frame.height - barHeight, 1)
 }
 
 test('the timeline clears the picture and yields to compact controls in the mini player', async ({ page }) => {

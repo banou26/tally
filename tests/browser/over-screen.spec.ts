@@ -11,6 +11,46 @@ const configure = async (page: Page) => {
   await expect(settings(page)).toBeVisible()
 }
 
+test('theater chat stays inside the decoded picture and the timeline touches it across both kinds of black bars', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const { push } = await open(page)
+  await button(page, 'Over-screen chat messages').click()
+  const video = page.locator('.main-video')
+  await video.hover()
+  await button(page, 'Theater mode').click()
+  await expect(page.locator('.watch.theater')).toBeVisible()
+  const measure = () => video.evaluate((v: HTMLVideoElement) => {
+    const frame = v.getBoundingClientRect()
+    const k = Math.min(frame.width / v.videoWidth, frame.height / v.videoHeight)
+    const x = (frame.width - v.videoWidth * k) / 2
+    const y = (frame.height - v.videoHeight * k) / 2
+    const image = { left: frame.left + x, right: frame.right - x, top: frame.top + y, bottom: frame.bottom - y }
+    const stage = v.parentElement!.querySelector('.over-screen')!.getBoundingClientRect()
+    const track = v.parentElement!.querySelector('.seek-track')!.getBoundingClientRect()
+    const contained = [...v.parentElement!.querySelectorAll('.screen-message')].every(el => {
+      const box = el.getBoundingClientRect()
+      return box.left >= image.left - 1 && box.right <= image.right + 1 && box.top >= image.top - 1 && box.bottom <= image.bottom + 1
+    })
+    return { vertical: y > 10, horizontal: x > 10, contained,
+      gap: Math.abs(track.top - image.bottom),
+      miss: Math.max(Math.abs(stage.left - image.left), Math.abs(stage.right - image.right),
+        Math.abs(stage.top - image.top), Math.abs(stage.bottom - image.bottom)),
+    }
+  })
+  for (const [width, height] of [[1250, 1190], [1880, 660]] as const) {
+    await page.setViewportSize({ width, height })
+    await video.hover()
+    await expect(page.locator('.controls')).toHaveCSS('opacity', '1')
+    push('@id=screen' + width + ';user-id=8 :artist!s PRIVMSG #lake :Testing the picture ' + width)
+    await expect(messages(page).last()).toContainText(String(width))
+    await expect.poll(async () => (await measure()).miss).toBeLessThan(1)
+    const size = await measure()
+    expect(width === 1250 ? size.vertical : size.horizontal).toBe(true)
+    expect(size.gap).toBeLessThan(1)
+    expect(size.contained).toBe(true)
+  }
+})
+
 test('over-screen chat projects only new, visible messages and removes them on moderation or pause', async ({ page }) => {
   const { push, draft, log } = await open(page)
   await page.route('https://static-cdn.jtvnw.net/emoticons/**', route => route.fulfill({
