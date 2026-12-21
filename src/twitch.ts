@@ -6,7 +6,7 @@ import { accountStatus, directoryFrame, frameTask } from './auth'
 import { delay } from './delay'
 import type { Card } from './card-fields'
 import { attribute, avatar, batch, channelLabel, gameSlug, image, isFatalFrameError, preview, readOptions, recordingStats, site, target, text } from './card-fields'
-import { eligible } from './catalog'
+import { eligible, type Chapter } from './catalog'
 import { desktopTwitch, targetOf } from './routes'
 
 /** A single card from the directory, the viewer's follows or a search result. */
@@ -35,6 +35,7 @@ export type Channel = {
 /** A recording or clip that Twitch lists on the selected channel. */
 export type Recording = {
   target: Exclude<Target, { kind: 'live' }>
+  chapters?: Chapter[]
   title: string
   thumbnail: string
   duration: string

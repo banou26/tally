@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'preact/compat'
-import type { Category } from './catalog'
+import type { Category, Chapter } from './catalog'
 import type { Target } from './routes'
 
 /** Presentation data for a public destination. No player URL or account credential belongs here. */
@@ -13,6 +13,7 @@ export type LibraryEntry = {
   verified?: boolean
   verifiedAt?: number[]
   duration?: string
+  chapters?: Chapter[]
   progress?: number
   game?: string
   views?: string

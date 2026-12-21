@@ -41,6 +41,45 @@ const open = async (page: Page, list: (name: string) => unknown) => {
   return { calls, shelf: page.locator('.library') }
 }
 
+test('recording card chapters open the selected timestamp without per-card metadata or autoplay requests', async ({ page }) => {
+  const moments = rows([
+    { description: 'Travel', positionMilliseconds: 12000 },
+    { positionMilliseconds: 0, details: { game: { displayName: 'Art', slug: 'art' } } },
+    { description: 'Duplicate', positionMilliseconds: 12000 },
+    { description: 'Outside', positionMilliseconds: 320000 },
+  ])
+  const { calls, shelf } = await open(page, () => ({
+    videos: rows([{ ...video, moments }, { ...video, id: '324', moments: rows([]) }]),
+  }))
+  await shelf.getByRole('button', { name: 'Recent broadcasts' }).click()
+  const button = shelf.getByRole('button', { name: 'Chapters for Evening sketch' })
+  await expect(button).toHaveCount(1)
+  await expect(button).toContainText('2')
+  const dialog = shelf.getByRole('group', { name: 'Chapters for Evening sketch' })
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 790 })
+    await button.click()
+    await expect(dialog).toBeInViewport({ ratio: .99 })
+    const choices = dialog.getByRole('link')
+    await expect(choices).toHaveCount(2)
+    await expect(choices.first()).toContainText('Art')
+    await expect(choices.first()).toHaveAttribute('href', '#/video/321')
+    await expect(choices.last()).toContainText('Travel')
+    await expect(choices.last()).toHaveAttribute('href', '#/video/321?t=12s')
+    await page.keyboard.press('Escape')
+    await expect(button).toBeFocused()
+  }
+  expect(calls).toEqual(['TallyBroadcasts'])
+  expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['twitchdev'])
+  await button.click()
+  await dialog.getByRole('link', { name: /Travel/ }).click()
+  await expect(page).toHaveURL(/#\/video\/321\?t=12s$/)
+  await expect.poll(() => page.locator('video.main-video')
+    .evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThanOrEqual(11.9)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expectTallyLink(page, 'video/321?t=12s')
+})
+
 test('guest shelves open on demand, keep the player mounted and list subscriber-only archives', async ({ page }) => {
   const subOnly = { ...video, id: '123', title: 'Members', resourceRestriction: { type: 'SUB_ONLY' } }
   const blocked = { ...video, id: '124', title: 'Blocked', resourceRestriction: { type: 'GEO_BLOCKED' } }

@@ -326,6 +326,7 @@ const App = () => {
     verified: details.verified ?? previousEntry?.verified, channel: owner || previousEntry?.channel,
     game: details.game || previousEntry?.game, views: media?.views, date: media?.date,
     duration: media?.duration ? clock(media.duration) : saved?.duration || previousEntry?.duration,
+    chapters: media?.chapters ?? saved?.chapters ?? previousEntry?.chapters,
   } : undefined
   const openRange = (initialRange?: SeekWindow) => {
     if (!entry) return

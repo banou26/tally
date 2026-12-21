@@ -57,6 +57,7 @@ On a channel, the filled heart means you already follow it. Tally checks that sp
 ## Library and settings
 
 - [Library](https://tally.fkn.app/#/library) groups unfinished recordings, **Watch later**, **Moments**, saved **Clips** and **History**. Save from a card without starting playback. Removing an item from Continue leaves History and Twitch progress alone.
+- Use **Chapters** on a recording card to open a specific chapter without changing the card’s resume link. Public lists include the chapters. For cards in a connected directory, Tally loads them when you open the menu.
 - Press **B** to name a moment. Select **Moments** for your markers and any chapters Twitch provides. Live markers depend on the available video window. When a moment expires, its label stays until you remove it.
 - Use the scissors or **Player settings** > **Advanced** to select a range. Drag the handles, enter times, or use one-second adjustments and presets. Preview uses the current player and stops at the end. A recording can show an estimated size at the selected quality. A live selection uses only the current buffer. Saving a selection creates a private marker.
 - Open **Settings** from the top bar or user menu. Playback, Chat, Following and Appearance share the controls in the rest of Tally. Chat settings open inside the current conversation while watching.

@@ -1,5 +1,5 @@
 import type { Library, Recording } from './twitch'
-import { compactCount, eligible, publicQuery } from './catalog'
+import { chapterFields, chaptersOf, compactCount, eligible, publicQuery, type ChapterList } from './catalog'
 import { clock } from './replay'
 import { targetOf } from './routes'
 
@@ -22,6 +22,7 @@ const buildQuery = (kind: Library['kind'], limit: 48 | 100, type: VideoType, sor
     ? `query TallyBroadcasts($login: String!) {
     user(login: $login) { login videos(first: ${limit}, type: ${type}, sort: ${sort}) { pageInfo { hasNextPage } edges { node {
       id title lengthSeconds viewCount publishedAt previewThumbnailURL(width: 480, height: 270)
+      ${chapterFields}
       game { displayName slug } resourceRestriction { type }
     } } } }
   }`
@@ -36,6 +37,7 @@ type Item = {
   id?: string, slug?: string, title?: string, lengthSeconds?: number, durationSeconds?: number, viewCount?: number,
   publishedAt?: string, createdAt?: string, previewThumbnailURL?: string, thumbnailURL?: string,
   resourceRestriction?: { type: string } | null, game?: { displayName?: string, slug?: string }, isMature?: boolean,
+  moments?: ChapterList
 }
 type Shelf = { pageInfo?: { hasNextPage?: boolean }, edges?: { node?: Item | null }[] }
 type Response = { user?: { login?: string, videos?: Shelf, clips?: Shelf } }
@@ -82,6 +84,7 @@ export const publicRecordingsPage = async (
       target: videos ? { kind: 'video', id, seconds: 0 } : { kind: 'clip', id },
       title: title.slice(0, 200), thumbnail: thumbnail(videos ? node.previewThumbnailURL : node.thumbnailURL),
       duration: seconds && Number.isFinite(seconds) && seconds > 0 ? clock(seconds) : '',
+      ...(videos && { chapters: chaptersOf(node.moments?.edges, seconds) ?? [] }),
       views: count != null && Number.isSafeInteger(count) && count >= 0
         ? compactCount(String(count)) + (count === 1 ? ' view' : ' views') : '',
       date: typeof date === 'string' && Number.isFinite(Date.parse(date)) ? date : undefined,

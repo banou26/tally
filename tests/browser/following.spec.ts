@@ -32,6 +32,34 @@ const releaseCard = (page: Page, revoked = false) => page.evaluate(revoked => {
   Reflect.get(window, 'releaseCard')()
 }, revoked)
 
+test('connected recording cards read chapters only on demand and leave the original resume point alone', async ({ page }) => {
+  await page.addInitScript(() => Reflect.set(window, 'catalogPage', true))
+  await setup(page, '/#/following/videos')
+  const titles: string[] = []
+  await page.route('https://gql.twitch.tv/gql', route => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Client-ID,Content-Type' }
+    const request = route.request()
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    const { query, variables } = request.postDataJSON()
+    if (!query.includes('TallyVideo(')) return route.fulfill({ headers, json: { data: {} } })
+    titles.push(variables.id)
+    const moments = { edges: [{ node: { positionMilliseconds: 4000, description: 'Brushes' } }] }
+    return route.fulfill({ headers, json: { data: { video: { id: variables.id, lengthSeconds: 20, moments } } } })
+  })
+  const card = page.locator('main .following-video').filter({ has: page.locator('a.tile[href="#/video/100?t=10s"]') }).first()
+  await expect(card).toBeVisible()
+  const chapters = card.getByRole('button', { name: /Chapters for/ })
+  expect(titles).toEqual([])
+  await chapters.click()
+  const link = card.getByRole('link', { name: /Brushes/ })
+  await expect(link).toHaveAttribute('href', '#/video/100?t=4s')
+  await page.keyboard.press('Escape')
+  await expect(card.locator('.tile')).toHaveAttribute('href', '#/video/100?t=10s')
+  await chapters.click()
+  await expect(link).toBeVisible()
+  expect(titles).toEqual(['100'])
+})
+
 test('a slow later card does not hold back the first live rows, their menus, or the account avatar', async ({ page }) => {
   const content = Array.from({ length: 15 }, (_, i) => live('room' + i, 'Painting ' + i, 'Room' + i)).join('')
   await page.addInitScript(() => Reflect.set(window, 'holdCard', '/room6'))

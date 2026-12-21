@@ -29,6 +29,20 @@ it('publishes public and subscriber-only recording IDs while excluding unknown r
   })
 })
 
+it('shares the player chapter rules on recording cards without asking for clip markers', async () => {
+  const list = await load('videos', [{ ...archive, moments: { edges: [
+    { node: { description: 'Later', positionMilliseconds: 60025 } },
+    { node: { positionMilliseconds: 0, details: { game: { displayName: 'Art', slug: 'art' } } } },
+    { node: { description: 'Duplicate', positionMilliseconds: 0 } },
+    { node: { description: 'Late', positionMilliseconds: 7260000 } },
+    { node: { positionMilliseconds: 9000, details: { game: { displayName: 'Slots', slug: 'slots' } } } },
+  ] } }])
+  expect(query.mock.calls.at(-1)?.[0]).toContain('VIDEO_CHAPTER_MARKERS')
+  expect(list[0]).toMatchObject({ chapters: [{ label: 'Art', time: 0 }, { label: 'Later', time: 60.025 }] })
+  await load('clips', [clip])
+  expect(query.mock.calls.at(-1)?.[0]).not.toContain('VIDEO_CHAPTER_MARKERS')
+})
+
 it('keeps public clips with missing pictures, ignoring malformed slugs and off-site URLs', async () => {
   const rows = await load('clips', [
     clip, { ...clip, slug: 'Bad/Route' }, { ...clip, slug: '' }, { ...clip, slug: 'B', durationSeconds: -5, viewCount: -1,

@@ -472,8 +472,15 @@ const storyboardAddress = (value: unknown) => {
 /** A published chapter or category transition, measured on the recording timeline. */
 export type Chapter = { label: string, time: number }
 type ChapterMarker = { description?: string, positionMilliseconds?: number, details?: { game?: Game } }
+export type ChapterList = Rows<ChapterMarker>
 
-const chaptersOf = (edges?: Rows<ChapterMarker>['edges'], duration?: number) => {
+/** Read the same category transitions in a public shelf and the watch player. */
+export const chapterFields = `moments(momentRequestType: VIDEO_CHAPTER_MARKERS) {
+  edges { node { description positionMilliseconds details { ... on GameChangeMomentDetails { game { displayName slug } } } } }
+}`
+
+/** Keep only distinct, named chapter starts within the playable duration. */
+export const chaptersOf = (edges?: ChapterList['edges'], duration?: number) => {
   if (!Array.isArray(edges)) return
   const chapters = new Map<number, Chapter>()
   for (const row of edges.slice(0, 300)) {
@@ -526,9 +533,7 @@ export const videoDetails = async (id: string, cancel: AbortSignal): Promise<Med
     video(id: $id) {
       id title lengthSeconds viewCount publishedAt seekPreviewsURL
       previewThumbnailURL(width: 640, height: 360)
-      moments(momentRequestType: VIDEO_CHAPTER_MARKERS) {
-        edges { node { description positionMilliseconds details { ... on GameChangeMomentDetails { game { displayName slug } } } } }
-      }
+      ${chapterFields}
       game { name displayName slug }
       owner { ${profile} id broadcastBadges { ${badgeFields} } }
     }

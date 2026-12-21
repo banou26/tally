@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact'
-import { useState } from 'preact/hooks'
-import { Bell, Bookmark, BookmarkCheck, Clapperboard, Download, EllipsisVertical, Eye, EyeOff, Play, Radio, UserRound, Video, X } from 'lucide-preact'
-import { compactCount, previewURL } from './catalog'
+import { useEffect, useState } from 'preact/hooks'
+import { Bell, Bookmark, BookmarkCheck, ChevronDown, Clapperboard, Download, EllipsisVertical, Eye, EyeOff, ListVideo, Play, Radio, UserRound, Video, X } from 'lucide-preact'
+import { compactCount, previewURL, videoDetails, type Chapter } from './catalog'
 import { collection, entryKey, useCollection, type LibraryEntry } from './collection'
 import { durationSeconds } from './media'
 import { clock } from './replay'
@@ -67,6 +67,45 @@ type CardProps = {
   tags?: ComponentChildren
 }
 
+/** Public shelves include chapters. A card read from the account directory
+ * asks for its public markers only after the viewer opens the chapter menu. */
+export const CardChapters = ({ entry, remember }: Pick<CardProps, 'entry' | 'remember'>) => {
+  const { target } = entry
+  const [request, setRequest] = useState(0)
+  const [loaded, setLoaded] = useState<Chapter[] | 'failed'>()
+  useEffect(() => {
+    if (!request || target.kind !== 'video' || entry.chapters) return
+    const stop = new AbortController()
+    void videoDetails(target.id, stop.signal).then(data => {
+      if (!stop.signal.aborted) setLoaded(data?.chapters ?? [])
+    }, () => { if (!stop.signal.aborted) setLoaded('failed') })
+    return () => stop.abort()
+  }, [request, target.id, target.kind, entry.chapters])
+  if (target.kind !== 'video' || entry.chapters?.length === 0) return null
+  const points = entry.chapters ?? loaded
+  const count = Array.isArray(points) ? points.length : 0
+  const duration = durationSeconds(entry.duration ?? '')
+  const name = 'Chapters for ' + (entry.title || target.id)
+  const load = () => {
+    if (!request || loaded === 'failed') {
+      setLoaded(undefined)
+      setRequest(value => value + 1)
+    }
+  }
+  return <Menu name={name} className="card-chapters" align="left" onOpen={load}
+    icon={<><ListVideo size={15} />Chapters{count > 0 && <b>{count}</b>}<ChevronDown size={13} /></>}>
+    {!points ? <span role="status">Loading chapters…</span> : points === 'failed'
+      ? <span role="status">Chapters unavailable</span>
+      : points.length ? points.map((point, i) => {
+        const destination = { ...target, seconds: Math.floor(point.time) }
+        const span = (points[i + 1]?.time ?? duration) - point.time
+        return <a key={point.time} href={route(destination)} onClick={() => remember?.({ ...entry, target: destination })}>
+          <time>{clock(point.time)}</time><span>{point.label}{span > 0 && <small>{clock(span)}</small>}</span>
+        </a>
+      }) : <span role="status">No chapters available</span>}
+  </Menu>
+}
+
 /** A shared live, replay or clip card. Public share links omit the viewer's resume position. */
 export const VideoCard = ({ entry, row, compact, remember, onDownload, onRemove, removeLabel, onAlerts, category, tags }: CardProps) => {
   const { saved, dismissed, settings } = useCollection()
@@ -119,6 +158,7 @@ export const VideoCard = ({ entry, row, compact, remember, onDownload, onRemove,
         {byline && (publisher ? <a class="video-owner" href={publisher}>{byline}</a> : <span class="video-owner">{byline}</span>)}
         {(category || game) && !compact && <div class="card-meta">{category || game}</div>}
         {compact ? left && <small>{left}</small> : detail && <small>{detail}</small>}
+        {target.kind === 'video' && !compact && <CardChapters key={target.id} entry={entry} remember={remember} />}
       </div>
       <Menu name={row ? 'More about ' + row.name : 'Options for ' + title} icon={<EllipsisVertical size={17} />} className="card-more">
         <a href={targetLink} onClick={open}><Play size={16} />{live ? row?.live ? 'Watch live' : 'Open stream' : seconds ? 'Resume' : target.kind === 'clip' ? 'Play clip' : 'Play recording'}</a>

@@ -10,7 +10,7 @@ import { recordings } from './twitch'
 import { route } from './routes'
 import { Loading } from './loading'
 import { useCollection } from './collection'
-import { BookmarkButton } from './discovery-video'
+import { BookmarkButton, CardChapters } from './discovery-video'
 import { RecordingView, VideoOrder } from './recording-shelves'
 import { useCardPreview } from './player/preview'
 import './library.css'
@@ -190,6 +190,9 @@ const RecordingList = ({ kind, login, session, expire, remember, select, onDownl
       <Tile item={item} remember={() => remember(item)} />
       <BookmarkButton entry={{ ...item, name: login, channel: login }} saved={saved} />
     </div>
+    {item.target.kind === 'video' && <CardChapters entry={item} remember={next => {
+      if (next.target.kind === 'video') remember({ ...item, target: next.target })
+    }} />}
     {kind === 'videos' && <button type="button" onClick={() => select(item)}>
       <MessageSquare size={15} aria-hidden="true" />Watch with live chat
     </button>}
