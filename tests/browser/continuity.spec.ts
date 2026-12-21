@@ -266,8 +266,14 @@ for (const when of ['on handoff', 'after unmuting']) {
     await play(page, { end: 30 })
     if (muted) {
       await expect(picture(page)).toHaveJSProperty('muted', true)
-      const start = await position(page)
-      await expect.poll(() => position(page), { timeout: 6200, intervals: [150] }).toBeGreaterThan(start + 3.25)
+      // A slow decoder can take over six seconds to play the muted interval.
+      // Require both clocks and the visible picture to advance before enabling sound.
+      const [start, silent] = await sample(page)
+      await expect.poll(async () => {
+        const [primary, preview] = await sample(page)
+        if (!preview?.muted || preview.paused || preview.frames <= silent!.frames) return 0
+        return Math.min(primary!.time - start!.time, preview.time - silent!.time)
+      }, { timeout: 10_000, intervals: [150] }).toBeGreaterThan(3.25)
     }
     await page.getByLabel('Volume', { exact: true }).fill('0.6')
     await expect(picture(page)).toHaveJSProperty('muted', false)
