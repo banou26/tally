@@ -22,6 +22,7 @@ export type PreviewOptions = { enabled: boolean, autoplay: boolean, sound: boole
 export type StoredPreferences = {
   light: boolean
   keepPlaying: boolean
+  autoWatchTogether: boolean
   dock?: DockLayout
   closeMiniOnHome: boolean
   lowLatency: boolean
@@ -52,6 +53,7 @@ const initialChat = (): StoredChatPreferences => {
 export const storedDefaults = (): StoredPreferences => ({
   light: false,
   keepPlaying: true,
+  autoWatchTogether: false,
   closeMiniOnHome: false,
   lowLatency: true,
   showChat: true,
@@ -146,6 +148,7 @@ export const parsePreferences = (parsed: unknown): StoredPreferences => {
   if (!plainObject(parsed)) return next
   if (typeof parsed.light === 'boolean') next.light = parsed.light
   if (typeof parsed.keepPlaying === 'boolean') next.keepPlaying = parsed.keepPlaying
+  next.autoWatchTogether = parsed.autoWatchTogether === true
   if (typeof parsed.closeMiniOnHome === 'boolean') next.closeMiniOnHome = parsed.closeMiniOnHome
   next.dock = dockPreference(parsed.dock)
   if (typeof parsed.lowLatency === 'boolean') next.lowLatency = parsed.lowLatency
@@ -192,6 +195,7 @@ export const preferenceValues = (value: StoredPreferences) => {
   const diff: Record<string, unknown> = {}
   if (value.light !== base.light) diff.light = value.light
   if (value.keepPlaying !== base.keepPlaying) diff.keepPlaying = value.keepPlaying
+  if (value.autoWatchTogether === true) diff.autoWatchTogether = true
   if (value.closeMiniOnHome === true) diff.closeMiniOnHome = true
   const dock = dockPreference(value.dock)
   if (dock) diff.dock = dock

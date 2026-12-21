@@ -75,7 +75,7 @@ const Privacy = () => <main class="privacy">
   <p>Chat reads public messages over a guest connection. With your permission, Tally uses your Twitch session in the account directory for earlier messages, chat identity, emotes, room permissions, balances and rewards. Twitch receives the messages, actions, votes, predictions and redemptions you confirm. If you turn on automatic bonuses, Tally checks for and claims free Channel Points bonuses while you watch this room. Chat history, drafts and muted names stay in this tab until you leave the room. Auto-claim follows your current Twitch connection across live channels and clears on reload or sign-out.</p>
   <p>When you open Tally inside magni.fkn.app, choosing Share 8 seconds sends a short audio clip from the current player to Magni for one song search. Identify music starts with All services selected. When you choose Listen, Magni sends an 8-second fingerprint to Shazam and audio clips to Google and AudD. You can select a single service first.</p>
   <p>Auto-identify is off by default. Turning it on checks this player’s audio locally and sends likely songs to your selected services through Magni, at most once every 90 seconds. A sample can include speech or other sounds. Muting, pausing or hiding the tab suspends these checks. Changing videos stops them. Tally does not use your microphone or save samples or song history.</p>
-  <p>Watch Together shares the leader’s Twitch link, position, speed and pause state with the room through FKN. Live streams use broadcast timestamps when available. Entered media links and their timing stay private. Social shares a link only when you choose to share. Anyone with a room invite can join.</p>
+  <p>Watch Together shares the leader’s Twitch link, position, speed and pause state with the room through FKN. Live streams use broadcast timestamps when available. Entered media links and their timing stay private. If you share activity, Social can display the title, artwork, playback status and link on Discord. With automatic Watch Together enabled, that link invites viewers to your party. Anyone with it can join.</p>
   <a href="#/">Back to Tally</a>
 </main>
 
@@ -110,7 +110,7 @@ const App = () => {
   const lastDirectory = useRef('#/')
   const [recording, setRecording] = useState<Recording>()
   const archive = recording?.target
-  const [{ hash, seconds }, setRoute] = useState(initialRoute)
+  const [{ hash, seconds, invite }, setRoute] = useState(initialRoute)
   const setHash = (hash: string) => setRoute({ hash })
   const selectedRoute = useRef(hash)
   // A recording with live chat keeps the channel address. Selecting it again returns to live.
@@ -120,6 +120,12 @@ const App = () => {
     else location.hash = next
   }
   const [watch] = useState(() => watchParty(select))
+  const [sharing, setSharing] = useState(false)
+  const [autoWatchTogether, setAutoWatchTogether] = useState(initial.autoWatchTogether)
+  const toggleAutoWatchTogether = () => {
+    setAutoWatchTogether(!autoWatchTogether)
+    persist({ autoWatchTogether: !autoWatchTogether })
+  }
   const [audio] = useState(() => playerAudio(initial, sound => persist(sound)))
   const [ambient, setAmbient] = useState<AmbientOptions>(initial.ambient)
   const [showChat, setShowChat] = useState(initial.showChat)
@@ -356,7 +362,7 @@ const App = () => {
     target: publicTarget, entry, details, video: playerVideo, stream: playingStream, board, compact, session, select,
     channels: [...followed, ...rail.live ?? []], coStream, together,
     badge: <>
-      <PartyBadge watch={watch} />
+      <PartyBadge watch={watch} sharing={sharing} />
       {theaterDetails && <button type="button" aria-label="Channel details" title="Channel details" aria-expanded={showDetails}
         onClick={() => setShowDetails(value => !value)}><Info size={17} /></button>}
     </>,
@@ -475,6 +481,7 @@ const App = () => {
     stored.current = next
     setLight(next.light)
     setKeepPlaying(next.keepPlaying)
+    setAutoWatchTogether(next.autoWatchTogether)
     setDock(next.dock)
     setCloseMiniOnHome(next.closeMiniOnHome)
     setLowLatency(next.lowLatency)
@@ -553,7 +560,8 @@ const App = () => {
       known={[...directory.known, ...current?.channels ?? []]} games={directory.games} open={open}
       keepPlaying={keepPlaying} togglePlaying={() => updateKeepPlaying(!keepPlaying)}
       light={light} toggleTheme={toggleTheme}>
-      <Together target={publicTarget} watch={watch}
+      <Together target={publicTarget} watch={watch} invite={invite} auto={autoWatchTogether}
+        toggleAuto={toggleAutoWatchTogether} sharing={setSharing}
         video={publicTarget ? playerVideo : undefined}
         activityInfo={publicTarget ? {
           title: details.title || label,
@@ -565,6 +573,7 @@ const App = () => {
       {controls}
     </Header>
     {panel && <Settings page={panel} show={setPanel} sync={sync} prefs={prefs} change={updateChat} light={light} toggleTheme={toggleTheme}
+      autoWatchTogether={autoWatchTogether} toggleAutoWatchTogether={toggleAutoWatchTogether}
       previews={previews} setPreviews={updatePreviews}
       keepPlaying={keepPlaying} togglePlaying={() => updateKeepPlaying(!keepPlaying)} ambient={ambient} setAmbient={updateAmbient}
       closeMiniOnHome={closeMiniOnHome} toggleCloseMini={() => {

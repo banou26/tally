@@ -177,7 +177,8 @@ To watch only the conversation, use **Chat settings** > **Popout chat** or open 
 - To recommend another channel, use `/shoutout name` and check both channel names before confirming. For announcements, choose the default color, blue, green, orange or purple. A command such as `/announceblue Welcome back` fills in the color and message. You can edit both before reviewing.
 - **Share** copies the public Tally link. If clipboard access is unavailable you can select the link yourself.
 - Watch Together shares the leader’s public selection. The leader can pass control to another member, and the owner can take it back. Each viewer resolves their own media. Recordings and clips follow the leader’s position, pause state and speed. Live streams synchronize only where both playlists carry matching broadcast timestamps. Manually entered media stays independent.
-- Social sharing is opt-in for the selected Twitch link and ends on navigation, playback ending or permission withdrawal. Downloads are limited to formats Twitch offers in **My clips**.
+- Choose **Watch together** > **Show this on Social** to share just the current selection. A broadcast icon in the player opens the sharing controls. Sharing stops when you leave that selection, finish watching, pause a recording for two minutes or withdraw permission.
+- **Start Watch Together when sharing on Discord** is off by default. Turn it on in **Settings** > **Playback** or **Watch together** to share a join link. Anyone with the link can join. Stopping sharing ends a room started this way. A party you started manually stays open. Only its host can share its invite on Discord.
 
 ## Verify
 

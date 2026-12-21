@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'preact/hooks'
+import { DEFAULT_PARTY_PATH, inviteFromHash } from '@banou/watch-together/invite'
 import { collection, entryKey, type LibraryEntry, type SavedMoment } from './collection'
 import { clock, seekWindow, type SeekWindow } from './replay'
 import type { StreamControls } from './player/engine'
@@ -7,7 +8,12 @@ import { browserRoute, fromRoute } from './routes'
 
 /** Only a reload can override the time in a link. Fresh links, the mini
  * player and history navigation continue to use the requested destination. */
-export const initialRoute = (): { hash: string, seconds?: number } => {
+export const initialRoute = (): { hash: string, seconds?: number, invite?: string } => {
+  if (location.pathname === DEFAULT_PARTY_PATH && location.hash && !location.hash.startsWith('#/')) {
+    const invite = inviteFromHash(location.hash, location.origin)
+    history.replaceState(null, '', '/')
+    return { hash: invite ? '' : '#/unavailable', invite }
+  }
   const hash = browserRoute()
   const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
   if (navigation?.type === 'reload' && fromRoute(hash)?.kind === 'video') {

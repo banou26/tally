@@ -165,6 +165,86 @@ it('ends sharing once when access is lost and never restarts on a later grant', 
   expect(changed.mock.calls).toEqual([[true], [false]])
 })
 
+const inviteActivity = (party: ReturnType<typeof watchParty>['party']) => {
+  const session = { set: vi.fn(), end: vi.fn() }
+  const grant = Promise.withResolvers<Access>()
+  const changed = vi.fn()
+  const social = { ask: () => grant.promise, activity: () => session, onAccess: () => () => {} }
+  const controller = activityController(social, { kind: 'live', id: 'studio' }, changed, undefined, party, true)
+  const allow = async () => {
+    grant.resolve({ ready: true, activity: true, posts: [], asked: [] })
+    await grant.promise
+  }
+  return { session, controller, changed, grant, allow }
+}
+
+it('withdraws a shared invite without ending a manually hosted room or publishing a guest invite', async () => {
+  const { rooms } = roomPair()
+  const host = watchParty(vi.fn(), rooms('host')).party
+  const guest = watchParty(vi.fn(), rooms('guest')).party
+  try {
+    await host.create()
+    const owned = inviteActivity(host)
+    await owned.allow()
+    expect(owned.session.set).toHaveBeenCalledWith(expect.objectContaining({
+      link: 'https://tally.fkn.app/party#' + host.invite(),
+    }))
+    await guest.join(host.invite()!)
+    const visiting = inviteActivity(guest)
+    await visiting.allow()
+    expect(visiting.session.set).not.toHaveBeenCalled()
+    expect(visiting.changed).toHaveBeenCalledWith(false)
+    owned.controller.update({ name: 'Studio' }, false)
+    expect(owned.session.set).toHaveBeenLastCalledWith(expect.objectContaining({
+      link: 'https://www.twitch.tv/studio',
+      buttons: [{ label: 'Watch on Tally', url: 'https://tally.fkn.app/studio' }],
+    }))
+    owned.controller.stop()
+    expect(host.getState().status).toBe('active')
+    expect(guest.getState().status).toBe('active')
+  } finally {
+    await Promise.all([guest.leave(), host.leave()])
+  }
+})
+
+it('cancels an in-flight room before publishing and never restarts it on a metadata update', async () => {
+  const { rooms } = roomPair()
+  const api = rooms('host')
+  const pending = Promise.withResolvers<RoomLike>()
+  const create = vi.fn(() => pending.promise)
+  const party = watchParty(vi.fn(), { ...api, create }).party
+  const { session, controller, allow, changed } = inviteActivity(party)
+  expect(create).not.toHaveBeenCalled()
+  await allow()
+  await vi.waitFor(() => expect(create).toHaveBeenCalledOnce())
+  expect(session.set).not.toHaveBeenCalled()
+  expect(changed).not.toHaveBeenCalled()
+  controller.stop()
+  const leave = vi.fn(async () => {})
+  pending.resolve({ ...await api.create(), leave })
+  await vi.waitFor(() => expect(leave).toHaveBeenCalledOnce())
+  controller.update({ title: 'Later' })
+  expect(create).toHaveBeenCalledOnce()
+  expect(session.set).not.toHaveBeenCalled()
+  expect(session.end).toHaveBeenCalledOnce()
+})
+
+it('a room failure or a declined Social request never falls back to broadcasting the media link', async () => {
+  const { rooms } = roomPair()
+  const create = vi.fn(async () => { throw Error('No room') })
+  const party = watchParty(vi.fn(), { ...rooms('host'), create }).party
+  const refused = inviteActivity(party)
+  refused.grant.resolve({ ready: false, reason: 'signed-out' })
+  await refused.grant.promise
+  expect(create).not.toHaveBeenCalled()
+  const failed = inviteActivity(party)
+  await failed.allow()
+  await vi.waitFor(() => expect(failed.changed).toHaveBeenCalledWith(false))
+  expect(failed.session.set).not.toHaveBeenCalled()
+  expect(failed.session.end).toHaveBeenCalledOnce()
+  expect(create).toHaveBeenCalledOnce()
+})
+
 it('formats rich Social live activity, validates media origins, and limits playback to non-live targets', () => {
   expect(buildActivity({ kind: 'live', id: 'alice' }, {
     title: 'Speedrunning',

@@ -27,11 +27,14 @@ for (const trigger of ['playback ending', 'permission withdrawal', 'navigation']
     await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Watch together' }).click()
     const share = page.getByRole('button', { name: 'Show this on Social' })
+    const broadcasting = page.locator('.player [aria-label="Sharing activity"]')
     await expect(share).toBeVisible()
+    await expect(broadcasting).toHaveCount(0)
     expect(await calls()).toEqual([])
     await share.click()
     await expect(page.getByText('Stop sharing activity')).toBeVisible()
     await page.getByText('Close', { exact: true }).click()
+    await expect(broadcasting).toBeVisible({ timeout: 1500 })
     expect(await calls()).toEqual(['ask', 'https://clips.twitch.tv/Short'])
     if (trigger === 'playback ending') {
       await page.locator('.player').evaluate(surface => {
@@ -47,6 +50,7 @@ for (const trigger of ['playback ending', 'permission withdrawal', 'navigation']
       await page.evaluate(() => Reflect.get(window, 'withdraw')?.())
     } else await page.getByRole('link', { name: 'Tally home' }).click()
     await expect.poll(calls, { timeout: 1200 }).toEqual(['ask', 'https://clips.twitch.tv/Short', 'end'])
+    await expect(broadcasting).toHaveCount(0)
     expect(await page.evaluate(() => Reflect.has(window, 'withdraw'))).toBe(false)
   })
 }

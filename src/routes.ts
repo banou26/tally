@@ -4,7 +4,8 @@ export type Target = { kind: 'live', id: string } | { kind: 'clip', id: string }
 const login = /^[a-z0-9_]{1,25}$/i
 const clip = /^[a-z0-9_-]{1,128}$/i
 const reserved = new Set(['directory', 'settings', 'search', 'downloads', 'videos', 'login', 'signup', 'subscriptions'])
-const site = 'https://tally.fkn.app'
+/** Public links from both the installed app and the website open here. */
+export const site = 'https://tally.fkn.app'
 const standalone = import.meta.env.MODE !== 'package'
 
 /** Only a single channel segment is a watch path. Assets and app pages stay outside the channel namespace. */

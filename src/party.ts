@@ -5,9 +5,10 @@ import type { Target } from './routes'
 import type { ProgramClock } from './player/program'
 
 import { createParty, defineFeature, isPlaybackState, linkMedia, toLocalTime } from '@banou/watch-together'
+import { partyLink } from '@banou/watch-together/invite'
 
 import origins from './origins.json'
-import { fromRoute, route, shareLink, twitchLink } from './routes'
+import { fromRoute, route, shareLink, site, twitchLink } from './routes'
 
 // Rooms now answers send with a receipt. Watch Together only needs delivery or failure.
 const adapt = (room: Room): RoomLike => ({
@@ -202,51 +203,90 @@ export const buildActivity = (target: Target, info?: ActivityInfo): LiveActivity
   return out
 }
 
-/** Call in the click itself. Updates deduplicate repeated states and cleanup ends sharing. */
+/** Ask in the click itself. Never publish an invite before Social grants access
+ * or for a guest's room. Only a party opened here should close with sharing. */
 export const activityController = (
   social: Pick<Social, 'ask' | 'activity' | 'onAccess'>,
   target: Target,
   changed: (active: boolean) => void,
   initialInfo?: ActivityInfo,
+  party?: Party,
+  invite = false,
 ) => {
   let session: ActivitySession | undefined
   let unsubscribe: (() => void) | undefined
+  let unwatch: (() => void) | undefined
+  let created = false
   let cancelled = false
   let current = initialInfo
   let lastSent = ''
-  const push = () => {
-    if (cancelled || !session) return
-    const next = buildActivity(target, current)
-    const encoded = JSON.stringify(next)
-    if (encoded === lastSent) return
-    lastSent = encoded
-    session.set(next)
+  const release = () => {
+    unwatch?.()
+    unwatch = undefined
+    if (created) void party?.leave()
+    created = false
   }
   const stop = () => {
     if (cancelled) return
     cancelled = true
     unsubscribe?.()
     session?.end()
+    release()
+  }
+  const decline = () => {
+    if (cancelled) return
+    stop()
+    changed(false)
+  }
+  const push = () => {
+    if (cancelled || !session) return
+    const next = buildActivity(target, current)
+    if (party && invite) {
+      const room = party.getState()
+      if (room.status === 'joining') return
+      if (room.status !== 'active' || !room.isOwner) return decline()
+      next.link = partyLink(site, room.invite)
+      next.buttons = [{ label: 'Join Watch Together', url: next.link }]
+    }
+    const encoded = JSON.stringify(next)
+    if (encoded === lastSent) return
+    const first = !lastSent
+    lastSent = encoded
+    session.set(next)
+    if (first) changed(true)
+  }
+  const connect = () => {
+    if (cancelled || !session) return
+    if (party && invite) {
+      unwatch = party.subscribe(push)
+      const { status } = party.getState()
+      if (status !== 'active' && status !== 'joining') {
+        created = true
+        void party.create()
+        return
+      }
+    }
+    push()
   }
   void social.ask({ activity: true }).then(access => {
     if (cancelled) return
-    if (!access.ready || !access.activity || !fromRoute(route(target))) return changed(false)
+    if (!access.ready || !access.activity || !fromRoute(route(target))) return decline()
     // A live session can otherwise republish its last selection when permission returns.
     const off = social.onAccess(next => {
-      if (cancelled || (next.ready && next.activity)) return
-      stop()
-      changed(false)
+      if (!next.ready || !next.activity) decline()
     })
     if (cancelled) return off()
     unsubscribe = off
     session = social.activity()
-    push()
-    changed(true)
-  })
+    connect()
+  }).catch(decline)
   return {
-    update(info?: ActivityInfo) {
+    update(info?: ActivityInfo, shareInvite = invite) {
       current = info
-      push()
+      if (shareInvite === invite) return push()
+      release()
+      invite = shareInvite
+      connect()
     },
     stop,
   }

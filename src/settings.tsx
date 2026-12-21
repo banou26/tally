@@ -33,6 +33,8 @@ type Props = {
   light: boolean
   toggleTheme: () => void
   keepPlaying: boolean
+  autoWatchTogether: boolean
+  toggleAutoWatchTogether: () => void
   togglePlaying: () => void
   closeMiniOnHome: boolean
   toggleCloseMini: () => void
@@ -69,6 +71,7 @@ const Notifications = ({ channels, close, connected }: Pick<Props, 'channels' | 
 
 /** Group the same controls used in playback, live chat and the directory. */
 export const Settings = ({ page, show, prefs, change, light, toggleTheme, keepPlaying, togglePlaying, ambient, setAmbient, previews, setPreviews,
+  autoWatchTogether, toggleAutoWatchTogether,
   closeMiniOnHome, toggleCloseMini, quality, setQuality, playing, openChat, channels, connected, sync }: Props) => {
   const { settings } = useCollection()
   const [levels, setLevels] = useState(false)
@@ -108,6 +111,7 @@ export const Settings = ({ page, show, prefs, change, light, toggleTheme, keepPl
         toggle={() => change({ autoTheater: !prefs.autoTheater })} />
       <OptionSwitch label="Keep watching when browsing" checked={keepPlaying} toggle={togglePlaying} />
       <OptionSwitch label="Close mini player with the Tally logo" checked={closeMiniOnHome} toggle={toggleCloseMini} />
+      <OptionSwitch label="Start Watch Together when sharing on Discord" checked={autoWatchTogether} toggle={toggleAutoWatchTogether} />
       <button class="sheet-link" type="button" aria-expanded={playing ? undefined : levels} disabled={!!playing && !qualityPicker}
         onClick={() => {
           if (!playing) return setLevels(!levels)

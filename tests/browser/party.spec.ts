@@ -4,11 +4,11 @@ import { readFileSync } from 'node:fs'
 import { serve } from './fixture'
 
 // Only the FKN room transport is simulated. Each page has its own app, Watch Together and decoder.
-const rooms = async (leader: Page, guest: Page) => {
+const rooms = async (leader: Page, guest: Page, guestBuild = 'dist') => {
   const traffic: { from: string, text: string }[] = []
   let seq = 0
   const setup = async (page: Page, id: string) => {
-    await serve(page, 'dist')
+    await serve(page, page === guest ? guestBuild : 'dist')
     await page.exposeFunction('broadcast', async (text: string) => {
       traffic.push({ from: id, text })
       const message = { seq: ++seq, from: id, at: Date.now(), text }
@@ -23,7 +23,7 @@ const rooms = async (leader: Page, guest: Page) => {
           id: 'test', self: member('${id}'), owner: 'host',
           invite: 'k'.repeat(43) + '.https://tally.test/studio',
           on: async listener => { window.receive = listener; return () => delete window.receive },
-          send: window.broadcast, leave: async () => {}, closed: new Promise(() => {}),
+          send: window.broadcast, leave: async () => { window.left = true }, closed: new Promise(() => {}),
           remove: async memberId => {
             if ('${id}' !== 'host' || memberId === 'host') throw Error('Wrong member')
             window.removals = (window.removals || 0) + 1
@@ -31,7 +31,7 @@ const rooms = async (leader: Page, guest: Page) => {
           },
           members: async () => [member('host'), member('guest')],
         }
-        export const create = async () => room
+        export const create = async () => { window.created = (window.created || 0) + 1; return room }
         export const join = async code => { if (code === room.invite) return room; throw Error() }
       `,
     }))
@@ -51,6 +51,63 @@ const close = (page: Page) => page.getByRole('dialog').getByRole('button', { nam
 const state = (page: Page) => page.locator('video').evaluate((v: HTMLVideoElement) => ({
   time: v.currentTime, paused: v.paused, speed: v.playbackRate,
 }))
+
+test('Discord shares one opt-in room only after Allow, a link joins it and Stop ends it', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  try {
+    await rooms(page, guest, 'build')
+    await page.route(/\/assets\/dist-[\w-]+\.js$/, route => route.fulfill({
+      contentType: 'text/javascript',
+      body: `
+        window.shared = []
+        export const social = {
+          ask: () => new Promise(resolve => { window.allow = () => resolve({ ready: true, activity: true }) }),
+          onAccess: fn => { window.revoke = () => fn({ ready: true, activity: false }); return () => delete window.revoke },
+          activity: () => ({ set: value => window.shared.push(value), end: () => { window.stopped = true } }),
+        }
+      `,
+    }))
+    await page.goto('/#/video/123')
+    await start(page)
+    await open(page)
+    const auto = page.getByLabel('Start Watch Together when sharing on Discord')
+    await expect(auto).toBeVisible({ timeout: 1600 })
+    await expect(auto).not.toBeChecked()
+    await auto.check()
+    const shared = () => page.evaluate(() => Reflect.get(window, 'shared'))
+    const created = () => page.evaluate(() => Reflect.get(window, 'created') ?? 0)
+    await page.getByText('Show this on Social').click()
+    await expect(page.getByText('Cancel sharing')).toBeVisible()
+    const icon = page.locator('.player [aria-label="Sharing activity"]')
+    await expect(icon).toHaveCount(0)
+    expect(await created()).toBe(0)
+    expect(await shared()).toEqual([])
+    await page.evaluate(() => Reflect.get(window, 'allow')())
+    await expect(page.getByText('Leave party')).toBeVisible()
+    await expect(icon).toBeAttached()
+    const link = 'https://tally.fkn.app/party#' + 'k'.repeat(43) + '.https://tally.test/studio'
+    const posts = await shared()
+    expect(posts.length).toBeGreaterThan(0)
+    for (const post of posts) expect(post).toMatchObject({ link, buttons: [{ label: 'Join Watch Together', url: link }] })
+    expect(await created()).toBe(1)
+    expect(await page.evaluate(() => localStorage.getItem('tally.prefs'))).not.toContain('studio')
+    await guest.goto(link.replace('tally.fkn.app', 'tally.test'))
+    await expect(guest).toHaveURL('https://tally.test/#/video/123')
+    await start(guest)
+    await expect(guest.getByRole('button', { name: 'Open party' })).toBeVisible()
+    await close(page)
+    await page.getByRole('button', { name: 'Open party' }).click()
+    await page.evaluate(() => Reflect.get(window, 'revoke')())
+    await expect(icon).toHaveCount(0)
+    await expect(page.getByText('Start a party')).toBeVisible()
+    expect(await page.evaluate(() => Reflect.get(window, 'stopped') && Reflect.get(window, 'left'))).toBe(true)
+    await page.reload()
+    await open(page)
+    await expect(auto).toBeChecked()
+    expect(await created()).toBe(0)
+    expect(await shared()).toEqual([])
+  } finally { await guest.close() }
+})
 
 test('two independent viewers follow a recording, a clip and a pause, then leave without carrying the clock', async ({ page, browser }) => {
   const guest = await browser.newPage()
