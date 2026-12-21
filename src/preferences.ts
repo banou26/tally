@@ -96,6 +96,10 @@ const validateFeed = (value: unknown): FeedOptions => {
   for (const key of ['resume', 'timeline', 'hideCounts', 'compact', 'reduce'] as const) {
     if (typeof value[key] === 'boolean') next[key] = value[key]
   }
+  for (const key of ['channelColumns', 'channelRows'] as const) {
+    const n = value[key]
+    if (typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= (key === 'channelColumns' ? 6 : 100)) next[key] = n
+  }
   const chosen = value.interests
   if (Array.isArray(chosen)) {
     const filters = interests.filter(name => chosen.includes(name))

@@ -19,8 +19,13 @@
 .front-pair.solo .resume-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); gap: 18px 25px }
 .story-shelf .more-link, .story-picture { color: var(--accent); background: transparent; padding: 4px }
 .story-picture { border-radius: 50%; border: 2px solid var(--accent) }
-.following-people { max-width: 1050px }
-.following-people .filter-field { max-width: 420px }
+.people-grid { display: grid; grid-template-columns: repeat(var(--people-columns), minmax(0, 1fr)); column-gap: 24px }
+.people-options { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center }
+.people-options > label:not(.filter-field) { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted) }
+.people-options :is(select, input[type=number]) {
+  width: 70px; height: 34px; border-radius: 8px; padding-inline: 7px; background: var(--well); color: var(--text); border: 1px solid var(--line);
+}
+.people-options .filter-field { flex: 1 1 260px; max-width: 420px; margin-right: auto }
 .following-people small { color: var(--muted); font-size: 12px; line-height: 1.5 }
 .following-people .directory-controls { margin-bottom: 12px }
 .person-card, .person { display: flex; align-items: center }

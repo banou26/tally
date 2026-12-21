@@ -42,6 +42,8 @@ export type FeedOptions = {
   hideCounts: boolean
   compact: boolean
   reduce: boolean
+  channelColumns: number
+  channelRows: number
   interests: string[] | null
 }
 
@@ -51,6 +53,7 @@ export const interests = ['Games', 'Creative', 'Outdoors', 'Music'] as const
 /** The Library keeps its personal contents separate from these portable choices. */
 export const feedDefaults = (): FeedOptions => ({
   resume: true, timeline: false, hideCounts: false, compact: false, reduce: false, interests: null,
+  channelColumns: 0, channelRows: 0,
 })
 
 type Shelf = {

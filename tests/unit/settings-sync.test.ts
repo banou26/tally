@@ -7,7 +7,7 @@ test('only global preferences survive account storage, including quick filters a
     light: true, volume: .3, audible: .3, playbackRate: 1.5, quality: 720,
     railOrder: 'viewers', dock: { width: 320, x: .25, y: .5 },
     ambient: { area: 'full-page', enabled: true }, previews: { volume: .5, sound: true },
-    feed: { compact: true, timeline: true, resume: false, interests: ['Games', 'Music'] },
+    feed: { compact: true, timeline: true, resume: false, interests: ['Games', 'Music'], channelColumns: 2, channelRows: 3 },
     overScreen: { enabled: true, emojiAnimation: 'bounce' },
     chat: { timestamps: false, columnWidth: 352, blocked: 'avoid', fontSize: 16 },
   }
@@ -20,6 +20,7 @@ test('only global preferences survive account storage, including quick filters a
   expect(parsePreferences(preferenceValues(value))).toEqual(value)
   expect(preferenceValues(parsePreferences({ feed: { compact: 'true', interests: ['not-a-filter'] } }))).toEqual({})
   expect(preferenceValues(parsePreferences({ feed: { interests: [] } }))).toEqual({ feed: { interests: [] } })
+  expect(preferenceValues(parsePreferences({ feed: { channelColumns: 30, channelRows: -1 } }))).toEqual({})
 })
 
 test('a three-way merge resets individual overrides, keeps independent edits and treats the speaker as a unit', () => {

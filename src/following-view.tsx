@@ -181,7 +181,7 @@ export const Following = (props: Props) => {
       {tab === 'channels' && !!rows.length && <People channels={enrich(rows, rail.following ?? []).map(row => {
         const side = row.name === row.login && rail.following?.find(item => item.login === row.login)
         return side && side.name ? { ...row, name: side.name } : row
-      })} manage={manage} />}
+      })} manage={manage} more={!failed && following.next ? more : undefined} loading={loadingMore} />}
       {blank && <div class="following-empty" role="status">
         <Heart size={30} /><h2>{empty[tab]}</h2>
         <a class="primary" href={tab === 'games' ? '#/directory' : '#/directory/all'}>Browse</a>
@@ -190,7 +190,7 @@ export const Following = (props: Props) => {
     {failed || manage.denied ? <p class="no-results" role="status">
       {denied || manage.denied ? 'Twitch access declined.' : 'Couldn’t load this list.'}
       <button type="button" onClick={manage.denied ? manage.retry : following ? more : retry}>Retry</button>
-    </p> : following?.next && <div class="expand-row">
+    </p> : following?.next && (tab !== 'channels' || !rows.length) && <div class="expand-row">
       <button type="button" onClick={more} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Show more'}</button>
     </div>}
     {manage.controls}

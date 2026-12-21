@@ -418,6 +418,36 @@ test('the active account menu clears personal lists, thumbnails and shortcuts wh
   expect(await page.evaluate(() => [sessionStorage.length, localStorage.length])).toEqual([0, 0])
 })
 
+test('followed channels fill the available width in row order and remember custom rows and columns', async ({ page }) => {
+  await page.setViewportSize({ width: 2200, height: 920 })
+  const people = Array.from({ length: 26 }, (_, i) => portrait('painter' + i))
+  await setup(page, '/#/following/channels', { '/directory/following/channels': people.join('') })
+  const names = page.locator('main .person strong')
+  await expect(names).toHaveCount(24)
+  const columns = () => names.evaluateAll(nodes => nodes.filter(n =>
+    Math.abs(n.getBoundingClientRect().y - nodes[0]!.getBoundingClientRect().y) < 3).length)
+  await expect.poll(columns).toBeGreaterThanOrEqual(2)
+  await page.getByLabel('Channels per row').selectOption('2')
+  await expect.poll(columns).toBe(2)
+  await page.getByLabel('Rows per page').fill('3')
+  await expect(names).toHaveText(['painter0', 'painter1', 'painter2', 'painter3', 'painter4', 'painter5'])
+  const cells = await names.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().toJSON()))
+  expect(cells[1].x).toBeGreaterThan(cells[0].x)
+  expect(cells[2].x).toBe(cells[0].x)
+  expect(cells[2].y).toBeGreaterThan(cells[1].y)
+  await page.getByRole('button', { name: 'Show more rows' }).click()
+  await expect(names).toHaveCount(12)
+  await page.reload()
+  await expect(page.getByLabel('Channels per row')).toHaveValue('2')
+  await expect(page.getByLabel('Rows per page')).toHaveValue('3')
+  await page.setViewportSize({ width: 320, height: 780 })
+  await expect.poll(columns).toBe(1)
+  await page.getByLabel('Filter followed channels').fill('painter22')
+  await expect(names).toHaveText(['painter22'])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect(await page.evaluate(() => localStorage.getItem('tally.prefs'))).not.toContain('painter')
+})
+
 test('channel paging reaches follows beyond the first lazy viewport and can find the last name', async ({ page }) => {
   const list = '/directory/following/channels'
   const people = Array.from({ length: 43 }, (_, i) => portrait('painter' + i))

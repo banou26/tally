@@ -149,23 +149,60 @@ const Person = ({ row, pinned, manage }: PersonProps) => {
 }
 
 /** Hidden rows stay searchable here even when excluded from every live shelf. */
-export const People = ({ channels, manage }: { channels: Channel[], manage: ReturnType<typeof useManage> }) => {
-  const { pins } = useCollection()
+export const People = ({ channels, manage, more, loading }: {
+  channels: Channel[], manage: ReturnType<typeof useManage>, more?: () => void, loading?: boolean,
+}) => {
+  const { pins, settings: { channelColumns, channelRows } } = useCollection()
   const [filter, setFilter] = useState('')
+  const area = useRef<HTMLDivElement>(null)
+  const [capacity, setCapacity] = useState(1)
+  const [pages, setPages] = useState(1)
+  useLayoutEffect(() => {
+    const root = area.current!
+    const measure = () => setCapacity(Math.max(1, Math.floor((root.clientWidth + 24) / (480 + 24))))
+    const observer = new ResizeObserver(measure)
+    observer.observe(root)
+    measure()
+    return () => observer.disconnect()
+  }, [])
+  useLayoutEffect(() => setPages(1), [filter, channelColumns, channelRows])
+  const columns = Math.min(capacity, channelColumns || capacity)
   const term = filter.trim().toLowerCase()
   const matches = channels.filter(row => [row.name, row.login, row.game].some(text => text.toLowerCase().includes(term)))
   const pinned = ordered(matches.filter(row => pins.includes(row.login)), '', pins)
   const others = matches.filter(row => !pins.includes(row.login))
-  return <div class="following-people">
-    <FilterField name="Filter followed channels" placeholder="Find in my channels" term={filter} change={setFilter} />
+  const limit = channelRows ? pages * columns * channelRows : others.length
+  const people = (rows: Channel[], pinned: boolean) => <div class="people-grid">
+    {rows.map(row => <Person key={row.login} row={row} pinned={pinned} manage={manage} />)}
+  </div>
+  return <div ref={area} class="following-people" style={{ '--people-columns': columns }}>
+    <div class="people-options">
+      <FilterField name="Filter followed channels" placeholder="Find in my channels" term={filter} change={setFilter} />
+      <label>Per row<select aria-label="Channels per row" value={channelColumns}
+        onChange={event => collection.configure({ channelColumns: Number(event.currentTarget.value) })}>
+        <option value="0">Auto</option>
+        {[1, 2, 3, 4, 5, 6].map(n => <option key={n} value={n}>{n}</option>)}
+      </select></label>
+      <label>Rows<input type="number" aria-label="Rows per page" min="1" max="100" placeholder="All"
+        value={channelRows || ''} onInput={event => {
+          const n = event.currentTarget.valueAsNumber
+          collection.configure({ channelRows: Number.isFinite(n) ? Math.max(1, Math.min(100, Math.round(n))) : 0 })
+        }} /></label>
+    </div>
     {!!pinned.length && <>
       <div class="directory-controls"><h2>Pinned</h2><small>{pinned.length} {pinned.length === 1 ? 'channel' : 'channels'}</small></div>
-      {pinned.map(row => <Person key={row.login} row={row} pinned manage={manage} />)}
+      {people(pinned, true)}
     </>}
     {!!others.length && <>
       <div class="directory-controls"><h2>{pins.length ? 'More channels' : 'Followed channels'}</h2></div>
-      {others.map(row => <Person key={row.login} row={row} pinned={false} manage={manage} />)}
+      {people(others.slice(0, limit), false)}
     </>}
     {!matches.length && <p class="no-results" role="status">No matching channels.</p>}
+    {(limit < others.length || more) && <div class="expand-row">
+      <button type="button" disabled={loading} onClick={() => {
+        if (limit >= others.length) more?.()
+        if (channelRows) setPages(value => value + 1)
+      }}>{loading ? 'Loading…' : channelRows ? 'Show more rows' : 'Show more'}</button>
+    </div>}
   </div>
 }
