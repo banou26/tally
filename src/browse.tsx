@@ -11,6 +11,7 @@ import { route } from './routes'
 import { Loading } from './loading'
 import { useCollection } from './collection'
 import { BookmarkButton } from './discovery-video'
+import { RecordingView, VideoOrder } from './recording-shelves'
 import { useCardPreview } from './player/preview'
 import './library.css'
 
@@ -32,6 +33,7 @@ const Tile = ({ item, remember }: { item: LibraryCard, remember: () => void }) =
   const { target, thumbnail, title, duration, views, date, game } = item
   const Icon = target.kind === 'video' ? Video : Clapperboard
   const preview = useCardPreview(target.kind === 'video' ? target : undefined)
+  const exact = date && /^\d{4}-\d\d-\d\dT/.test(date) && Number.isFinite(Date.parse(date))
   return <a class="tile" href={route(target)} onClick={remember} {...preview.events}>
     <div class="preview">
       <Icon size={28} aria-hidden="true" />
@@ -40,7 +42,7 @@ const Tile = ({ item, remember }: { item: LibraryCard, remember: () => void }) =
       {preview.picture}
       {duration && <span class="video-length">{duration}</span>}
       {views && <span class="view-count">{views}</span>}
-      {date && <time dateTime={date}>{published.format(new Date(date))}</time>}
+      {date && <time dateTime={exact ? date : undefined}>{exact ? published.format(new Date(date)) : date}</time>}
     </div>
     <strong title={title}>{title || target.id}</strong>
     {game && <span>{game}</span>}
@@ -183,6 +185,18 @@ const RecordingList = ({ kind, login, session, expire, remember, select, onDownl
     return () => controller.abort()
   }, [kind, login, session, attempt, type, sort, period, limit])
 
+  const cards = (items: LibraryCard[]) => <div class="tiles">{items.map(item => <div class="library-card" key={item.target.id}>
+    <div class="media-art">
+      <Tile item={item} remember={() => remember(item)} />
+      <BookmarkButton entry={{ ...item, name: login, channel: login }} saved={saved} />
+    </div>
+    {kind === 'videos' && <button type="button" onClick={() => select(item)}>
+      <MessageSquare size={15} aria-hidden="true" />Watch with live chat
+    </button>}
+    {onDownload && <button type="button" onClick={() => onDownload(item, item.title)}>
+      <Download size={15} aria-hidden="true" />Download
+    </button>}
+  </div>)}</div>
   return <>
     {(!session || (kind === 'videos' && (onPlayArchive || onDownloadArchive))) && <div class="library-filters">
       {!session && (kind === 'videos' ? <>
@@ -196,15 +210,7 @@ const RecordingList = ({ kind, login, session, expire, remember, select, onDownl
             <option value="UPLOAD">Uploads</option>
           </select>
         </label>
-        <label>Sort
-          <select aria-label="Sort videos" value={sort} onChange={e => {
-            const value = e.currentTarget.value as VideoSort
-            changeFilter(() => setSort(value))
-          }}>
-            <option value="TIME">Recent</option>
-            <option value="VIEWS">Most viewed</option>
-          </select>
-        </label>
+        <VideoOrder value={sort} change={value => changeFilter(() => setSort(value))} />
       </> : <label>Period
         <select aria-label="Clip period" value={period} onChange={e => {
           const value = e.currentTarget.value as ClipPeriod
@@ -253,18 +259,7 @@ const RecordingList = ({ kind, login, session, expire, remember, select, onDownl
     {!result ? <Loading kind="library" label="Loading videos" />
       : typeof result === 'string' ? <p role="status">{result} <button onClick={() => setAttempt(n => n + 1)}>Retry</button></p>
         : !result.length ? <p role="status">{kind === 'videos' ? 'No broadcasts.' : 'No clips.'}</p> : <>
-          <div class="tiles">{result.map(item => <div class="library-card" key={item.target.id}>
-            <div class="media-art">
-              <Tile item={item} remember={() => remember(item)} />
-              <BookmarkButton entry={{ ...item, name: login, channel: login }} saved={saved} />
-            </div>
-            {kind === 'videos' && <button type="button" onClick={() => select(item)}>
-              <MessageSquare size={15} aria-hidden="true" />Watch with live chat
-            </button>}
-            {onDownload && <button type="button" onClick={() => onDownload(item, item.title)}>
-              <Download size={15} aria-hidden="true" />Download
-            </button>}
-          </div>)}</div>
+          {kind === 'videos' ? <RecordingView entries={result} cards={cards} /> : cards(result)}
           {moreError ? <p role="status">Couldn’t load more. <button type="button" onClick={() => setAttempt(n => n + 1)}>Retry</button></p>
             : hasMore && <div class="expand-row">
               <button type="button" onClick={() => setLimit(100)} disabled={loadingMore}>

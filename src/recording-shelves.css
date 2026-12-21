@@ -11,6 +11,7 @@
 .recording-toolbar .filter-field { margin-left: auto; width: min(280px, 28%); flex: 0 1 280px }
 .recording-toolbar .sorting { min-height: 36px }
 .recording-toolbar .feed-button[aria-expanded=true] { color: var(--accent) }
+.view-filter { display: inline-flex; gap: 6px; align-items: center }
 .recording-dates { justify-content: flex-end; margin-top: -5px; gap: 12px }
 .recording-dates label { font-size: 13px; color: var(--muted); font-weight: 520; min-width: 0 }
 .recording-dates input { font-size: 13px; color: var(--text); min-height: 36px; font-variant-numeric: tabular-nums }
@@ -19,11 +20,20 @@
 .recording-shelf[data-day] .section-heading small { color: var(--muted); font-size: 12px }
 .recording-shelf .section-heading .icon-button { border-radius: 8px; color: var(--muted) }
 .following .resume-open { padding: 7px 9px; color: var(--accent); background: transparent }
-@media (max-width: 940px) {
+.library { container-type: inline-size }
+.library .recording-toolbar .feed-button, .library .recording-dates .feed-button {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 36px; white-space: nowrap; background: var(--well);
+}
+.library .recording-shelf h2 { font-size: 18px }
+.library .recording-shelf .tiles { margin-top: 0 }
+.library .recording-shelf time, .library .recording-shelf .view-count {
+  max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+@container (max-width: 940px) {
   .recording-toolbar .filter-field { order: 1; flex: 1 1 100% }
   .recording-toolbar .sorting { margin-left: auto }
 }
-@media (max-width: 560px) {
+@container (max-width: 560px) {
   .recording-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px }
   .recording-toolbar .recording-view { width: max-content }
   .recording-toolbar .filter-field { width: 100%; grid-column: 1; grid-row: 2 }
@@ -36,7 +46,7 @@
   .recording-shelf[data-day] .section-heading { gap: 8px }
   .recording-shelf[data-day] h2 { font-size: 17px }
 }
-@media (max-width: 370px) {
+@container (max-width: 370px) {
   .recording-view button { padding-inline: 8px }
   .recording-view svg, .recording-toolbar .sorting svg:first-child, .recording-toolbar .feed-button svg { display: none }
   .recording-toolbar .filter-field { gap: 4px; padding-inline: 7px }

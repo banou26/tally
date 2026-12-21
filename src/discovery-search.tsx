@@ -8,6 +8,7 @@ import { Avatar, Verified } from './ui'
 import { Categories, Channels } from './featured'
 import { Language, matchesLanguage, ordered } from './discovery-filters'
 import { VideoCard } from './discovery-video'
+import { RecordingView } from './recording-shelves'
 import { Loading } from './loading'
 
 const tabs = ['Top', 'Live', 'Channels', 'Categories', 'Videos'] as const
@@ -59,6 +60,9 @@ export const SearchResults = ({ query, data, retrySearch, languages, choose, edi
       if ([row.title, row.channel, row.name, row.game].some(text => text?.toLowerCase().includes(term))) videos.set(row.target.id, row)
     }
   }
+  const cards = (entries: LibraryEntry[]) => <div class={'media-grid' + (settings.compact ? ' dense' : '')}>
+    {entries.map(entry => <VideoCard key={entry.target.id} entry={entry} />)}
+  </div>
   const empty = !channels.length && !live.length && !games.length && !videos.size
   return <>
     <div class="directory-heading">
@@ -93,9 +97,8 @@ export const SearchResults = ({ query, data, retrySearch, languages, choose, edi
       {!!games.length && <><div class="section-heading"><h2>Categories</h2></div><Categories games={games} /></>}
       {!!videos.size && <>
         <div class="section-heading"><h2>Videos</h2></div>
-        <div class={'media-grid' + (settings.compact ? ' dense' : '')}>
-          {[...videos.values()].slice(0, tab === 'Top' ? 4 : videos.size).map(entry => <VideoCard key={entry.target.id} entry={entry} />)}
-        </div>
+        {tab === 'Videos' ? <RecordingView key={query} entries={[...videos.values()]} cards={cards} />
+          : cards([...videos.values()].slice(0, 4))}
       </>}
       {show('Videos') && loadingVideos && !videos.size ? <p role="status" class="no-results">Loading videos…</p>
         : tab === 'Videos' && failed && !videos.size ? <p role="status" class="no-results">Couldn’t load videos. <button type="button" onClick={retry}>Retry</button></p>

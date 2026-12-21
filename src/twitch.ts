@@ -5,7 +5,7 @@ import type { Target } from './routes'
 import { accountStatus, directoryFrame, frameTask } from './auth'
 import { delay } from './delay'
 import type { Card } from './card-fields'
-import { attribute, avatar, batch, channelLabel, gameSlug, image, isFatalFrameError, preview, readOptions, site, target, text } from './card-fields'
+import { attribute, avatar, batch, channelLabel, gameSlug, image, isFatalFrameError, preview, readOptions, recordingStats, site, target, text } from './card-fields'
 import { eligible } from './catalog'
 import { desktopTwitch, targetOf } from './routes'
 
@@ -37,6 +37,8 @@ export type Recording = {
   title: string
   thumbnail: string
   duration: string
+  date?: string
+  views?: string
 }
 
 /** A list request names a Twitch view. Callers cannot supply an arbitrary URL. */
@@ -106,25 +108,22 @@ const readCard = async (card: Card, view: Listing | Library): Promise<Channel | 
       ...(verified && { verified: true }),
     }
   }
-  const isRecording = view.kind === 'videos' || view.kind === 'clips'
-  if (!isRecording && destination.kind !== 'live') return
-  const fields = Promise.all([
-    attribute(anchor, 'img', 'src'),
-    view.kind === 'clips' ? attribute(anchor, 'img', 'alt') : attribute(card, 'h4', 'title'),
-    text(anchor, '.tw-media-card-stat'),
-  ])
-  if (isRecording) {
-    const [src, title, stat] = await fields
+  if (view.kind === 'videos' || view.kind === 'clips') {
     if (destination.kind === 'live' || (destination.kind === 'video') !== (view.kind === 'videos')) return
-    return { title: title || '', thumbnail: image(src), target: destination, duration: stat }
+    const [src, title, stats] = await Promise.all([
+      attribute(anchor, 'img', 'src'),
+      view.kind === 'clips' ? attribute(anchor, 'img', 'alt') : attribute(card, 'h4', 'title'),
+      view.kind === 'videos' ? recordingStats(card, anchor) : text(anchor, '.tw-media-card-stat').then(duration => ({ duration })),
+    ])
+    return { title: title || '', thumbnail: image(src), target: destination, ...stats }
   }
+  if (destination.kind !== 'live') return
   // The outer link wraps both a heading and a nested channel name on signed-in pages.
-  const [[src, title, stat], label, game, href, pictureURL, labels] = await Promise.all([
-    fields,
+  const [src, title, stat, label, game, href, pictureURL, labels] = await Promise.all([
+    attribute(anchor, 'img', 'src'), attribute(card, 'h4', 'title'), text(anchor, '.tw-media-card-stat'),
     channelLabel(card, channelName, 60), text(card, gameName), attribute(card, gameName, 'href'),
     attribute(card, ':is([data-test-selector="preview-card-avatar"], .preview-card-avatar) img', 'src'), tags(card),
   ])
-  if (destination.kind !== 'live') return
   const base = { title: title || '', thumbnail: image(src) }
   const slug = gameSlug(href)
   if (!eligible({ slug: slug || game }) || /\b18\s*\+/.test(base.title)) return

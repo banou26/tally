@@ -15,8 +15,9 @@
 .creator-identity > div:first-of-type { min-width: 0; flex: 1 }
 .creator-identity > .avatar { margin-top: -29px; z-index: 1 }
 .creator-identity .channel-actions { justify-content: flex-end }
-.creator-identity h1 { font-size: 26px }
-.creator-identity h1 .verified { font-size: 16px; vertical-align: .03em }
+.creator-identity h1 { display: flex; align-items: center; font-size: 26px }
+.creator-identity h1 span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.creator-identity h1 .verified { flex: none; font-size: 16px }
 .creator-identity small, .schedule-item small { display: block; margin-top: 5px; font-size: 13px; color: var(--muted) }
 .creator-page .channel-about { margin-inline: 0; padding: 0; background: none; white-space: normal }
 .creator-filters { margin-bottom: 16px; flex-wrap: wrap }

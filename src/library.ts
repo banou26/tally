@@ -4,7 +4,7 @@ import { clock } from './replay'
 import { targetOf } from './routes'
 
 /** Account lists may supply just the thumbnail, title and duration. */
-export type LibraryCard = Recording & { views?: string, date?: string, game?: string }
+export type LibraryCard = Recording & { game?: string }
 export type VideoType = 'ARCHIVE' | 'HIGHLIGHT' | 'UPLOAD'
 export type VideoSort = 'TIME' | 'VIEWS'
 export type ClipPeriod = 'ALL_TIME' | 'LAST_MONTH' | 'LAST_WEEK' | 'LAST_DAY'

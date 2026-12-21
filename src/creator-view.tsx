@@ -9,6 +9,7 @@ import type { useDirectory } from './directory'
 import { VideoCard } from './discovery-video'
 import { publicRecordingsPage, type ClipPeriod, type LibraryCard, type VideoType, type VideoSort } from './library'
 import { OfflineHero } from './offline'
+import { RecordingView, VideoOrder } from './recording-shelves'
 import { Loading } from './loading'
 import type { PurchaseIntent } from './purchase'
 import { channelHref } from './routes'
@@ -96,7 +97,7 @@ export const CreatorShelf = ({ kind, login, name, avatar, verified, full, exclud
     const current = new AbortController()
     const { signal } = current
     setFailed(false)
-    setPage(undefined)
+    if (!more) setPage(undefined)
     void publicRecordingsPage({ login, kind }, { type, sort, period, limit: more ? 100 : 48 }, signal)
       .then(result => { if (!signal.aborted) setPage(result) }, () => { if (!signal.aborted) setFailed(true) })
     return () => current.abort()
@@ -104,7 +105,13 @@ export const CreatorShelf = ({ kind, login, name, avatar, verified, full, exclud
   useEffect(() => {
     if (!full && type === 'ARCHIVE' && sort === 'TIME') onLatest?.(page?.items[0])
   }, [full, page, onLatest, type, sort])
-  const rows = page?.items.filter(row => row.target.id !== exclude)
+  const rows = page?.items.filter(row => row.target.id !== exclude).map(item => {
+    const progress = resume.find(row => entryKey(row.target) === entryKey(item.target))
+    return { ...item, target: progress?.target ?? item.target, progress: progress?.progress, channel: login, name, avatar, verified }
+  })
+  const cards = (entries: LibraryEntry[]) => <div class={'media-grid' + (state.settings.compact ? ' dense' : '')}>
+    {entries.map(entry => <VideoCard key={entry.target.id} remember={remember} onDownload={onDownload} entry={entry} />)}
+  </div>
   if (!full && (failed || !rows?.length)) return null
   return <section class="creator-shelf">
     {!full ? <div class="section-heading">
@@ -120,20 +127,13 @@ export const CreatorShelf = ({ kind, login, name, avatar, verified, full, exclud
         <select aria-label="Video type" value={type} onChange={e => { setMore(false); setType(e.currentTarget.value as VideoType) }}>
           <option value="ARCHIVE">Past broadcasts</option><option value="HIGHLIGHT">Highlights</option><option value="UPLOAD">Uploads</option>
         </select>
-        <select aria-label="Sort videos" value={sort} onChange={e => { setMore(false); setSort(e.currentTarget.value as VideoSort) }}>
-          <option value="TIME">Recent</option><option value="VIEWS">Most viewed</option>
-        </select>
+        <VideoOrder value={sort} change={value => { setMore(false); setSort(value) }} />
       </>}
     </div>}
     {failed ? <p role="status">Couldn’t load {kind}. <button onClick={() => setRetry(n => n + 1)}>Retry</button></p>
-      : !rows ? <Loading kind="library" label={'Loading ' + kind} /> : rows.length ?
-        <div class={'media-grid' + (state.settings.compact ? ' dense' : '')}>
-          {rows.slice(0, full ? rows.length : 4).map(item => {
-            const progress = resume.find(row => entryKey(row.target) === entryKey(item.target))
-            return <VideoCard key={item.target.id} remember={remember} onDownload={onDownload}
-              entry={{ ...item, target: progress?.target ?? item.target, progress: progress?.progress, channel: login, name, avatar, verified }} />
-          })}
-        </div> : <p role="status">No {kind}.</p>}
+      : !rows ? <Loading kind="library" label={'Loading ' + kind} />
+        : !rows.length ? <p role="status">No {kind}.</p>
+          : full && !clips ? <RecordingView entries={rows} cards={cards} /> : cards(full ? rows : rows.slice(0, 4))}
     {full && page?.hasMore && !more && <div class="expand-row"><button onClick={() => setMore(true)}>Show more</button></div>}
   </section>
 }
@@ -173,7 +173,7 @@ export const CreatorPage = ({ tab, login, profile, offline, session, directory, 
     </div>}
     <div class="creator-identity">
       <Avatar name={identity.name} src={identity.avatar} size={74} />
-      <div><h1>{identity.name}{identity.verified && <Verified />}</h1>
+      <div><h1><span title={identity.name}>{identity.name}</span>{identity.verified && <Verified />}</h1>
         <small>{offline ? 'Offline' : details.filter(Boolean).join(' · ')}</small></div>
       <ChannelActions login={login} state={actions} signIn={signIn} overlay={false} purchase={purchase}
         channelName={identity.name} subscribable={actions.subscribed || creator?.subscribable} creator />

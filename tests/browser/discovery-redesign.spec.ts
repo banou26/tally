@@ -474,6 +474,22 @@ test('guest search shows the exact public channel and recordings when search is 
   expect(await persisted(page)).not.toMatch(/studio|816|Winter landscape/i)
 })
 
+test('the Videos search tab can filter its own timeline without another public search', async ({ page }) => {
+  const { calls } = await partialSearch(page)
+  await page.goto('/#/search?term=Studio')
+  await expect(page.locator('main .following-video')).toHaveCount(1)
+  await expect(button(page, 'Timeline view')).toHaveCount(0)
+  await page.getByRole('navigation', { name: 'Search results' }).getByText('Videos', { exact: true }).click()
+  const previous = [...calls]
+  await button(page, 'Timeline view').click()
+  await expect(page.locator('[data-day] .tile')).toHaveAttribute('href', '#/video/816')
+  await page.getByLabel('Search recordings').fill('Elsewhere')
+  await expect(page.getByText('No matching recordings.')).toBeVisible()
+  await button(page, 'Clear filters').click()
+  await expect(page.locator('[data-day] .tile')).toBeVisible()
+  expect(calls).toEqual(previous)
+})
+
 test('limited guest results keep local videos, categories and relevant stream titles without treating titles as logins', async ({ page }) => {
   const { calls } = await partialSearch(page)
   await page.goto('/#/search?term=studio')

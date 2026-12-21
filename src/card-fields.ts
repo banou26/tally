@@ -61,6 +61,18 @@ export const attribute = async (scope: Pick<Frame, 'locator'>, selector: string,
   return await match.count() ? match.first().getAttribute(key, readOptions) : null
 }
 
+/** Following and channel video cards use the same duration, view count
+ * and age labels. Prefer an exact timestamp over the localized display. */
+export const recordingStats = async (card: Card, link: Card) => {
+  const stats = link.locator('.tw-media-card-stat')
+  const [timestamp, count] = await Promise.all([attribute(card, 'time[datetime]', 'datetime'), stats.count()])
+  const labels = await Promise.all(Array.from({ length: Math.min(3, count) }, (_, i) => stats.nth(i).textContent(readOptions)))
+  const [duration = '', views = '', age = ''] = labels.map(value => value.trim().slice(0, 54))
+  const date = timestamp && /^\d{4}-\d\d-\d\dT/.test(timestamp) && Number.isFinite(Date.parse(timestamp))
+    ? new Date(timestamp).toISOString() : age
+  return { duration, views, date }
+}
+
 const verifiedBadgePath = /^M10 2 6 1 2 2 1 6\b/
 
 const isVerifiedSvg = (ariaLabel: string | null, role: string | null, title: string, pathD: string | null) =>

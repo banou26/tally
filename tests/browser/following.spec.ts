@@ -167,6 +167,27 @@ test('the recording timeline groups local dates, keeps undated entries and filte
   expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain('sky')
 })
 
+test('connected channel recordings reuse the dates on Twitch cards and keep the selected view in Library', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 21, 15))
+  const exact = video(501, '').replace('</article>', '<time datetime="2026-11-05T12:00:00Z">Old</time></article>')
+  await setup(page, '/#/live/studio', {
+    '/studio/videos': '<div data-a-target="video-tower-card-0">' + exact + video(502, '') + '</div>',
+  })
+  const shelf = page.getByRole('region', { name: 'Channel videos' })
+  await shelf.getByRole('button', { name: 'Recent broadcasts' }).click()
+  await shelf.getByRole('button', { name: 'Timeline view' }).click()
+  const days = shelf.locator('[data-day]')
+  await expect(days.first()).toHaveAttribute('data-day', '2026-12-19')
+  await expect(days.first()).toContainText('Estimated')
+  await expect(days.first()).toContainText('2 days ago')
+  await expect(days.last()).toHaveAttribute('data-day', '2026-11-05')
+  await expect(days.last()).not.toContainText('Estimated')
+  expect((await visits(page)).filter((path: string) => path === '/studio/videos')).toHaveLength(1)
+  await page.getByRole('link', { name: 'Library', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Timeline view' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('main [data-day] .tile').first()).toHaveAttribute('href', '#/video/100?t=10s')
+})
+
 test('the timeline merges a replay from both shelves and prefers its exact publication time', async ({ page }) => {
   const date = '<time datetime="2026-11-05T12:00:00.000Z">Yesterday</time>'
   const item = video(304, '').replace('</article>', date + '</article>')

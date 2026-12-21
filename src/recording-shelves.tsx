@@ -6,6 +6,7 @@ import { FilterField } from './discovery-filters'
 import { VideoCard } from './discovery-video'
 import { GameLink } from './featured'
 import { recordingDays } from './recording-timeline'
+import type { VideoSort } from './library'
 import type { Recording } from './twitch'
 import './recording-shelves.css'
 
@@ -18,33 +19,48 @@ type ShelfActions = {
 const recording = (entry: LibraryEntry): Recording | undefined => entry.target.kind === 'live' ? undefined :
   { ...entry, target: entry.target, duration: entry.duration ?? '' }
 
-export const Shelf = ({ title, entries, compact, remember, onDownload, day, estimated, action }: {
-  title: string, entries: VideoRow[], compact?: boolean, day?: string, estimated?: boolean, action?: ComponentChildren,
-} & ShelfActions) => {
+/** Twitch can limit the source list to popular videos. In Timeline this
+ * is a removable filter because the local date order takes precedence. */
+export const VideoOrder = ({ value, change }: { value: VideoSort, change: (order: VideoSort) => void }) => {
   const { settings } = useCollection()
+  if (settings.timeline) return value === 'VIEWS' ? <button type="button" class="view-filter"
+    aria-label="Clear Most viewed" onClick={() => change('TIME')}>Most viewed<X size={14} /></button> : null
+  return <select aria-label="Sort videos" value={value} onChange={e => change(e.currentTarget.value as VideoSort)}>
+    <option value="TIME">Recent</option><option value="VIEWS">Most viewed</option>
+  </select>
+}
+
+const Cards = ({ entries, compact, remember, onDownload }: ShelfActions & { entries: VideoRow[], compact?: boolean }) => {
+  const { settings } = useCollection()
+  return <div class={'following-videos' + (compact ? ' resume-list' : ' media-grid') + (settings.compact ? ' dense' : '')}>
+    {entries.map(entry => <VideoCard key={entry.target.id} entry={entry} compact={compact}
+      category={entry.game && <GameLink row={{ game: entry.game, gameSlug: entry.gameSlug }} />}
+      remember={row => { const item = recording(row); if (item) remember(item) }}
+      onDownload={onDownload && (row => { const item = recording(row); if (item) onDownload(item, item.title) })} />)}
+  </div>
+}
+
+/** Following shelves keep their own resume actions in both views. */
+export const Shelf = ({ title, entries, compact, action, ...actions }: {
+  title: string, entries: VideoRow[], compact?: boolean, action?: ComponentChildren,
+} & ShelfActions) => {
   if (!entries.length) return null
-  return <section class={compact ? 'resume-panel' : 'recording-shelf'} data-day={day}>
+  return <section class={compact ? 'resume-panel' : 'recording-shelf'}>
     <div class="section-heading">
       <h2>{title}</h2>
-      {estimated && <small>Estimated</small>}
       {action}
       {compact && <a class="more-link" href="#/library">All<ChevronRight size={15} /></a>}
     </div>
-    <div class={'following-videos' + (compact ? ' resume-list' : ' media-grid') + (settings.compact ? ' dense' : '')}>
-      {entries.map(entry => <VideoCard key={entry.target.id} entry={entry} compact={compact}
-        category={entry.game && <GameLink row={{ game: entry.game, gameSlug: entry.gameSlug }} />}
-        remember={row => { const item = recording(row); if (item) remember(item) }}
-        onDownload={onDownload && (row => { const item = recording(row); if (item) onDownload(item, item.title) })} />)}
-    </div>
+    <Cards entries={entries} compact={compact} {...actions} />
   </section>
 }
 
-/** Keep Twitch's order and shelves for Grid. Timeline groups only the selected
- * account's loaded recordings and carries local progress into the same cards. */
-export const RecordingShelves = ({ resume, latest, videos, ...actions }: ShelfActions & {
-  resume: LibraryEntry[], latest: VideoRow[], videos: VideoRow[],
+/** Insert a timeline into a recording list without changing how its cards
+ * open, save, resume or download. Only the view choice travels between pages. */
+export const RecordingView = <T extends LibraryEntry,>({ entries, cards, grid, children }: {
+  entries: T[], cards: (rows: T[]) => ComponentChildren, grid?: ComponentChildren, children?: ComponentChildren,
 }) => {
-  const { settings: { timeline, resume: expanded } } = useCollection()
+  const { settings: { timeline } } = useCollection()
   const [now] = useState(Date.now)
   const [query, setQuery] = useState('')
   const [oldest, setOldest] = useState(false)
@@ -53,20 +69,7 @@ export const RecordingShelves = ({ resume, latest, videos, ...actions }: ShelfAc
   const [to, setTo] = useState('')
   const invalid = !!from && !!to && from > to
   const clearDates = () => { setFrom(''); setTo('') }
-  const resumeControl = useRef<HTMLButtonElement>(null)
-  const toggleResume = () => {
-    collection.configure({ resume: !expanded })
-    requestAnimationFrame(() => resumeControl.current?.focus({ preventScroll: true }))
-  }
-  const groups = () => {
-    const local = new Map(resume.map(entry => [entry.target.id, entry]))
-    const unique = new Map(videos.map(entry => [entry.target.id, entry]))
-    return recordingDays([...unique.values()].map(entry => {
-      const saved = local.get(entry.target.id)
-      return saved ? { ...entry, target: saved.target, progress: saved.progress } : entry
-    }), now, { query, oldest, from, to })
-  }
-  const days = timeline && !invalid ? groups() : []
+  const days = timeline && !invalid ? recordingDays(entries, now, { query, oldest, from, to }) : []
   const filtering = timeline && !!(query.trim() || from || to)
   return <>
     <div class="recording-toolbar">
@@ -94,17 +97,42 @@ export const RecordingShelves = ({ resume, latest, videos, ...actions }: ShelfAc
       <label>To<input type="date" value={to} onInput={event => setTo(event.currentTarget.value)} /></label>
       <button type="button" class="feed-button" onClick={clearDates}>Clear dates</button>
     </div>}
-    {!!resume.length && !filtering && (expanded
+    {!filtering && children}
+    {!timeline ? grid ?? cards(entries) :
+      invalid ? <p role="alert">Choose an end date on or after the start date.</p> :
+        days.length ? days.map(group => <section class="recording-shelf" key={group.day} data-day={group.day || 'unknown'}>
+          <div class="section-heading"><h2>{group.label}</h2>{group.estimated && <small>Estimated</small>}</div>
+          {cards(group.entries)}
+        </section>) :
+          filtering && <div class="no-results"><p role="status">No matching recordings.</p>
+            <button type="button" onClick={() => { setQuery(''); clearDates() }}>Clear filters</button></div>}
+  </>
+}
+
+/** Preserve Twitch's shelves in Grid. Combine duplicates by video ID in
+ * Timeline, keeping publication metadata and the viewer's local progress. */
+export const RecordingShelves = ({ resume, latest, videos, ...actions }: ShelfActions & {
+  resume: LibraryEntry[], latest: VideoRow[], videos: VideoRow[],
+}) => {
+  const { settings: { resume: expanded } } = useCollection()
+  const resumeControl = useRef<HTMLButtonElement>(null)
+  const toggleResume = () => {
+    collection.configure({ resume: !expanded })
+    requestAnimationFrame(() => resumeControl.current?.focus({ preventScroll: true }))
+  }
+  const local = new Map(resume.map(entry => [entry.target.id, entry]))
+  const unique = new Map(videos.map(entry => [entry.target.id, entry]))
+  const entries = [...unique.values()].map(entry => {
+    const saved = local.get(entry.target.id)
+    return saved ? { ...entry, target: saved.target, progress: saved.progress } : entry
+  })
+  return <RecordingView entries={entries} cards={rows => <Cards entries={rows} {...actions} />}
+    grid={<Shelf title="Latest videos" entries={latest} {...actions} />}>
+    {!!resume.length && (expanded
       ? <Shelf title="Continue watching" entries={resume} {...actions} action={
         <button type="button" ref={resumeControl} class="icon-button" title="Hide Continue watching" aria-label="Hide Continue watching"
           aria-expanded="true" onClick={toggleResume}><X size={18} /></button>} />
       : <button type="button" ref={resumeControl} class="more-link resume-open" aria-expanded="false"
         onClick={toggleResume}><History size={16} />Show Continue watching</button>)}
-    {!timeline ? <Shelf title="Latest videos" entries={latest} {...actions} /> :
-      invalid ? <p role="alert">Choose an end date on or after the start date.</p> :
-        days.length ? days.map(group => <Shelf {...actions} key={group.day} day={group.day || 'unknown'}
-          title={group.label} estimated={group.estimated} entries={group.entries} />) :
-          filtering && <div class="no-results"><p role="status">No matching recordings.</p>
-            <button type="button" onClick={() => { setQuery(''); clearDates() }}>Clear filters</button></div>}
-  </>
+  </RecordingView>
 }

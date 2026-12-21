@@ -4,7 +4,7 @@ import type { Channel, FollowingTab, Recording } from './twitch'
 import type { Category } from './catalog'
 import type { Card } from './card-fields'
 import { eligible } from './catalog'
-import { attribute, avatar, batch, channelLabel, gameSlug, hasVerifiedBadge, image, isFatalFrameError, preview, readOptions, target, text } from './card-fields'
+import { attribute, avatar, batch, channelLabel, gameSlug, hasVerifiedBadge, image, isFatalFrameError, preview, readOptions, recordingStats, target, text } from './card-fields'
 import { durationSeconds } from './media'
 import { directoryPage, streams } from './twitch'
 import { storyHint, type StoryHint } from './stories'
@@ -104,18 +104,12 @@ const recording = async (card: Card): Promise<FollowedVideo | undefined> => {
   const [title, href, game] = await Promise.all([text(card, 'h4', 200), attribute(card, gameLink, 'href'), text(card, gameLink)])
   const slug = gameSlug(href)
   if (!title || /\b18\s*\+/.test(title) || !eligible({ slug: slug || game })) return
-  const stats = link.locator('.tw-media-card-stat')
-  const statCount = Math.min(3, await stats.count())
   const bar = '[role="progressbar"][aria-valuemin="0"]'
-  const [label, login, photo, picture, position, total, labels, timestamp] = await Promise.all([
+  const [label, login, photo, picture, position, total, { duration, views, date }] = await Promise.all([
     channelLabel(card, author, 60), attribute(card, author, 'href'), attribute(card, '.preview-card-avatar img', 'src'),
     attribute(link, 'img', 'src'), attribute(link, bar, 'aria-valuenow'), attribute(link, bar, 'aria-valuemax'),
-    Promise.all(Array.from({ length: statCount }, (_, i) => stats.nth(i).textContent(readOptions))),
-    attribute(card, 'time[datetime]', 'datetime'),
+    recordingStats(card, link),
   ])
-  const [duration = '', views = '', age = ''] = labels.map(value => value.trim().slice(0, 54))
-  const date = timestamp && /^\d{4}-\d\d-\d\dT/.test(timestamp) && Number.isFinite(Date.parse(timestamp))
-    ? new Date(timestamp).toISOString() : age
   const owner = target(login)
   const cue = resumeCue(duration, position, total)
   return {

@@ -6,6 +6,7 @@ import { collection, continueWatching, entryKey, useCollection, type LibraryEntr
 import { readResume } from './directory'
 import { VideoCard } from './discovery-video'
 import { Loading } from './loading'
+import { RecordingView } from './recording-shelves'
 import { libraryTabs, type LibraryTab } from './sections'
 
 type Props = {
@@ -73,7 +74,8 @@ export const SavedLibrary = ({ tab, session, expire, revoke, restoring, remember
         {cards(channels)}
         {!!videos.length && <div class="section-heading"><h2>Recordings</h2></div>}
       </>}
-      {videos.length ? cards(videos) : !channels.length && (
+      {videos.length ? (tab === 'continue' || tab === 'later'
+        ? <RecordingView key={tab} entries={videos} cards={cards} /> : cards(videos)) : !channels.length && (
         (restoring || pending) && tab === 'continue' ? <Loading kind="library" label="Loading Continue watching" /> :
           <div class="library-empty">
             {tab === 'history' ? <History size={30} /> : <Bookmark size={30} />}

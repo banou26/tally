@@ -76,6 +76,27 @@ test('guest shelves open on demand, keep the player mounted and list subscriber-
   await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
 })
 
+test('the channel broadcast list groups by day and keeps its live chat actions and active player', async ({ page }) => {
+  const { calls, shelf } = await open(page, () => ({ videos: rows([video,
+    { ...video, id: '412', title: 'Rainy night', publishedAt: '2026-02-15T08:00:00Z' },
+    { ...video, id: '413', title: 'Unknown', publishedAt: null }]) }))
+  const original = (await page.locator('video.main-video').elementHandle())!
+  await shelf.getByRole('button', { name: 'Recent broadcasts' }).click()
+  await shelf.getByRole('button', { name: 'Timeline view' }).click()
+  const groups = shelf.locator('[data-day]')
+  await expect(groups).toHaveCount(3)
+  await expect(groups.first()).toContainText('Rainy night')
+  await expect(groups.last()).toContainText('Date unavailable')
+  await shelf.getByLabel('Sort recordings').selectOption('oldest')
+  await expect(groups.first()).toContainText('Evening sketch')
+  await shelf.getByLabel('Search recordings').fill('Rain')
+  await expect(groups).toHaveCount(1)
+  expect(calls).toEqual(['TallyBroadcasts'])
+  expect(await original.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
+  await groups.getByRole('button', { name: 'Watch with live chat' }).click()
+  await expect(page.getByText('Return to live')).toBeVisible()
+})
+
 test('a guest library distinguishes missing data from an empty list and retries in place', async ({ page }) => {
   let count = 0
   const { shelf } = await open(page, () => ({ clips: count++ ? rows([]) : null }))

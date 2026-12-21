@@ -30,7 +30,7 @@ const directory = (hrefs: string[], image = 'https://static-cdn.jtvnw.net/stream
     const getAttribute = (key: string) => key === 'href' ? hrefs[index] : key === 'src' ? image : 'Studio'
     const read = { getAttribute, textContent: async () => 'Art' }
     const row = { ...read, locator: (selector: string) => ({
-      first: () => row, count: () => selector.includes('tw-tag') || selector.includes('avatar') ? 0 : 1,
+      first: () => row, nth: () => row, count: () => selector.includes('tw-tag') || selector.includes('avatar') ? 0 : 1,
     }) }
     return row
   })
