@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
-import { serve } from './fixture'
+import { expandSidebar, serve } from './fixture'
 import { execFileSync } from 'node:child_process'
 
 const card = (login: string, name: string, viewers: string, game = 'Art') => `<article>
@@ -96,12 +96,12 @@ test('keyboard sorting affects only the followed rail and keeps the playing chan
   await first.click()
   await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
   await expect(first).toHaveAttribute('aria-current', 'page')
-  await expect(rail.getByRole('button', { name: 'Expand sidebar' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Hide sidebar' })).toBeVisible()
   await first.hover()
   await expect(rail.getByRole('tooltip')).toContainText('Clay')
   await page.keyboard.press('Escape')
   await expect(rail.getByRole('tooltip')).toHaveCount(0)
-  await rail.getByRole('button', { name: 'Expand sidebar' }).click()
+  await expandSidebar(page)
   await expect(first).toContainText('Clay')
   const player = await page.locator('.main-video').elementHandle()
   await sort.click()
@@ -115,13 +115,13 @@ test('keyboard sorting affects only the followed rail and keeps the playing chan
 })
 
 test('a followed channel outside the first twelve stays reachable while playing', async ({ page }) => {
-  const { rail, followed } = await connect(page)
+  const { followed } = await connect(page)
   await page.evaluate(() => { location.hash = '#/following/live' })
   await followed.getByRole('button', { name: 'Show More' }).click()
   const selected = followed.locator('.rail-row[href="#/live/lake7"]')
   await selected.click()
   await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
-  await rail.getByRole('button', { name: 'Expand sidebar' }).click()
+  await expandSidebar(page)
   await followed.getByRole('button', { name: 'Show Less' }).click()
   await expect(selected).toHaveAttribute('aria-current', 'page', { timeout: 1500 })
   await expect(followed.locator('.rail-row')).toHaveCount(12)
@@ -160,7 +160,7 @@ test('wide signed-in watch opens compact, keeps a separate browse choice and sup
   await expect(rail).toHaveCSS('width', '219px')
   await page.getByRole('button', { name: 'Return to channel' }).click()
   await expect(rail).toHaveCSS('width', '68px')
-  await rail.getByRole('button', { name: 'Expand sidebar' }).click()
+  await expandSidebar(page)
   await expect(rail).toHaveCSS('width', '219px')
   await page.getByRole('link', { name: 'Browse', exact: true }).click()
   await rail.getByRole('button', { name: 'Collapse sidebar' }).click()
@@ -206,6 +206,7 @@ test('a sidebar can disappear completely and reopen over the same playing video'
   const { rail } = await connect(page)
   await rail.getByRole('button', { name: 'Collapse sidebar' }).click()
   await expect(rail).toHaveCSS('width', '68px')
+  await expect(rail.locator('.rail-heading button')).toHaveCount(1)
   await rail.getByRole('button', { name: 'Hide sidebar' }).click()
   await expect(rail).toHaveCount(0)
   const reveal = page.getByRole('button', { name: 'Show sidebar' })
@@ -218,7 +219,11 @@ test('a sidebar can disappear completely and reopen over the same playing video'
   const main = page.locator('.main-video')
   await expect(main).toHaveJSProperty('paused', false)
   const before = await main.elementHandle()
-  await rail.getByRole('button', { name: 'Hide sidebar' }).click()
+  const cycle = page.getByRole('button', { name: /^(Hide|Show|Collapse) sidebar$/ })
+  await expect(cycle).toHaveCount(1)
+  await expect(cycle).toHaveAccessibleName('Hide sidebar')
+  await expect(page.locator('.video-wrap .show-sidebar')).toBeVisible()
+  await cycle.click()
   await expect(rail).toHaveCount(0)
   const button = (await reveal.boundingBox())!
   const picture = (await page.locator('.player').boundingBox())!
@@ -304,7 +309,7 @@ test('a current channel lookup clears a stale followed row without clearing unre
 })
 
 test('a twelve-item sidebar read preserves the rest of an expanded following list', async ({ page }) => {
-  const { rail, followed } = await connect(page)
+  const { followed } = await connect(page)
   await page.evaluate(() => { location.hash = '#/following/live' })
   await followed.getByRole('button', { name: 'Show More' }).click()
   const rows = followed.locator('.rail-row')
@@ -316,7 +321,7 @@ test('a twelve-item sidebar read preserves the rest of an expanded following lis
   })
   await rows.first().click()
   await expect(page.getByTitle('Bits balance')).toBeVisible()
-  await rail.getByRole('button', { name: 'Expand sidebar' }).click()
+  await expandSidebar(page)
   await expect(rows).toHaveCount(13, { timeout: 1600 })
   await expect(followed.locator('a[href="#/live/lake7"]')).toBeVisible()
 })
@@ -332,7 +337,7 @@ test('the sticky sidebar sort control is transparent with full-page light and ke
   await expect(page.locator('.ambient-layer[data-lit]')).toBeVisible()
   const control = followed.getByRole('button', { name: 'Sort followed channels' })
   const header = followed.locator('.rail-section-head').filter({ has: page.locator('.rail-sort') })
-  for (const name of ['Expand sidebar', 'Collapse sidebar']) {
+  for (const compact of [true, false]) {
     await page.mouse.move(0, 0)
     await expect(header).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await expect(control).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
@@ -340,14 +345,15 @@ test('the sticky sidebar sort control is transparent with full-page light and ke
     const menu = followed.getByRole('group', { name: 'Sort followed channels' })
     await expect(menu).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await expect(menu).toBeInViewport({ ratio: 1 })
-    if (name === 'Expand sidebar') {
+    if (compact) {
       const rect = (await control.boundingBox())!
       const popup = (await menu.boundingBox())!
       expect(popup.x).toBeGreaterThanOrEqual(rect.x + rect.width)
       expect(Math.abs(popup.y - rect.y)).toBeLessThan(6)
     }
     await page.keyboard.press('Escape')
-    await rail.getByRole('button', { name }).click()
+    if (compact) await expandSidebar(page)
+    else await rail.getByRole('button', { name: 'Collapse sidebar' }).click()
   }
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect(header).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
@@ -392,7 +398,7 @@ test('the sort picker shows the checked order, preserves Twitch order on ties, a
   await expect(menu).toHaveCount(0)
   await rail.getByRole('button', { name: 'Collapse sidebar' }).click()
   await expect(trigger).toBeVisible()
-  await rail.getByRole('button', { name: 'Expand sidebar' }).click()
+  await expandSidebar(page)
   await expect(trigger).toBeVisible()
   await expect(menu).toHaveCount(0)
 })
@@ -490,7 +496,7 @@ test('opening a channel far down the list keeps the sort control and selected ch
   await followed.getByRole('button', { name: 'Name (A to Z)' }).click()
   await expect(chosen).toBeInViewport({ ratio: 1 })
   await expect.poll(reachable).toBe(true)
-  await rail.getByRole('button', { name: 'Expand sidebar' }).click()
+  await expandSidebar(page)
   await expect(trigger).toBeInViewport({ ratio: 1 })
   await expect(chosen).toBeInViewport({ ratio: 1 })
   await expect.poll(reachable).toBe(true)

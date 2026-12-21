@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import origins from '../../src/origins.json' with { type: 'json' }
-import { serve } from './fixture'
+import { expandSidebar, serve } from './fixture'
 import { expectTallyLink } from './share'
 
 for (const dir of ['build', 'dist']) {
@@ -51,11 +51,11 @@ test('browse guest previews and switch between the channel sidebar and chat', as
   await expect.poll(() => page.locator('.cover img').evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(640)
   const rail = page.getByRole('navigation', { name: 'Channels' })
   await rail.getByRole('button', { name: 'Collapse sidebar' }).click()
-  await rail.getByRole('button', { name: 'Expand sidebar' }).click()
+  await expandSidebar(page)
   await page.getByRole('button', { name: 'Next channel' }).click()
   await expect(page.locator('.feature')).toHaveAttribute('href', '#/live/bobross')
   await page.locator('.feature').click()
-  await expect(rail.getByRole('button', { name: 'Expand sidebar' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Hide sidebar' })).toBeVisible()
   const player = page.locator('.player video')
   await expectTallyLink(page, 'live/bobross')
   const chat = page.getByRole('complementary', { name: 'Stream chat' })

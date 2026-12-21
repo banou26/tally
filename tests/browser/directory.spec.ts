@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { serve } from './fixture'
+import { expandSidebar, serve } from './fixture'
 
 const cdn = 'https://static-cdn.jtvnw.net/'
 const game = (name: string, slug: string, tag: string, viewersCount = 400) => ({
@@ -125,7 +125,7 @@ test('a pending Home request reserves the carousel and full shelves without temp
     await expect(rail.locator('.rail-row')).toHaveCount(0)
     await expect(rail.locator('.shimmer').first()).toBeVisible()
     await rail.getByRole('button', { name: 'Collapse sidebar' }).click()
-    await expect(rail.getByRole('button', { name: 'Expand sidebar' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Hide sidebar' })).toBeVisible()
     await expect(loading.locator('svg')).toHaveCount(2)
     await expect(loading.locator('img, video, button, a, iframe, [tabindex]')).toHaveCount(0)
     await expect(slots).toHaveCount(3)
@@ -448,7 +448,7 @@ test('the collapsed rail identifies a channel on focus and hover without another
   await page.keyboard.press(browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab')
   await expect(rail.locator('a[href="#/live/studio3"]')).toBeFocused()
   await expect(tip).toContainText('Studio3')
-  await page.getByRole('button', { name: 'Expand sidebar' }).click()
+  await expandSidebar(page)
   await expect(tip).toHaveCount(0)
   expect(calls).toEqual(['TallyChannel'])
   expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['studio0'])
@@ -531,7 +531,7 @@ test('theme changes persist cleanly, support narrow screens and preserve video w
   await page.keyboard.press('Escape')
   await page.locator('.streams .tile').first().click()
   const video = await page.locator('.player video').elementHandle()
-  await page.getByRole('button', { name: 'Expand sidebar' }).click()
+  await expandSidebar(page)
   await page.getByRole('button', { name: 'Collapse sidebar' }).click()
   for (const width of [280, 320, 390, 580, 820, 821, 1061, 1320]) {
     await page.setViewportSize({ width, height: 850 })

@@ -137,11 +137,11 @@
   position: fixed; z-index: 4; top: calc(var(--top) + 9px); left: 9px;
   background: var(--panel); box-shadow: 0 1px 5px #0004;
 }
-.layout:has(> .show-sidebar) .watch:not(.left,.mini) .player:not(:fullscreen) .watch-actions { left: 55px }
-.layout:has(> .show-sidebar) .watch.left.hide-chat .show-chat { left: 50px }
-.layout:has(> .show-sidebar) .watch.left.hide-chat .player:not(:fullscreen) .watch-actions { left: 94px }
-.channel-rail[data-collapsed] .rail-heading { gap: 0 }
-.channel-rail[data-collapsed] .rail-heading .icon-button { width: 31px; min-width: 0; padding: 0 }
+.video-wrap > .show-sidebar { position: absolute; top: 9px; background: #0009; color: #fff; box-shadow: none }
+.video-wrap > .show-sidebar:hover:not(:disabled) { background: #000c }
+.video-wrap:has(> .show-sidebar) .player:not(:fullscreen) .watch-actions { left: 55px }
+.left.hide-chat .video-wrap:has(> .show-sidebar) .show-chat { left: 50px }
+.left.hide-chat .video-wrap:has(> .show-sidebar) .player:not(:fullscreen) .watch-actions { left: 94px }
 #channel-hint > div { display: flex; justify-content: space-between; gap: 8px; align-items: center }
 #channel-hint strong, #channel-hint small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 #channel-hint .live-dot { flex: none }

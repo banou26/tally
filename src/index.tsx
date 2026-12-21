@@ -223,6 +223,7 @@ const App = () => {
   const watchClass = compact ? 'watch mini' :
     ['watch', prefs.left && 'left', prefs.theater && 'theater', !showChat && 'hide-chat'].filter(Boolean).join(' ')
   const watchPage = useRef<HTMLDivElement>(null)
+  const [videoWrap, setVideoWrap] = useState<HTMLDivElement | null>(null)
   useLayoutEffect(() => {
     const root = watchPage.current
     if (!root || compact || full || prefs.theater || !showChat) return
@@ -587,7 +588,7 @@ const App = () => {
     <DirectoryPreviews enabled={canPreview} options={previews} update={updatePreviews}>
     <div class="layout">
       {hash !== '#/privacy' && !(selected && prefs.theater) && <Rail loading={directory.loadingLists} connected={!!session} current={target} currentProfile={extra}
-        groups={groups}
+        groups={groups} surface={target ? videoWrap : null}
         openStories={openStories} stories={directory.stories}
         followOrder={railOrder} onFollowOrder={updateRailOrder}
         lists={rail} shortcuts={current?.shortcuts.length ? current.shortcuts : directory.guest} reselect={archive ? returnLive : undefined} />}
@@ -609,7 +610,7 @@ const App = () => {
           </main> : view && <Explore key={hash} openSearch={() => setSearch(n => n + 1)} view={view} directory={directory} connected={!!session} />}
         {selected && <div ref={watchPage} class={watchClass} role={compact ? 'complementary' : 'main'} aria-label={compact ? 'Mini player' : undefined}>
           <article>
-            <div class="video-wrap">
+            <div class="video-wrap" ref={setVideoWrap}>
               {offline ? <>
                 <OfflineHero key={selected.id} login={selected.id} name={details.name || selected.id}
                   banner={extra?.banner} fallback={offlineImage} latest={offlinePage?.items[0]}

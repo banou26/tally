@@ -1,5 +1,6 @@
 import type { Channel } from './twitch'
 import type { Target } from './routes'
+import { createPortal } from 'preact/compat'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import {
   ArrowDownAZ, ArrowDownWideNarrow, PanelLeftClose, PanelLeftOpen, Moon, Pin, SlidersHorizontal,
@@ -25,6 +26,7 @@ type Props = {
   openStories: () => void
   current: Target | undefined
   currentProfile?: Channel
+  surface: HTMLDivElement | null
   groups: ReadonlyMap<string, Together>
   lists: Partial<Record<'following' | 'live' | 'members', Channel[]>>
   shortcuts: Channel[]
@@ -113,7 +115,7 @@ const orderKeys: Record<FollowOrder, Order> = {
 }
 
 /** The rail stays mounted on channel changes so a manual width and its scroll position survive. */
-export const Rail = ({ connected, loading, stories, openStories, current, currentProfile, groups, lists, shortcuts, followOrder, onFollowOrder, reselect }: Props) => {
+export const Rail = ({ connected, loading, stories, openStories, current, currentProfile, surface, groups, lists, shortcuts, followOrder, onFollowOrder, reselect }: Props) => {
   const { pins, hidden, settings } = useCollection()
   const bar = useRef<HTMLElement>(null)
   const [override, setOverride] = useState<Partial<Record<'browse' | 'watch', 'wide' | 'compact' | 'hidden'>>>({})
@@ -166,7 +168,7 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
     window.addEventListener('keydown', dismiss)
     return () => window.removeEventListener('keydown', dismiss)
   }, [!!hint])
-  const label = expanded ? 'Collapse sidebar' : 'Expand sidebar'
+  const label = expanded ? 'Collapse sidebar' : size === 'compact' ? 'Hide sidebar' : 'Show sidebar'
   const visible = (row: Channel) => !hidden.includes(row.login)
   const sidebar = lists.following ?? []
   const members = connected ? [...sidebar, ...lists.members?.filter(item => !sidebar.some(row => row.login === item.login)) ?? []] : []
@@ -191,8 +193,14 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
     const active = rail.querySelector<HTMLElement>('.rail-row[aria-current]')
     if (active) revealRow(rail, active)
   }, [connected, current?.id, size, index])
-  if (size === 'hidden') return <button type="button" ref={toggle} class="icon-button show-sidebar"
-    aria-label="Show sidebar" title="Show sidebar" onClick={() => changeSize('wide')}><PanelLeftOpen size={18} /></button>
+  const overPlayer = surface && !expanded
+  const cycle = <button type="button" ref={toggle} class={'icon-button' + (overPlayer || size === 'hidden' ? ' show-sidebar' : '')}
+    aria-label={label} title={label} aria-expanded={expanded}
+    onClick={() => changeSize(expanded ? 'compact' : size === 'compact' ? 'hidden' : 'wide')}>
+    {size === 'hidden' ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+  </button>
+  const control = overPlayer ? createPortal(cycle, surface) : cycle
+  if (size === 'hidden') return control
   const row = (item: Row) => {
     const name = item.name || item.login
     const active = selected(item)
@@ -273,15 +281,10 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
         next.focus({ preventScroll: true })
       }
     }}>
-    <div class="rail-heading">
+    {overPlayer ? control : <div class="rail-heading">
       {expanded && (loading ? <span class="shimmer loading-heading" aria-hidden="true" /> : <h2>{title}</h2>)}
-      {!expanded && <button type="button" class="icon-button" aria-label="Hide sidebar" title="Hide sidebar"
-        onClick={() => changeSize('hidden')}><PanelLeftClose size={17} /></button>}
-      <button type="button" ref={toggle} class="icon-button" aria-label={label} title={label} aria-expanded={expanded}
-        onClick={() => changeSize(expanded ? 'compact' : 'wide')}>
-        {expanded ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}
-      </button>
-    </div>
+      {control}
+    </div>}
     {watching && row(watching)}
     {connected && <>
       {!!pinned.length && group('Pinned', '#/following/channels', pinned, Pin, pinned.length)}

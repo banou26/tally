@@ -54,3 +54,9 @@ export const serve = async (page: Page, dir = 'build', realClient = false, media
     })
   })
 }
+
+/** Reopen a compact sidebar by cycling its single control through hidden. */
+export const expandSidebar = async (page: Page) => {
+  await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click()
+  await page.getByRole('button', { name: 'Show sidebar', exact: true }).click()
+}
