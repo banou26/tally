@@ -684,5 +684,6 @@ export const Controls = ({ video, picture, stream, audio, prefs, change, ambient
           style={{ left: 'clamp(10px, ' + 100 * (mark.position - start) / (end - start) + '%, 100% - 10px)' }} />)}
       </span>
     </div>
+    {quiet && end > start && <span class="idle-progress" aria-hidden="true" style={{ '--played': played + '%' }} />}
   </>
 }

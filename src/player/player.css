@@ -277,11 +277,31 @@
   clip-path: polygon(0 0, 100% 0, 100% 25%, 60% 77%, 60% 100%, 40% 100%, 40% 77%, 0 25%);
 }
 .player .seek-track i { width: 10px; height: 10px; border-radius: 50%; background: #ffe28c; border: 1px solid #171121 }
+.idle-progress { display: none }
+.controls[data-quiet]:not(:has(:focus-visible, :active, [data-seeking])) + .idle-progress {
+  display: block;
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  pointer-events: none;
+  background: linear-gradient(to right, #bda3fa var(--played), #94949c70 var(--played));
+}
+.idle-progress::after {
+  content: '';
+  position: absolute;
+  left: clamp(1.5px, var(--played), 100% - 1.5px);
+  transform: translateX(-50%);
+  width: 3px;
+  height: 2px;
+  background: #fff;
+}
 .player input:is(:hover, :focus-visible, [data-seeking]) + .seek-track { height: 6px }
 .player input:is(:hover, :focus-visible, [data-seeking]) + .seek-track::after { transform: translateX(-50%) scale(1.18) }
 .player input:is(:focus-visible, [data-seeking=keyboard]) + .seek-track { outline: 1px solid currentColor; outline-offset: -1px }
 .player input:is(:focus-visible, [data-seeking=keyboard]) + .seek-track::after { outline: 2px solid currentColor; outline-offset: -2px }
 @media (forced-colors: active) {
+  .player .idle-progress { forced-color-adjust: none; background: linear-gradient(to right, Highlight var(--played), CanvasText var(--played)) }
+  .player .idle-progress::after { background: Canvas }
   .player .seek-track::before {
     forced-color-adjust: none;
     background: linear-gradient(to right, Highlight var(--played), CanvasText var(--played) var(--loaded), Canvas var(--loaded));

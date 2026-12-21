@@ -193,6 +193,38 @@ test('the bottom-edge playhead points at the selected moment and stays inside bo
   }
 })
 
+for (const path of ['live/twitchdev', 'video/123?t=2s']) {
+  test('the idle player keeps a fine progress line without a seek handle on ' + path, async ({ page }) => {
+    const player = await start(page, path)
+    const slider = player.getByLabel('Playback position')
+    const bar = player.locator('.idle-progress')
+    await page.mouse.move(4, 4)
+    await expect(player.locator('.controls')).toHaveCSS('opacity', '0')
+    await expect(bar).toBeVisible()
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 800 })
+      const frame = (await player.boundingBox())!
+      const line = (await bar.boundingBox())!
+      expect(line.x).toBeCloseTo(frame.x, 1)
+      expect(line.width).toBeCloseTo(frame.width, 1)
+      expect(line.y + line.height).toBeCloseTo(frame.y + frame.height, 1)
+      expect(line.height).toBe(2)
+      await expect(bar).toHaveCSS('pointer-events', 'none')
+      const value = await slider.evaluate((el: HTMLInputElement) => (el.valueAsNumber - Number(el.min)) / (Number(el.max) - Number(el.min)))
+      const position = await bar.evaluate(el => {
+        const marker = getComputedStyle(el, '::after')
+        return { fraction: parseFloat(marker.left) / el.getBoundingClientRect().width, height: marker.height, width: marker.width }
+      })
+      expect(position.height).toBe('2px')
+      expect(position.width).toBe('3px')
+      expect(Math.abs(position.fraction - value)).toBeLessThan(.01)
+    }
+    await player.hover({ position: { x: 30, y: 95 } })
+    await expect(bar).toBeHidden()
+    await expect(player.locator('.controls')).toHaveCSS('opacity', '1')
+  })
+}
+
 test('the controls disappear under a stationary pointer, including after a click, and wake only in the player', async ({ page }) => {
   await serve(page, 'dist')
   await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
