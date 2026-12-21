@@ -1,0 +1,85 @@
+.week-guide { margin: 0 0 24px }
+.week-guide h2 a { color: var(--text) }
+.week-guide h2 a:hover { color: var(--accent) }
+.week-controls { display: flex; align-items: center; gap: 6px; margin: 21px 0 12px; flex-wrap: wrap }
+.week-controls :is(button, .week-date) {
+  position: relative; display: grid; place-items: center; width: 34px; height: 34px;
+  border-radius: 50%; background: var(--well); color: var(--text);
+}
+.week-controls :is(button, .week-date):hover { background: var(--hover) }
+.week-controls .primary { width: auto; padding: 0 19px; font-weight: 640; border-radius: 20px; color: #fff; background: #6932c9 }
+.week-controls button.primary:hover:not(:disabled) { background: #783ee2 }
+.week-controls strong { margin-left: 7px; font-size: 16px; letter-spacing: -.024em; font-weight: 590 }
+.week-date input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer }
+.week-date input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer }
+.week-date:focus-within { outline: 2px solid var(--accent); outline-offset: 2px }
+.week-scroll {
+  --gutter: 86px;
+  --lane-height: 94px;
+  overflow: auto; max-height: max(380px, 100dvh - var(--top) - 36px);
+  border-radius: 8px; border: 1px solid var(--line); scrollbar-width: thin; overscroll-behavior-inline: contain;
+}
+.week-grid { min-width: calc(var(--gutter) + 68px * var(--hours)) }
+.week-scale, .schedule-day { display: grid; grid-template-columns: var(--gutter) 1fr }
+.week-scale {
+  position: sticky; top: 0; z-index: 3; background: var(--well);
+  font-size: 13px; line-height: 40px; font-weight: 570; box-shadow: 0 2px 6px #0002;
+}
+.week-track { position: relative; margin-inline: 6px }
+.week-scale .week-track b { display: none }
+.week-scale .week-track > span { position: absolute; font-variant-numeric: tabular-nums; padding-left: 3px }
+.week-scale > span, .schedule-day > time {
+  position: sticky; left: 0; z-index: 2; text-align: center; background: var(--well);
+}
+.schedule-day > time {
+  display: flex; flex-direction: column; justify-content: center; gap: 2px;
+  font-size: 12px; font-weight: 520; color: var(--muted);
+}
+.schedule-day > time b { color: var(--text); font-size: 14px; font-weight: 600 }
+.schedule-day + .schedule-day > time { border-top: 1px solid var(--line) }
+.schedule-day.today { background: var(--soft) }
+.schedule-day.today > time { box-shadow: inset -2px 0 var(--mark) }
+.schedule-day.today > time b { color: var(--accent) }
+.schedule-day .week-track { height: calc(var(--lanes) * var(--lane-height) + 6px) }
+.week-card {
+  position: absolute; top: calc(6px + var(--lane) * var(--lane-height)); height: calc(var(--lane-height) - 6px);
+  left: var(--left); width: var(--width);
+  display: flex; flex-direction: column; gap: 3px; justify-content: center; isolation: isolate;
+  border-radius: 7px; border-inline: 3px solid transparent; background: var(--panel); background-clip: padding-box;
+  overflow: hidden; padding: 9px 10px; line-height: 19px; color: var(--text);
+}
+.week-card > :is(b, span), .week-card time { text-overflow: ellipsis; white-space: nowrap; overflow: hidden }
+.week-card b { font-weight: 610; letter-spacing: -.01em }
+.week-card > span { color: var(--accent); font-size: 13px; min-height: 19px }
+.week-card > div { display: flex; align-items: center; gap: 6px; height: 23px }
+.week-card time { font-size: 12px; font-weight: 510; color: var(--muted); font-variant-numeric: tabular-nums }
+.week-card button {
+  flex: none; display: grid; place-items: center; width: 29px; height: 29px; margin: 0 -4px 0 auto;
+  background: transparent; color: var(--muted); border-radius: 50%;
+}
+.week-card button:hover { background: var(--hover); color: var(--text) }
+.week-card button[aria-pressed=true] { color: var(--accent); background: var(--well) }
+.week-card[data-past] b, .week-card[data-canceled] > :is(b, span) { color: var(--muted) }
+.week-card[data-canceled] b { text-decoration: line-through }
+.week-card.week-live { color: white; background-color: #40246e; text-decoration: none }
+.week-live > span { color: white }
+.week-live > strong { font-size: 13px; font-weight: 650 }
+.week-live small { display: none; font-weight: 500; margin-left: 6px }
+.week-live:hover { box-shadow: inset 0 0 0 2px #d9c6ff }
+.week-progress { position: absolute; inset: 0 auto 0 0; background: #7443c6; z-index: -1 }
+@container (max-width: 620px) {
+  .week-scroll { --gutter: 62px; max-height: none }
+  .week-grid { min-width: 0 }
+  .week-controls { margin-top: 13px }
+  .week-controls strong { flex-basis: 100%; margin: 6px 0 0; font-size: 14px }
+  .week-scale { font-size: 12px; line-height: 36px }
+  .week-scale .week-track b { display: block; padding-left: 10px; font-weight: 550 }
+  .week-scale .week-track > span { display: none }
+  .schedule-day > time { font-size: 11px }
+  .schedule-day .week-track { display: grid; gap: 6px; min-width: 0; height: auto; min-height: 54px; padding-block: 6px }
+  .week-card { position: relative; inset: auto; width: 100%; min-width: 0; height: auto; font-size: 13px }
+  .week-card > b { white-space: normal; overflow-wrap: anywhere }
+  .week-card > span:empty { display: none }
+  .week-live small { display: inline }
+  .week-card button { width: 34px; height: 34px }
+}

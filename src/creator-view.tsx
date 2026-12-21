@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { ArrowUpRight, Bell, BellRing, CalendarDays, ChevronRight, Play, Radio } from 'lucide-preact'
 import type { Session } from './auth'
-import { compactCount, previewURL } from './catalog'
+import { compactCount, previewURL, type Catalog } from './catalog'
 import { ChannelAbout } from './channel-about'
 import { ChannelActions, useChannelActions } from './channel-actions'
 import { collection, continueWatching, entryKey, useCollection, type LibraryEntry, type Reminder } from './collection'
@@ -14,6 +14,7 @@ import { Loading } from './loading'
 import type { PurchaseIntent } from './purchase'
 import { channelHref } from './routes'
 import { schedule } from './schedule'
+import { WeekSchedule } from './week-schedule'
 import { creatorTabs, type CreatorTab } from './sections'
 import type { Channel } from './twitch'
 import { Avatar, Verified } from './ui'
@@ -30,28 +31,21 @@ const format = new Intl.DateTimeFormat(undefined, {
   weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short', numberingSystem: 'latn',
 })
 
-const Schedule = ({ login, name, full }: Pick<Identity, 'login' | 'name'> & { full?: boolean }) => {
+const Schedule = ({ login, name }: Pick<Identity, 'login' | 'name'>) => {
   const [rows, setRows] = useState<Reminder[]>()
-  const [attempt, setAttempt] = useState(0)
-  const [failed, setFailed] = useState(false)
   const { reminders } = useCollection()
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
     setRows(undefined)
-    setFailed(false)
     void schedule(login, name, signal).then(data => {
       if (!signal.aborted) setRows(data)
-    }, () => { if (!signal.aborted) setFailed(true) })
+    }, () => {})
     return () => controller.abort()
-  }, [login, name, attempt])
-  if (!rows?.length) {
-    if (!full) return null
-    if (failed) return <p role="status">Couldn’t load the schedule. <button onClick={() => setAttempt(n => n + 1)}>Retry</button></p>
-    return <p role="status">{rows ? 'No upcoming broadcasts.' : 'Loading schedule…'}</p>
-  }
+  }, [login, name])
+  if (!rows?.length) return null
   return <section class="creator-schedule"><h2>Coming up</h2>
-    {rows.slice(0, full ? rows.length : 2).map(row => {
+    {rows.slice(0, 2).map(row => {
       const set = reminders.some(saved => saved.key === row.key)
       const Icon = set ? BellRing : Bell
       return <div key={row.key} class="schedule-item"><CalendarDays size={22} />
@@ -139,13 +133,13 @@ export const CreatorShelf = ({ kind, login, name, avatar, verified, full, exclud
 }
 
 type CreatorProps = OpenMedia & {
-  tab: CreatorTab, login: string, profile?: Channel, offline?: boolean, session?: Session,
+  tab: CreatorTab, login: string, profile?: Channel, broadcast?: Catalog['watchStream'], offline?: boolean, session?: Session,
   directory: ReturnType<typeof useDirectory>, expire: () => void, revoke: () => void, signIn: () => void,
   connecting: boolean, purchase: (intent: PurchaseIntent) => void
 }
 
 /** A creator destination is separate from playing a channel. A docked video can keep playing here. */
-export const CreatorPage = ({ tab, login, profile, offline, session, directory, expire, revoke, signIn, connecting, purchase, ...media }: CreatorProps) => {
+export const CreatorPage = ({ tab, login, profile, broadcast, offline, session, directory, expire, revoke, signIn, connecting, purchase, ...media }: CreatorProps) => {
   const [failed, setFailed] = useState('')
   const [latest, setLatest] = useState<LibraryCard>()
   const { settings } = useCollection()
@@ -185,7 +179,8 @@ export const CreatorPage = ({ tab, login, profile, offline, session, directory, 
     </nav>
     {(home || tab === 'videos') && <CreatorShelf key={tab} {...identity} {...media} kind="videos" full={!home} onLatest={setLatest} />}
     {(home || tab === 'clips') && <CreatorShelf {...identity} {...media} kind="clips" full={!home} />}
-    {(home || tab === 'schedule') && <Schedule {...identity} full={!home} />}
+    {home && <Schedule {...identity} />}
+    {tab === 'schedule' && <WeekSchedule login={login} name={identity.name} live={broadcast} title={profile?.title} />}
     {tab === 'about' && <ChannelAbout {...identity} description={creator?.description} session={session} />}
   </main>
 }

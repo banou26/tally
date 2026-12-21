@@ -3,7 +3,7 @@ import { continueWatching, createCollection, type LibraryEntry, type SavedMoment
 import { parseVideoDetails } from '../../src/catalog'
 import { sectionOf } from '../../src/sections'
 import { fromRoute } from '../../src/routes'
-import { parseSchedule } from '../../src/schedule'
+import { dayOf, parseSchedule, weekLayout, weekOf } from '../../src/schedule'
 import { atPosition, resolveMoment } from '../../src/watch-history'
 import { programClock } from '../../src/player/program'
 
@@ -123,4 +123,37 @@ test('show only named upcoming broadcasts from the requested channel', () => {
   const now = Date.parse(date(1))
   expect(parseSchedule(data, 'fern', 'Fern', now)).toEqual([])
   expect(parseSchedule(data, 'lake', 'Lake', now).map(row => row.key)).toEqual([2, 4].map(day => 'lake/' + Date.parse(date(day))))
+})
+
+test('skip canceled streams and schedule interruptions when offering reminders', () => {
+  const at = (hour: number) => new Date(Date.UTC(2026, 11, 21, hour)).toISOString()
+  const segments = [8, 10, 12, 14].map(hour => ({
+    title: 'Show ' + hour, startAt: at(hour), endAt: at(hour + 2), isCancelled: hour === 10,
+  }))
+  const schedule = { segments, interruption: { startAt: at(12), endAt: at(14) } }
+  const data = { user: { login: 'studio', channel: { schedule } } }
+  expect(parseSchedule(data, 'studio', 'Studio', Date.parse(at(9))).map(row => row.title)).toEqual(['Show 14'])
+})
+
+test('weekly calendar clips overnight slots at local midnight and separates overlapping short shows', () => {
+  const at = (day: number, hour = 0, minute = 0) => new Date(2026, 11, day, hour, minute).getTime()
+  const week = weekOf(at(27, 23, 59))
+  expect(week).toBe(at(21))
+  expect(dayOf(week, 14)).toBe(at(35))
+  const event = (starts: number, ends: number) => ({
+    name: 'Lake', login: 'lake', title: 'Brushes', key: 'lake/' + starts, starts, ends, canceled: false,
+  })
+  const overnight = event(at(21, 23), at(22, 1))
+  const layout = weekLayout(week, [
+    event(at(20, 22), at(21)), event(at(21, 10), at(21, 10, 5)), event(at(21, 10, 5), at(21, 11)),
+    overnight, event(at(28), at(28, 1)),
+  ])
+  expect(layout.days.map(day => day.slots.length)).toEqual([3, 1, 0, 0, 0, 0, 0])
+  expect(layout.days[0]?.lanes).toBe(2)
+  expect(layout.days[0]?.slots[2]?.row).toBe(overnight)
+  expect(layout.days[1]?.slots[0]?.row).toBe(overnight)
+  for (const { slots } of layout.days) for (const slot of slots) {
+    expect(slot.left).toBeGreaterThanOrEqual(0)
+    expect(slot.left + slot.width).toBeLessThanOrEqual(1)
+  }
 })

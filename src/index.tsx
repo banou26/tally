@@ -615,7 +615,8 @@ const App = () => {
           {library ? <SavedLibrary tab={section.tab} session={session} restoring={restoring} expire={disconnect} revoke={revoke}
             moments={extras.marks} {...mediaActions} /> :
             section?.kind === 'creator' ? <CreatorPage key={section.login} login={section.login} tab={section.tab}
-              profile={current?.profile} offline={current?.offline} session={session} directory={directory} expire={disconnect} revoke={revoke}
+              profile={current?.profile} broadcast={current?.watchStream} offline={current?.offline} session={session}
+              directory={directory} expire={disconnect} revoke={revoke}
               signIn={chatSignIn.onClick} connecting={chatSignIn.disabled} purchase={openPurchase} {...mediaActions} /> :
             view?.kind === 'clips' ? <CreatorClips key={view.tab} tab={view.tab} session={session} signIn={chatSignIn} restoring={restoring} /> :
             view?.kind === 'following' ? session || restoring ?
