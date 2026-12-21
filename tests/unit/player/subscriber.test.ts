@@ -109,6 +109,25 @@ it('keeps using the confirmed subscriber rendition after a temporary network int
   }
 })
 
+it('starts clean video immediately but protects a break on the next refresh while the benefit is pending', async () => {
+  const playback = new ViewerPlayback()
+  playback.update('pending')
+  const controller = new AbortController()
+  let playlist = '#EXTM3U\n#EXTINF:2,live\n1.ts'
+  const request = vi.fn(async (url: string) => ({ url, response: new Response(playlist) }))
+  const viewer = viewerLevels(request, playback)
+  const wait = vi.spyOn(playback, 'wait').mockImplementation(async () => {
+    viewer.use(levels, master, controller.signal)
+    playback.update({ master, signal: controller.signal })
+  })
+  expect((await viewer.read(guest, controller.signal)).url).toBe(guest)
+  expect(wait).not.toHaveBeenCalled()
+  playlist += '\n#EXT-X-DATERANGE:ID="break",CLASS="twitch-stitched-ad"\n#EXTINF:2,commercial\n2.ts'
+  expect((await viewer.read(guest, controller.signal)).url).toBe(member)
+  expect(wait).toHaveBeenCalledOnce()
+  expect(request.mock.calls.map(([url]) => url)).toEqual([guest, guest, member])
+})
+
 it('never retries a denied or rate-limited member request immediately', async () => {
   for (const status of [401, 403, 429]) {
     const { request, use, load } = refresh()
@@ -145,7 +164,11 @@ it('an unresolved startup check releases on its deadline, on refusal or when the
     expect(clock).toHaveBeenCalledWith(4500)
     timer.abort()
     await waiting
+    await check.wait(new AbortController().signal)
+    expect(clock).toHaveBeenCalledOnce()
     clock.mockRestore()
+    check.update(undefined)
+    check.update('pending')
     const second = check.wait(new AbortController().signal)
     check.update(undefined)
     await second

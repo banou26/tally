@@ -9,7 +9,6 @@ const rendition = (attrs: LevelAttributes) => [
 /** Keep the decoder, DVR and quality setting. Change only matching live renditions. */
 export const viewerLevels = (request: ReturnType<typeof mediaRequest>, playback?: ViewerPlayback) => {
   let variants = new Map<string, string>()
-  let initial = true
   const use = (levels: Level[], master: string, signal: AbortSignal) => {
     if (signal.aborted || typeof master !== 'string' || master.length > 128 * 1024) return
     const parsed = M3U8Parser.parseMasterPlaylist(master, 'https://usher.ttvnw.net/')
@@ -27,18 +26,19 @@ export const viewerLevels = (request: ReturnType<typeof mediaRequest>, playback?
     signal.addEventListener('abort', () => next.clear(), { once: true })
   }
   const read: typeof request = async (address, signal, range) => {
-    // A public pre-roll can be completely buffered by the first refresh.
-    // Allow the viewer's actual Twitch playlist to win before HLS sees any
-    // of those fragments. Ordinary live starts never wait for the account.
-    if (initial && !range && URL.parse(address)?.hostname.endsWith('.playlist.ttvnw.net')) {
-      initial = false
-      if (playback?.pending && !variants.has(address)) {
-        const original = await request(address, signal)
+    // The first break can arrive on a later refresh or another quality.
+    // Hold only marked playlists before HLS starts buffering their fragments.
+    if (playback?.pending && !range && !variants.has(address) && URL.parse(address)?.hostname.endsWith('.playlist.ttvnw.net')) {
+      const original = await request(address, signal)
+      try {
         const bytes = await readBytes(original.response.clone(), signal, 2 * 1024 * 1024)
         if (/^#EXT-X-DATERANGE:.*CLASS="twitch-stitched-ad"/m.test(new TextDecoder().decode(bytes))) await playback.wait(signal)
-        if (!variants.has(address)) return original
+      } catch (error) {
         void original.response.body?.cancel().catch(() => {})
+        throw error
       }
+      if (!variants.has(address)) return original
+      void original.response.body?.cancel().catch(() => {})
     }
     const current = variants
     const variant = current.get(address)

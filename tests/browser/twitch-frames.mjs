@@ -618,6 +618,18 @@ const media = async (address, init) => {
     const preview = pathname.startsWith('/preview/')
     const text = await (await fetch(preview ? '/fixture/preview.m3u8' : '/fixture/tiles.m3u8', init)).text()
     if (hostname === 'region.playlist.ttvnw.net') {
+      if (window.subscriberMidroll && !preview) {
+        const signed = pathname.startsWith('/member/')
+        const first = !window.cleanStartSeen
+        window.cleanStartSeen = true
+        const [head, ...parts] = text.replace('#EXT-X-ENDLIST', '').split(/(?=#EXTINF:)/)
+        const file = name => 'https://edge.region.hls.ttvnw.net/live/' + name + '.mp4'
+        const tag = '#EXT-X-DATERANGE:ID="mid",CLASS="twitch-stitched-ad",START-DATE="2026-01-01T12:00:12Z",DURATION=12\n'
+        return new Response(head.replace('tiles.mp4', file('start')) + '#EXT-X-PROGRAM-DATE-TIME:2026-01-01T12:00:00Z\n' +
+          parts.slice(0, first ? 6 : parts.length).map((part, i) => (i === 6 && !signed ? tag : '') +
+            part.replace('2.000000,', '2.000000,' + (i < 6 || signed ? 'live' : 'commercial'))
+              .replace('tiles.mp4', file(i < 6 ? 'start' : signed ? 'member-picture' : 'public-break'))).join(''))
+      }
       if (window.subscriberPreroll && !preview) {
         const signed = pathname.startsWith('/member/')
         const start = '2026-01-01T12:00:00Z'

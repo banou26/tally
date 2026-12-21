@@ -8,21 +8,30 @@ type Choice = { master: string, signal: AbortSignal }
  * master can finish in either order, including after a player retry. */
 export class ViewerPlayback extends EventTarget {
   current?: Choice
-  pending = false
+  private checking = false
+  private deadline?: AbortSignal
+
+  get pending() {
+    return this.checking && !this.deadline?.aborted
+  }
 
   update(choice: Choice | 'pending' | undefined) {
     this.current = choice === 'pending' ? undefined : choice
-    this.pending = choice === 'pending'
-    if (!this.pending) this.dispatchEvent(new Event('change'))
+    this.checking = choice === 'pending'
+    if (!this.checking) {
+      this.deadline = undefined
+      this.dispatchEvent(new Event('change'))
+    }
   }
 
-  /** Only an initial playlist with a break waits for an in-flight decision.
-   * A missing decision cannot keep the player in its startup state. */
+  /** Refreshes and quality switches share one wait budget from the first break.
+   * An eventual decision is still useful after this deadline. */
   async wait(signal: AbortSignal) {
     if (!this.pending) return
     signal.throwIfAborted()
     const stop = new AbortController()
-    const until = AbortSignal.any([signal, stop.signal, AbortSignal.timeout(4500)])
+    this.deadline ??= AbortSignal.timeout(4500)
+    const until = AbortSignal.any([signal, stop.signal, this.deadline])
     await new Promise<void>(resolve => {
       const done = () => resolve()
       this.addEventListener('change', done, { signal: until })

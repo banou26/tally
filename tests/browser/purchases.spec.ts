@@ -290,6 +290,22 @@ test('a confirmed member starts on the authorized picture before any public pre-
   expect(await page.evaluate(() => Reflect.get(window, 'previewLookups') ?? [])).toEqual([])
 })
 
+test('a break first announced on a refresh waits for the same pending subscriber lookup', async ({ page }) => {
+  await page.addInitScript(() => Object.assign(window, {
+    fixtureGraphqlSubscriptions: ['studio'], subscriberMidroll: true, holdViewer: true,
+  }))
+  const movie = await setup(page)
+  const paths = () => page.evaluate(() => Reflect.get(window, 'mediaVisits').map((visit: { pathname: string }) => visit.pathname) as string[])
+  await expect.poll(() => page.evaluate(() => Reflect.has(window, 'resumeViewer'))).toBe(true)
+  await expect.poll(async () => (await paths()).filter(p => p === '/live/tiles.m3u8').length).toBeGreaterThan(1)
+  expect(await paths()).toContain('/live/start.mp4')
+  await page.evaluate(() => Reflect.get(window, 'resumeViewer')())
+  await expect.poll(paths).toContain('/live/member-picture.mp4')
+  expect(await paths()).not.toContain('/live/public-break.mp4')
+  expect(await page.evaluate(() => Reflect.get(window, 'viewerAsks'))).toBe(1)
+  expect(await movie.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
+})
+
 test('a declined subscriber check releases the original playlist even during pre-roll', async ({ page }) => {
   await page.addInitScript(() => Object.assign(window, {
     fixtureGraphqlSubscriptions: ['studio'], subscriberPreroll: true, denyViewer: true, previewCase: 'refused',
