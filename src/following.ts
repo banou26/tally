@@ -128,7 +128,7 @@ const revealFollows = async (viewport: HTMLIFrameElement, cards: Card, count: nu
   const width = viewport.clientWidth
   const end = offset + 24
   let idle = 0
-  for (let i = 0; count <= end && idle < 8 && i < 32; i++) {
+  for (let i = 0; count <= end && idle < 16 && i < 32; i++) {
     signal.throwIfAborted()
     const height = Math.min(20000, 1800 + i * 1200)
     viewport.style.height = height + 'px'
@@ -139,6 +139,9 @@ const revealFollows = async (viewport: HTMLIFrameElement, cards: Card, count: nu
     idle = latest > count ? 0 : idle + 1
     count = latest
   }
+  // This offset was already seen on the preceding page. A short fresh
+  // document is an incomplete read, not evidence the rest disappeared.
+  if (offset && count <= offset) throw Error('Followed channels incomplete.')
 }
 
 /** Read the active tab only. An overview can also contain unrelated recommendations. */
@@ -180,10 +183,20 @@ export const followingPage = (session: Session, tab: FollowingTab, signal: Abort
         page.games = unique(result.rows, row => row.slug)
         page.next = result.next
       } else if (tab === 'channels') {
-        if (count && count <= offset + 24) await revealFollows(viewport, cards, count, offset, active)
-        const result = await batch(cards, active, card => channelCard(card), offset, 24,
-          rows => show({ channels: unique(rows, row => row.login) }))
-        page.channels = unique(result.rows, row => row.login)
+        const read = (card: Card) => channelCard(card)
+        const showRows = (rows: Channel[]) => show({ channels: unique(rows, row => row.login) })
+        let start = offset
+        let initial: Channel[] = []
+        if (count && count <= offset + 24) {
+          if (!offset) {
+            start = Math.min(6, count)
+            initial = (await batch(cards, active, read, 0, start)).rows
+            if (initial.length) showRows(initial)
+          }
+          await revealFollows(viewport, cards, count, offset, active)
+        }
+        const result = await batch(cards, active, read, start, offset + 24 - start, showRows)
+        page.channels = unique([...initial, ...result.rows], row => row.login)
         page.next = result.next
       }
     }

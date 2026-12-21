@@ -371,7 +371,9 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         const observer = new ResizeObserver(() => {
           if (!iframe.isConnected || iframe.clientHeight < 1700 + revealed * 1200) return
           const more = batches[revealed++]
-          if (more) doc.querySelector('main').insertAdjacentHTML('beforeend', more)
+          if (more) setTimeout(() => {
+            if (iframe.isConnected) doc.querySelector('main').insertAdjacentHTML('beforeend', more)
+          }, window.followingBatchDelay ?? 0)
           if (revealed >= batches.length) observer.disconnect()
         })
         observer.observe(iframe)

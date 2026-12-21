@@ -435,6 +435,26 @@ test('channel paging reaches follows beyond the first lazy viewport and can find
   await expect(page.locator('iframe.catalog-source')).toHaveCount(0)
 })
 
+test('a slow continuation leaves the first follows usable and a stalled next page can be retried', async ({ page }) => {
+  const list = '/directory/following/channels'
+  const people = Array.from({ length: 27 }, (_, i) => portrait('ink' + i))
+  await page.addInitScript(batches => Object.assign(window, { followingBatches: batches, followingBatchDelay: 1400 }),
+    { [list]: [people.slice(15).join('')] })
+  await setup(page, '/#/following/channels', { [list]: people.slice(0, 15).join('') })
+  const cards = page.locator('main .person')
+  await expect(cards.first()).toContainText('ink0')
+  await expect(cards).toHaveCount(24)
+  await page.evaluate(() => Reflect.deleteProperty(window, 'followingBatches'))
+  await page.locator('main').getByRole('button', { name: 'Show more' }).click()
+  const retry = page.locator('main').getByRole('button', { name: 'Retry' })
+  await expect(retry).toBeVisible()
+  await expect(cards).toHaveCount(24)
+  await page.evaluate(({ list, data }) => { Reflect.get(window, 'fixturePages')[list] = data }, { list, data: people.join('') })
+  await retry.click()
+  await expect(cards).toHaveCount(27)
+  await expect(cards.last()).toContainText('ink26')
+})
+
 test('Following overview fills whole rows and can reveal the remaining live channels', async ({ page }) => {
   const rooms = Array.from({ length: 24 }, (_, i) => live('water' + i, 'Outdoor painting', 'Water' + i))
   await page.setViewportSize({ width: 2360, height: 1100 })
