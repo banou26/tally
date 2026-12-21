@@ -26,6 +26,7 @@ type Props = {
   openStories: () => void
   current: Target | undefined
   currentProfile?: Channel
+  theater: boolean
   surface: HTMLDivElement | null
   groups: ReadonlyMap<string, Together>
   lists: Partial<Record<'following' | 'live' | 'members', Channel[]>>
@@ -115,10 +116,10 @@ const orderKeys: Record<FollowOrder, Order> = {
 }
 
 /** The rail stays mounted on channel changes so a manual width and its scroll position survive. */
-export const Rail = ({ connected, loading, stories, openStories, current, currentProfile, surface, groups, lists, shortcuts, followOrder, onFollowOrder, reselect }: Props) => {
+export const Rail = ({ connected, loading, stories, openStories, current, currentProfile, theater, surface, groups, lists, shortcuts, followOrder, onFollowOrder, reselect }: Props) => {
   const { pins, hidden, settings } = useCollection()
   const bar = useRef<HTMLElement>(null)
-  const [override, setOverride] = useState<Partial<Record<'browse' | 'watch', 'wide' | 'compact' | 'hidden'>>>({})
+  const [override, setOverride] = useState<Partial<Record<'browse' | 'watch' | 'theater', 'wide' | 'compact' | 'hidden'>>>({})
   const toggle = useRef<HTMLButtonElement>(null)
   const restoring = useRef(false)
   const [width, setWidth] = useState(window.innerWidth)
@@ -141,8 +142,8 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
     if (bar.current?.querySelector('.rail-preview .card-sound')) closing.current = window.setTimeout(next, 180)
     else next()
   }
-  const mode = current ? 'watch' : 'browse'
-  const size = override[mode] ?? (!current && width >= 1061 ? 'wide' : 'compact')
+  const mode = theater ? 'theater' : current ? 'watch' : 'browse'
+  const size = override[mode] ?? (theater ? 'hidden' : !current && width >= 1061 ? 'wide' : 'compact')
   const expanded = size === 'wide'
   const changeSize = (next: typeof size) => {
     restoring.current = true
@@ -205,14 +206,12 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
     const active = rail.querySelector<HTMLElement>('.rail-row[aria-current]')
     if (active) revealRow(rail, active)
   }, [connected, current?.id, size, index])
-  const overPlayer = surface && !expanded
-  const cycle = <button type="button" ref={toggle} class={'icon-button' + (overPlayer || size === 'hidden' ? ' show-sidebar' : '')}
+  const cycle = <button type="button" ref={toggle} class={'icon-button' + (size === 'hidden' ? ' show-sidebar' : '')}
     aria-label={label} title={label} aria-expanded={expanded}
     onClick={() => changeSize(expanded ? 'compact' : size === 'compact' ? 'hidden' : 'wide')}>
     {size === 'hidden' ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
   </button>
-  const control = width <= 820 ? null : overPlayer ? createPortal(cycle, surface) : cycle
-  if (size === 'hidden') return control
+  if (size === 'hidden') return width <= 820 ? null : surface ? createPortal(cycle, surface) : cycle
   const row = (item: Row) => {
     const name = item.name || item.login
     const active = selected(item)
@@ -304,10 +303,10 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
         next.focus({ preventScroll: true })
       }
     }}>
-    {overPlayer ? control : <div class="rail-heading">
+    <div class="rail-heading">
       {expanded && (loading ? <span class="shimmer loading-heading" aria-hidden="true" /> : <h2>{title}</h2>)}
-      {control}
-    </div>}
+      {cycle}
+    </div>
     {watching && row(watching)}
     {connected && <>
       {!!pinned.length && group('Pinned', '#/following/channels', pinned, Pin, pinned.length)}

@@ -607,8 +607,8 @@ const App = () => {
       title={entry?.title} initialRange={clipRange.initialRange} close={() => setClipRange(undefined)} {...extras.range} />}
     <DirectoryPreviews enabled={canPreview} options={previews} update={updatePreviews} audio={audio} main={playerVideo}>
     <div class="layout">
-      {hash !== '#/privacy' && !(selected && prefs.theater) && <Rail loading={directory.loadingLists} connected={!!session} current={target} currentProfile={extra}
-        groups={groups} surface={target ? videoWrap : null}
+      {hash !== '#/privacy' && <Rail loading={directory.loadingLists} connected={!!session} current={target} currentProfile={extra}
+        groups={groups} theater={!!selected && prefs.theater} surface={selected && !compact ? videoWrap : null}
         openStories={openStories} stories={directory.stories}
         followOrder={railOrder} onFollowOrder={updateRailOrder}
         lists={rail} shortcuts={current?.shortcuts.length ? current.shortcuts : directory.guest} reselect={archive ? returnLive : undefined} />}
