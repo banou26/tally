@@ -362,7 +362,8 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
           else rewind()
           break
         case 'l':
-          if (stream.live) goLive()
+          if (watchTools?.returnLive) watchTools.returnLive()
+          else if (stream.live) goLive()
           else seek(video.currentTime + 10)
           break
         case 'arrowright': seek(video.currentTime + (recording ? 15 : 10)); break

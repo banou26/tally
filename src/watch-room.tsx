@@ -18,6 +18,7 @@ import type { Channel } from './twitch'
 import { previewSelection, resolveMoment, useWatchHistory } from './watch-history'
 
 type Props = {
+  currentChannel?: string
   target?: Target, entry?: LibraryEntry, details: WatchDetails & MediaDetails, session?: Session,
   video?: HTMLVideoElement, stream?: StreamControls, board?: VodStoryboard, badge?: ComponentChildren,
   channels: Channel[], coStream?: CoStream, together?: Together, compact: boolean, sync: boolean, starting: boolean,
@@ -26,7 +27,7 @@ type Props = {
 }
 
 /** Coordinate timeline, chat and Library using one player. Never put a live playback timestamp in a route. */
-export const useWatchRoom = ({ target, entry, details, session, video, stream, board, badge, channels, coStream, together, compact,
+export const useWatchRoom = ({ target, currentChannel, entry, details, session, video, stream, board, badge, channels, coStream, together, compact,
   sync, starting, select, showChat, openSettings, openRange }: Props) => {
   const { hidden, moments } = useCollection()
   const key = target && entryKey(target)
@@ -38,7 +39,8 @@ export const useWatchRoom = ({ target, entry, details, session, video, stream, b
   const [pending, setPending] = useState<SavedMoment>()
   const source = useMemo(() => Symbol(), [stream])
   const [preview, setPreview] = useState<SeekWindow>()
-  const login = target?.kind === 'live' ? target.id : details.login
+  const login = currentChannel ?? (target?.kind === 'live' ? target.id : details.login)
+  const roomKey = currentChannel ? 'live/' + currentChannel : key
   const identity = { login, name: details.name || login || '', avatar: details.avatar, verified: details.verified,
     description: details.description, session }
   useWatchHistory(entry, video)
@@ -50,8 +52,8 @@ export const useWatchRoom = ({ target, entry, details, session, video, stream, b
     setPending(undefined)
     setPreview(undefined)
   }, [session])
+  useLayoutEffect(() => setTab('chat'), [roomKey])
   useLayoutEffect(() => {
-    setTab('chat')
     setPreview(undefined)
     if (target?.kind === 'live') {
       if (recent.current?.login !== target.id) setPrevious(recent.current)
@@ -144,6 +146,7 @@ export const useWatchRoom = ({ target, entry, details, session, video, stream, b
     range: entry && stream && video ? { saveSelection } : undefined,
     openChat: () => { reveal('chat'); request(n => n + 1) },
     marks: <SavedMoments items={items} jump={jump} />,
-    index: !compact && target?.kind === 'live' && (save || starting) && <StreamIndex items={visible} save={save} jump={visit} open={() => reveal('moments')} />,
+    index: !compact && (currentChannel || target?.kind === 'live') && (save || starting) &&
+      <StreamIndex items={visible} save={save} jump={visit} open={() => reveal('moments')} />,
   }
 }

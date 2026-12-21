@@ -62,6 +62,11 @@
   }
 }
 .player video { position: absolute; inset: 0; width: 100%; height: calc(100% - var(--under-video, var(--transport-height))); object-fit: contain }
+.player .handoff-frame { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none }
+.player .back-to-live {
+  position: absolute; z-index: 3; bottom: 14px; left: 14px;
+  background: #101018d9; color: #fff; border: 1px solid #fff3; border-radius: 6px; padding: 7px 12px;
+}
 @media (min-width: 821px), (min-width: 560px) and (orientation: landscape) {
   .watch:not(.mini, .hide-chat):has(> aside.chat) .player[data-narrow-bars]:not(:fullscreen) {
     --picture-start: calc(2 * var(--letterbox-x));

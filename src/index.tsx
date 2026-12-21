@@ -109,7 +109,7 @@ const App = () => {
   }
   const playable = useRef<{ video: HTMLVideoElement, target: Target } | undefined>(undefined)
   const lastDirectory = useRef('#/')
-  const [recording, setRecording] = useState<Recording>()
+  const [recording, setRecording] = useState<Recording & { currentBroadcast?: true }>()
   const archive = recording?.target
   const [{ hash, seconds, invite }, setRoute] = useState(initialRoute)
   const setHash = (hash: string) => setRoute({ hash })
@@ -224,10 +224,15 @@ const App = () => {
   const compact = !!(section || view) && !!mini
   const selected = direct ?? archive ?? target ?? (compact ? mini : undefined)
   const playerKey = selected && (selected.kind === 'direct' ? selected.sequence : selected.kind + '/' + selected.id)
-  useLayoutEffect(() => setEditingOverlay(false), [playerKey, compact])
+  // The media source changes when a seek crosses the rolling window. The room,
+  // channel identity and fullscreen surface still belong to this broadcast.
+  const rewind = !direct && recording?.currentBroadcast && target?.kind === 'live' ? target : undefined
+  const pageTarget = rewind ?? selected
+  const pageKey = rewind ? 'live/' + rewind.id : playerKey
+  useLayoutEffect(() => setEditingOverlay(false), [pageKey, compact])
   // Browsing unmounts chat, but the same watch can return. Drop the text when
   // playback ends, the viewer changes or anonymous chat is toggled.
-  const dockDraft = useMemo(() => ({ text: '' }), [playerKey, session, prefs.anonymous])
+  const dockDraft = useMemo(() => ({ text: '' }), [pageKey, session, prefs.anonymous])
   const accountOnly = !!playerKey && playback.restricted === playerKey
   const publicTarget = !accountOnly && selected?.kind !== 'direct' ? selected : undefined
   const mediaTitle = direct?.source.type === 'hls' ? 'HLS stream' : 'MP4 video'
@@ -263,11 +268,11 @@ const App = () => {
   }, [feed.reduce])
   const channel = target?.kind === 'live' ? target.id : chatOnly
   const active = playing === playerKey && !!playerKey
-  useTheaterSpace(videoWrap, prefs.theater && !compact && !full && active && !inChatWindow ? playerVideo : undefined)
+  useTheaterSpace(videoWrap, prefs.theater && !compact && !full && !inChatWindow ? playerVideo : undefined)
   useRecordingProgress(hash, active && target?.kind === 'video' && !archive ? playerVideo : undefined)
   const current = useChannel(channel ?? creator, !chatOnly && !directory.rail.live?.length)
   const groups = useStreamTogether(channel, channel ? current?.collaborations : directory.collaborations, hidden)
-  const together = channel && !archive ? groups.get(channel) : undefined
+  const together = channel && (!archive || rewind) ? groups.get(channel) : undefined
   const offline = selected?.kind === 'live' && !compact && playback.key === playerKey &&
     (playback.phase === 'offline' || playback.phase === 'failed' && current?.offline === true)
   const offlinePage = useOfflineBroadcasts(offline ? channel : undefined)
@@ -280,19 +285,19 @@ const App = () => {
     offlineChannel.current = offline && current?.offline ? channel : undefined
     if (!playerKey) setPlayback({ phase: 'resolving' })
   }, [playerKey, offline, current?.offline])
-  const media = useMediaDetails(selected?.kind === 'direct' ? undefined : selected)
+  const media = useMediaDetails(pageTarget?.kind === 'direct' ? undefined : pageTarget)
   const rail = current?.channels.length ? { ...directory.rail, live: current.channels } : directory.rail
   const match = directory.known.find(row => row.login === channel)
   const extra = current?.profile?.login === channel ? current?.profile : undefined
-  const info = watchInfo?.key === playerKey ? watchInfo?.info : undefined
+  const info = watchInfo?.key === pageKey ? watchInfo?.info : undefined
   const saved = selected && archiveLabel?.target.kind === selected.kind &&
     archiveLabel.target.id === selected.id ? archiveLabel : undefined
   const offlineImage = extra?.offlineImage || match?.offlineImage
   const broadcast = channel ? current?.watchStream : undefined
   const replay = broadcast?.recording
   const game = broadcast?.game?.name || extra?.game || info?.game || match?.game
-  const details = selected?.kind === 'live' ?
-    { ...match, ...info, ...extra, name: extra?.name || info?.name || match?.name || selected.id,
+  const details = pageTarget?.kind === 'live' ?
+    { ...match, ...info, ...extra, name: extra?.name || info?.name || match?.name || pageTarget.id,
       title: extra?.title || info?.title || match?.title, game,
       gameSlug: broadcast?.game?.slug || extra?.gameSlug || (match?.game === game && match?.gameSlug) ||
         directory.games.find(item => item.name === game)?.slug,
@@ -319,11 +324,12 @@ const App = () => {
   } : undefined
   const restore = compact ? () => select(route(mini)) : undefined
   const live = !!channel && active && !archive
+  const livePage = live || !!rewind || !!(replay && selected?.kind === 'live' && !offline)
   const vodChat = selected?.kind === 'video' && !archive
-  const owner = compact || direct ? undefined : channel && !archive ? channel : details.login
+  const owner = compact || direct ? undefined : channel && (!archive || rewind) ? channel : details.login
   // The mini player keeps the same decoder. Its playback subscription must
   // outlive the toolbar, including while another channel profile is open.
-  const playingChannel = selected?.kind === 'live' ? selected.id : undefined
+  const playingChannel = pageTarget?.kind === 'live' ? pageTarget.id : undefined
   const coStream = useActiveCoStream(playingChannel, details.startedAt, current?.coStream)
   const actions = useChannelActions({
     session, login: playingChannel ?? owner, known: directory.isFollowing(playingChannel ?? owner), connecting: chatSignIn.disabled,
@@ -339,7 +345,7 @@ const App = () => {
       }
       directory.reconcile({ login: owner, name: details.name || owner, avatar: details.avatar,
         title: details.title || '', game: details.game || '', viewers: details.viewers || '',
-        live, thumbnail: '' }, state.following, rail)
+        live: livePage, thumbnail: '' }, state.following, rail)
     },
   })
   const previousEntry = publicTarget && recent.find(item => entryKey(item.target) === entryKey(publicTarget))
@@ -363,10 +369,11 @@ const App = () => {
     if (full) updateChat({ fullscreenChat: visible })
     else updateShowChat(visible)
   }
-  const theaterDetails = prefs.theater && !full && active && published && publicTarget && publicTarget.kind !== 'clip'
-  useLayoutEffect(() => setShowDetails(false), [playerKey, prefs.theater, full])
+  const changingSource = livePage && (playback.phase === 'resolving' || playback.phase === 'loading' || playback.key !== playerKey)
+  const theaterDetails = prefs.theater && !full && (active && published || changingSource) && publicTarget && publicTarget.kind !== 'clip'
+  useLayoutEffect(() => setShowDetails(false), [pageKey, prefs.theater, full])
   const extras = useWatchRoom({
-    target: publicTarget, entry, details, video: playerVideo, stream: playingStream, board, compact, session, select,
+    target: publicTarget, currentChannel: rewind?.id, entry, details, video: playerVideo, stream: playingStream, board, compact, session, select,
     channels: [...followed, ...rail.live ?? []], coStream, together,
     badge: <>
       <PartyBadge watch={watch} sharing={sharing} />
@@ -379,7 +386,7 @@ const App = () => {
   })
   const currentDownload = download && download.target.kind === 'video' && download.target.id === entry?.target.id &&
     entry.target.kind === 'video' && !download.archive
-  const channelInfo = (overlay: boolean) => selected && <ChannelInfo details={details} label={label} live={live}
+  const channelInfo = (overlay: boolean) => pageTarget && <ChannelInfo details={details} label={label} live={livePage}
     overlay={overlay} secondary={prefs.theater && !overlay && (!theaterDetails || showDetails)}
     closeOverlay={() => {
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
@@ -388,13 +395,13 @@ const App = () => {
     coStream={coStream} together={together}
     openRange={entry && entry.target.kind !== 'clip' ? () => openRange() : undefined}
     entry={entry}
-    target={selected.kind === 'direct' ? undefined : selected}
+    target={pageTarget.kind === 'direct' ? undefined : pageTarget}
     chat={channel || vodChat ? { shown: showChat, toggle: () => updateShowChat(!showChat) } : undefined}
-    shareAt={selected.kind === 'video' && !archive ? () =>
+    shareAt={pageTarget.kind === 'video' && !archive ? () =>
       playerVideo && Number.isFinite(playerVideo.currentTime) ? Math.floor(playerVideo.currentTime) : 0 : undefined}
     onDownload={publicTarget ? () => setDownload({ target: publicTarget, title: details.title || details.name || label }) : undefined}
     actions={actions} signIn={() => chatSignIn.onClick()} purchase={openPurchase}>
-    {archive && (overlay || !prefs.theater) && <button class="primary" onClick={returnLive}>Return to live</button>}
+    {archive && !rewind && (overlay || !prefs.theater) && <button class="primary" onClick={returnLive}>Return to live</button>}
   </ChannelInfo>
   useLayoutEffect(() => {
     const change = () => {
@@ -443,8 +450,8 @@ const App = () => {
   }, [hash, direct, recordingTitle])
   // A manual theater toggle lasts for this selection, including seeks and reconnects.
   useLayoutEffect(() => {
-    if (playerKey) setPrefs(old => old.theater === old.autoTheater ? old : { ...old, theater: old.autoTheater })
-  }, [playerKey])
+    if (pageKey) setPrefs(old => old.theater === old.autoTheater ? old : { ...old, theater: old.autoTheater })
+  }, [pageKey])
   const openArchive = (archive: CdnArchive) => {
     leavePublicRoute()
     selectedRoute.current = ''
@@ -515,7 +522,7 @@ const App = () => {
       window.scrollTo(0, 0)
       return () => window.scrollTo(0, 0)
     }
-  }, [prefs.theater, playerKey])
+  }, [prefs.theater, pageKey])
   useLayoutEffect(() => {
     if (!selected || compact) return
     const key = (event: KeyboardEvent) => {
@@ -548,7 +555,7 @@ const App = () => {
   }
   const streamChat = overlayChannel && <Chat key={overlayChannel} login={overlayChannel} session={session} signIn={chatSignIn} bonuses={bonuses}
     shared={together?.shared}
-    dockDraft={selected?.kind === 'live' ? dockDraft : undefined}
+    dockDraft={pageTarget?.kind === 'live' ? dockDraft : undefined}
     stream={liveChat ? playingStream : undefined} room={chatOnly ? undefined : room}
     liveVideo={liveChat && (projection || chatVisible && !compact) && !stories && !purchase && !leaving ? playerVideo : undefined}
     avatar={directory.avatar} snapshot={actions.chatData} saveChat={actions.saveChat}
@@ -647,11 +654,12 @@ const App = () => {
               </> : <Player target={selected} onPublished={setPublished} onStream={setStream} onStoryboard={setBoard}
                 watchTools={extras.tools && { ...extras.tools,
                   archive: live && replay ? { ...replay, open: seconds => setRecording({
+                    currentBroadcast: true,
                     target: { kind: 'video', id: replay.id, seconds },
                     title: details.title || label, thumbnail: '', duration: clock(replay.seconds),
                   }) } : undefined,
-                  returnLive: replay && archive?.kind === 'video' && archive.id === replay.id ? returnLive : undefined,
-                }} key={playerKey} party={watch.party} audio={audio} storiesOpen={!!stories}
+                }} key={pageKey} backToLive={rewind ? returnLive : undefined}
+                party={watch.party} audio={audio} storiesOpen={!!stories}
                 subscriber={actions.subscribed && playingChannel ? session : undefined}
                 checkingSubscription={!!playingChannel && (restoring || !!session && !actions.subChecked && details.subscribable !== false)}
                 recordingSession={selected.kind === 'video' ? session : undefined} restoring={restoring}
@@ -681,7 +689,7 @@ const App = () => {
                   if (!chatVisible) room.select('chat')
                   showRoom(!chatVisible)
                 } } : undefined}
-                details={info => setWatchInfo({ key: playerKey!, info })}
+                details={info => { if (!rewind) setWatchInfo({ key: pageKey!, info }) }}
                 activity={active => setPlaying(active ? playerKey : undefined)}
                 overlay={!compact && (full || (prefs.theater && (!theaterDetails || showDetails))) && channelInfo(true)} />}
               {(channel || vodChat) && !compact && !showChat && <button type="button" class="icon-button show-chat" title="Show chat"
@@ -691,7 +699,7 @@ const App = () => {
             </div>
             {!compact && <>
               {!full && channelInfo(false)}
-              {recording && <div class="recording">
+              {recording && !rewind && <div class="recording">
                 <p>Recording · {recording.title || recording.target.id}</p>
                 <div class="tabs">{[30, 300].map(back => {
                   const position = recordingPosition(recording, back)
@@ -703,7 +711,8 @@ const App = () => {
               {!offline && extras.index}
                 {owner && !channel && publicTarget && <CreatorShelf key={owner} login={owner} name={details.name || owner}
                   avatar={details.avatar} verified={details.verified} kind="videos" exclude={publicTarget.id} {...mediaActions} />}
-                {channel && <Broadcasts key={channel + (session ? '/account' : '')} select={setRecording} remember={setArchiveLabel}
+                {channel && <Broadcasts key={channel + (session ? '/account' : '')} select={item =>
+                  setRecording(item.target.kind === 'video' && item.target.id === replay?.id ? { ...item, currentBroadcast: true } : item)} remember={setArchiveLabel}
                   session={session} expire={disconnect} login={channel}
                   onDownload={(item, title) => setDownload({ target: item.target, title })}
                   onPlayArchive={openArchive}

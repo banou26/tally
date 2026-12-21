@@ -39,6 +39,7 @@ export type DirectVideo = { kind: 'direct', source: Source, sequence: number }
 
 type Props = PlayerSettings & {
   target: Target | DirectVideo
+  backToLive?: () => void
   party: Party
   audio: PlayerAudio
   subscriber?: Session
@@ -70,8 +71,12 @@ export const Player = (props: Props) => <SharedPlayer.Provider><WatchPlayer {...
 const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, recordingSession, signInForRecording, restoring, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
   storyboardUrl, chapters, mediaMeta, onPhase, onVideo, onStream, onStoryboard, onPublished, watchTools, fullscreenChat, openOverlay, minimize, restore, handoff, onChatWindow,
   lowLatency = true, onLowLatency, preferredQuality, onQuality, playbackRate = 1, onPlaybackRate, keepPlaying, onKeepPlaying,
-  autoMusic, onAutoMusic }: Props) => {
+  autoMusic, onAutoMusic, backToLive }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
+  const still = useRef<HTMLCanvasElement>(null)
+  const pauseAfterSeek = useRef(false)
+  const mediaKey = target.kind === 'direct' ? target.sequence : target.kind + '/' + target.id
+  const loaded = useRef(mediaKey)
   const player = usePlayer()
   // Tally owns the Twitch MediaSource. Attach it before the first gesture without mounting a second decoder.
   useLayoutEffect(() => {
@@ -219,6 +224,49 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
     })
   }
 
+  const clearStill = () => {
+    if (!still.current || !still.current.width) return
+    still.current.hidden = true
+    still.current.width = 0
+  }
+  // Only the live broadcast and its current recording share a mounted player.
+  // Keep the last public frame in memory while the same element changes source.
+  useLayoutEffect(() => {
+    if (loaded.current === mediaKey) return
+    loaded.current = mediaKey
+    const video = element.current!
+    const displayed = picture ?? video
+    pauseAfterSeek.current = !!backToLive && phase === 'active' && video.paused
+    const canvas = still.current!
+    if (!restricted && source && published.current === source && displayed.readyState >= 2 && displayed.videoWidth) {
+      canvas.width = Math.min(1280, displayed.videoWidth)
+      canvas.height = Math.round(canvas.width * displayed.videoHeight / displayed.videoWidth)
+      try {
+        const context = canvas.getContext('2d')
+        if (context) {
+          context.drawImage(displayed, 0, 0, canvas.width, canvas.height)
+          canvas.hidden = false
+        } else clearStill()
+      } catch { clearStill() }
+    }
+    clearTimeout(singleClick.current)
+    clearTimeout(seekTimer.current)
+    setSeekBadge(undefined)
+    active.current?.abort()
+    video.pause()
+    video.removeAttribute('src')
+    video.load()
+    audio.apply(video)
+    published.current = undefined
+    appliedPosition.current = position
+    setStream(undefined)
+    setSource(undefined)
+    setChoosing(false)
+    resolve()
+  }, [mediaKey])
+  useLayoutEffect(() => {
+    if (phase !== 'loading' && phase !== 'resolving' && phase !== 'active') clearStill()
+  }, [phase])
   useEffect(() => {
     const video = element.current!
     audio.apply(video)
@@ -389,13 +437,17 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
       const send = await load()
       // The current recording grows at a stable playlist URL. A cached copy
       // can end long before a recent rewind, even with a fresh master.
-      const growing = watchTools?.returnLive && media.url.startsWith(recordingRoot)
+      const growing = backToLive && media.url.startsWith(recordingRoot)
       await startPlayback(video, media, growing ? liveRequest(send) : send, position, signal, current => {
         if (signal.aborted) return
         setStream(current)
         setPhase('active')
         // Keep a paused broadcast seekable until its last buffered frame actually finishes.
         if (live && current.live) video.addEventListener('ended', () => finish('ended'), { once: true, signal })
+        if (pauseAfterSeek.current) {
+          pauseAfterSeek.current = false
+          return
+        }
         void player.play().catch(error => {
           if (signal.aborted || error?.name !== 'NotAllowedError' || video.muted || !video.paused) return
           video.muted = true
@@ -553,10 +605,10 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
       else if (event.detail === 1) singleClick.current = window.setTimeout(toggle, 240)
     } : undefined,
   }
-  return <section class="player" tabIndex={0} aria-label="Tally player">
+  return <section class="player" tabIndex={0} aria-label="Tally player" data-current-recording={backToLive ? true : undefined}>
     {phase === 'active' && ambient.enabled && !storiesOpen && <Ambient video={picture ?? element.current!} options={ambient} />}
     <video ref={element} class="main-video" aria-label="Video" playsInline poster={poster} preload="metadata"
-      data-clickable={clickable || undefined} {...gestures} />
+      data-clickable={clickable || undefined} onLoadedData={clearStill} {...gestures} />
     {seekBadge && <span class={'seek-indicator ' + seekBadge.side} aria-hidden="true">
       {seekBadge.delta > 0 ? '+' : ''}{seekBadge.delta}s
     </span>}
@@ -564,6 +616,9 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
     {phase === 'active' && live && (!restore || floating || element.current?.ownerDocument !== document) && !storiesOpen && prefs.liveDuringBreaks && stream && source?.preview &&
       <BreakPreview main={element.current!} stream={stream} resolve={source.preview} channel={target.id}
         audio={audio} onPicture={setPicture} gestures={gestures} />}
+    <canvas class="handoff-frame" ref={still} width={0} height={0} hidden aria-hidden="true" />
+    {backToLive && (phase !== 'active' || !stream || !share) &&
+      <button type="button" class="back-to-live" onClick={backToLive}>Go live</button>}
     {overlay}
     {import.meta.env.MODE !== 'package' && window.parent !== window && target.kind !== 'direct' && !restore && !storiesOpen &&
       <MagniShare phase={phase} published={!!share} output={() => {
@@ -572,7 +627,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
       }} />}
     {phase === 'active' && stream && <Controls video={element.current!} stream={stream} audio={audio} recording={target.kind === 'video'}
       fullscreenChat={fullscreenChat} openOverlay={openOverlay} onChatWindow={onChatWindow}
-      watchTools={share ? watchTools : undefined} title={mediaMeta?.title}
+      watchTools={share && watchTools ? { ...watchTools, returnLive: backToLive } : undefined} title={mediaMeta?.title}
       picture={picture} hasPreview={live && !!source?.preview} allowAutomaticMusic={!!share && !restore && !storiesOpen}
       storyboard={board} chapters={chapters}
       minimize={share ? minimize : undefined} restore={restore}

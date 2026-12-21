@@ -38,11 +38,11 @@ const openLive = async (page: Page) => {
   await expect.poll(() => position(page)).toBeGreaterThan(14)
 }
 
-test('the live timeline seeks through the current recording and returns without losing chat', async ({ page }) => {
+const currentBroadcast = async (page: Page) => {
   await serve(page, 'dist')
   await page.addInitScript(() => Object.assign(window, { catalogPage: true, channelPage: true, mediaPage: true, livePlaylist: true }))
   const createdAt = '2026-01-01T12:00:00Z'
-  const user = { login: 'lake', stream: { type: 'live', createdAt, title: 'Painting a lake',
+  const user = { login: 'lake', stream: { type: 'live', createdAt, title: 'Painting a lake', viewersCount: 326,
     archiveVideo: { id: '123', owner: { login: 'lake' }, status: 'RECORDING', broadcastType: 'ARCHIVE',
       restriction: null, lengthSeconds: 5, createdAt } } }
   await page.route('https://gql.twitch.tv/gql', request => {
@@ -73,6 +73,20 @@ test('the live timeline seeks through the current recording and returns without 
     }, seconds)
     await page.mouse.click(point.x, point.y)
   }
+  return { room, track, lookups, select }
+}
+
+test('the live timeline seeks through the current recording and returns without losing chat', async ({ page }) => {
+  const { room, track, lookups, select } = await currentBroadcast(page)
+  const video = (await main(page).elementHandle())!
+  await expect(page.locator('.toolbar .viewers')).toHaveText('326')
+  const title = page.locator('.toolbar .stream-title')
+  await expect(title).toHaveText('Painting a lake')
+  const draft = page.getByLabel('Chat draft')
+  await draft.fill('Unsent while rewinding')
+  await player(page).press('Alt+t')
+  await expect(page.locator('.watch.theater')).toBeVisible()
+  await page.getByLabel('Volume', { exact: true }).fill('0.37')
   await select(108)
   await expect.poll(() => position(page)).toBeLessThan(11)
   expect(await lookups()).toEqual(['lake'])
@@ -83,11 +97,22 @@ test('the live timeline seeks through the current recording and returns without 
   expect(await position(page)).toBeLessThan(15)
   await expect.poll(async () => Number(await track.getAttribute('max'))).toBeCloseTo(24, 0)
   await expect(page).toHaveURL(/#\/live\/lake$/)
-  await expect(page.getByText('Recording · Painting a lake')).toBeVisible()
+  await expect(page.locator('.watch.theater')).toBeVisible()
+  expect(await video.evaluate(node => node.isConnected)).toBe(true)
+  await expect(page.locator('.recording')).toHaveCount(0)
+  await expect(page.locator('.stream-index')).toBeAttached()
+  await expect(page.locator('.toolbar .viewers')).toHaveText('326')
+  await expect(title).toHaveText('Painting a lake')
+  await expect(draft).toHaveValue('Unsent while rewinding')
+  expect(await main(page).evaluate((node: HTMLVideoElement) => node.volume)).toBeCloseTo(0.37, 3)
   await button(page, 'Go live').click()
   await expect.poll(lookups).toEqual(['lake', '123', 'lake'])
   await expect.poll(() => position(page)).toBeGreaterThan(14)
   expect(await room?.evaluate(el => el.isConnected)).toBe(true)
+  expect(await video.evaluate(node => node.isConnected)).toBe(true)
+  await expect(page.locator('.watch.theater')).toBeVisible()
+  await expect(draft).toHaveValue('Unsent while rewinding')
+  expect(await main(page).evaluate((node: HTMLVideoElement) => node.volume)).toBeCloseTo(0.37, 3)
   await expect(page.locator('.main-video')).toHaveCount(1)
   await main(page).hover()
   await button(page, 'Live').click()
@@ -97,6 +122,70 @@ test('the live timeline seeks through the current recording and returns without 
   await expect.poll(() => position(page)).toBeGreaterThan(0)
   expect(await position(page)).toBeLessThan(4)
   expect(await room?.evaluate(el => el.isConnected)).toBe(true)
+})
+
+test('a paused rewind remains paused in the recording and L returns to the live channel', async ({ page }) => {
+  const { select, lookups } = await currentBroadcast(page)
+  await button(page, 'Pause').click()
+  await select(7)
+  await expect.poll(lookups).toEqual(['lake', '123'])
+  await expect.poll(() => position(page)).toBeCloseTo(7, 0)
+  await expect(main(page)).toHaveJSProperty('paused', true, { timeout: 1100 })
+  await player(page).press('l')
+  await expect.poll(lookups, { timeout: 2000 }).toEqual(['lake', '123', 'lake'])
+  await expect(main(page)).toHaveJSProperty('paused', false)
+  await expect.poll(() => position(page)).toBeGreaterThan(14)
+})
+
+test('a failed current recording stays on the channel and keeps the live return and chat tab', async ({ page }) => {
+  const { lookups, select } = await currentBroadcast(page)
+  const chat = page.getByRole('complementary', { name: 'Stream chat' })
+  const moments = chat.getByRole('tab', { name: 'Moments', exact: true })
+  await moments.click()
+  await expect(moments).toHaveAttribute('aria-selected', 'true')
+  await page.evaluate(() => Reflect.set(window, 'recordingStatus', 404))
+  await select(8)
+  await expect.poll(lookups).toEqual(['lake', '123'])
+  await expect(page.locator('.player-message')).toBeVisible()
+  await expect(page.locator('.handoff-frame')).toBeHidden()
+  await expect(page.locator('.toolbar .viewers')).toHaveText('326')
+  await expect(moments).toHaveAttribute('aria-selected', 'true')
+  await button(page, 'Go live').click()
+  await expect.poll(lookups).toEqual(['lake', '123', 'lake'])
+  await expect.poll(() => position(page)).toBeGreaterThan(14)
+  await expect(moments).toHaveAttribute('aria-selected', 'true')
+})
+
+test('a pending live rewind keeps the last frame and can return without losing fullscreen', async ({ page }) => {
+  const { lookups } = await currentBroadcast(page)
+  const hold = Promise.withResolvers<void>()
+  await page.route('**/fixture/tiles.m3u8', async r => {
+    if ((await lookups()).at(-1) === '123') await hold.promise
+    await r.fallback()
+  })
+  const video = (await main(page).elementHandle())!
+  const full = await page.evaluate(() => document.fullscreenEnabled)
+  if (full) {
+    await main(page).hover()
+    await button(page, 'Fullscreen').click()
+    await expect(page.locator('.player:fullscreen')).toBeVisible()
+  }
+  try {
+    await main(page).hover()
+    await button(page, 'Live').click()
+    await page.getByRole('button', { name: 'Watch from the beginning' }).click()
+    await expect.poll(lookups).toEqual(['lake', '123'])
+    if (full) await expect(page.locator('.player:fullscreen')).toBeVisible({ timeout: 1200 })
+    await expect(page.locator('.handoff-frame')).toBeVisible({ timeout: 1200 })
+    await button(page, 'Go live').click()
+    await expect.poll(lookups).toEqual(['lake', '123', 'lake'])
+  } finally { hold.resolve() }
+  await expect.poll(() => position(page)).toBeGreaterThan(14)
+  expect(await video.evaluate(v => v.isConnected)).toBe(true)
+  await expect(page.locator('.handoff-frame')).not.toBeVisible()
+  if (full) await expect(page.locator('.player:fullscreen')).toBeVisible()
+  await expect(page.locator('.recording')).toHaveCount(0)
+  await expect(page).toHaveURL(/#\/live\/lake$/)
 })
 
 test('the transport keeps the live delay and actual quality choices over the picture at every width', async ({ page }) => {

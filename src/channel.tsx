@@ -25,6 +25,7 @@ export const useTheaterSpace = (surface: HTMLElement | null, video?: HTMLVideoEl
     const article = surface?.parentElement
     if (!video || !surface || !article || !info?.classList.contains('toolbar')) return
     const measure = () => {
+      if (!video.videoWidth && surface.querySelector('.handoff-frame:not([hidden])')) return
       const controls = parseFloat(getComputedStyle(surface).getPropertyValue('--under-video')) || 0
       const infoHeight = info.getBoundingClientRect().height
       const width = surface.getBoundingClientRect().width

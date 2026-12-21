@@ -128,7 +128,7 @@ const checkRewind = async (app, measure) => {
   await app.getByRole('button', { name: 'Rewind up to 10 seconds' }).click()
   // A seek before the rolling buffer opens the recording with a clock that
   // starts at the beginning of the broadcast. Returning creates a new live clock.
-  const recording = app.locator('.recording')
+  const recording = app.locator('.player[data-current-recording]')
   await expect.poll(async () => {
     const sample = await measure()
     if (sample.paused || !sample.frames) return false
