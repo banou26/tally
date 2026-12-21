@@ -4,7 +4,7 @@ import { parsePreferences, preferenceValues, storedDefaults } from '../../src/pr
 
 test('only global preferences survive account storage, including quick filters and all player groups', () => {
   const dirty = {
-    light: true, volume: .3, audible: .3, playbackRate: 1.5, quality: 720,
+    light: true, volume: .3, audible: .3, playbackRate: 1.5, quality: 720, autoWatchTogether: true,
     railOrder: 'viewers', dock: { width: 320, x: .25, y: .5 },
     ambient: { area: 'full-page', enabled: true }, previews: { volume: .5, sound: true },
     feed: { compact: true, timeline: true, resume: false, interests: ['Games', 'Music'], channelColumns: 2, channelRows: 3 },
@@ -21,6 +21,16 @@ test('only global preferences survive account storage, including quick filters a
   expect(preferenceValues(parsePreferences({ feed: { compact: 'true', interests: ['not-a-filter'] } }))).toEqual({})
   expect(preferenceValues(parsePreferences({ feed: { interests: [] } }))).toEqual({ feed: { interests: [] } })
   expect(preferenceValues(parsePreferences({ feed: { channelColumns: 30, channelRows: -1 } }))).toEqual({})
+  expect(preferenceValues(parsePreferences({ autoWatchTogether: 'true', invite: 'private' }))).toEqual({})
+})
+
+test('the first mini player move survives a concurrent account read on a fresh device', () => {
+  const base = storedDefaults()
+  const dock = { width: 328, x: .75, y: .25 }
+  const local = { ...base, dock }
+  const remote = parsePreferences({ light: true, autoWatchTogether: true })
+  expect(preferenceValues(mergePreferences(base, local, remote))).toEqual({ dock, light: true, autoWatchTogether: true })
+  expect(preferenceValues(mergePreferences(local, base, { ...remote, dock }))).toEqual({ light: true, autoWatchTogether: true })
 })
 
 test('a three-way merge resets individual overrides, keeps independent edits and treats the speaker as a unit', () => {

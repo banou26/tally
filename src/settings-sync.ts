@@ -19,7 +19,8 @@ const bounded = async <T>(request: Promise<T>) => {
 }
 const changedFields = <T extends Record<string, unknown>>(base: T, local: T, remote: T) => {
   const next = { ...remote }
-  for (const key of Object.keys(base) as (keyof T)[]) {
+  // Optional settings such as the first dock position can be absent from the baseline.
+  for (const key of Object.keys({ ...base, ...local }) as (keyof T)[]) {
     if (!same(base[key], local[key])) next[key] = local[key]
   }
   return next
