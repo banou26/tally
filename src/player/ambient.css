@@ -3,7 +3,7 @@
 .ambient-surface[data-area=full-page] { opacity: .74 }
 .ambient-anchor { position: absolute }
 .ambient-glow { mask-composite: intersect }
-.ambient-bars { position: absolute; inset: 0 0 var(--transport-height); --ambient-bleed: 4rem }
+.ambient-bars { position: absolute; inset: 0 0 var(--under-video, var(--transport-height)); --ambient-bleed: 4rem }
 :is(.ambient-glow, .ambient-bars) canvas {
   display: block;
   position: absolute;

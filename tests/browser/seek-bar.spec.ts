@@ -14,6 +14,8 @@ const start = async (page: Page, target = 'live/twitchdev') => {
 }
 
 const assertEdges = async (player: Locator) => {
+  if (await player.locator('.controls').getAttribute('data-quiet')) await player.hover({ position: { x: 20, y: 20 } })
+  await expect(player.locator('.controls')).toHaveCSS('opacity', '1')
   const frame = (await player.boundingBox())!
   const picture = (await player.locator('.main-video').boundingBox())!
   const row = (await player.locator('.control-row').boundingBox())!
@@ -22,13 +24,15 @@ const assertEdges = async (player: Locator) => {
   expect(row.y).toBeGreaterThanOrEqual(picture.y + picture.height - .1)
   expect(range.x).toBeCloseTo(frame.x, 1)
   expect(range.width).toBeCloseTo(frame.width, 1)
-  expect(range.y + range.height).toBeCloseTo(frame.y + frame.height, 1)
-  expect(range.y).toBeGreaterThanOrEqual(picture.y + picture.height - .1)
+  expect(range.y).toBeLessThanOrEqual(picture.y + picture.height + .1)
+  expect(range.y + range.height).toBeGreaterThan(picture.y + picture.height)
   expect(range.height).toBeGreaterThanOrEqual(24)
   const paint = (await player.locator('.seek-track').boundingBox())!
   expect(paint.x).toBeCloseTo(frame.x, 1)
   expect(paint.width).toBeCloseTo(frame.width, 1)
-  expect(paint.y + paint.height).toBeCloseTo(frame.y + frame.height, 1)
+  expect(paint.y).toBeCloseTo(picture.y + picture.height, 1)
+  expect(row.y).toBeGreaterThanOrEqual(paint.y + paint.height - .1)
+  expect(row.y + row.height).toBeCloseTo(frame.y + frame.height, 1)
 }
 
 test('the timeline clears the picture and yields to compact controls in the mini player', async ({ page }) => {
@@ -82,7 +86,7 @@ test('the recording strip stays slim until targeted and keeps each time preview 
     const rect = (await position.boundingBox())!
     const row = (await player.locator('.control-row').boundingBox())!
     for (const x of [1, rect.width / 2, rect.width - 2]) {
-      await page.mouse.move(rect.x + x, rect.y + rect.height - 2)
+      await page.mouse.move(rect.x + x, rect.y + rect.height / 2)
       await expect(tooltip).toBeVisible()
       await expect.poll(async () => (await track.boundingBox())!.height).toBeGreaterThan(3)
       const tip = (await tooltip.boundingBox())!
@@ -125,38 +129,41 @@ test.describe('touch seeking', () => {
   })
 })
 
-test('the timeline sits directly under the buttons without stealing a button press', async ({ page }) => {
+test('the timeline touches the picture above the buttons without stealing a button press', async ({ page }) => {
   const player = await start(page)
   for (const [width, height] of [[1600, 900], [1030, 800], [390, 844], [320, 580]] as const) {
     await page.setViewportSize({ width, height })
+    await player.hover({ position: { x: 20, y: 20 } })
+    await expect(player.locator('.controls')).toHaveCSS('opacity', '1')
     const gap = await player.evaluate(node => {
       const row = node.querySelector('.control-row')!.getBoundingClientRect()
       const slider = node.querySelector('.controls > input')!
       const target = slider.getBoundingClientRect()
       const line = node.querySelector('.seek-track')!
       const track = line.getBoundingClientRect()
-      const knob = track.bottom - parseFloat(getComputedStyle(line, '::after').height)
+      const knob = track.top + parseFloat(getComputedStyle(line, '::after').height)
       const buttons = [...node.querySelectorAll('.control-row button, .volume-control input')]
         .filter(button => button.getBoundingClientRect().width)
       return {
-        between: track.top - row.bottom, hit: target.height,
+        between: row.top - track.bottom, hit: target.height,
         // Check hit testing at each control, including the part of the slider that
         // extends through blank space in the row. Only the button should win there.
         separate: buttons.every(button => {
           const box = button.getBoundingClientRect()
           const x = box.x + box.width / 2
-          return box.bottom <= knob && button.contains(document.elementFromPoint(x, box.bottom - 2)) &&
-            document.elementFromPoint(x, track.bottom - 6) === slider
+          return box.top >= knob && button.contains(document.elementFromPoint(x, box.top + 2)) &&
+            document.elementFromPoint(x, track.top + 2) === slider
         }),
       }
     })
+    expect(gap.between, width + 'px').toBeGreaterThanOrEqual(0)
     expect(gap.between, width + 'px').toBeLessThanOrEqual(5)
     expect(gap.hit).toBeGreaterThanOrEqual(24)
     expect(gap.separate, width + 'px').toBe(true)
   }
 })
 
-test('the painted timeline itself reaches both sides and the lower edge', async ({ page }) => {
+test('the painted timeline itself reaches both sides at the lower edge of the picture', async ({ page }) => {
   const player = await start(page)
   for (const [width, height] of [[1440, 900], [821, 720], [390, 844], [320, 580]] as const) {
     await page.setViewportSize({ width, height })
@@ -170,25 +177,25 @@ test('the painted timeline itself reaches both sides and the lower edge', async 
   }
 })
 
-test('the bottom-edge playhead is a thin line at the selected moment and stays inside both ends', async ({ page }) => {
+test('the playhead sits flush with the picture at the selected moment and stays inside both ends', async ({ page }) => {
   const player = await start(page, 'video/123?t=2s')
   const slider = player.getByLabel('Playback position')
   for (const ratio of [0, .4, 1]) {
     const box = (await slider.boundingBox())!
-    await page.mouse.move(box.x + (box.width - 2) * ratio + 1, box.y + box.height - 3)
+    await page.mouse.move(box.x + (box.width - 2) * ratio + 1, box.y + box.height / 2)
     await page.mouse.down()
     const marker = await player.locator('.seek-track').evaluate(line => {
       const style = getComputedStyle(line, '::after')
       const x = parseFloat(style.left)
       const half = parseFloat(style.width) / 2
       return { shape: style.clipPath, width: style.width, height: parseFloat(style.height),
-        start: x - half, end: x + half, point: x, bottom: style.bottom }
+        start: x - half, end: x + half, point: x, top: style.top }
     })
     expect(marker.shape).toBe('none')
     expect(marker.width).toBe('2px')
     expect(marker.height).toBeGreaterThanOrEqual(6)
     expect(marker.height).toBeLessThanOrEqual(10)
-    expect(marker.bottom).toBe('0px')
+    expect(marker.top).toBe('0px')
     expect(marker.start).toBeGreaterThanOrEqual(-.1)
     expect(marker.end).toBeLessThanOrEqual(box.width + .1)
     if (ratio === .4) expect(Math.abs(marker.point / box.width - ratio)).toBeLessThan(.01)
@@ -202,13 +209,17 @@ for (const path of ['live/twitchdev', 'video/123?t=2s']) {
     const player = await start(page, path)
     const slider = player.getByLabel('Playback position')
     const bar = player.locator('.idle-progress')
+    const before = (await player.locator('.main-video').boundingBox())!
     await page.mouse.move(4, 4)
     await expect(player.locator('.controls')).toHaveCSS('opacity', '0')
     await expect(bar).toBeVisible()
+    expect(await player.locator('.main-video').boundingBox()).toEqual(before)
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 800 })
       const frame = (await player.boundingBox())!
       const line = (await bar.boundingBox())!
+      const video = (await player.locator('.main-video').boundingBox())!
+      expect(line.y).toBeCloseTo(video.y + video.height, 1)
       expect(line.x).toBeCloseTo(frame.x, 1)
       expect(line.width).toBeCloseTo(frame.width, 1)
       expect(line.y + line.height).toBeCloseTo(frame.y + frame.height, 1)

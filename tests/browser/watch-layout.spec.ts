@@ -310,6 +310,8 @@ test('a signed-in watch can open channel details and settings, browse with a doc
   await expect(draft).toHaveValue('still drawing')
   for (const [width, height] of [[390, 844], [320, 580], [375, 667], [430, 932], [768, 1024]] as const) {
     await page.setViewportSize({ width, height })
+    await player(page).hover()
+    await expect(page.locator('.controls')).toHaveCSS('opacity', '1')
     await expect(button(page, 'Chat')).toBeInViewport({ ratio: 1 })
     await expect(button(page, 'Chat settings')).toBeInViewport({ ratio: 1 })
     const layout = await page.evaluate(() => {

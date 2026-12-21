@@ -346,11 +346,6 @@ output { color: var(--accent); font-size: 24px; letter-spacing: 2px }
   .topbar .navigation .brand b { display:none }
   .topbar .login { padding-inline: 6px }
 }
-/* A finger needs its own full-width target below the button row. */
-@media (pointer: coarse) {
-  .watch:not(.mini) { --transport-height: 58px }
-  .watch:not(.mini) .controls { --seek-height: 24px }
-}
 :root[data-reduce] *, :root[data-reduce] *::before, :root[data-reduce] *::after {
   animation: none !important; transition: none !important; scroll-behavior: auto !important;
 }

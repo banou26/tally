@@ -63,8 +63,8 @@
 }
 .player video { position: absolute; inset: 0; width: 100%; height: calc(100% - var(--under-video, var(--transport-height))); object-fit: contain }
 .player:not(:has(.controls)) video { height: 100% }
-.player:has(.controls) { --picture-center: calc((100% - var(--transport-height)) / 2) }
-.player:has(.controls) .buffering { bottom: calc(var(--transport-height) / 2) }
+.player:has(.controls) { --picture-center: calc((100% - var(--under-video, var(--transport-height))) / 2) }
+.player:has(.controls) .buffering { bottom: calc(var(--under-video, var(--transport-height)) / 2) }
 .player video[data-clickable] { cursor: pointer }
 .player .break-preview:not([data-size]) { opacity: 0; pointer-events: none }
 .player:has(video[data-clickable]) .break-preview { cursor: pointer }
@@ -99,7 +99,7 @@
 .player:has(.watch-actions):has(.break-preview[data-size=large]) > .main-video,
 .player:has(.watch-actions) :is(.break-preview[data-size=small], .swap-pictures) {
   top: auto;
-  bottom: calc(var(--transport-height) + 10px);
+  bottom: calc(var(--under-video, var(--transport-height)) + 10px);
 }
 /* Keep the primary video in its MediaSource tree when the smaller picture moves above chat. */
 @media (min-width: 1061px) and (min-height: 560px) {
@@ -181,13 +181,27 @@
   --seek-height: 8px;
   height: var(--transport-height);
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) var(--seek-height);
+  grid-template-rows: var(--seek-height) minmax(0, 1fr);
 }
-/* A mouse click leaves focus on its button. Only keyboard focus should keep the
-   toolbar up. The reserved row keeps the picture and chat still as it fades. */
+/* A mouse click leaves focus on its button. Only keyboard focus should keep the toolbar up. */
 .controls[data-quiet]:not(:has(:focus-visible, :active, [data-seeking])) {
   opacity: 0;
   &, & * { cursor: none }
+}
+/* Collapse only the unused button row. Apply the same difference to all
+   three size constraints so the picture keeps its exact dimensions. */
+.watch:not(.mini, .theater) .player:not(:fullscreen):has(> .controls[data-quiet]):not(:has(.controls :is(:focus-visible, :active, [data-seeking]))) {
+  --under-video: 2px;
+  --collapsed: calc(var(--transport-height) - var(--under-video));
+  min-height: calc(184px - var(--collapsed));
+  height: calc(56.25cqw + var(--under-video));
+  max-height: calc(100dvh - var(--header) - 82px - var(--collapsed));
+  & > .controls { bottom: calc(-1 * var(--collapsed)) }
+  /* A stationary press over a faded button must wake it, never click the channel beneath it. */
+  &:has(> .controls:hover) {
+    --under-video: var(--transport-height);
+    & > .idle-progress { bottom: calc(var(--transport-height) - 2px) }
+  }
 }
 /* Only letterbox the picture. The reserved controls row shares the page's
    background and ambient light even while the controls are visible. */
@@ -215,7 +229,7 @@
   }
   & .seek-track::after { background: currentColor }
 }
-:is(.theater .player, .player:fullscreen):has(.controls[data-quiet]:not(:has(:focus-visible, :active, [data-seeking]))) {
+:is(.theater .player, .player:fullscreen):has(.controls[data-quiet]):not(:has(.controls :is(:focus-visible, :active, [data-seeking]))) {
   --under-video: 0px;
   --picture-center: 50%;
 }
@@ -277,7 +291,7 @@
   .player .seek-thumb { display: none }
 }
 .player .control-row, .player .control-row button { display: flex; align-items: center; justify-content: center; gap: 5px }
-.player .control-row { position: relative; z-index: 1; padding: 0 12px 2px; pointer-events: none }
+.player .control-row { grid-row: 2; position: relative; z-index: 1; padding: 0 12px 2px; pointer-events: none }
 .player .control-row :is(button, .volume-control) { pointer-events: auto }
 .player .volume-control { display: flex; align-items: center; gap: inherit }
 .player .control-row button { flex: none; border: none; padding: 6px; background: transparent; color: #fff }
@@ -291,11 +305,11 @@
 .player .quality-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 .player .single-quality { color: #e3e1eb; padding-inline: 6px }
 .player input[type=range] { padding: 0; border: none; margin: 0; cursor: pointer; height: 5px; accent-color: #bea9ff }
-/* Extend the seek target through unused space in the row. Buttons and the
-   volume slider sit above it and always receive their own pointer events. */
+/* Center the 24px target on the picture edge. Buttons and the volume
+   slider sit above it and always receive their own pointer events. */
 .player .controls > input[type=range] {
   position: absolute;
-  inset: auto 0 0;
+  inset: -12px 0 auto;
   width: 100%;
   height: 24px;
   touch-action: none;
@@ -304,7 +318,7 @@
 }
 .player .seek-track {
   position: absolute;
-  inset: auto 0 0;
+  inset: 0 0 auto;
   height: 3px;
   pointer-events: none;
 }
@@ -318,13 +332,13 @@
 .player .seek-track::after, .player .seek-track i {
   content: '';
   position: absolute;
-  bottom: 0;
+  top: 0;
   left: clamp(1px, var(--played), 100% - 1px);
   width: 2px;
   height: 8px;
   background: #f2effd;
   transform: translateX(-50%);
-  transform-origin: bottom;
+  transform-origin: top;
 }
 .player .seek-track::after { box-shadow: 0 0 2px #0009 }
 .player .seek-track i {
