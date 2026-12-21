@@ -46,6 +46,9 @@ const unique = <T>(rows: T[], key: (row: T) => string) => [...new Map(rows.map(r
 // Twitch can list a recording in both shelves. Only merge repeats within the same shelf.
 const videoKey = (row: FollowedVideo) => (row.continueWatching ? 'resume/' : 'latest/') + row.target.id
 
+/** Twitch counts viewers in the account's own language, such as "1,2 k" or "1.2万". An offline row has a word without digits. */
+export const sidebarCount = (status: string) => /\p{Nd}/u.test(status) ? status.replace(/\s+/g, '\u00a0') : ''
+
 const channelCard = async (card: Card, sidebar = false): Promise<Channel | undefined> => {
   const link = target(await card.getAttribute('href', readOptions))
   if (link?.kind !== 'live') return
@@ -59,7 +62,7 @@ const channelCard = async (card: Card, sidebar = false): Promise<Channel | undef
   const verified = label.verified || (sidebar
     ? await card.locator('.side-nav-card__title').count() > 0 && await hasVerifiedBadge(card.locator('.side-nav-card__title').first())
     : await hasVerifiedBadge(card))
-  const count = /^[\d,. ]+[km]?$/i.test(number) ? number : ''
+  const count = sidebarCount(number)
   return { login: link.id, name: label.name || link.id, avatar: avatar(src), thumbnail: '', game, title: '',
     live: !!count, viewers: count ? count + ' viewers' : '', ...(verified && { verified: true }) }
 }

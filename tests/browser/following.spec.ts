@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import { serve } from './fixture'
 import { image, live, video, portrait, side, pages } from '../fixtures/following'
 
-const setup = async (page: Page, start = '/#/following', overrides: Record<string, string> = {}) => {
+const setup = async (page: Page, start = '/#/following', overrides: Record<string, string> = {}, rail = side) => {
   await serve(page, 'dist')
   await page.addInitScript(data => {
     Reflect.set(window, 'fixtureReturning', true)
@@ -13,7 +13,7 @@ const setup = async (page: Page, start = '/#/following', overrides: Record<strin
     Reflect.set(window, 'channelPage', true)
     Reflect.set(window, 'mediaPage', true)
     if (window === window.top) sessionStorage.setItem('tally.reconnect', '1')
-  }, { pages: { ...pages, ...overrides }, avatar: image('me'), side })
+  }, { pages: { ...pages, ...overrides }, avatar: image('me'), side: rail })
   await page.route('https://static-cdn.jtvnw.net/**', r => r.fulfill({
     contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"></svg>',
   }))
@@ -31,6 +31,20 @@ const releaseCard = (page: Page, revoked = false) => page.evaluate(revoked => {
   Reflect.deleteProperty(window, 'holdCard')
   Reflect.get(window, 'releaseCard')()
 }, revoked)
+
+test('the sidebar keeps followed channels live when Twitch counts viewers in another language', async ({ page }) => {
+  const followed = (login: string, status: string) => side.replaceAll('studio', login).replace('Studio', login).replace('1.8K', status)
+  await page.addInitScript(() => Reflect.set(window, 'fixtureFollows', { lune: 'off', hoshi: 'off', nuit: 'off' }))
+  await setup(page, '/#/following', {}, followed('lune', '1,2\u00a0k') + followed('hoshi', '1.2万') + followed('nuit', 'Hors ligne'))
+  const count = (login: string) => page.locator('.rail-row[href="#/live/' + login + '"] .rail-count')
+  await expect(count('lune')).toHaveText('1,2 k')
+  await expect(count('hoshi')).toHaveText('1.2万')
+  await expect(page.locator('.rail-row[href="#/live/nuit"]')).toBeVisible()
+  await expect(count('nuit')).toHaveCount(0)
+  // The watch page starts with the same count. Its comma is a decimal point, never a thousands separator.
+  await page.locator('.rail-row[href="#/live/lune"]').click()
+  await expect(page.locator('.channel-info .viewers')).toHaveText('1,2 k')
+})
 
 test('connected recording cards read chapters only on demand and leave the original resume point alone', async ({ page }) => {
   await page.addInitScript(() => Reflect.set(window, 'catalogPage', true))

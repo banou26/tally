@@ -1,7 +1,7 @@
 import { expect, it } from 'vite-plus/test'
 import { avatar, gameSlug, image } from '../../src/card-fields'
 import { viewOf } from '../../src/directory'
-import { resumeCue } from '../../src/following'
+import { resumeCue, sidebarCount } from '../../src/following'
 import { address, type FollowingTab } from '../../src/twitch'
 
 it('maps Following views to fixed Twitch URLs and rejects unrecognized subpaths', () => {
@@ -15,6 +15,14 @@ it('maps Following views to fixed Twitch URLs and rejects unrecognized subpaths'
     expect(viewOf('#/following/' + tab)).toBeUndefined()
     expect(() => address({ kind: 'following', tab: tab as FollowingTab })).toThrow()
   }
+})
+
+it('counts a followed channel as live in every language Twitch writes its viewers, never on a word for offline', () => {
+  for (const status of ['950', '1.2K', '1,2 k', '1,2\u00a0k', '1,2\u202fk', '1,2\u00a0mil', '1,2\u00a0тыс.', '1.2万', '1.2만', '1.2\u00a0พัน', '١٫٢\u00a0ألف']) {
+    // The number and its unit stay together, wherever the count is shown.
+    expect(sidebarCount(status)).toBe(status.replace(/\s/, '\u00a0'))
+  }
+  for (const status of ['', 'Offline', 'Hors ligne', 'Не в сети', 'オフライン', '오프라인', 'ออฟไลน์', 'غير متصل']) expect(sidebarCount(status)).toBe('')
 })
 
 it('accepts only a real numeric position within a known recording length', () => {

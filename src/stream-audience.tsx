@@ -57,7 +57,8 @@ export const useActiveCoStream = (login?: string, startedAt?: string, coStream?:
 
 export const StreamAudience = ({ login, viewers, game, title, coStream }: Props) => {
   if (!coStream) {
-    return viewers ? <span class="viewers" title="Viewers"><Eye size={15} />{compactCount(viewers.replaceAll(',', ''))}</span> : null
+    // "1,234" is a whole number, but "1,2 k" is how Twitch writes 1,200 in several languages.
+    return viewers ? <span class="viewers" title="Viewers"><Eye size={15} />{compactCount(viewers.replace(/,(?=\d{3}(?!\d))/g, ''))}</span> : null
   }
   const total = coStream.total.toLocaleString('en-US')
   const more = coStream.count - coStream.guests.length
