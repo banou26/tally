@@ -42,6 +42,7 @@ export type FeedOptions = {
   reduce: boolean
   interests: string[] | null
   autopreview: boolean
+  previewSound: boolean
 }
 
 type Shelf = {
@@ -62,7 +63,10 @@ export const entryKey = (target: Target) => target.kind + '/' + target.id
 
 const initial = (): Shelf => ({
   pins: [], hidden: [], categories: [], saved: [], history: [], resume: [], dismissed: [], moments: [], reminders: [],
-  settings: { resume: true, timeline: false, hideCounts: false, compact: false, reduce: false, interests: null, autopreview: true },
+  settings: {
+    resume: true, timeline: false, hideCounts: false, compact: false, reduce: false, interests: null,
+    autopreview: true, previewSound: false,
+  },
 })
 
 const toggle = (values: string[], value: string) =>

@@ -21,6 +21,18 @@
   inset: 4px 4px auto; max-width: none; padding: 3px; font-size: 11px; line-height: 13px;
 }
 .media-art .tile .live-preview:has(video, [role=status]) ~ .card-play { display: none }
+.media-art .card-sound {
+  position: absolute; bottom: 8px; left: 8px; width: 30px; height: 30px;
+  background: #090911c9; color: #fff; border-radius: 7px;
+}
+.media-art .card-sound:hover:not(:disabled) { background: #090911f0 }
+/* Replacing the icon on click must not remove the pointerleave target. */
+.card-sound svg { pointer-events: none }
+.resume-card .card-sound { left: 4px; bottom: 6px; width: 25px; height: 25px }
+/* The library link also contains the title below its 16:9 picture. */
+.library-card .media-art { container-type: inline-size }
+.library-card .card-sound { top: calc(56.25cqw - 38px); bottom: auto }
+.library-card .media-art:has(.card-sound) .view-count { left: 44px }
 .preview-controls {
   position: absolute;
   inset: auto 0 0;

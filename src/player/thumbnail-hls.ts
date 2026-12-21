@@ -29,7 +29,8 @@ export const recordingLevels = <T extends { width: number, height: number, bitra
 /** A thumbnail has no watch history, account playlist or automatic quality upgrades.
  * Use only the small video levels from its own public playback decision. */
 export const startThumbnail = (
-  video: HTMLVideoElement, source: Source, send: MediaFetch, signal: AbortSignal, fail: () => void, recordingAt?: number,
+  video: HTMLVideoElement, source: Source, send: MediaFetch, signal: AbortSignal, play: () => void, fail: () => void,
+  recordingAt?: number,
 ) => {
   signal.throwIfAborted()
   if (!Hls.isSupported() || source.type !== 'hls') return fail()
@@ -94,7 +95,7 @@ export const startThumbnail = (
     if (recordingAt == null && !liveThumbnail(details)) return retryLevel()
     if (started) return
     started = true
-    void video.play().catch(fail)
+    play()
   })
   hls.on(Hls.Events.ERROR, (_, data) => {
     if (!signal.aborted && (data.fatal || data.type === Hls.ErrorTypes.NETWORK_ERROR)) fail()

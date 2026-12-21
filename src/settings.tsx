@@ -92,6 +92,8 @@ export const Settings = ({ page, show, prefs, change, light, toggleTheme, keepPl
         toggle={() => setAmbient({ ...ambient, area: 'full-page', enabled: !lit })} />
       <OptionSwitch label="Play previews while browsing" checked={settings.autopreview}
         toggle={() => collection.configure({ autopreview: !settings.autopreview })} />
+      {settings.autopreview && <OptionSwitch label="Sound on card previews" checked={settings.previewSound}
+        toggle={() => collection.configure({ previewSound: !settings.previewSound })} />}
       <OptionSwitch label="Open streams in theater" checked={prefs.autoTheater}
         toggle={() => change({ autoTheater: !prefs.autoTheater })} />
       <OptionSwitch label="Keep watching when browsing" checked={keepPlaying} toggle={togglePlaying} />

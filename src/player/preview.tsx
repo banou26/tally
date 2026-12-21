@@ -1,6 +1,8 @@
 import { LoaderCircle, Pause, Play, Volume2, VolumeX } from 'lucide-preact'
 import { createContext, type ComponentChildren, type RefObject, type TargetedPointerEvent } from 'preact'
+import { createPortal } from 'preact/compat'
 import { useContext, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { collection } from '../collection'
 import { startPlayback } from './engine'
 import { thumbnailSource, type ThumbnailTarget } from './source'
 import './preview.css'
@@ -24,31 +26,42 @@ export const useCardPreview = (target?: ThumbnailTarget) => {
   const key = target && target.kind + '/' + target.id
   const [hovered, setHovered] = useState<string>()
   const leave = () => setHovered(undefined)
+  // The speaker is a sibling of the link. Crossing between the two must
+  // keep this video alive, but the adjacent bookmark still ends the hover.
+  const exit = (event: TargetedPointerEvent<HTMLElement>) => {
+    const next = event.relatedTarget
+    if (next instanceof Element && event.currentTarget.closest('.media-art')?.contains(next) &&
+      next.closest('a, .card-sound')) return
+    leave()
+  }
   useLayoutEffect(leave, [slot, key])
   const move = (event: TargetedPointerEvent<HTMLAnchorElement>) => {
     if (key && hovered !== key && slot && event.pointerType === 'mouse' &&
       !event.buttons && hoverAllowed()) setHovered(key)
   }
   return {
-    events: target ? { onPointerMove: move, onPointerLeave: leave, onPointerDown: leave } : undefined,
-    picture: target && slot && hovered === key ? <PreviewPlayer key={key} target={target} slot={slot} card /> : null,
+    events: target ? { onPointerMove: move, onPointerLeave: exit, onPointerDown: leave } : undefined,
+    picture: target && slot && hovered === key ? <PreviewPlayer key={key} target={target} slot={slot} exit={exit} /> : null,
   }
 }
 
 /** The featured stream also has explicit play and sound controls. */
 export const LivePreview = ({ login }: { login: string }) => {
   const slot = useContext(PreviewSlot)
-  return slot ? <PreviewPlayer target={{ kind: 'live', id: login }} card={false} slot={slot} /> : null
+  return slot ? <PreviewPlayer target={{ kind: 'live', id: login }} slot={slot} /> : null
 }
 
-const PreviewPlayer = ({ target, card, slot }: { target: ThumbnailTarget, card: boolean, slot: Slot }) => {
+const PreviewPlayer = ({ target, slot, exit }: {
+  target: ThumbnailTarget, slot: Slot, exit?: (event: TargetedPointerEvent<HTMLElement>) => void,
+}) => {
+  const card = !!exit
   const recordingAt = target.kind === 'video' ? target.seconds : undefined
   const layer = useRef<HTMLSpanElement>(null)
   const element = useRef<HTMLVideoElement>(null)
   const pending = useRef<AbortController | undefined>(undefined)
   const manual = useRef(false)
   const [phase, setPhase] = useState<'idle' | 'loading' | 'playing' | 'unavailable'>('idle')
-  const [muted, setMuted] = useState(true)
+  const [muted, setMuted] = useState(() => !card || !collection.read().settings.previewSound)
   const active = phase === 'loading' || phase === 'playing'
   const stop = () => {
     pending.current?.abort()
@@ -120,6 +133,17 @@ const PreviewPlayer = ({ target, card, slot }: { target: ThumbnailTarget, card: 
       setPhase('unavailable')
       setMuted(true)
     }
+    const play = () => {
+      if (signal.aborted) return
+      void video.play().catch(error => {
+        if (signal.aborted) return
+        // Browser policy can still require a click on this particular video.
+        if (video.muted || error?.name !== 'NotAllowedError') return fail()
+        video.muted = true
+        setMuted(true)
+        return video.play().catch(fail)
+      })
+    }
     const load = async () => {
       const send = (await import('../platform')).default.fetch
       signal.throwIfAborted()
@@ -129,13 +153,11 @@ const PreviewPlayer = ({ target, card, slot }: { target: ThumbnailTarget, card: 
       ])
       signal.throwIfAborted()
       if (!source) return fail()
-      if (thumbnails) return thumbnails.startThumbnail(video, source, send, signal, fail, recordingAt)
+      if (thumbnails) return thumbnails.startThumbnail(video, source, send, signal, play, fail, recordingAt)
       // A configured live provider has its own playlist labels.
-      await startPlayback(video, source, send, 0, signal, () => {
-        if (!signal.aborted) void video.play().catch(fail)
-      }, fail, undefined, true, card ? 360 : undefined)
+      await startPlayback(video, source, send, 0, signal, play, fail, undefined, true, card ? 360 : undefined)
     }
-    video.muted = true
+    video.muted = muted
     video.addEventListener('error', fail, { signal })
     video.addEventListener('pause', stop, { signal })
     video.addEventListener('ended', stop, { signal })
@@ -152,12 +174,23 @@ const PreviewPlayer = ({ target, card, slot }: { target: ThumbnailTarget, card: 
   }, [active, target.id, recordingAt, card, slot])
 
   const action = active ? 'Pause preview' : 'Play preview'
-  const sound = muted ? 'Unmute preview' : 'Mute preview'
+  const sound = (muted ? 'Unmute' : 'Mute') + (card ? ' card previews' : ' preview')
+  const art = card && phase === 'playing' && layer.current?.closest('.media-art')
+  const speaker = <button type="button" class={card ? 'icon-button card-sound' : 'icon-button'}
+    disabled={phase !== 'playing'} aria-label={sound} title={sound} onPointerLeave={exit} onClick={() => {
+      if (card) collection.configure({ previewSound: muted })
+      else manual.current = true
+      element.current!.muted = !muted
+      setMuted(!muted)
+    }}>
+    {muted ? <VolumeX size={card ? 17 : 20} /> : <Volume2 size={card ? 17 : 20} />}
+  </button>
   return <span class="live-preview" ref={layer} data-recording={recordingAt != null || undefined}>
     {active && <video aria-hidden="true" ref={element} playsInline muted={muted} loop={recordingAt != null} preload="metadata"
       disablePictureInPicture={card} data-playing={phase === 'playing' || undefined} />}
     {card && phase === 'loading' && <LoaderCircle class="preview-loading" size={24} aria-hidden="true" />}
     {card && phase === 'unavailable' && <span role="status">Preview unavailable</span>}
+    {art && createPortal(speaker, art)}
     {!card && <span class="preview-controls" role="group" aria-label="Live preview">
       <button type="button" class="icon-button" aria-label={action} title={action} onClick={() => {
         manual.current = true
@@ -167,13 +200,7 @@ const PreviewPlayer = ({ target, card, slot }: { target: ThumbnailTarget, card: 
         {phase === 'loading' ? <LoaderCircle size={19} class="preview-loading" />
           : active ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" />}
       </button>
-      <button type="button" class="icon-button" disabled={phase !== 'playing'} aria-label={sound} title={sound} onClick={() => {
-        manual.current = true
-        element.current!.muted = !muted
-        setMuted(!muted)
-      }}>
-        {muted ? <VolumeX size={20} /> : <Volume2 size={20} />}
-      </button>
+      {speaker}
       {phase === 'unavailable' && <span role="status">Preview unavailable</span>}
     </span>}
   </span>

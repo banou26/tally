@@ -61,6 +61,71 @@ test('hovering a live card replaces the play icon with muted video and leaves th
   expect(await types(page)).toEqual(['animated_thumbnails', 'animated_thumbnails', 'site'])
 })
 
+test('card sound follows the tab without opening the link, restarting video or changing the featured player', async ({ page }) => {
+  await open(page)
+  const tile = card(page, 'lake')
+  const picture = tile.locator('video')
+  const speaker = page.locator('.stream-card').getByRole('button', { name: 'Unmute card previews', exact: true })
+  const settings = page.getByRole('button', { name: 'Settings', exact: true })
+  const sound = page.getByRole('switch', { name: 'Sound on card previews' })
+  await settings.click()
+  await expect(sound).toHaveAttribute('aria-checked', 'false')
+  await page.keyboard.press('Escape')
+  await tile.hover()
+  await expect(picture).toHaveAttribute('data-playing', 'true')
+  const original = (await picture.elementHandle())!
+  await expect(speaker).toBeVisible()
+  expect(await speaker.evaluate(b => b.closest('a') === null)).toBe(true)
+  await speaker.click()
+  await expect(picture).toHaveJSProperty('muted', false)
+  await tile.hover()
+  expect(await original.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
+  expect(await lookups(page)).toEqual(['lake'])
+  await page.mouse.move(0, 0)
+  await expect(picture).toHaveCount(0)
+  await settings.click()
+  await expect(sound).toHaveAttribute('aria-checked', 'true')
+  await page.keyboard.press('Escape')
+  await cover(page).hover()
+  await expect(preview(page)).toHaveAttribute('data-playing', 'true')
+  await expect(preview(page)).toHaveJSProperty('muted', true)
+  await tile.hover()
+  await expect(picture).toHaveAttribute('data-playing', 'true')
+  await expect(picture).toHaveJSProperty('muted', false)
+  await page.getByRole('button', { name: 'Mute card previews', exact: true }).click()
+  await expect(picture).toHaveJSProperty('muted', true)
+  await settings.click()
+  await expect(sound).toHaveAttribute('aria-checked', 'false')
+  await page.keyboard.press('Escape')
+  expect(await types(page)).toEqual(['animated_thumbnails', 'animated_thumbnails', 'animated_thumbnails'])
+})
+
+test('blocking audible autoplay retries the same card muted and leaves a working sound button', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('switch', { name: 'Sound on card previews' }).click()
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => {
+    const play = HTMLMediaElement.prototype.play
+    HTMLMediaElement.prototype.play = function () {
+      if (!this.muted && this.closest('.live-preview')) {
+        Reflect.set(window, 'blockedAudio', true)
+        return Promise.reject(new DOMException('Needs a gesture', 'NotAllowedError'))
+      }
+      return play.call(this)
+    }
+  })
+  await card(page, 'lake').hover()
+  await expect(preview(page)).toHaveAttribute('data-playing', 'true')
+  expect(await page.evaluate(() => Reflect.get(window, 'blockedAudio'))).toBe(true)
+  await expect(preview(page)).toHaveJSProperty('muted', true)
+  await page.getByRole('button', { name: 'Unmute card previews' }).click()
+  await expect(preview(page)).toHaveJSProperty('muted', false)
+  await page.mouse.move(0, 0)
+  await expect(preview(page)).toHaveCount(0)
+  expect(await lookups(page)).toEqual(['lake'])
+})
+
 test('a live card starts with the highest thumbnail quality without requesting ordinary playback', async ({ page }) => {
   await open(page)
   await card(page, 'lake').hover()
