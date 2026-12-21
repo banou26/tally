@@ -186,8 +186,9 @@ it('withdraws a shared invite without ending a manually hosted room or publishin
     await host.create()
     const owned = inviteActivity(host)
     await owned.allow()
+    const url = 'https://tally.fkn.app/party#' + host.invite()
     expect(owned.session.set).toHaveBeenCalledWith(expect.objectContaining({
-      link: 'https://tally.fkn.app/party#' + host.invite(),
+      link: url, buttons: [{ label: 'Join Watch together', url }],
     }))
     await guest.join(host.invite()!)
     const visiting = inviteActivity(guest)

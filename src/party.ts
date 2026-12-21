@@ -246,7 +246,7 @@ export const activityController = (
       if (room.status === 'joining') return
       if (room.status !== 'active' || !room.isOwner) return decline()
       next.link = partyLink(site, room.invite)
-      next.buttons = [{ label: 'Join Watch Together', url: next.link }]
+      next.buttons = [{ label: 'Join Watch together', url: next.link }]
     }
     const encoded = JSON.stringify(next)
     if (encoded === lastSent) return

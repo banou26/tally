@@ -88,7 +88,10 @@ test('Discord shares one opt-in room only after Allow, a link joins it and Stop 
     const link = 'https://tally.fkn.app/party#' + 'k'.repeat(43) + '.https://tally.test/studio'
     const posts = await shared()
     expect(posts.length).toBeGreaterThan(0)
-    for (const post of posts) expect(post).toMatchObject({ link, buttons: [{ label: 'Join Watch Together', url: link }] })
+    for (const post of posts) {
+      expect(post.link).toBe(link)
+      expect(post.buttons).toEqual([{ label: 'Join Watch together', url: link }])
+    }
     expect(await created()).toBe(1)
     expect(await page.evaluate(() => localStorage.getItem('tally.prefs'))).not.toContain('studio')
     await guest.goto(link.replace('tally.fkn.app', 'tally.test'))
