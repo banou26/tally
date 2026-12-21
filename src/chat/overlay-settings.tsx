@@ -19,7 +19,7 @@ const Preview = ({ settings }: { settings: OverlayOptions }) => {
   const sample = useMemo(() => {
     const message = projectMessage({
       id: String(index), text: samples[index % samples.length]!, displayName: 'Sky', login: 'sky',
-      color: '#bf9bff', userId: '', first: false, emotes: [],
+      color: '#bf9bff', userId: '', first: false, emotes: [], badges: [{ set: 'vip', version: '1' }],
     }, new Map(), settings)
     return message ? [{ ...message, ends: 0 }] : []
   }, [index, settings])
@@ -89,7 +89,7 @@ export const OverlaySettings = ({ settings: s, update, close }: {
             text={Math.round(s.opacity * 100) + '%'} change={opacity => update({ opacity })} />
           <OptionSwitch label="Transparent background" checked={s.transparentBackground}
             toggle={() => update({ transparentBackground: !s.transparentBackground })} />
-          <OptionSwitch label="Show avatars" checked={s.showAvatar} toggle={() => update({ showAvatar: !s.showAvatar })} />
+          <OptionSwitch label="Show identity badges" checked={s.showBadges} toggle={() => update({ showBadges: !s.showBadges })} />
           <OptionSwitch label="Show usernames" checked={s.showAuthor} toggle={() => update({ showAuthor: !s.showAuthor })} />
         </details>
         <details open>

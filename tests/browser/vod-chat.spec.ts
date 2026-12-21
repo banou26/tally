@@ -147,7 +147,7 @@ test('replay over-screen messages follow playback, skip history and reappear onl
     if (!query.includes('query TallyVideoComments')) return route.fulfill({ headers, json: { data: {} } })
     const edges = variables.offset === 0 ? [1, 4, 10, 18].map(time => ({ node: {
       id: String(time), contentOffsetSeconds: time, commenter: { displayName: 'Hazel', login: 'hazel' },
-      message: { fragments: [{ text: 'At second ' + time }] },
+      message: { fragments: [{ text: 'At second ' + time }], userBadges: [{ setID: 'vip', version: '1' }] },
     } })) : []
     return route.fulfill({ headers, json: { data: { video: { comments: { edges } } } } })
   })
@@ -163,6 +163,8 @@ test('replay over-screen messages follow playback, skip history and reappear onl
   await video.evaluate((node: HTMLVideoElement) => { node.currentTime = 3.25 })
   await expect(lines).toHaveCount(1)
   await expect(lines).toContainText('At second 4')
+  await expect(lines.locator('.chat-badge')).toHaveAttribute('aria-label', 'VIP')
+  await expect(lines.locator('.avatar')).toHaveCount(0)
   await video.evaluate((node: HTMLVideoElement) => { node.currentTime = 2 })
   await expect(lines).toHaveCount(0)
   await expect(lines).toContainText('At second 4')

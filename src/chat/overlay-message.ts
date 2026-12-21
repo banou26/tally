@@ -46,7 +46,7 @@ export const projectMessage = (row: Row, emotes: EmoteMap, settings: OverlayOpti
   const duration = settings.displayTimeMode === 'manual' ? settings.displayTimeSec * 1000
     : emojiOnly ? 3000 : Math.min(12_000, (effect === 'scroll' ? 5000 : 3200) + Math.max(words * 280, plain.length * 45))
   return {
-    id: row.id, login: row.login, name: row.displayName || row.login, color: row.color, effect, duration, emojiOnly,
+    id: row.id, name: row.displayName || row.login, color: row.color, badges: row.badges, effect, duration, emojiOnly,
     tokens: hideEmotes ? tokens.map(token => typeof token === 'string' ? token : token.code) : tokens,
   }
 }

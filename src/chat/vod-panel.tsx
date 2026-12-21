@@ -202,7 +202,7 @@ export const VodChat = ({ videoId, ownerId, login, room, initialOffset = 0, vide
         </div>}
       </ChatPanel>}>
         {room?.projection && <OverScreen projection={room.projection} timeline={timeline} visible={shown}
-          held={held != null} emotes={emotes} hideEmotes={prefs.hideEmotes} />}
+          held={held != null} emotes={emotes} hideEmotes={prefs.hideEmotes} badges={badges} />}
         {query != null ? <RoomSearch query={query} change={setQuery} count={filtered.length}
           close={() => setQuery(undefined)} trigger={searchButton} /> :
           <div class="replay-clock">

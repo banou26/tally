@@ -107,7 +107,7 @@ test('roles, reply context and optional timestamps follow the visible messages',
   await expect(log).not.toContainText('Replying to')
 })
 
-test('channel and global badge art follows the exact version in chat, pins and recent chatters', async ({ page }) => {
+test('channel and global badge art follows the exact version in chat, overlays, pins and recent chatters', async ({ page }) => {
   const image = (id: number) => 'https://static-cdn.jtvnw.net/badges/v1/abcdea1' + id + '-1234-4123-8123-abcdefabcdef/2'
   const badge = (setID: string, version: string, title: string, id: number) => ({ setID, version, title, imageURL: image(id) })
   const push = await enter(page, async () => {
@@ -130,6 +130,14 @@ test('channel and global badge art follows the exact version in chat, pins and r
   await expect(log.getByAltText('Global crown')).toHaveAttribute('src', image(3))
   await expect(log.locator('span[role=img][aria-label="Moderator"]')).toBeVisible()
   await expect(log.locator('img')).toHaveCount(2)
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+  await page.getByRole('button', { name: 'Over-screen chat messages' }).click()
+  push('@id=b;badges=moderator/1,subscriber/1,premium/1 :rain!r@r PRIVMSG #twitchdev :Thanks!')
+  const overlay = page.locator('.over-screen .screen-message')
+  await expect(overlay.getByAltText('Channel star')).toHaveAttribute('src', image(1))
+  await expect(overlay.getByAltText('Global crown')).toHaveAttribute('src', image(3))
+  await expect(overlay.locator('span[role=img][aria-label="Moderator"]')).toBeVisible()
+  await expect(overlay.locator('.avatar, a, button')).toHaveCount(0)
   await page.getByRole('button', { name: 'Chat settings' }).click()
   await page.getByLabel('Highlight words').fill('badge')
   await page.getByLabel('Pin latest highlight').check()

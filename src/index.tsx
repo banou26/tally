@@ -488,7 +488,7 @@ const App = () => {
   const canPreview = feed.autopreview && !feed.reduce && !compact && !full && !stories && !chatSignIn.disabled &&
     !panel && !purchase && !editingOverlay && !download && !clipRange
   const projection = overScreen.enabled && active && playerVideo && !compact && !stories && !purchase && !leaving
-    ? { settings: overScreen, video: playerVideo, broadcaster: owner, avatar: details.avatar } : undefined
+    ? { settings: overScreen, video: playerVideo, broadcaster: owner } : undefined
   const room = {
     ...extras.room, fullscreen: full && chatVisible ? document.fullscreenElement : undefined, projection,
     overlay: openOverlay && { enabled: overScreen.enabled, toggle: () => updateOverlay({ enabled: !overScreen.enabled }), open: openOverlay },

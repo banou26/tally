@@ -22,7 +22,7 @@ export type OverlayOptions = Record<keyof typeof typeAnimations, TextEffect> & {
   fontSizePx: number
   opacity: number
   transparentBackground: boolean
-  showAvatar: boolean
+  showBadges: boolean
   showAuthor: boolean
   displayTimeMode: keyof typeof durations
   displayTimeSec: number
@@ -38,7 +38,7 @@ export type OverlayOptions = Record<keyof typeof typeAnimations, TextEffect> & {
 /** Match FTube's reading preferences without sharing either app's stored data. */
 export const overlayDefaults: OverlayOptions = {
   enabled: false, slowModeMs: 0, maxWords: null, hideViewerMentions: false, hideBotReplies: false,
-  fontFamily: 'system', fontSizePx: 28, opacity: 0.92, transparentBackground: false, showAvatar: true, showAuthor: true,
+  fontFamily: 'system', fontSizePx: 28, opacity: 0.92, transparentBackground: false, showBadges: true, showAuthor: true,
   displayTimeMode: 'auto', displayTimeSec: 5, textAnimation: 'scroll', emojiAnimation: 'burst',
   styleByType: true, capsAnimation: 'pop', questionAnimation: 'bounce', exclamationAnimation: 'pop',
   emojiOnlyEnlarged: true, verticalPosition: 'top', horizontalAlign: 'center', keepClearOfSubtitles: true,
@@ -66,7 +66,9 @@ export const overlayOptions = (input: unknown): OverlayOptions => {
     fontSizePx: bounded(v.fontSizePx, 16, 56, d.fontSizePx),
     opacity: bounded(v.opacity, 0.2, 1, d.opacity, 100),
     transparentBackground: flag('transparentBackground'),
-    showAvatar: flag('showAvatar'), showAuthor: flag('showAuthor'),
+    // Respect the old choice to hide the icon next to a username.
+    showBadges: typeof v.showBadges === 'boolean' ? v.showBadges : v.showAvatar !== false,
+    showAuthor: flag('showAuthor'),
     displayTimeMode: choice(durations, v.displayTimeMode, d.displayTimeMode),
     displayTimeSec: bounded(v.displayTimeSec, 2, 15, d.displayTimeSec),
     textAnimation: choice(textAnimations, v.textAnimation, d.textAnimation),

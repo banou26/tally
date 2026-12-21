@@ -44,7 +44,13 @@
 .over-screen[data-position=bottom] .screen-message { top: auto; bottom: var(--lane, 0px) }
 .over-screen[data-align=center] .screen-message { left: 50%; translate: -50% 0 }
 .over-screen[data-align=right] .screen-message { left: auto; right: 0 }
-.screen-message .avatar { max-width: 1.15em; max-height: 1.15em }
+.screen-badges { display: flex; align-items: center; gap: .13em; flex: none; max-width: 32% }
+.screen-badges .chat-badge {
+  display: grid; place-items: center; width: .91em; min-width: 0; height: auto;
+  aspect-ratio: 1; border-radius: .13em; color: #fff; object-fit: contain;
+}
+.screen-badges svg { width: 82%; height: 82% }
+.screen-message[data-emoji] .screen-badges { font-size: .72em }
 .screen-author {
   max-width: 32%; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   font-size: .72em; font-weight: 700;

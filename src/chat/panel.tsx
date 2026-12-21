@@ -566,7 +566,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
         </div>}
       </ChatPanel>}>
         {watch?.projection && <OverScreen projection={watch.projection} timeline={timing.shown} visible={visible}
-          held={timing.held || timing.missing} emotes={emotes} hideEmotes={prefs.hideEmotes} viewer={self?.login} avatar={avatar} />}
+          held={timing.held || timing.missing} emotes={emotes} hideEmotes={prefs.hideEmotes} badges={badges} />}
         {modView && <div class="moderator-tools" role="group" aria-label="Moderator tools">
           <button onClick={event => showPanel('moderation', event.currentTarget)}>Moderation</button>
           <button onClick={event => showPanel('moderators', event.currentTarget)}>Moderators</button>

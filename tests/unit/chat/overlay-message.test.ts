@@ -16,8 +16,10 @@ it('keeps only supported values, bounds ranges, and leaves missing settings at t
   }
   expect(overlayOptions({ enabled: true, opacity: 0, transparentBackground: true, maxWords: 900, showAvatar: false, fontSizePx: 9,
     verticalPosition: 'bottom', horizontalAlign: 'left', slowModeMs: 8000, displayTimeSec: 82, author: 'private' }))
-    .toEqual({ ...overlayDefaults, enabled: true, opacity: .2, transparentBackground: true, maxWords: 200, showAvatar: false,
+    .toEqual({ ...overlayDefaults, enabled: true, opacity: .2, transparentBackground: true, maxWords: 200, showBadges: false,
       verticalPosition: 'bottom', horizontalAlign: 'left', fontSizePx: 16, slowModeMs: 5000, displayTimeSec: 15 })
+  expect(overlayOptions({ showAvatar: false, showBadges: true }).showBadges).toBe(true)
+  expect(overlayOptions({ showBadges: false }).showBadges).toBe(false)
 })
 
 it('uses the preview-safe text and never brings earlier or removed content over the picture', () => {

@@ -37,7 +37,8 @@ const symbols: Record<string, [string, typeof Badge, string]> = {
   'bot-badge': ['Chat bot', Bot, '#008f97'],
 }
 
-const BadgeIcon = ({ badge, badges }: { badge: ChatBadge, badges?: ChatBadges }) => {
+/** Use the room's exact badge version, with the same local fallback on video and in chat. */
+export const BadgeIcon = ({ badge, badges }: { badge: ChatBadge, badges?: ChatBadges }) => {
   const [failed, setFailed] = useState('')
   const { set, months } = badge
   const image = badges?.get(set + '/' + badge.version) ?? (badge.url ? { url: badge.url, title: badge.title ?? '' } : undefined)

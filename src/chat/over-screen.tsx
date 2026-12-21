@@ -1,6 +1,6 @@
 import { createPortal } from 'preact/compat'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { Avatar } from '../ui'
+import { BadgeIcon, type ChatBadges } from './messages'
 import type { Emote, EmoteMap } from './emotes'
 import type { Row } from './history'
 import { projectMessage, type ScreenMessage } from './overlay-message'
@@ -8,12 +8,11 @@ import type { OverlayOptions } from './overlay-options'
 import { nameColor } from './preferences'
 import './over-screen.css'
 
-/** Display only images already known to the room. IRC doesn't include profile pictures. */
+/** The room owns its identity badges. The player supplies playback and overlay settings. */
 export type Projection = {
   video: HTMLVideoElement
   settings: OverlayOptions
   broadcaster?: string
-  avatar?: string
 }
 
 const ImageToken = ({ emote }: { emote: Emote }) => {
@@ -22,16 +21,17 @@ const ImageToken = ({ emote }: { emote: Emote }) => {
     onError={() => setMissing(true)} />
 }
 
-type Item = ScreenMessage & { ends: number, avatar?: string }
+type Item = ScreenMessage & { ends: number }
 type StageProps = {
   items: Item[]
   settings: OverlayOptions
+  badges?: ChatBadges
   discard?: (rejected: Set<string>) => void
 }
 
 /** Measure untransformed lines once per change. Every moving line owns its
  * full horizontal path. A busy room cannot push older text off the picture. */
-export const MessageStage = ({ items, settings, discard }: StageProps) => {
+export const MessageStage = ({ items, settings, badges, discard }: StageProps) => {
   const lanes = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const root = lanes.current!
@@ -80,7 +80,9 @@ export const MessageStage = ({ items, settings, discard }: StageProps) => {
         const size = Math.round(settings.fontSizePx * (item.emojiOnly && settings.emojiOnlyEnlarged ? 1.5 : 1))
         return <div class="screen-message" key={item.id} data-effect={item.effect} data-emoji={item.emojiOnly || undefined}
           style={{ '--size': size + 'px', '--scaled': size / 5 + 'cqw', '--duration': item.duration + 'ms', opacity: settings.opacity }}>
-          {settings.showAvatar && <Avatar name={item.name} src={item.avatar} size={Math.round(settings.fontSizePx * 1.1)} />}
+          {settings.showBadges && !!item.badges?.length && <span class="screen-badges">
+            {item.badges.map(badge => <BadgeIcon key={badge.set} badge={badge} badges={badges} />)}
+          </span>}
           {settings.showAuthor && <bdi class="screen-author" style={{ color: nameColor(item.color, true) }}>{item.name}</bdi>}
           <bdi class="screen-body">{item.tokens.map((token, i) => typeof token === 'string' ? token
             : <ImageToken key={i} emote={token} />)}</bdi>
@@ -97,13 +99,12 @@ type Props = {
   held: boolean
   emotes: EmoteMap
   hideEmotes: boolean
-  viewer?: string
-  avatar?: string
+  badges?: ChatBadges
 }
 
 /** The room already owns moderation, filtering and the broadcast clock. Observe arrivals
  * on that timeline even with the sidebar closed, without another socket or history read. */
-export const OverScreen = ({ projection, timeline, visible, held, emotes, hideEmotes, viewer, avatar }: Props) => {
+export const OverScreen = ({ projection, timeline, visible, held, emotes, hideEmotes, badges }: Props) => {
   const { video, settings, broadcaster } = projection
   const [items, setItems] = useState<Item[]>([])
   const seen = useRef<Set<string> | undefined>(undefined)
@@ -139,8 +140,7 @@ export const OverScreen = ({ projection, timeline, visible, held, emotes, hideEm
       if (!allowed.has(row.id) || next.length >= 12 || now - last.current < settings.slowModeMs) continue
       const message = projectMessage(row, emotes, settings, broadcaster, now - command.current <= 8000, hideEmotes)
       if (!message) continue
-      next.push({ ...message, ends: now + message.duration,
-        avatar: row.login === broadcaster ? projection.avatar : viewer === row.login ? avatar : undefined })
+      next.push({ ...message, ends: now + message.duration })
       last.current = now
     }
     if (next.length !== items.length || next.some((item, i) => items[i] !== item)) setItems(next)
@@ -156,7 +156,7 @@ export const OverScreen = ({ projection, timeline, visible, held, emotes, hideEm
     return () => clearTimeout(timer)
   }, [items])
 
-  return video.parentElement && createPortal(<MessageStage items={items} settings={settings}
+  return video.parentElement && createPortal(<MessageStage items={items} settings={settings} badges={badges}
     discard={rejected => {
       const kept = items.filter(item => !rejected.has(item.id))
       if (kept.length !== items.length) {
