@@ -259,6 +259,52 @@ test('Playback settings use the actual stream levels and reduced motion suspends
   expect(await image.evaluate(node => node.isConnected)).toBe(true)
 })
 
+test('full-page ambient light shines through channel and chat actions without dimming their contents', async ({ page }) => {
+  await open(page, '#/live/studio', true)
+  await expect(button(page, 'Unfollow')).toBeEnabled()
+  await expect(page.getByTitle('Bits balance')).toBeVisible()
+  await page.getByLabel('Message', { exact: true }).fill('Local draft only')
+  const controls = page.locator('.toolbar .follow, .toolbar .support-options > button, .chat .compose .primary, .topbar .search-box input, .chat .draft')
+  const colors = () => controls.evaluateAll(nodes => nodes.map(node => {
+    const style = getComputedStyle(node)
+    const ctx = document.createElement('canvas').getContext('2d')!
+    const alpha = (color: string) => {
+      ctx.clearRect(0, 0, 1, 1)
+      ctx.fillStyle = color
+      ctx.fillRect(0, 0, 1, 1)
+      return ctx.getImageData(0, 0, 1, 1).data[3]! / 255
+    }
+    return { name: node.className, background: alpha(style.backgroundColor), foreground: alpha(style.color), opacity: style.opacity }
+  }))
+  await expect(controls).toHaveCount(5)
+  const normal = await colors()
+  expect(normal.some(row => row.background === 1)).toBe(true)
+  await button(page, 'Settings').click()
+  await page.getByRole('switch', { name: 'Full-page ambient mode' }).click()
+  await expect(page.locator('.ambient-layer[data-lit]')).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await page.mouse.move(0, 0)
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate(theme => { document.documentElement.dataset.theme = theme }, theme)
+    for (const item of await colors()) {
+      expect(item.opacity, item.name).toBe('1')
+      expect(item.foreground, item.name).toBe(1)
+      expect(item.background, item.name).toBeLessThan(.55)
+    }
+    await button(page, 'Subscribe').hover()
+    for (const item of await colors()) expect(item.background, item.name).toBeLessThan(.7)
+    await page.mouse.move(0, 0)
+  }
+  await button(page, 'Subscribe').click()
+  const menu = page.locator('.toolbar .support-options .flyout')
+  await expect(menu).toBeVisible()
+  await expect(menu).toHaveCSS('background-color', 'rgb(32, 32, 38)')
+  await page.keyboard.press('Escape')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(page.locator('.ambient-layer[data-lit]')).toHaveCount(0)
+  expect(await colors()).toEqual(normal)
+})
+
 test('a reminder becomes unread again at the scheduled time and opens the channel', async ({ page }) => {
   await page.clock.install()
   await open(page, '#/channel/studio/schedule')

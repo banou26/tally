@@ -25,6 +25,11 @@
 #app:has(> .ambient-surface[data-area=full-page] .ambient-layer[data-lit]) {
   --muted: light-dark(#34343e, #e0e0e7);
   --accent: light-dark(#420e9c, #e3d1ff);
+  --ambient-control: color-mix(in srgb, var(--base) 30%, transparent);
+  --ambient-action: color-mix(in srgb, var(--primary) 16%, var(--ambient-control));
+  --ambient-line: color-mix(in srgb, var(--text) 19%, transparent);
+  --button: var(--ambient-control);
+  --hover: color-mix(in srgb, var(--accent) 14%, transparent);
   & :is(.topbar, .channel-rail, aside.chat, .phone-nav) { background-color: color-mix(in srgb, var(--panel) 53%, transparent) }
   & .topbar, & .controls, & .phone-nav { backdrop-filter: blur(18px) }
   & .phone-nav { background-color: color-mix(in srgb, var(--panel) 84%, transparent) }
@@ -41,7 +46,31 @@
   & .player .controls { background: #101014b8 }
   & .watch:not(.mini,.theater) .player::before { background: color-mix(in srgb, var(--base) 52%, transparent) }
   & .rail-row[aria-current] { background: var(--subtle) }
-  & .chat .draft:not(:focus-within) { background: color-mix(in srgb, var(--well) 55%, transparent) }
+  /* Tint the fills only. Labels, focus rings and icons stay at full strength.
+     Dialogs, account menus and popovers keep their own reading surfaces. */
+  & :is(.topbar .search-box input, .topbar kbd, .chat .draft, .chat-modes, .toolbar .tags a, .library-filters select) {
+    background-color: var(--ambient-control);
+    border-color: var(--ambient-line);
+  }
+  & .chat-modes { --mode-base: var(--base) }
+  & :is(.topbar > nav > button.primary, .toolbar .channel-actions > button,
+    .toolbar .support-options > button, .chat-actions > button.primary, .chat button.jump-chat,
+    .room-sync button[aria-pressed=true], .library .tabs button[aria-pressed=true]) {
+    color: var(--text);
+    background: var(--ambient-action);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+    &:hover:not(:disabled), &[aria-expanded=true] {
+      background: color-mix(in srgb, var(--primary) 25%, var(--ambient-control));
+    }
+  }
+  & .toolbar .follow[aria-label=Unfollow] { color: var(--accent); background: var(--ambient-control) }
+  & .chat button.jump-chat { backdrop-filter: blur(18px) }
+  & .player .watch-actions button { background: #08080e6b; backdrop-filter: blur(10px) }
+  & .player .watch-actions button:hover { background: #08080e9e }
+  & :is(.flyout, .chat-panel, .suggestions, .emote-picker, .player-settings, dialog) {
+    --button: var(--well);
+    --hover: light-dark(#e6e4ee, #323239);
+  }
 }
 .ambient-options { display: grid; gap: 10px; min-width: 0 }
 .ambient-options input[type=range] { flex: 1; min-width: 0; width: 0 }
