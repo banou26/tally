@@ -28,6 +28,7 @@ jobs:
     needs: verify
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    environment: release
     timeout-minutes: 60
     permissions:
       id-token: write
@@ -125,7 +126,7 @@ jobs:
           FKN_RELEASE_KEY: ${{ secrets.FKN_RELEASE_KEY }}
         run: |
           if [ -z "$FKN_RELEASE_KEY" ]; then
-            echo "::error::FKN_RELEASE_KEY repository secret is not set"
+            echo "::error::FKN_RELEASE_KEY is not set in the release environment"
             exit 1
           fi
           ./node_modules/.bin/fkn-sign release ./dist --npm --list "$RUNNER_TEMP/fkn-keys.json"
