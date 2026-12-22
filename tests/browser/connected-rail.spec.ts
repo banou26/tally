@@ -202,6 +202,17 @@ test('a pointer still over the selected avatar can reveal a hint after the sideb
   await expect(rail.getByRole('tooltip')).toContainText('Paint')
   await page.keyboard.press('Escape')
   await expect(rail.getByRole('tooltip')).toHaveCount(0)
+  // A key pressed before the hint's first frame is drawn counts as well.
+  await rail.evaluate(nav => new MutationObserver((_, observer) => {
+    const hint = nav.querySelector('[role=tooltip]')
+    if (!hint) return
+    observer.disconnect()
+    nav.dataset.hinted = hint.textContent!
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+  }).observe(nav, { childList: true }))
+  await page.mouse.move(avatar.x + 30, avatar.y + 22)
+  await expect(rail).toHaveAttribute('data-hinted', /Paint/)
+  await expect(rail.getByRole('tooltip')).toHaveCount(0)
 })
 
 test('a sidebar can disappear completely and reopen over the same playing video', async ({ page }) => {

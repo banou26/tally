@@ -172,7 +172,7 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
     setMore({})
     setHint(undefined)
   }, [connected])
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!hint) return
     const dismiss = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { keepHint(); setHint(undefined) }
