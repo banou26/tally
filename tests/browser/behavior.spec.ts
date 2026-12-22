@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { serve, serveChannels } from './fixture'
+import { choose, serve, serveChannels } from './fixture'
 
 const open = async (page: Page) => {
   await serveChannels(page, 'dist')
@@ -16,7 +16,7 @@ const scroll = (page: Page, options: Scroll) => page.getByLabel('Volume', { exac
   v.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init })), options)
 
 test('turning off click to pause leaves autoplay, keyboard controls and wheel volume intact', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('tally.prefs', JSON.stringify({ chat: { scrollVolume: false } })))
+  await choose(page, { chat: { scrollVolume: false } })
   await open(page)
   const original = await video(page).elementHandle()
   await settings(page).click()

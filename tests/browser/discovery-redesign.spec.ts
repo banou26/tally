@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { image, live, pages, side, video } from '../fixtures/following'
-import { serve } from './fixture'
+import { choose, serve } from './fixture'
 
 const item = (login: string, name: string, viewers: string, tag: string, slug: string, game: string) =>
   live(login, name + ' on location', name, login === 'studio').replaceAll('Painting', tag)
@@ -57,10 +57,8 @@ test('Following live cards hand one muted preview between rooms in grid and list
 })
 
 test('recording cards preview at the saved point without changing progress, the quality preference or the click target', async ({ page }) => {
-  await page.addInitScript(() => {
-    Object.assign(window, { recordingLevels: [2160, 0, 720, 480, 360, 160] })
-    localStorage.setItem('tally.prefs', JSON.stringify({ quality: 2160 }))
-  })
+  await page.addInitScript(() => Reflect.set(window, 'recordingLevels', [2160, 0, 720, 480, 360, 160]))
+  await choose(page, { quality: 2160 })
   await connected(page)
   const card = page.locator('.resume-card').first()
   const tile = card.locator('.tile')

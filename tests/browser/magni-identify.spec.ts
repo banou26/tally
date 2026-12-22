@@ -1,14 +1,14 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { olderFirefox, serve } from './fixture'
+import { choose, olderFirefox, serve } from './fixture'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
 const openChannel = async (page: Page, dir = 'build', muted = false, preinstalled = false) => {
   await serve(page, dir)
-  await page.addInitScript(({ startMuted, preinstalled }) => {
+  await choose(page, { muted })
+  await page.addInitScript(preinstalled => {
     Object.assign(window, { mediaPage: true, broadcastEnded: true })
-    if (!localStorage.getItem('tally.prefs')) localStorage.setItem('tally.prefs', JSON.stringify({ muted: startMuted }))
     const calls: { kind: string, uri?: string, protocol?: string, provider?: string, samples?: number, noConfirm?: boolean }[] = []
     let installed = preinstalled
     Reflect.set(window, 'magniCalls', calls)
@@ -64,7 +64,7 @@ const openChannel = async (page: Page, dir = 'build', muted = false, preinstalle
         }
       },
     })
-  }, { startMuted: muted, preinstalled })
+  }, preinstalled)
   const dirPath = 'tests/fixtures/media/continuity/primary'
   await page.route('https://tally.test/fixture/tiles.m3u8', route => route.fulfill({
     body: readFileSync(dirPath + '.m3u8', 'utf8').replaceAll('primary.mp4', 'tiles.mp4'),

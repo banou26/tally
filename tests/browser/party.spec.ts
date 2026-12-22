@@ -1,8 +1,8 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { serve } from './fixture'
-import { allow, calls, choose, flip, partySwitch, shareSwitch, sharingIcon, showing, shown, stubSocial, tellSocial } from './social'
+import { choose, serve } from './fixture'
+import { allow, calls, flip, partySwitch, shareSwitch, sharingIcon, showing, shown, stubSocial, tellSocial } from './social'
 
 // Only the FKN room transport is simulated. Each page has its own app, Watch Together and decoder.
 const rooms = async (leader: Page, guest: Page, guestBuild = 'dist') => {

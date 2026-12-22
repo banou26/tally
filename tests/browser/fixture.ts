@@ -55,6 +55,13 @@ export const serve = async (page: Page, dir = 'build', realClient = false, media
   })
 }
 
+/** The viewer's own choices, as an earlier visit stored them. A frame the app adds later runs this as well, and must not bring them back. */
+export const choose = async (page: Page, choices: object) => {
+  await page.addInitScript(choices => {
+    if (window === top && !localStorage.getItem('tally.prefs')) localStorage.setItem('tally.prefs', JSON.stringify(choices))
+  }, choices)
+}
+
 /** Reopen a compact sidebar by cycling its single control through hidden. */
 export const expandSidebar = async (page: Page) => {
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click()

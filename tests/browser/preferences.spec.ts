@@ -1,5 +1,20 @@
 import { expect, test } from '@playwright/test'
-import { serve } from './fixture'
+import { choose, serve } from './fixture'
+
+test('the choices a test starts with do not come back when the app adds a frame', async ({ page }) => {
+  await serve(page)
+  await choose(page, { light: true })
+  await page.goto('/')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  const added = page.waitForEvent('frameattached')
+  await page.evaluate(() => {
+    localStorage.removeItem('tally.prefs')
+    document.body.append(document.createElement('iframe'))
+  })
+  // A frame answers only after its own setup scripts ran.
+  await (await added).evaluate(() => document.readyState)
+  expect(await page.evaluate(() => localStorage.getItem('tally.prefs'))).toBeNull()
+})
 
 test('viewer preferences persist across reloads, sync across tabs, and delete when reverted to defaults', async ({ context, page }) => {
   await serve(page, 'dist')

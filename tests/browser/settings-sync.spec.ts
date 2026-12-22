@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { serve } from './fixture'
+import { choose, serve } from './fixture'
 import { calls, shareSwitch, sharingIcon, showing, stubSocial } from './social'
 
 const file = (settings: object) => JSON.stringify({ version: 1, settings })
@@ -89,11 +89,9 @@ const appearance = async (page: Page) => {
 
 test('FKN settings migrate once, follow another device, merge distinct changes and sync a reset', async ({ page, browser }) => {
   const store = cloud()
-  await page.addInitScript(() => {
-    localStorage.setItem('tally.prefs', JSON.stringify({
-      light: true, volume: .4, previews: { volume: .2 }, chat: { stripes: true, trackedUsers: 'private' },
-      history: ['private'], draft: 'private', reconnect: 'private',
-    }))
+  await choose(page, {
+    light: true, volume: .4, previews: { volume: .2 }, chat: { stripes: true, trackedUsers: 'private' },
+    history: ['private'], draft: 'private', reconnect: 'private',
   })
   await store.attach(page)
   await expect.poll(store.writes).toBe(1)
@@ -279,10 +277,8 @@ test('sharing starts and ends with the switch of another device', async ({ page 
 test('an old copy of the switch on this device shares nothing before the account answers', async ({ page }) => {
   const store = cloud(file({}))
   const answer = store.pauseRead()
-  await page.addInitScript(() => {
-    localStorage.setItem('tally.prefs', JSON.stringify({ shareActivity: true }))
-    Reflect.set(window, 'mediaPage', true)
-  })
+  await choose(page, { shareActivity: true })
+  await page.addInitScript(() => Reflect.set(window, 'mediaPage', true))
   await store.attach(page)
   await stubSocial(page)
   await page.evaluate(() => { location.hash = '#/video/123' })

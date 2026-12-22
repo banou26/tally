@@ -63,11 +63,6 @@ export const allow = async (page: Page) => {
   await closeSocial(page)
 }
 
-/** The viewer's own choices, as an earlier visit stored them. */
-export const choose = (page: Page, choices: object) => page.addInitScript(choices => {
-  if (!localStorage.getItem('tally.prefs')) localStorage.setItem('tally.prefs', JSON.stringify(choices))
-}, choices)
-
 export const shareSwitch = (page: Page) => page.getByRole('switch', { name: 'Share live activity on Discord' })
 export const partySwitch = (page: Page) =>
   page.getByRole('switch', { name: 'Start watch parties and share invites in your live activity' })

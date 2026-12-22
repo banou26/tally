@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { serve } from './fixture'
+import { choose, serve } from './fixture'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
@@ -598,8 +598,8 @@ test('reads avatar, follow and subscription status when the viewer card fails to
 
 test('keeps avatar and subscription status in anonymous chat when the viewer card fails to render', async ({ page }) => {
   const avatarUrl = 'https://static-cdn.jtvnw.net/jtv_user_pictures/me-70x70.png'
+  await choose(page, { chat: { anonymous: true } })
   await page.addInitScript(url => {
-    localStorage.setItem('tally.prefs', JSON.stringify({ chat: { anonymous: true } }))
     Object.assign(window, {
       accountOptions: { brokenViewerCard: true },
       fixtureAvatar: url,

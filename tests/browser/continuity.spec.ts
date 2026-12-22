@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { serve } from './fixture'
+import { choose, serve } from './fixture'
 
 const media = 'tests/fixtures/media/continuity/'
 const picture = (page: Page) => page.locator('video.break-preview[data-size="large"]')
@@ -262,7 +262,7 @@ test('changing visibility keeps the same audible preview and one request until p
 for (const when of ['on handoff', 'after unmuting']) {
   test('a background preview keeps playing with sound ' + when, async ({ page }) => {
     const muted = when === 'after unmuting'
-    if (muted) await page.addInitScript(() => localStorage.setItem('tally.prefs', JSON.stringify({ muted: true })))
+    if (muted) await choose(page, { muted: true })
     await play(page, { end: 30 })
     if (muted) {
       await expect(picture(page)).toHaveJSProperty('muted', true)

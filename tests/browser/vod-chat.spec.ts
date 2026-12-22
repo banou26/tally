@@ -1,15 +1,13 @@
 import { expect, test } from '@playwright/test'
-import { serve } from './fixture'
+import { choose, serve } from './fixture'
 
 const cdn = 'https://static-cdn.jtvnw.net/'
 
 test('VOD pages load rich metadata, sync chat replay with seeks, and jump on timestamp click', async ({ page }) => {
   await serve(page, 'dist')
   const offsetQueries: number[] = []
+  await choose(page, { chat: { stripes: true, reverse: true }, ambient: { enabled: true, area: 'full-page' } })
   await page.addInitScript(() => {
-    localStorage.setItem('tally.prefs', JSON.stringify({
-      chat: { stripes: true, reverse: true }, ambient: { enabled: true, area: 'full-page' },
-    }))
     Reflect.set(window, 'catalogPage', true)
     Reflect.set(window, 'mediaPage', true)
   })
@@ -168,10 +166,8 @@ test('VOD pages load rich metadata, sync chat replay with seeks, and jump on tim
 
 test('replay over-screen messages follow playback, skip history and reappear only on replay', async ({ page, browserName }) => {
   await serve(page, 'dist')
-  await page.addInitScript(() => {
-    localStorage.setItem('tally.prefs', JSON.stringify({ overScreen: { enabled: true, textAnimation: 'none' } }))
-    Object.assign(window, { mediaPage: true, catalogPage: true })
-  })
+  await choose(page, { overScreen: { enabled: true, textAnimation: 'none' } })
+  await page.addInitScript(() => { Object.assign(window, { mediaPage: true, catalogPage: true }) })
   await page.route('https://gql.twitch.tv/gql', route => {
     const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
-import { serve } from './fixture'
+import { choose, serve } from './fixture'
 
 const enter = async (page: Page, setup?: () => Promise<void>) => {
   await serve(page, 'dist')
@@ -58,10 +58,10 @@ test('Twitch GIFs render inline only from a valid message tag and disappear on d
 for (const mode of ['reduced motion', 'data saver', 'hidden emotes']) {
   test('GIFs start as captions with ' + mode + ' and failed requests keep the caption', async ({ page }) => {
     if (mode === 'reduced motion') await page.emulateMedia({ reducedMotion: 'reduce' })
-    await page.addInitScript(mode => {
-      if (mode === 'data saver') Object.defineProperty(navigator, 'connection', { value: { saveData: true } })
-      if (mode === 'hidden emotes') localStorage.setItem('tally.prefs', JSON.stringify({ chat: { hideEmotes: true } }))
-    }, mode)
+    if (mode === 'data saver') await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'connection', { value: { saveData: true } })
+    })
+    if (mode === 'hidden emotes') await choose(page, { chat: { hideEmotes: true } })
     const push = await enter(page)
     const log = page.getByRole('log')
     let reads = 0
@@ -83,9 +83,7 @@ for (const mode of ['reduced motion', 'data saver', 'hidden emotes']) {
 }
 
 test('alternating chat colors stay with messages through rollover, a read mark and newest first', async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem('tally.prefs', JSON.stringify({ chat: { stripes: true } }))
-  })
+  await choose(page, { chat: { stripes: true } })
   const push = await enter(page)
   const log = page.getByRole('log')
   const line = (id: number) => '@id=m' + id + ' :river!r@r PRIVMSG #twitchdev :Line ' + id
@@ -455,9 +453,7 @@ test('search, read marker, tracking and reply threads share one chat and keep sp
 })
 
 test('alternating colors count a consecutive block once, including after reversing the room', async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem('tally.prefs', JSON.stringify({ chat: { groupConsecutive: true, stripes: true } }))
-  })
+  await choose(page, { chat: { groupConsecutive: true, stripes: true } })
   const push = await enter(page)
   const names = ['sky', 'lake', 'lake', 'fern', 'fern', 'fern', 'sky', 'oak']
   push(names.map((name, i) => '@id=item' + i + ' :' + name + '!s PRIVMSG #twitchdev :Line ' + i).join('\r\n'))
@@ -476,9 +472,7 @@ test('alternating colors count a consecutive block once, including after reversi
 })
 
 test('a consecutive group shares an author heading while every line keeps its actions, time and read mark', async ({ page }) => {
-  const push = await enter(page, async () => {
-    await page.addInitScript(() => localStorage.setItem('tally.prefs', JSON.stringify({ chat: { groupConsecutive: true } })))
-  })
+  const push = await enter(page, () => choose(page, { chat: { groupConsecutive: true } }))
   const log = page.getByRole('log')
   for (const [i, text] of ['Sketch', 'Colors', 'Finishing touches'].entries()) {
     push('@id=g' + i + ';tmi-sent-ts=' + (1700000000000 + i * 1000) +

@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from '@playwright/test'
 import { button, open } from './chat-fixture'
+import { choose } from './fixture'
 
 const lines = (start: number, count: number) => Array.from({ length: count }, (_, index) => {
   const i = start + index
@@ -11,9 +12,7 @@ const offset = (line: Locator) => line.evaluate(el =>
 
 for (const reverse of [false, true]) {
   test('new messages split grouped chat at the first unread line with newest at the ' + (reverse ? 'top' : 'bottom'), async ({ page }) => {
-    await page.addInitScript(reverse => {
-      if (window === window.top) localStorage.setItem('tally.prefs', JSON.stringify({ chat: { reverse, groupConsecutive: true } }))
-    }, reverse)
+    await choose(page, { chat: { reverse, groupConsecutive: true } })
     const { log, push } = await open(page)
     const marker = log.getByRole('separator', { name: 'New messages' })
     push(lines(0, 3))
@@ -45,9 +44,7 @@ for (const reverse of [false, true]) {
   })
 
   test('hover holds a visible row at the 300-message limit with newest at the ' + (reverse ? 'top' : 'bottom'), async ({ page }) => {
-    await page.addInitScript(reverse => {
-      if (window === window.top) localStorage.setItem('tally.prefs', JSON.stringify({ chat: { reverse, pauseHover: true } }))
-    }, reverse)
+    await choose(page, { chat: { reverse, pauseHover: true } })
     const { log, push } = await open(page)
     await page.mouse.move(10, 10)
     push(lines(0, 300))

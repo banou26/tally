@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
-import { serve } from './fixture'
-import { allow, calls, choose, closeSocial, flip, partySwitch, shareSwitch, sharingIcon, showing, shown, stubSocial, tellSocial } from './social'
+import { choose, serve } from './fixture'
+import { allow, calls, closeSocial, flip, partySwitch, shareSwitch, sharingIcon, showing, shown, stubSocial, tellSocial } from './social'
 
 const mockVodGql = async (page: Page, details?: Promise<void>) => {
   await page.route('https://gql.twitch.tv/gql', async route => {

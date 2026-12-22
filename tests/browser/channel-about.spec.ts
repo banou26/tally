@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { serve } from './fixture'
+import { choose, serve } from './fixture'
 
 const image = 'https://panels.twitch.tv/panel-345-abcdef34-89ac-1234-9c52-123456789abc'
 const extIcon = 'https://extensions-discovery-images.twitch.tv/bttsqjy6dnv05acplp5vy0mflgrh3z/2.1.2/logo1234'
@@ -88,9 +88,7 @@ const open = async (page: Page, read: (login: string) => unknown, { framed = fal
 test('About text stays legible over a bright or dark full-page ambient frame', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 980 })
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  await page.addInitScript(() => localStorage.setItem('tally.prefs', JSON.stringify({
-    ambient: { enabled: true, area: 'full-page', fill: 'vivid' },
-  })))
+  await choose(page, { ambient: { enabled: true, area: 'full-page', fill: 'vivid' } })
   const { about } = await open(page, login => ({ login, ...details }))
   const heading = about.locator('h2')
   const light = page.locator('.ambient-layer[data-lit]')

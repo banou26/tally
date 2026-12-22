@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { button, open, writes } from './chat-fixture'
+import { choose } from './fixture'
 
 test('bonus claims refresh the authoritative balance inside the Channel Points panel', async ({ page }) => {
   await open(page)
@@ -28,9 +29,7 @@ test('bonus claims refresh the authoritative balance inside the Channel Points p
 
 const autoClaim = 'Auto-claim free bonuses'
 const offerBonus = async (page: Page, defaults = false) => {
-  if (!defaults) await page.addInitScript(() => {
-    if (window === top) localStorage.setItem('tally.prefs', JSON.stringify({ chat: { autoClaim: false } }))
-  })
+  if (!defaults) await choose(page, { chat: { autoClaim: false } })
   const room = await open(page)
   await page.evaluate(() => {
     Reflect.set(window, 'bonusId', 'first')

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
-import { serve } from './fixture'
-import { calls, choose, stubSocial } from './social'
+import { choose, serve } from './fixture'
+import { calls, stubSocial } from './social'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const video = (page: Page) => page.locator('video.main-video')

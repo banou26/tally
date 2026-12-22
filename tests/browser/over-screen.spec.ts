@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { button, open, writes } from './chat-fixture'
+import { choose } from './fixture'
 
 const overlay = (page: Page) => page.locator('.player > .over-screen')
 const messages = (page: Page) => overlay(page).locator('.screen-message')
@@ -425,10 +426,10 @@ test('all bot messages can be hidden on video without filtering the room or hidi
 })
 
 test('room filters, overlay filters and spacing share one IRC connection without backfilling messages', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('tally.prefs', JSON.stringify({
+  await choose(page, {
     overScreen: { enabled: true, hideViewerMentions: true, hideBotReplies: true, maxWords: 3, slowModeMs: 5000 },
     chat: { blocked: 'beluga', hideCommands: true },
-  })))
+  })
   const { push, log } = await open(page)
   // The room fixture can have already posted its two initial messages by the time the picture is ready.
   await button(page, 'Over-screen chat messages').click()

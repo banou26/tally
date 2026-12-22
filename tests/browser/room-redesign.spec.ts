@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { button, open, writes } from './chat-fixture'
-import { serve } from './fixture'
+import { choose, serve } from './fixture'
 
 const start = Date.UTC(2026, 0, 1, 12)
 const tabs = (page: Page) => page.getByRole('tablist', { name: 'Watch panel' })
@@ -81,7 +81,7 @@ test('live timestamps become clickable when the broadcast clock arrives after pl
 })
 
 test('clicking a playable timestamp at the live edge rewinds without changing the draft or starting another player', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('tally.prefs', JSON.stringify({ ambient: { enabled: true, area: 'full-page' } })))
+  await choose(page, { ambient: { enabled: true, area: 'full-page' } })
   const { log, video, post } = await rewind(page, true)
   const draft = page.getByLabel('Message', { exact: true })
   await draft.fill('Draft at the live edge')

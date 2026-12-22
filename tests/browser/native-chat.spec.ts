@@ -1,12 +1,10 @@
 import { expect, test } from '@playwright/test'
-import { serve } from './fixture'
+import { choose, serve } from './fixture'
 import { button, open, writes } from './chat-fixture'
 
 test('full-page ambient chat only paints a reply menu when its buttons are showing', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  await page.addInitScript(() => localStorage.setItem('tally.prefs', JSON.stringify({
-    ambient: { enabled: true, area: 'full-page' },
-  })))
+  await choose(page, { ambient: { enabled: true, area: 'full-page' } })
   const { log } = await open(page)
   await page.mouse.move(2, 2)
   await expect(page.locator('.ambient-layer[data-lit]').first()).toBeVisible()
@@ -181,9 +179,7 @@ test('automatic Mod View requires the signed-in room role and keeps the viewerâ€
 
 for (const mod of [false, true]) {
   test('a saved Mod View preference with a ' + (mod ? 'moderator' : 'viewer') + ' role never grants access itself', async ({ page }) => {
-    await page.addInitScript(() => {
-      if (window === window.top) localStorage.setItem('tally.prefs', JSON.stringify({ chat: { autoModView: true } }))
-    })
+    await choose(page, { chat: { autoModView: true } })
     const { draft } = await open(page, { mod })
     const toolbar = page.getByRole('group', { name: 'Moderator tools' })
     await expect(toolbar).toHaveCount(mod ? 1 : 0, { timeout: 1800 })

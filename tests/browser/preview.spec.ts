@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
-import { serve } from './fixture'
+import { choose, serve } from './fixture'
 
 const cover = (page: Page) => page.locator('.featured-media .feature.cover')
 const preview = (page: Page) => page.locator('.live-preview video')
@@ -14,12 +14,12 @@ const media = (page: Page) => page.evaluate(() => [...new Set((Reflect.get(windo
 
 const open = async (page: Page, autoplay = false) => {
   await serve(page, 'dist')
-  await page.addInitScript(autoplay => {
-    // Exercise the hover-only path unless this case uses the startup defaults.
-    if (!autoplay) localStorage.setItem('tally.prefs', JSON.stringify({ previews: { autoplay: false } }))
+  // Exercise the hover-only path unless this case uses the startup defaults.
+  if (!autoplay) await choose(page, { previews: { autoplay: false } })
+  await page.addInitScript(() => {
     Reflect.set(window, 'catalogPage', true)
     Reflect.set(window, 'channelPage', true)
-  }, autoplay)
+  })
   await page.route('https://gql.twitch.tv/gql', route => {
     const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Client-ID, Content-Type' }
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })

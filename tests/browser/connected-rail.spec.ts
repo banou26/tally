@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
-import { expandSidebar, serve } from './fixture'
+import { choose, expandSidebar, serve } from './fixture'
 import { execFileSync } from 'node:child_process'
 
 const card = (login: string, name: string, viewers: string, game = 'Art') => `<article>
@@ -343,8 +343,8 @@ test('the sidebar speaker hands off sound without changing the watch volume and 
 })
 
 test('a browser-muted sidebar preview leaves watch audio alone', async ({ page }) => {
+  await choose(page, { previews: { sound: true } })
   await page.addInitScript(() => {
-    localStorage.setItem('tally.prefs', JSON.stringify({ previews: { sound: true } }))
     const play = HTMLMediaElement.prototype.play
     HTMLMediaElement.prototype.play = function () {
       if (!this.muted && this.closest('.rail-picture')) return Promise.reject(new DOMException('Muted only', 'NotAllowedError'))

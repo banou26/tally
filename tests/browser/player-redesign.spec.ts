@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { coBroadcast } from '../fixtures/co-stream'
-import { serve } from './fixture'
-import { choose, showing, shown, stubSocial } from './social'
+import { choose, serve } from './fixture'
+import { showing, shown, stubSocial } from './social'
 
 const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
 const main = (page: Page) => page.locator('video.main-video')
@@ -310,9 +310,7 @@ test('a named moment freezes at the original time and stays hidden while the pic
 })
 
 test('controls stay legible over the picture without an extra row in either theme', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('tally.prefs', JSON.stringify({
-    ambient: { area: 'full-page', enabled: true },
-  })))
+  await choose(page, { ambient: { area: 'full-page', enabled: true } })
   await openLive(page)
   await expect(page.locator('.ambient-layer[data-lit]')).toHaveCount(1)
   const controls = player(page).locator('.controls')
