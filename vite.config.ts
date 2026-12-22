@@ -24,6 +24,28 @@ export default defineConfig(({ mode }) => ({
     nodePolyfills({ include: ['buffer', 'stream', 'events', 'process'] }),
     preact(),
     {
+      // Every page needs the font and FKN's client soon. Fetch them beside the app instead of after it has run.
+      name: 'preload-startup-files',
+      apply: 'build',
+      transformIndexHtml: { order: 'post', handler(_, { bundle }) {
+        const files = Object.values(bundle ?? {})
+        const client = new Set<string>()
+        const add = (name?: string) => {
+          const chunk = files.find(file => file.fileName === name)
+          if (chunk?.type !== 'chunk' || chunk.isEntry || client.has(chunk.fileName)) return
+          client.add(chunk.fileName)
+          chunk.imports.forEach(add)
+        }
+        add(files.find(file => file.type === 'chunk' && file.name === 'platform')?.fileName)
+        const font = files.find(file => /inter-latin-wght-normal-[\w-]+\.woff2$/.test(file.fileName))
+        if (!client.size || !font) throw Error('Missing startup files')
+        return [
+          { tag: 'link', attrs: { rel: 'preload', as: 'font', type: 'font/woff2', crossorigin: true, href: '/' + font.fileName }, injectTo: 'head' },
+          ...Array.from(client, name => ({ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: true, href: '/' + name }, injectTo: 'head' as const })),
+        ]
+      } },
+    },
+    {
       name: 'check-player-entries',
       apply: 'build',
       generateBundle(_, bundle) {
