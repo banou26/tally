@@ -40,22 +40,26 @@ export const useSocial = () => {
   return { social, access }
 }
 
-/** Each place the viewer's activity goes, with its own switch. Settings and the party panel show the same ones. */
+/** What the viewer shares of what plays, and where Discord stands with it. Settings and the party panel show the same. */
 export const ActivityChoices = ({ options, change }: { options: ActivityOptions, change: (patch: Partial<ActivityOptions>) => void }) => {
   const { social, access } = useSocial()
-  const refused = access?.ready && !access.activity && !access.asked.includes('activity')
-  const on = options.shareActivity && !refused
-  const state = on && access ? stateOf(access) : undefined
+  const on = options.shareActivity
+  const state = access && stateOf(access)
   return <div class="activity-choices">
     <OptionSwitch label="Share live activity on Discord" checked={on} disabled={!on && !(social && access)} toggle={() => {
-      if (!on && !(access?.ready && access.activity)) void social!.ask({ activity: true })
+      // A refusal turns the switch off again. Closing Social's window without an answer leaves the question open.
+      if (!on && !(access?.ready && access.activity)) void social!.ask({ activity: true }).then(now => {
+        if (now.ready && !now.activity && !now.asked.includes('activity')) change({ shareActivity: false })
+      })
       change({ shareActivity: !on })
     }} />
-    {state && <div class="activity-state" data-expired={state.expired}>
-      {state.text && <span role="status">{state.text}</span>}
-      {state.action && <button type="button" class="text-button" onClick={() => void social!.setup(state.view)}>{state.action}</button>}
-    </div>}
-    {on && <OptionSwitch label="Start watch parties and share invites in your live activity" checked={options.autoWatchTogether}
-      toggle={() => change({ autoWatchTogether: !options.autoWatchTogether })} />}
+    {on && <>
+      <div class="activity-state" data-expired={state?.expired}>
+        {state?.text && <span role="status">{state.text}</span>}
+        {state?.action && <button type="button" class="text-button" onClick={() => void social!.setup(state.view)}>{state.action}</button>}
+      </div>
+      <OptionSwitch label="Start watch parties and share invites in your live activity" checked={options.autoWatchTogether}
+        toggle={() => change({ autoWatchTogether: !options.autoWatchTogether })} />
+    </>}
   </div>
 }

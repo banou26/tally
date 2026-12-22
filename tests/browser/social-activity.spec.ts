@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { serve } from './fixture'
-import { allow, calls, choose, flip, partySwitch, shareSwitch, sharingIcon, showing, shown, stubSocial, tellSocial } from './social'
+import { allow, calls, choose, closeSocial, flip, partySwitch, shareSwitch, sharingIcon, showing, shown, stubSocial, tellSocial } from './social'
 
 const mockVodGql = async (page: Page, details?: Promise<void>) => {
   await page.route('https://gql.twitch.tv/gql', async route => {
@@ -128,7 +128,7 @@ test('ending a recording in the floating chat window takes the activity down', a
   ])
   try {
     await pip.locator('.main-video').evaluate((v: HTMLVideoElement) => { v.currentTime = v.duration - .2 })
-    await expect.poll(() => showing(page), { timeout: 2000 }).toBeNull()
+    await expect.poll(() => showing(page)).toBeNull()
   } finally { if (!pip.isClosed()) await pip.close() }
 })
 
@@ -150,17 +150,35 @@ test('both places show where Discord stands and open the page that changes it', 
       await dialog.getByRole('button', { name: 'Playback', exact: true }).click()
     } else await page.getByRole('button', { name: place }).click()
     await expect(shareSwitch(page)).toBeChecked()
-    // Older versions of Social say nothing about Discord.
-    await tellSocial(page, { integrations: undefined })
-    await expect(dialog.locator('.activity-state')).toHaveCount(0)
+    // Social cannot always tell where Discord stands. The line keeps its place, so that nothing below it moves.
+    await tellSocial(page, { integrations: {} })
+    await expect(dialog.locator('.activity-state')).toBeEmpty()
+    const { y } = (await partySwitch(page).boundingBox())!
     for (const { discord, text, action, opens } of states) {
       await tellSocial(page, { integrations: { discord } })
-      await expect(dialog.locator('.activity-state [role=status]')).toHaveText(text)
+      const state = dialog.locator('.activity-state [role=status]')
+      await expect(state).toHaveText(text)
+      await (discord === 'expired' ? expect(state) : expect(state).not).toHaveCSS('color', 'rgb(255, 188, 133)')
+      expect((await partySwitch(page).boundingBox())!.y).toBe(y)
       await dialog.getByRole('button', { name: action, exact: true }).click()
       expect((await calls(page)).at(-1)).toEqual({ type: 'setup', payload: opens })
     }
     await dialog.getByRole('button', { name: 'Close', exact: true }).click()
   }
+})
+
+test('the switches work in Settings without a video too, and a reload keeps them', async ({ page }) => {
+  await serve(page, 'dist')
+  await stubSocial(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Playback', exact: true }).click()
+  await flip(shareSwitch(page), true)
+  await flip(partySwitch(page), true)
+  await page.reload()
+  await page.getByRole('button', { name: 'Watch together' }).click()
+  await expect(shareSwitch(page)).toBeChecked()
+  await expect(partySwitch(page)).toBeChecked()
 })
 
 test('sharing can be turned off while Social does not answer, and on only after it did', async ({ page }) => {
@@ -171,25 +189,63 @@ test('sharing can be turned off while Social does not answer, and on only after 
   await page.getByRole('button', { name: 'Watch together' }).click()
   await flip(shareSwitch(page), false)
   await expect(shareSwitch(page)).toBeDisabled()
-  await tellSocial(page, { ready: true, activity: false, asked: [] })
+  // Social's window leads to a sign-in as well.
+  await tellSocial(page, { ready: false, reason: 'signed-out' })
   await flip(shareSwitch(page), true)
+  expect((await calls(page)).filter(call => call.type === 'ask')).toEqual([{ type: 'ask', payload: { activity: true } }])
 })
 
-test('the switch says what Social still needs, and is off again after a refusal', async ({ page }) => {
+test('nothing is shared when the switch goes off while Social still loads', async ({ page }) => {
+  await serve(page, 'dist')
+  await stubSocial(page)
+  const loaded = Promise.withResolvers<void>()
+  await page.route(/\/assets\/dist-[\w-]+\.js$/, async route => {
+    await loaded.promise
+    await route.fallback()
+  })
+  await choose(page, { shareActivity: true })
+  await openVod(page)
+  await page.getByRole('button', { name: 'Watch together' }).click()
+  await flip(shareSwitch(page), false)
+  await expect(shareSwitch(page)).toBeDisabled()
+  loaded.resolve()
+  await expect(shareSwitch(page)).toBeEnabled()
+  expect(await calls(page)).toEqual([])
+})
+
+test('without Social the switch says so and can only be turned off', async ({ page }) => {
+  await serve(page, 'dist')
+  await page.route(/\/assets\/dist-[\w-]+\.js$/, route => route.abort())
+  await choose(page, { shareActivity: true })
+  await page.goto('/#/video/123')
+  await page.getByRole('button', { name: 'Watch together' }).click()
+  await expect(page.locator('.activity-state')).toHaveText('Social is not available right now. Try again later.')
+  await flip(shareSwitch(page), false)
+  await expect(shareSwitch(page)).toBeDisabled()
+})
+
+test('the switch says what Social still needs, and goes off after a refusal', async ({ page }) => {
   await serve(page, 'dist')
   await stubSocial(page, { ready: true, activity: false })
   await page.goto('/#/video/123')
   await page.getByRole('button', { name: 'Watch together' }).click()
-  await flip(shareSwitch(page), true)
   const state = page.locator('.activity-state')
+  await flip(shareSwitch(page), true)
   await state.getByRole('button', { name: 'Allow it on Social.' }).click()
   expect((await calls(page)).at(-1)).toEqual({ type: 'setup', payload: 'apps' })
-  await tellSocial(page, { asked: [] })
-  await expect(shareSwitch(page)).not.toBeChecked()
+  // Closing Social's window without an answer is no refusal.
+  await tellSocial(page, { asked: ['activity'] })
+  await closeSocial(page)
+  await expect(shareSwitch(page)).toBeChecked()
+  await flip(shareSwitch(page), false)
   await expect(state).toHaveCount(0)
   await flip(shareSwitch(page), true)
+  await tellSocial(page, { asked: [] })
+  await closeSocial(page)
+  await expect(shareSwitch(page)).not.toBeChecked()
+  await flip(shareSwitch(page), true)
   await allow(page)
-  await expect(state).toHaveCount(0)
+  await expect(state).toBeEmpty()
   await expect(shareSwitch(page)).toBeChecked()
   for (const [reason, text] of [
     ['signed-out', 'Sign in to an FKN account first.'],
@@ -202,7 +258,7 @@ test('the switch says what Social still needs, and is off again after a refusal'
   }
   await tellSocial(page, { ready: false, reason: 'setup' })
   await state.getByRole('button', { name: 'Pick a name on Social first.' }).click()
-  expect((await calls(page)).at(-1)?.type).toBe('setup')
+  expect((await calls(page)).at(-1)).toEqual({ type: 'setup' })
 })
 
 /** A finished playlist is read once. A jump of the clock would time out one that is being read again. */

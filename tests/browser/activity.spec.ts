@@ -45,6 +45,6 @@ for (const trigger of ['playback ending', 'permission withdrawal', 'navigation',
     await expect(sharingIcon(page)).toHaveCount(0)
     if (trigger !== 'permission withdrawal') return
     await page.getByRole('button', { name: 'Watch together' }).click()
-    await expect(shareSwitch(page)).not.toBeChecked()
+    await expect(page.getByRole('button', { name: 'Allow it on Social.' })).toBeVisible()
   })
 }

@@ -20,6 +20,7 @@
   scrollbar-width: thin;
   gap: 12px;
   grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
 }
 .party-sheet button:not(.icon-button) {
   display: flex;

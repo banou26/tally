@@ -5,8 +5,8 @@ import { expect } from '@playwright/test'
 export type SocialCall = { type: 'ask' | 'setup' | 'set' | 'end' | 'share', payload?: unknown }
 
 /** Stands in for Social's library. Like the real one it tells every listener where Tally stands, a moment later and
- * again on each change, and nothing before it knows (`null`). `ask` stays open until `allow`. `presence` is the code of
- * a function that tells who is in a room. Answers how often the page loaded it. */
+ * again on each change, and nothing before it knows (`null`). `ask` answers when Social's window closes. `presence` is
+ * the code of a function that tells who is in a room. Answers how often the page loaded it. */
 export const stubSocial = async (page: Page, access: object | null = { ready: true, activity: true }, presence = 'undefined') => {
   let loads = 0
   await page.route(/\/assets\/dist-[\w-]+\.js$/, route => {
@@ -22,7 +22,10 @@ export const stubSocial = async (page: Page, access: object | null = { ready: tr
           for (const tell of listeners) tell(access);
         };
         export const social = {
-          ask: async payload => { calls.push({ type: 'ask', payload }); window.tellSocial({ asked: Object.keys(payload) }); return access; },
+          ask: payload => {
+            calls.push({ type: 'ask', payload });
+            return new Promise(answer => { window.closeSocial = () => answer(access) });
+          },
           setup: async payload => { calls.push({ type: 'setup', payload }); return access; },
           onAccess: tell => {
             listeners.add(tell);
@@ -54,7 +57,11 @@ export const showing = async (page: Page) => (await shown(page)).at(-1) ?? null
 
 export const tellSocial = (page: Page, access: object) =>
   page.evaluate(next => Reflect.get(window, 'tellSocial')(next), access)
-export const allow = (page: Page) => tellSocial(page, { ready: true, activity: true, asked: [] })
+export const closeSocial = (page: Page) => page.evaluate(() => Reflect.get(window, 'closeSocial')())
+export const allow = async (page: Page) => {
+  await tellSocial(page, { ready: true, activity: true, asked: [] })
+  await closeSocial(page)
+}
 
 /** The viewer's own choices, as an earlier visit stored them. */
 export const choose = (page: Page, choices: object) => page.addInitScript(choices => {
