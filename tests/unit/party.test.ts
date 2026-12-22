@@ -225,7 +225,7 @@ it('shows what plays only while Social allows it', () => {
   tell(allowed)
   expect(session.set).toHaveBeenCalledExactlyOnceWith(normal)
   // Social out of reach is no refusal, and the same activity is not sent twice.
-  tell({ ready: false, reason: 'unavailable' })
+  for (const reason of ['unavailable', 'locked'] as const) tell({ ready: false, reason })
   tell(allowed)
   show({})
   expect(session.set).toHaveBeenCalledOnce()
@@ -279,6 +279,7 @@ it('shares the party somebody hosts or joined only with the party switch on, and
     host.select('#/live/lake')
     await host.party.create()
     await guest.party.join(host.party.invite()!)
+    await vi.waitFor(() => expect(guest.followed).toBe('#/live/lake'))
     const invited = invitation(host.party.invite())
     for (const watch of [host, guest]) {
       const { session, stop, show, tell } = share(watch, { invite: true })
@@ -312,15 +313,19 @@ it('shares the normal link while a guest is on another page than the party', asy
     await vi.waitFor(() => expect(guest.followed).toBe('#/live/studio'))
     tell(allowed)
     expect(session.set).toHaveBeenLastCalledWith(normal)
-    host.select('#/live/lake')
-    show({})
-    expect(session.set).toHaveBeenLastCalledWith(invited)
-    host.select(undefined)
-    show({})
+    for (const page of ['#/live/lake', undefined, '#/live/lake']) {
+      host.select(page)
+      expect(session.set).toHaveBeenLastCalledWith(page ? invited : normal)
+    }
+    // Following the leader to another page is one change.
+    session.set.mockClear()
+    host.select('#/live/studio')
+    show({ target: { kind: 'live', id: 'studio' }, info: { ...lake.info, title: 'Dawn' } })
+    expect(session.set).toHaveBeenCalledExactlyOnceWith(invited)
+    show({ target: lake.target, info: lake.info })
     expect(session.set).toHaveBeenLastCalledWith(normal)
     // Whoever leads has nobody to follow, and a guest does not open a party of their own when this one ends.
     await host.party.transferLeader('guest')
-    show({})
     expect(session.set).toHaveBeenLastCalledWith(invited)
     await host.party.leave()
     await vi.waitFor(() => expect(guest.party.getState().status).toBe('ended'))
@@ -329,6 +334,45 @@ it('shares the normal link while a guest is on another page than the party', asy
     stop()
     await Promise.all([guest.party.leave(), host.party.leave()])
   }
+})
+
+it('follows the same page again in a party that somebody left and joined once more', async () => {
+  const { rooms } = roomPair()
+  const follow = vi.fn()
+  const host = watchParty(vi.fn(), rooms('host'))
+  const guest = watchParty(follow, rooms('guest'))
+  host.select('#/live/lake')
+  await host.party.create()
+  for (const times of [1, 2]) {
+    await guest.party.join(host.party.invite()!)
+    await vi.waitFor(() => expect(follow).toHaveBeenCalledTimes(times))
+    await guest.party.leave()
+  }
+  await host.party.leave()
+})
+
+it('opens no party while somebody joins the one of a friend', async () => {
+  const { rooms } = roomPair()
+  const host = watchParty(vi.fn(), rooms('host'))
+  await host.party.create()
+  const api = rooms('guest')
+  const create = vi.fn(api.create)
+  const slow = Promise.withResolvers<void>()
+  const guest = watchParty(vi.fn(), { create, join: async invite => {
+    await slow.promise
+    return api.join(invite)
+  } })
+  const { party } = guest
+  const { stop, show, tell } = share(guest, { invite: true, info: paused })
+  tell(allowed)
+  const joined = party.join(host.party.invite()!)
+  show({ info: lake.info })
+  slow.resolve()
+  await joined
+  expect(party.getState().status).toBe('active')
+  expect(create).not.toHaveBeenCalled()
+  stop()
+  await Promise.all([party.leave(), host.party.leave()])
 })
 
 it('opens one party for as many selections as it lasts, and the next only for a new selection', async () => {
@@ -353,14 +397,23 @@ it('opens one party for as many selections as it lasts, and the next only for a 
     // Left by hand, it stays closed for what plays now.
     await party.leave()
     create.mockClear()
-    show({ info: { ...lake.info, title: 'Dawn' } })
-    expect(session.set).toHaveBeenLastCalledWith(expect.objectContaining({ link: expect.stringContaining('twitch.tv') }))
-    expect(create).not.toHaveBeenCalled()
+    for (const patch of [{ info: { ...lake.info, title: 'Dawn' } }, { ended: true }, { ended: false }]) {
+      show(patch)
+      expect(session.set).toHaveBeenLastCalledWith(patch.ended ? null : expect.objectContaining({ link: 'https://www.twitch.tv/lake' }))
+      expect(party.getState().status).toBe('ended')
+    }
     show({ target: next })
     show({ target: lake.target })
     await live()
     expect(create).toHaveBeenCalledOnce()
   }
+  // Left while the next selection loads, it stays closed for that one.
+  show({ target: { kind: 'live', id: 'studio' }, info: paused })
+  await party.leave()
+  show({ info: lake.info })
+  expect(party.getState().status).toBe('ended')
+  show({ target: lake.target })
+  await live()
   stop()
   expect(party.getState()).toEqual({ status: 'ended', reason: 'left' })
 })
@@ -405,6 +458,12 @@ it('closes the party it opened with either switch or without permission, and nev
     else if (end === 'access') tell({ ready: true, activity: false, posts: [], asked: [] })
     else stop()
     expect(party.getState().status, `${end}, ${byHand ? 'by hand' : 'opened here'}`).toBe(byHand ? 'active' : 'ended')
+    if (end !== 'stop') {
+      // The same video can share a party again.
+      show({ invite: true })
+      tell(allowed)
+      await vi.waitFor(() => expect(party.getState().status).toBe('active'))
+    }
     stop()
     await party.leave()
   }

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { serve } from './fixture'
+import { calls, shareSwitch, sharingIcon, showing, stubSocial } from './social'
 
 const file = (settings: object) => JSON.stringify({ version: 1, settings })
 const cloud = (initial: string | null = null) => {
@@ -258,6 +259,39 @@ test('a synced music service follows the current player and turning it off reach
     await expect(second.locator('.main-video')).toHaveJSProperty('muted', true)
     expect(await page.evaluate(() => localStorage.getItem('tally.prefs'))).toBeNull()
   } finally { await second.close() }
+})
+
+test('sharing starts and ends with the switch of another device', async ({ page }) => {
+  const store = cloud(file({}))
+  await page.addInitScript(() => Reflect.set(window, 'mediaPage', true))
+  await store.attach(page)
+  await stubSocial(page)
+  await page.evaluate(() => { location.hash = '#/video/123' })
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+  for (const shareActivity of [true, false]) {
+    store.set(file({ shareActivity }))
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect(sharingIcon(page)).toHaveCount(shareActivity ? 1 : 0)
+    expect(!!await showing(page)).toBe(shareActivity)
+  }
+})
+
+test('an old copy of the switch on this device shares nothing before the account answers', async ({ page }) => {
+  const store = cloud(file({}))
+  const answer = store.pauseRead()
+  await page.addInitScript(() => {
+    localStorage.setItem('tally.prefs', JSON.stringify({ shareActivity: true }))
+    Reflect.set(window, 'mediaPage', true)
+  })
+  await store.attach(page)
+  await stubSocial(page)
+  await page.evaluate(() => { location.hash = '#/video/123' })
+  await expect.poll(() => page.locator('.main-video').evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(.3)
+  await page.getByRole('button', { name: 'Watch together' }).click()
+  await expect(shareSwitch(page)).toBeEnabled()
+  answer()
+  await expect(shareSwitch(page)).not.toBeChecked()
+  expect(await calls(page)).toEqual([])
 })
 
 test('a remote appearance change cannot unmute video that the browser started muted', async ({ page }) => {

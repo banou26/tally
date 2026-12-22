@@ -154,6 +154,30 @@ test('a rewound live stream is still shared as its channel', async ({ page }) =>
   }
 })
 
+test('rewinding a live stream leads the party that sharing opened into its recording', async ({ page }) => {
+  const told: string[] = []
+  const { select } = await currentBroadcast(page, async () => {
+    await stubSocial(page)
+    await page.exposeFunction('tell', (text: string) => { told.push(text) })
+    await page.route(/\/assets\/rooms-[\w-]{8}\.js$/, route => route.fulfill({
+      contentType: 'text/javascript',
+      body: `
+        const self = { id: 'host', maxMessageBytes: 4096, permissions: {} }
+        export const create = async () => ({
+          id: 'test', self, owner: 'host', invite: 'k'.repeat(43) + '.https://tally.test/studio', members: async () => [self],
+          on: async () => () => {}, send: window.tell, leave: async () => { window.left = true }, closed: new Promise(() => {}),
+        })
+      `,
+    }))
+    await choose(page, { shareActivity: true, autoWatchTogether: true })
+  })
+  await expect.poll(() => told.some(text => text.includes('"#/live/lake"'))).toBe(true)
+  await select(12)
+  await expect.poll(() => told.some(text => text.includes('"#/video/123'))).toBe(true)
+  await expect.poll(() => showing(page)).toMatchObject({ title: 'Painting a lake', buttons: [{ label: 'Join Watch together' }] })
+  expect(await page.evaluate(() => Reflect.has(window, 'left'))).toBe(false)
+})
+
 test('a failed current recording stays on the channel and keeps the live return and chat tab', async ({ page }) => {
   const { lookups, select } = await currentBroadcast(page)
   const chat = page.getByRole('complementary', { name: 'Stream chat' })
@@ -427,10 +451,9 @@ test('reload resumes this recording without changing its URL or saving a watch l
   // Playwright's Firefox page.reload() starts a new navigation and discards
   // the entry's state. Use the document's reload action in every browser.
   await Promise.all([
-    page.waitForEvent('framenavigated', frame => frame === page.mainFrame()),
+    page.waitForEvent('domcontentloaded'),
     page.evaluate(() => location.reload()),
   ])
-  await page.waitForLoadState('domcontentloaded')
   expect(await page.evaluate(() => (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).type)).toBe('reload')
   await expect.poll(() => position(page)).toBeGreaterThanOrEqual(41.9)
   expect(await position(page)).toBeLessThan(46)

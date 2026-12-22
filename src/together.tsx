@@ -21,7 +21,9 @@ const playbackOf = (target: Target, opened: number, video?: HTMLVideoElement): A
   const paused = !video || video.paused
   // A live stream has no position of its own, so its activity shows the time since the player opened it.
   if (target.kind === 'live') return { position: (Date.now() - opened) / 1000, paused }
-  return { position: video?.currentTime ?? 0, duration: video?.duration, rate: video?.playbackRate, paused }
+  // To catch up, Watch Together plays up to 5 percent faster or slower for a while. The times shown leave that out.
+  const rate = video && Math.round(video.playbackRate * 4) / 4
+  return { position: video?.currentTime ?? 0, duration: video?.duration, rate, paused }
 }
 
 type Watch = ReturnType<typeof watchParty>
@@ -179,13 +181,15 @@ const Invite = ({ party, invite }: { party: Party, invite: string }) => {
 }
 
 /** Keep the party across navigation, and share what plays for as long as the viewer's switch is on.
- * A rewound live stream leads the party into its recording, the `target`, and is shared as its channel, the `page`. */
-export const Together = ({ target, page, watch, activityInfo, video, invite, activity, setActivity, sharing, messages, allowOverlay }: {
+ * A rewound live stream leads the party into its recording, the `target`, and is shared as its channel, the `page`.
+ * Until the account's settings are read (`settled`), the switch may be an old copy, and nothing is shared. */
+export const Together = ({ target, page, watch, activityInfo, video, invite, activity, settled, setActivity, sharing, messages, allowOverlay }: {
   target: Target | undefined
   page: Target | undefined
   watch: Watch
   invite?: string
   activity: ActivityOptions
+  settled: boolean
   setActivity: (patch: Partial<ActivityOptions>) => void
   sharing: (shown: boolean) => void
   activityInfo?: Omit<ActivityInfo, 'playback'>
@@ -229,16 +233,18 @@ export const Together = ({ target, page, watch, activityInfo, video, invite, act
   const left = useRef(false)
   const shared = useRef<() => Shared>(undefined)
   shared.current = () => ({
-    target: left.current || video?.ended ? undefined : page,
+    target: left.current ? undefined : page,
     info: page && { ...activityInfo, playback: playbackOf(page, opened, video) },
+    ended: video?.ended,
     invite: activity.autoWatchTogether,
   })
   const share = useRef<ReturnType<typeof shareActivity>>(undefined)
   const update = () => share.current?.refresh()
 
+  const on = settled && activity.shareActivity
   useLayoutEffect(() => { watch.select(hash) }, [hash])
   useEffect(() => {
-    if (!activity.shareActivity) return
+    if (!on) return
     let current = true
     void import('@banou/social').then(({ social }) => {
       if (current) share.current = shareActivity(social, watch, () => shared.current!(), sharing)
@@ -248,7 +254,7 @@ export const Together = ({ target, page, watch, activityInfo, video, invite, act
       share.current?.stop()
       share.current = undefined
     }
-  }, [party, activity.shareActivity])
+  }, [party, on])
   useEffect(update, [pageHash, video, activity.autoWatchTogether, JSON.stringify(activityInfo)])
   useEffect(() => {
     // A video that ends pauses too. A stream that fails is unloaded, which pauses it without a pause event.

@@ -78,7 +78,7 @@ const Privacy = () => <main class="privacy">
   <p>Chat reads public messages over a guest connection. With your permission, Tally uses your Twitch session in the account directory for earlier messages, chat identity, emotes, room permissions, balances and rewards. Twitch receives the messages, actions, votes, predictions and redemptions you confirm. Tally checks for and claims free Channel Points bonuses by default during visible live playback. Turn off Auto-claim in Chat settings to stop. Chat history, drafts and muted names stay in this tab until you leave the room. Claim history stays in this Twitch session.</p>
   <p>When you open Tally inside magni.fkn.app, choosing Share 8 seconds sends a short audio clip from the current player to Magni for one song search. Identify music starts with All services selected. When you choose Listen, Magni sends an 8-second fingerprint to Shazam and audio clips to Google and AudD. You can select a single service first.</p>
   <p>Auto-identify starts on public videos if Magni is already installed for Tally, unless you turn it off. Tally checks the player’s audio locally and sends likely songs through Magni to your selected services at most once every 90 seconds. A sample can include speech or other sounds. Muting, pausing or hiding the tab suspends these checks. Changing videos discards the current sample. Tally syncs only your automatic recognition choice and service. Tally does not use your microphone or save samples or song history.</p>
-  <p>Watch Together shares the leader’s Twitch link, position, speed and pause state with the room through FKN. Party messages go to room participants. Social provides the names and pictures people share with the room. If you choose Show friends from Social and allow it there, Tally also marks your friends in the room and shows the names and pictures you see for them in Social. Party chat and drafts clear when you leave. Live streams use broadcast timestamps when available. Entered media links and their timing stay private. If you turn on Share live activity on Discord, Social can show the title, channel, category, picture, playback status and link of each public video you play on Discord, and to your Social friends if you turn that on in Social. For a live stream, Discord also shows how long you have had it open. If you turn on invites too, the link opens your party, or the friend’s party you joined, and anyone with it can join.</p>
+  <p>Watch Together shares the leader’s Twitch link, position, speed and pause state with the room through FKN. Party messages go to room participants. Social provides the names and pictures people share with the room. If you choose Show friends from Social and allow it there, Tally also marks your friends in the room and shows the names and pictures you see for them in Social. Party chat and drafts clear when you leave. Live streams use broadcast timestamps when available. Entered media links and their timing stay private. If you turn on Share live activity on Discord, Social can show on Discord, and to your Social friends if you turn that on in Social, the public videos you play: title, channel, category, picture, link, position, speed and pause state. For a live stream, Discord also shows how long you have had it open. If you turn on invites too, the link opens your party, or the friend’s party you joined, and anyone with it can join.</p>
   <a href="#/">Back to Tally</a>
 </main>
 
@@ -190,7 +190,7 @@ const App = () => {
   const [full, setFull] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
   const [watchInfo, setWatchInfo] = useState<{ key: string | number, info: WatchDetails }>()
-  const [playback, setPlayback] = useState<{ phase: PlayerPhase, key?: string | number, restricted?: string | number }>({ phase: 'resolving' })
+  const [playback, setPlayback] = useState<{ phase: PlayerPhase, key?: string | number, restricted?: boolean, pasted?: boolean }>({ phase: 'resolving' })
   const [playerVideo, setPlayerVideo] = useState<HTMLVideoElement>()
   const [floatingVideo, setFloatingVideo] = useState<HTMLVideoElement>()
   const inChatWindow = !!floatingVideo && floatingVideo === playerVideo
@@ -235,8 +235,8 @@ const App = () => {
   // Browsing unmounts chat, but the same watch can return. Drop the text when
   // playback ends, the viewer changes or anonymous chat is toggled.
   const dockDraft = useMemo(() => ({ text: '' }), [pageKey, session, prefs.anonymous])
-  const accountOnly = !!playerKey && playback.restricted === playerKey
-  const publicTarget = !accountOnly && selected?.kind !== 'direct' ? selected : undefined
+  const { restricted, pasted } = playback.key === playerKey ? playback : {}
+  const publicTarget = !restricted && selected?.kind !== 'direct' ? selected : undefined
   const publicPage = publicTarget && (rewind ?? publicTarget)
   const mediaTitle = direct?.source.type === 'hls' ? 'HLS stream' : 'MP4 video'
   const watchClass = compact ? 'watch mini' :
@@ -557,7 +557,9 @@ const App = () => {
   const openOverlay = (channel || vodChat) && !compact && !chatOnly ? () => setEditingOverlay(true) : undefined
   const canPreview = previews.enabled && !feed.reduce && !compact && !full && !stories && !chatSignIn.disabled &&
     !panel && !purchase && !editingOverlay && !download && !clipRange
-  const bonuses = useBonusSession(session, prefs.autoClaim && !prefs.anonymous && sync.state !== 'checking' && sync.state !== 'locked')
+  // Until the account's settings are read, this device's own copy can be older.
+  const settled = sync.state !== 'checking' && sync.state !== 'locked'
+  const bonuses = useBonusSession(session, prefs.autoClaim && !prefs.anonymous && settled)
   const overlayChannel = channel ?? (compact && inChatWindow ? playingChannel : undefined)
   const liveChat = live || inChatWindow && !!playingChannel
   const projection = overScreen.enabled && active && playerVideo && (!compact || inChatWindow) && !stories && !purchase && !leaving
@@ -592,7 +594,8 @@ const App = () => {
       known={[...directory.known, ...current?.channels ?? []]} games={directory.games} open={open}
       keepPlaying={keepPlaying} togglePlaying={() => updateKeepPlaying(!keepPlaying)}
       light={light} toggleTheme={toggleTheme}>
-      <Together target={publicTarget} page={publicPage} watch={watch} invite={invite} activity={activity} setActivity={updateActivity}
+      <Together target={publicTarget} page={pasted ? undefined : publicPage} watch={watch} invite={invite}
+        activity={activity} settled={settled} setActivity={updateActivity}
         messages={overScreen} allowOverlay={!!(active && (!compact || inChatWindow) && !stories && !purchase && !leaving)}
         sharing={setSharing}
         video={publicTarget ? playerVideo : undefined}
@@ -689,11 +692,11 @@ const App = () => {
                 ambient={compact || inChatWindow ? ambientDefaults : ambient} onAmbient={updateAmbient}
                 minimize={minimize} restore={restore}
                 lowLatency={lowLatency} onLowLatency={updateLowLatency}
-                autoMusic={sync.state === 'checking' || sync.state === 'locked' ? false : autoMusic}
+                autoMusic={settled && autoMusic}
                 onAutoMusic={autoMusic => { setAutoMusic(autoMusic); persist({ autoMusic }) }}
                 preferredQuality={quality} onQuality={updateQuality}
                 playbackRate={playbackRate} onPlaybackRate={updatePlaybackRate}
-                onPhase={(phase, restricted) => setPlayback({ key: playerKey, phase, restricted: restricted ? playerKey : undefined })} onVideo={setPlayerVideo}
+                onPhase={(phase, restricted, pasted) => setPlayback({ key: playerKey, phase, restricted, pasted })} onVideo={setPlayerVideo}
                 keepPlaying={keepPlaying} onKeepPlaying={updateKeepPlaying}
                 handoff={video => { playable.current = video && target ? { video, target } : undefined }}
                 prefs={prefs} change={updateChat}

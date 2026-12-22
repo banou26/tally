@@ -52,7 +52,7 @@ type Props = PlayerSettings & {
   mediaMeta?: MediaSessionInfo
   preferredQuality?: number
   onQuality?: (height?: number) => void
-  onPhase?: (phase: PlayerPhase, restricted: boolean) => void
+  onPhase?: (phase: PlayerPhase, restricted: boolean, pasted: boolean) => void
   onVideo?: (video?: HTMLVideoElement) => void
   onStream?: (stream?: StreamControls) => void
   onStoryboard?: (board?: VodStoryboard) => void
@@ -293,10 +293,11 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
     if (!video) return
     return attachMediaSession(video, stream, phase === 'active' ? mediaMeta : undefined)
   }, [stream, phase, mediaMeta?.title, mediaMeta?.artist, mediaMeta?.album, mediaMeta?.artwork])
+  const pasted = !!source && source !== published.current
   useEffect(() => {
     activity(phase === 'active')
-    onPhase?.(phase, restricted)
-  }, [phase, restricted])
+    onPhase?.(phase, restricted, pasted)
+  }, [phase, restricted, pasted])
   // The first commercial break should find the code for its second picture already here.
   const hasPreview = phase === 'active' && live && prefs.liveDuringBreaks && !!source?.preview
   useEffect(() => {
@@ -559,7 +560,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
     : phase === 'ended' ? 'Stream ended' : phase === 'offline' ? 'Channel is offline'
     : phase === 'stalled' ? 'Stream stopped updating' : live ? 'Stream unavailable'
       : phase === 'unavailable' ? 'No direct video available' : 'Couldn’t load video'
-  const manual = !live && (phase === 'unavailable' || (source && source !== published.current))
+  const manual = !live && (phase === 'unavailable' || pasted)
   const clickable = phase === 'active' && prefs.clickVideo
   const gestures: VideoGestures = {
     onPointerDown: event => {

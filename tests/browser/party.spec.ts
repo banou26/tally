@@ -177,6 +177,11 @@ test('sharing opens one opt-in party only after Allow, its link joins it and a w
     await expect.poll(() => showing(page)).toMatchObject(invited)
     expect(await created(page)).toBe(1)
     expect(await page.evaluate(() => localStorage.getItem('tally.prefs'))).not.toContain('studio')
+    // On a small phone the panel scrolls, and the people in it stay in sight.
+    const viewport = page.viewportSize()!
+    await page.setViewportSize({ width: 320, height: 568 })
+    expect(await page.locator('.party-roster').evaluate(list => list.scrollHeight - list.clientHeight)).toBe(0)
+    await page.setViewportSize(viewport)
     await guest.goto('https://tally.test/party#' + code)
     await expect(guest).toHaveURL('https://tally.test/#/video/123')
     await start(guest)
@@ -191,7 +196,7 @@ test('sharing opens one opt-in party only after Allow, its link joins it and a w
     await page.reload()
     await start(page)
     await open(page)
-    await expect(shareSwitch(page)).not.toBeChecked()
+    await expect(page.getByRole('button', { name: 'Allow it on Social.' })).toBeVisible()
     expect(await created(page)).toBe(0)
     expect(await shown(page)).toEqual([])
   } finally { await guest.close() }
@@ -274,6 +279,16 @@ test('a party that sharing opened moves on with the host, and one left by hand w
     await page.evaluate(() => { window.dispatchEvent(new Event('pageshow')) })
     await expect.poll(() => showing(page)).toMatchObject({ title: 'Video 123', ...invited })
     expect(await created(page)).toBe(3)
+    // Playing it once more is no new choice.
+    await open(page)
+    await page.getByText('Leave party').click()
+    await close(page)
+    await page.locator('.main-video').evaluate((v: HTMLVideoElement) => { v.currentTime = v.duration - .2 })
+    await expect.poll(() => showing(page)).toBeNull()
+    await page.getByRole('button', { name: 'Play', exact: true }).click()
+    await expect.poll(() => showing(page)).toMatchObject({ title: 'Video 123', ...recording })
+    await open(page)
+    await expect(page.getByText('Start a party')).toBeVisible()
   } finally { await guest.close() }
 })
 
@@ -426,6 +441,8 @@ test('undated live, explicit replacement and standalone playback never send medi
   const guest = await browser.newPage()
   try {
     const traffic = await rooms(page, guest)
+    await stubSocial(page)
+    await choose(page, { shareActivity: true })
     await page.addInitScript(() => Reflect.set(window, 'livePlaylist', true))
     await page.goto('/#/live/twitchdev')
     await open(page)
@@ -454,6 +471,7 @@ test('undated live, explicit replacement and standalone playback never send medi
     await navigate('twitch.tv/videos/456')
     await expect.poll(() => JSON.stringify(traffic)).toContain('#/video/456')
     expect(JSON.stringify(traffic)).not.toMatch(/tally-clock|tally-live|media\.test|unsaved/)
+    expect(new Set((await shown(page)).map(activity => activity && activity.link))).toEqual(new Set(['https://www.twitch.tv/twitchdev', null]))
   } finally { await guest.close() }
 })
 

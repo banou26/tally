@@ -124,6 +124,7 @@ export const watchParty = (follow: (hash: string) => void, rooms?: RoomsLoader) 
   const { api: chat } = party.use(chatFeature())
   // The leader repeats its choice for everyone who joins. Whoever followed it before may be looking around by now.
   let followed: string | false | undefined
+  let told = () => {}
   const { api: select } = party.use(defineFeature('tally', ({ onEnd, onLeaderChange, onMessage, send }) => {
     let current: string | undefined
     // false says that the leader left the shared page, so choosing it again counts. Older versions ignore that.
@@ -139,10 +140,10 @@ export const watchParty = (follow: (hash: string) => void, rooms?: RoomsLoader) 
     })
     onMessage(answerOnce(announce), { ignoreSelf: true, ignoreReplayed: true })
     onMessage(value => {
-      if (value === false) followed = false
-      if (typeof value !== 'string' || value === followed || !fromRoute(value)) return
+      if (value !== false && (typeof value !== 'string' || !fromRoute(value)) || value === followed) return
       followed = value
-      follow(value)
+      if (value) follow(value)
+      told()
     }, { leaderOnly: true, ignoreSelf: true, ignoreReplayed: true })
     return (hash: string | undefined) => {
       current = hash && fromRoute(hash) ? hash : undefined
@@ -154,6 +155,11 @@ export const watchParty = (follow: (hash: string) => void, rooms?: RoomsLoader) 
     get room() { return currentRoom },
     /** The page the leader led to last, or false once they left it. Undefined for the leader, and until there is one. */
     get followed() { return followed },
+    /** One listener hears of each page the leader leads to, and that they left it. */
+    onFollowed: (listener: () => void) => {
+      told = listener
+      return () => { told = () => {} }
+    },
     sync: () => clocks.get(party)?.() ?? false,
   }
 }
@@ -192,15 +198,7 @@ const activityImage = (value?: string) => {
 }
 
 /** Build a Social LiveActivity payload, preserving minimal fields when metadata is absent. */
-export const buildActivity = (target: Target, info?: ActivityInfo): LiveActivity => {
-  if (!info) {
-    return {
-      kind: 'watching',
-      title: fallbackTitle(target),
-      detail: 'Twitch',
-      link: twitchLink(target),
-    }
-  }
+export const buildActivity = (target: Target, info: ActivityInfo = {}): LiveActivity => {
   const rawTitle = clipText(info.title)
   const rawName = clipText(info.name)
   const rawGame = clipText(info.game)
@@ -240,7 +238,7 @@ export const buildActivity = (target: Target, info?: ActivityInfo): LiveActivity
 }
 
 /** What plays now. Without a target there is nothing public to show. */
-export type Shared = { target?: Target, info?: ActivityInfo, invite: boolean }
+export type Shared = { target?: Target, info?: ActivityInfo, ended?: boolean, invite: boolean }
 
 /** As long as Social shows a paused activity. */
 const pausedFor = 120_000
@@ -252,7 +250,7 @@ const pageOf = (hash: string) => hash.split('?')[0]
  * With `invite` the link leads to the viewer's party, and a selection that starts without a party opens one. */
 export const shareActivity = (
   social: Pick<Social, 'activity' | 'onAccess'>,
-  watch: Pick<ReturnType<typeof watchParty>, 'party' | 'followed'>,
+  watch: Pick<ReturnType<typeof watchParty>, 'party' | 'followed' | 'onFollowed'>,
   read: () => Shared,
   changed: (shown: boolean) => void,
 ) => {
@@ -262,17 +260,16 @@ export const shareActivity = (
   let shown: string | undefined
   let sent = ''
   let pause: ReturnType<typeof setTimeout> | undefined
+  let selection: string | undefined
   // Only a party opened here closes with sharing. One that is over is not opened again for the same selection.
   let opened = false
-  let hosted: string | undefined
+  let over = false
   const close = () => {
     if (!opened) return
     opened = false
     void party.leave()
   }
   const hide = () => {
-    clearTimeout(pause)
-    pause = undefined
     if (shown === undefined) return
     shown = undefined
     sent = ''
@@ -280,13 +277,14 @@ export const shareActivity = (
     changed(false)
   }
   const refresh = () => {
-    const { target, info, invite } = read()
+    const { target, info, ended, invite } = read()
     const page = target && pageOf(route(target))
-    if (!allowed || !invite || !page) hosted = undefined
     if (!allowed || !invite) close()
+    if (!allowed || !invite || page !== selection) over = false
+    selection = page
     const paused = info?.playback?.paused
     // A video shows from the moment it plays, and again after a pause that outlasted its activity.
-    if (!allowed || !target || !page || paused && shown !== page) return hide()
+    if (!allowed || !target || ended || paused && shown !== page) return hide()
     if (!paused) {
       clearTimeout(pause)
       pause = undefined
@@ -294,33 +292,38 @@ export const shareActivity = (
     const next = buildActivity(target, info)
     if (invite) {
       const room = party.getState()
-      const first = hosted !== page
-      hosted = page
       if (room.status === 'active') {
         // Whoever looks around shares their own page. The invite would open the leader's.
-        if (watch.followed === undefined || watch.followed && pageOf(watch.followed) === page) {
+        if (room.isLeader || watch.followed && pageOf(watch.followed) === page) {
           next.link = partyLink(site, room.invite)
           next.buttons = [{ label: 'Join Watch together', url: next.link }]
         }
-      } else if (first && room.status !== 'joining') {
+      } else if (!over && room.status !== 'joining') {
         opened = true
         void party.create()
       }
     }
+    shown = page
     const encoded = JSON.stringify(next)
     if (encoded === sent) return
-    shown = page
     sent = encoded
     session.set(next)
     changed(true)
   }
   const offParty = party.subscribe(({ status }) => {
-    if (status !== 'active' && status !== 'joining') opened = false
+    if (status !== 'active' && status !== 'joining') {
+      opened = false
+      over = true
+    }
     refresh()
   })
+  const offFollowed = watch.onFollowed(() => {
+    // Whoever follows the leader to another page refreshes once there.
+    if (!watch.followed || pageOf(watch.followed) === selection) refresh()
+  })
   const offAccess = social.onAccess(access => {
-    // Social out of reach is no refusal. The library shows the activity again once it is back.
-    if (!access.ready && access.reason === 'unavailable') return
+    // Social out of reach or locked is no refusal. The library shows the activity again once it can.
+    if (!access.ready && (access.reason === 'unavailable' || access.reason === 'locked')) return
     allowed = access.ready && access.activity
     refresh()
   })
@@ -328,6 +331,7 @@ export const shareActivity = (
     refresh,
     stop: () => {
       offParty()
+      offFollowed()
       offAccess()
       hide()
       close()

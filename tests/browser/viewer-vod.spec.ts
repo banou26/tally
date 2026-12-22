@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { serve } from './fixture'
+import { calls, choose, stubSocial } from './social'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const video = (page: Page) => page.locator('video.main-video')
@@ -10,18 +11,24 @@ const playing = async (page: Page) => {
 }
 const open = async (page: Page, flags: Record<string, boolean | number>, restored = '', dir = 'dist') => {
   await serve(page, dir)
+  const loads = await stubSocial(page)
   await page.addInitScript(({ flags, restored }) => {
     if (restored) localStorage.setItem('tally.reconnect', restored)
     Object.assign(window, { fixtureReturning: true, mediaPage: true, recordingAllowed: true, ...flags })
   }, { flags, restored })
   await page.goto('/#/video/2963177239?t=4s')
+  return loads
 }
 
 for (const [backend, cookies] of [['1', 'native'], ['cloud', 'persistent']] as const) {
   test('a refused recording master starts through the restored ' + cookies + ' session at the requested time', async ({ page }) => {
-    await open(page, { recordingStatus: 403 }, backend)
+    await choose(page, { shareActivity: true, autoWatchTogether: true })
+    const loads = await open(page, { recordingStatus: 403 }, backend)
     await playing(page)
     expect(await video(page).evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThanOrEqual(4)
+    // Friends may not have access to it, so Social hears nothing.
+    expect(loads()).toBe(1)
+    expect(await calls(page)).toEqual([])
     expect(await checks(page)).toEqual([{ id: '2963177239', cookies }])
     await expect(button(page, 'Download')).toHaveCount(0)
     await expect(button(page, 'Mini player')).toHaveCount(0)
