@@ -199,7 +199,7 @@ const invitation = (invite?: string) => {
   return expect.objectContaining({ link: url, buttons: [{ label: 'Join Watch together', url }] })
 }
 
-const share = (party: ReturnType<typeof watchParty>['party'], patch: Partial<Shared> = {}) => {
+const share = (watch: ReturnType<typeof watchParty>, patch: Partial<Shared> = {}) => {
   const session = { set: vi.fn(), end: vi.fn() }
   const changed = vi.fn()
   const off = vi.fn()
@@ -208,7 +208,7 @@ const share = (party: ReturnType<typeof watchParty>['party'], patch: Partial<Sha
   const { refresh, stop } = shareActivity({
     activity: () => session,
     onAccess: listener => { tell = listener; return off },
-  }, party, () => now, changed)
+  }, watch, () => now, changed)
   const show = (patch: Partial<Shared>) => {
     now = { ...now, ...patch }
     refresh()
@@ -217,8 +217,7 @@ const share = (party: ReturnType<typeof watchParty>['party'], patch: Partial<Sha
 }
 
 it('shows what plays only while Social allows it', () => {
-  const { party } = watchParty(vi.fn(), roomPair().rooms('host'))
-  const { session, changed, off, stop, show, tell } = share(party)
+  const { session, changed, off, stop, show, tell } = share(watchParty(vi.fn(), roomPair().rooms('host')))
   show({})
   tell({ ready: false, reason: 'setup' })
   tell({ ready: true, activity: false, posts: [], asked: ['activity'] })
@@ -243,8 +242,7 @@ it('shows what plays only while Social allows it', () => {
 
 it('shows a video once it plays, and again after a pause of more than two minutes', () => {
   vi.useFakeTimers()
-  const { party } = watchParty(vi.fn(), roomPair().rooms('host'))
-  const { session, changed, stop, show, tell } = share(party, { info: paused })
+  const { session, changed, stop, show, tell } = share(watchParty(vi.fn(), roomPair().rooms('host')), { info: paused })
   try {
     tell(allowed)
     expect(session.set).not.toHaveBeenCalled()
@@ -275,27 +273,61 @@ it('shows a video once it plays, and again after a pause of more than two minute
 
 it('shares the party somebody hosts or joined only with the party switch on, and leaves it open', async () => {
   const { rooms } = roomPair()
-  const host = watchParty(vi.fn(), rooms('host')).party
-  const guest = watchParty(vi.fn(), rooms('guest')).party
+  const host = watchParty(vi.fn(), rooms('host'))
+  const guest = watchParty(vi.fn(), rooms('guest'))
   try {
-    await host.create()
-    await guest.join(host.invite()!)
-    for (const party of [host, guest]) {
-      const { session, stop, show, tell } = share(party, { invite: true })
+    host.select('#/live/lake')
+    await host.party.create()
+    await guest.party.join(host.party.invite()!)
+    const invited = invitation(host.party.invite())
+    for (const watch of [host, guest]) {
+      const { session, stop, show, tell } = share(watch, { invite: true })
       show({})
       expect(session.set).not.toHaveBeenCalled()
       tell(allowed)
-      expect(session.set).toHaveBeenCalledExactlyOnceWith(invitation(host.invite()))
+      expect(session.set).toHaveBeenCalledExactlyOnceWith(invited)
       show({ invite: false })
       expect(session.set).toHaveBeenLastCalledWith(normal)
       show({ invite: true })
-      expect(session.set).toHaveBeenLastCalledWith(invitation(host.invite()))
+      expect(session.set).toHaveBeenLastCalledWith(invited)
       stop()
     }
-    expect(host.getState().status).toBe('active')
-    expect(guest.getState().status).toBe('active')
+    expect(host.party.getState().status).toBe('active')
+    expect(guest.party.getState().status).toBe('active')
   } finally {
-    await Promise.all([guest.leave(), host.leave()])
+    await Promise.all([guest.party.leave(), host.party.leave()])
+  }
+})
+
+it('shares the normal link while a guest is on another page than the party', async () => {
+  const { rooms } = roomPair()
+  const host = watchParty(vi.fn(), rooms('host'))
+  const guest = watchParty(vi.fn(), rooms('guest'))
+  const { session, stop, show, tell } = share(guest, { invite: true })
+  try {
+    host.select('#/live/studio')
+    await host.party.create()
+    const invited = invitation(host.party.invite())
+    await guest.party.join(host.party.invite()!)
+    await vi.waitFor(() => expect(guest.followed).toBe('#/live/studio'))
+    tell(allowed)
+    expect(session.set).toHaveBeenLastCalledWith(normal)
+    host.select('#/live/lake')
+    show({})
+    expect(session.set).toHaveBeenLastCalledWith(invited)
+    host.select(undefined)
+    show({})
+    expect(session.set).toHaveBeenLastCalledWith(normal)
+    // Whoever leads has nobody to follow, and a guest does not open a party of their own when this one ends.
+    await host.party.transferLeader('guest')
+    show({})
+    expect(session.set).toHaveBeenLastCalledWith(invited)
+    await host.party.leave()
+    await vi.waitFor(() => expect(guest.party.getState().status).toBe('ended'))
+    expect(session.set).toHaveBeenLastCalledWith(normal)
+  } finally {
+    stop()
+    await Promise.all([guest.party.leave(), host.party.leave()])
   }
 })
 
@@ -303,8 +335,9 @@ it('opens one party for as many selections as it lasts, and the next only for a 
   const { rooms } = roomPair()
   const api = rooms('host')
   const create = vi.fn(api.create)
-  const { party } = watchParty(vi.fn(), { ...api, create })
-  const { session, stop, show, tell } = share(party, { invite: true })
+  const watch = watchParty(vi.fn(), { ...api, create })
+  const { party } = watch
+  const { session, stop, show, tell } = share(watch, { invite: true })
   const live = () => vi.waitFor(() => expect(party.getState().status).toBe('active'))
   expect(create).not.toHaveBeenCalled()
   tell(allowed)
@@ -334,8 +367,9 @@ it('opens one party for as many selections as it lasts, and the next only for a 
 
 it('closes the party it opened with either switch or without permission, and never one opened by hand since', async () => {
   for (const end of ['invite', 'access', 'stop'] as const) for (const byHand of [false, true]) {
-    const { party } = watchParty(vi.fn(), roomPair().rooms('host'))
-    const { stop, show, tell } = share(party, { invite: true })
+    const watch = watchParty(vi.fn(), roomPair().rooms('host'))
+    const { party } = watch
+    const { stop, show, tell } = share(watch, { invite: true })
     tell(allowed)
     await vi.waitFor(() => expect(party.getState().status).toBe('active'))
     if (byHand) {
@@ -356,7 +390,7 @@ it('shows the normal link while a party opens and when none can, and drops a roo
   const api = rooms('host')
   const pending = Promise.withResolvers<RoomLike>()
   const create = vi.fn(() => pending.promise)
-  const first = share(watchParty(vi.fn(), { ...api, create }).party, { invite: true })
+  const first = share(watchParty(vi.fn(), { ...api, create }), { invite: true })
   first.tell(allowed)
   await vi.waitFor(() => expect(create).toHaveBeenCalledOnce())
   first.stop()
@@ -370,10 +404,10 @@ it('shows the normal link while a party opens and when none can, and drops a roo
     if (failing.mock.calls.length > 2) await new Promise(() => {})
     throw Error('No room')
   })
-  const { party } = watchParty(vi.fn(), { ...api, create: failing })
-  const second = share(party, { invite: true })
+  const failed = watchParty(vi.fn(), { ...api, create: failing })
+  const second = share(failed, { invite: true })
   second.tell(allowed)
-  await vi.waitFor(() => expect(party.getState().status).toBe('failed'))
+  await vi.waitFor(() => expect(failed.party.getState().status).toBe('failed'))
   second.show({})
   expect(second.session.set).toHaveBeenCalledExactlyOnceWith(normal)
   expect(failing).toHaveBeenCalledOnce()

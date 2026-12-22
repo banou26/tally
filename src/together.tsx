@@ -227,7 +227,7 @@ export const Together = ({ target, watch, activityInfo, video, invite, activity,
     if (!activity.shareActivity) return
     let current = true
     void import('@banou/social').then(({ social }) => {
-      if (current) share.current = shareActivity(social, party, () => shared.current!(), sharing)
+      if (current) share.current = shareActivity(social, watch, () => shared.current!(), sharing)
     }).catch(() => {})
     return () => {
       current = false

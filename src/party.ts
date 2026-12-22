@@ -122,10 +122,10 @@ export const watchParty = (follow: (hash: string) => void, rooms?: RoomsLoader) 
   })
   const party = createParty({ rooms: transport, storage: null, onOwnerLeave: 'end', clock: { samples: 3 } })
   const { api: chat } = party.use(chatFeature())
+  // The leader repeats its choice for everyone who joins. Whoever followed it before may be looking around by now.
+  let followed: string | false | undefined
   const { api: select } = party.use(defineFeature('tally', ({ onEnd, onLeaderChange, onMessage, send }) => {
     let current: string | undefined
-    // The leader repeats its choice for everyone who joins. Whoever followed it before may be looking around by now.
-    let followed: string | undefined
     // false says that the leader left the shared page, so choosing it again counts. Older versions ignore that.
     const announce = () => {
       if (party.isLeader()) send(current ?? false)
@@ -139,7 +139,7 @@ export const watchParty = (follow: (hash: string) => void, rooms?: RoomsLoader) 
     })
     onMessage(answerOnce(announce), { ignoreSelf: true, ignoreReplayed: true })
     onMessage(value => {
-      if (value === false) followed = undefined
+      if (value === false) followed = false
       if (typeof value !== 'string' || value === followed || !fromRoute(value)) return
       followed = value
       follow(value)
@@ -149,7 +149,13 @@ export const watchParty = (follow: (hash: string) => void, rooms?: RoomsLoader) 
       announce()
     }
   }))
-  return { party, chat, select, get room() { return currentRoom }, sync: () => clocks.get(party)?.() ?? false }
+  return {
+    party, chat, select,
+    get room() { return currentRoom },
+    /** The page the leader led to last, or false once they left it. Undefined for the leader, and until there is one. */
+    get followed() { return followed },
+    sync: () => clocks.get(party)?.() ?? false,
+  }
 }
 
 /** Optional public Twitch metadata and playback position enriching Social live activity. */
@@ -243,10 +249,11 @@ const pausedFor = 120_000
  * With `invite` the link leads to the viewer's party, and a selection that starts without a party opens one. */
 export const shareActivity = (
   social: Pick<Social, 'activity' | 'onAccess'>,
-  party: Party,
+  watch: Pick<ReturnType<typeof watchParty>, 'party' | 'followed'>,
   read: () => Shared,
   changed: (shown: boolean) => void,
 ) => {
+  const { party } = watch
   const session = social.activity()
   let allowed = false
   let shown: string | undefined
@@ -287,8 +294,11 @@ export const shareActivity = (
       const first = hosted !== hash
       hosted = hash
       if (room.status === 'active') {
-        next.link = partyLink(site, room.invite)
-        next.buttons = [{ label: 'Join Watch together', url: next.link }]
+        // Whoever looks around shares their own page. The invite would open the leader's.
+        if (watch.followed === undefined || watch.followed === hash) {
+          next.link = partyLink(site, room.invite)
+          next.buttons = [{ label: 'Join Watch together', url: next.link }]
+        }
       } else if (first && room.status !== 'joining') {
         opened = true
         void party.create()

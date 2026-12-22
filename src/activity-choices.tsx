@@ -41,7 +41,7 @@ export const ActivityChoices = ({ options, change }: { options: ActivityOptions,
   const on = options.shareActivity && !refused
   const state = on && access ? stateOf(access) : undefined
   return <div class="activity-choices">
-    <OptionSwitch label="Share live activity on Discord" checked={on} disabled={!social} toggle={() => {
+    <OptionSwitch label="Share live activity on Discord" checked={on} disabled={!social || !access} toggle={() => {
       if (!on && !(access?.ready && access.activity)) void social!.ask({ activity: true })
       change({ shareActivity: !on })
     }} />
@@ -49,7 +49,7 @@ export const ActivityChoices = ({ options, change }: { options: ActivityOptions,
       {state.text && <span role="status">{state.text}</span>}
       {state.action && <button type="button" onClick={() => void social!.setup(state.view)}>{state.action}</button>}
     </div>}
-    {on && <OptionSwitch label="Start Watch Together when sharing your activity" checked={options.autoWatchTogether}
+    {on && <OptionSwitch label="Start watch parties and share invites in your live activity" checked={options.autoWatchTogether}
       toggle={() => change({ autoWatchTogether: !options.autoWatchTogether })} />}
   </div>
 }

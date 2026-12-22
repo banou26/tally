@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { serve } from './fixture'
+import { allow, choose, flip, partySwitch, shareSwitch, sharingIcon, showing, shown, stubSocial, tellSocial } from './social'
 
 // Only the FKN room transport is simulated. Each page has its own app, Watch Together and decoder.
 const rooms = async (leader: Page, guest: Page, guestBuild = 'dist') => {
@@ -129,63 +130,49 @@ test('party chat uses verified Social names, stays separate from Twitch and clea
   } finally { await guest.close() }
 })
 
-test('Discord shares one opt-in room only after Allow, a link joins it and Stop ends it', async ({ page, browser }) => {
+const code = 'k'.repeat(43) + '.https://tally.test/studio'
+const invitation = 'https://tally.fkn.app/party#' + code
+const invited = { link: invitation, buttons: [{ label: 'Join Watch together', url: invitation }] }
+const recording = { link: 'https://www.twitch.tv/videos/123', buttons: [{ label: 'Watch on Tally', url: 'https://tally.fkn.app/#/video/123' }] }
+const created = (page: Page) => page.evaluate(() => Reflect.get(window, 'created') ?? 0)
+const left = (page: Page) => page.evaluate(() => Reflect.get(window, 'left') ?? false)
+
+test('sharing opens one opt-in party only after Allow, its link joins it and a withdrawal ends it', async ({ page, browser }) => {
   const guest = await browser.newPage()
   try {
     await rooms(page, guest, 'build')
-    await page.route(/\/assets\/dist-[\w-]+\.js$/, route => route.fulfill({
-      contentType: 'text/javascript',
-      body: `
-        window.shared = []
-        export const social = {
-          ask: () => new Promise(resolve => { window.allow = () => resolve({ ready: true, activity: true }) }),
-          onAccess: fn => { window.revoke = () => fn({ ready: true, activity: false }); return () => delete window.revoke },
-          activity: () => ({ set: value => window.shared.push(value), end: () => { window.stopped = true } }),
-        }
-      `,
-    }))
+    await stubSocial(page, { ready: true, activity: false })
     await page.goto('/#/video/123')
     await start(page)
     await open(page)
-    const auto = page.getByLabel('Start Watch Together when sharing your activity')
-    await expect(auto).toBeVisible({ timeout: 1600 })
-    await expect(auto).not.toBeChecked()
-    await auto.check()
-    const shared = () => page.evaluate(() => Reflect.get(window, 'shared'))
-    const created = () => page.evaluate(() => Reflect.get(window, 'created') ?? 0)
-    await page.getByText('Show this on Social').click()
-    await expect(page.getByText('Cancel sharing')).toBeVisible()
-    const icon = page.locator('.player [aria-label="Sharing activity"]')
-    await expect(icon).toHaveCount(0)
-    expect(await created()).toBe(0)
-    expect(await shared()).toEqual([])
-    await page.evaluate(() => Reflect.get(window, 'allow')())
+    await flip(shareSwitch(page), true)
+    await flip(partySwitch(page), true)
+    await expect(sharingIcon(page)).toHaveCount(0)
+    expect(await created(page)).toBe(0)
+    expect(await shown(page)).toEqual([])
+    await allow(page)
     await expect(page.getByText('Leave party')).toBeVisible()
-    await expect(icon).toBeAttached()
-    const link = 'https://tally.fkn.app/party#' + 'k'.repeat(43) + '.https://tally.test/studio'
-    const posts = await shared()
-    expect(posts.length).toBeGreaterThan(0)
-    for (const post of posts) {
-      expect(post.link).toBe(link)
-      expect(post.buttons).toEqual([{ label: 'Join Watch together', url: link }])
-    }
-    expect(await created()).toBe(1)
+    await expect(sharingIcon(page)).toBeAttached()
+    await expect.poll(() => showing(page)).toMatchObject(invited)
+    expect(await created(page)).toBe(1)
     expect(await page.evaluate(() => localStorage.getItem('tally.prefs'))).not.toContain('studio')
-    await guest.goto(link.replace('tally.fkn.app', 'tally.test'))
+    await guest.goto('https://tally.test/party#' + code)
     await expect(guest).toHaveURL('https://tally.test/#/video/123')
     await start(guest)
     await expect(guest.getByRole('button', { name: 'Open party', exact: true })).toBeVisible()
     await close(page)
     await page.getByRole('button', { name: 'Open party', exact: true }).click()
-    await page.evaluate(() => Reflect.get(window, 'revoke')())
-    await expect(icon).toHaveCount(0)
+    await tellSocial(page, { activity: false })
+    await expect(sharingIcon(page)).toHaveCount(0)
     await expect(page.getByText('Start a party')).toBeVisible()
-    expect(await page.evaluate(() => Reflect.get(window, 'stopped') && Reflect.get(window, 'left'))).toBe(true)
+    expect(await showing(page)).toBeNull()
+    expect(await left(page)).toBe(true)
     await page.reload()
+    await start(page)
     await open(page)
-    await expect(auto).toBeChecked()
-    expect(await created()).toBe(0)
-    expect(await shared()).toEqual([])
+    await expect(shareSwitch(page)).not.toBeChecked()
+    expect(await created(page)).toBe(0)
+    expect(await shown(page)).toEqual([])
   } finally { await guest.close() }
 })
 
@@ -194,87 +181,94 @@ test('a guest shares the friend\u2019s party with the switch on and only the rec
   guest.setDefaultTimeout(4000)
   try {
     await rooms(page, guest)
-    await guest.route(/\/assets\/dist-[\w-]+\.js$/, route => route.fulfill({
-      contentType: 'text/javascript',
-      body: `
-        window.shared = []
-        export const social = {
-          ask: async () => ({ ready: true, activity: true }),
-          onAccess: () => () => {},
-          activity: () => ({ set: value => window.shared.push(value), end: () => { window.stopped = true } }),
-        }
-      `,
-    }))
+    await stubSocial(guest)
     for (const member of [page, guest]) await member.addInitScript(() => Reflect.set(window, 'mediaPage', true))
     await page.goto('/#/video/123')
     await open(page)
     await page.getByText('Start a party').click()
-    const code = await page.getByLabel('Invite code').inputValue()
+    await expect(page.getByLabel('Invite code')).toHaveValue(code)
     await guest.goto('https://tally.test/')
     await open(guest)
     await guest.getByLabel('Invite code').fill(code)
     await guest.getByText('Join party').click()
     await expect(guest).toHaveURL(/#\/video\/123$/)
-    const auto = guest.getByLabel('Start Watch Together when sharing your activity')
-    await expect(auto).not.toBeChecked()
-    await guest.getByText('Show this on Social').click()
-    const shown = () => guest.evaluate(() => {
-      const { link, buttons } = Reflect.get(window, 'shared').at(-1) ?? {}
-      return { link, buttons }
-    })
-    const recording = { link: 'https://www.twitch.tv/videos/123', buttons: [{ label: 'Watch on Tally', url: 'https://tally.fkn.app/#/video/123' }] }
-    const link = 'https://tally.fkn.app/party#' + code
-    const party = { link, buttons: [{ label: 'Join Watch together', url: link }] }
-    await expect.poll(shown).toEqual(recording)
-    await auto.check()
-    await expect.poll(shown).toEqual(party)
-    await auto.uncheck()
-    await expect.poll(shown).toEqual(recording)
-    await auto.check()
-    await expect.poll(shown).toEqual(party)
-    await guest.getByText('Stop sharing activity').click()
-    await expect(guest.getByText('Show this on Social')).toBeVisible()
+    await flip(shareSwitch(guest), true)
+    await expect(partySwitch(guest)).not.toBeChecked()
+    await expect.poll(() => showing(guest)).toMatchObject(recording)
+    await flip(partySwitch(guest), true)
+    await expect.poll(() => showing(guest)).toMatchObject(invited)
+    await flip(partySwitch(guest), false)
+    await expect.poll(() => showing(guest)).toMatchObject(recording)
+    await flip(partySwitch(guest), true)
+    await expect.poll(() => showing(guest)).toMatchObject(invited)
+    // The invite would not open what a guest found on their own.
+    await close(guest)
+    const choice = guest.getByLabel('Channel or Twitch link')
+    await choice.fill('clips.twitch.tv/Demo')
+    await choice.press('Enter')
+    await expect.poll(() => showing(guest)).toMatchObject({ link: 'https://clips.twitch.tv/Demo' })
+    await choice.fill('https://www.twitch.tv/videos/123')
+    await choice.press('Enter')
+    await expect.poll(() => showing(guest)).toMatchObject(invited)
+    await open(guest)
+    await flip(shareSwitch(guest), false)
+    await expect.poll(() => showing(guest)).toBeNull()
     await expect(guest.getByText('Leave party')).toBeVisible()
-    expect(await guest.evaluate(() => Reflect.get(window, 'stopped'))).toBe(true)
-    expect(await guest.evaluate(() => Reflect.get(window, 'left'))).toBeUndefined()
+    expect(await created(guest)).toBe(0)
+    expect(await left(guest)).toBe(false)
+  } finally { await guest.close() }
+})
+
+test('a party that sharing opened moves on with the host, and one left by hand waits for the next choice', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  try {
+    await rooms(page, guest, 'build')
+    await stubSocial(page)
+    await choose(page, { shareActivity: true, autoWatchTogether: true })
+    await page.addInitScript(() => Object.assign(window, { channelPage: true, mediaPage: true }))
+    await page.goto('/#/video/123')
+    await expect.poll(() => showing(page)).toMatchObject({ title: 'Video 123', ...invited })
+    await guest.goto('https://tally.test/party#' + code)
+    await expect(guest).toHaveURL('https://tally.test/#/video/123')
+    const choice = page.getByLabel('Channel or Twitch link')
+    await choice.fill('lake')
+    await choice.press('Enter')
+    await expect(guest).toHaveURL('https://tally.test/#/live/lake')
+    await expect.poll(() => showing(page)).toMatchObject({ title: 'lake', ...invited })
+    expect(await created(page)).toBe(1)
+    expect(await left(page)).toBe(false)
+    await open(page)
+    await page.getByText('Leave party').click()
+    await expect.poll(() => showing(page)).toMatchObject({ title: 'lake', link: 'https://www.twitch.tv/lake' })
+    await expect(page.getByText('Start a party')).toBeVisible()
+    await close(page)
+    await choice.fill('https://www.twitch.tv/videos/123')
+    await choice.press('Enter')
+    await expect.poll(() => showing(page)).toMatchObject({ title: 'Video 123', ...invited })
+    expect(await created(page)).toBe(2)
   } finally { await guest.close() }
 })
 
 for (const hash of ['#/video/123', '#/live/lake']) {
-  test('a long pause keeps the party open that sharing ' + hash + ' started', async ({ page, browser }) => {
+  test('a long pause hides ' + hash + ' and keeps the party open that sharing it started', async ({ page, browser }) => {
     const guest = await browser.newPage()
     try {
       await page.clock.install()
       await rooms(page, guest)
-      await page.route(/\/assets\/dist-[\w-]+\.js$/, route => route.fulfill({
-        contentType: 'text/javascript',
-        body: `
-          window.shared = []
-          export const social = {
-            ask: async () => ({ ready: true, activity: true }),
-            onAccess: () => () => {},
-            activity: () => ({ set: value => window.shared.push(value), end: () => { window.stopped = true } }),
-          }
-        `,
-      }))
+      await stubSocial(page)
+      await choose(page, { shareActivity: true, autoWatchTogether: true })
       await page.addInitScript(() => Object.assign(window, { channelPage: true, mediaPage: true }))
       await page.goto('/' + hash)
       await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
-      await open(page)
-      await page.getByLabel('Start Watch Together when sharing your activity').check()
-      await page.getByText('Show this on Social').click()
-      await expect(page.getByText('Leave party')).toBeVisible()
-      await close(page)
-      const paused = () => page.evaluate(() => Reflect.get(window, 'shared').at(-1).playback.paused)
-      await expect.poll(paused).toBe(false)
+      await expect.poll(() => showing(page)).toMatchObject({ ...invited, playback: { paused: false } })
       await page.getByRole('button', { name: 'Pause', exact: true }).click()
-      await expect.poll(paused).toBe(true)
-      await page.clock.fastForward(130_000)
-      await page.clock.fastForward(130_000)
+      await expect.poll(() => showing(page)).toMatchObject({ ...invited, playback: { paused: true } })
+      await page.clock.fastForward(121_000)
+      await expect.poll(() => showing(page)).toBeNull()
       await page.getByRole('button', { name: 'Play', exact: true }).click()
-      await expect.poll(paused).toBe(false)
-      await expect(page.locator('.player [aria-label="Sharing activity"]')).toBeAttached()
-      expect(await page.evaluate(() => [Reflect.get(window, 'stopped'), Reflect.get(window, 'left')].some(Boolean))).toBe(false)
+      await expect.poll(() => showing(page)).toMatchObject({ ...invited, playback: { paused: false } })
+      expect(await created(page)).toBe(1)
+      expect(await left(page)).toBe(false)
     } finally { await guest.close() }
   })
 }

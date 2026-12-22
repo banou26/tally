@@ -1,33 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { serve } from './fixture'
-
-const stubSocial = async (page: Page) => {
-  let requests = 0
-  await page.route(/\/assets\/dist-[\w-]+\.js$/, route => {
-    requests++
-    return route.fulfill({
-      contentType: 'application/javascript',
-      body: `
-        const calls = Reflect.get(window, 'socialCalls') ?? [];
-        Reflect.set(window, 'socialCalls', calls);
-        export const social = {
-          ask: async () => { calls.push({ type: 'ask' }); return { ready: true, activity: true, posts: [], asked: [] }; },
-          onAccess: () => () => {},
-          activity: () => ({
-            set: payload => calls.push({ type: 'set', payload }),
-            end: () => calls.push({ type: 'end' }),
-          }),
-          share: async payload => {
-            calls.push({ type: 'share', payload });
-            return Reflect.get(window, 'shareResult') ?? { ok: true, sent: true };
-          },
-        };
-      `,
-    })
-  })
-  return () => requests
-}
+import { allow, calls, choose, flip, partySwitch, shareSwitch, sharingIcon, showing, shown, stubSocial, tellSocial } from './social'
 
 const mockVodGql = async (page: Page) => {
   await page.route('https://gql.twitch.tv/gql', route => {
@@ -58,32 +32,22 @@ const mockVodGql = async (page: Page) => {
   })
 }
 
-test('VOD live activity sends rich metadata, Watch on Tally button, and pause state updates without duplicates', async ({ page }) => {
-  await serve(page, 'dist')
-  await stubSocial(page)
-  await page.addInitScript(() => {
-    Reflect.set(window, 'catalogPage', true)
-    Reflect.set(window, 'mediaPage', true)
-  })
+const openVod = async (page: Page) => {
+  await page.addInitScript(() => { Object.assign(window, { catalogPage: true, mediaPage: true }) })
   await mockVodGql(page)
-
   await page.goto('/#/video/321')
-  const video = page.locator('.player video')
+  const video = page.locator('.player .main-video')
   await expect(video).toHaveJSProperty('paused', false)
   await expect(page.locator('h1')).toHaveText('Morning Sketch')
+  return video
+}
 
-  await page.getByRole('button', { name: 'Watch together' }).click()
-  await page.getByRole('button', { name: 'Show this on Social' }).click()
-  await expect(page.getByRole('button', { name: 'Stop sharing activity' })).toBeVisible()
-
-  const sets = () => page.evaluate(() =>
-    ((Reflect.get(window, 'socialCalls') ?? []) as Array<{ type: string, payload?: unknown }>)
-      .filter(entry => entry.type === 'set')
-      .map(entry => entry.payload))
-
-  await expect.poll(() => sets().then(items => items.length)).toBeGreaterThanOrEqual(1)
-  const initialSets = await sets()
-  expect(initialSets.at(-1)).toMatchObject({
+test('with the switch on, a recording is shared by itself with its details, and a pause updates it once', async ({ page }) => {
+  await serve(page, 'dist')
+  await stubSocial(page)
+  await choose(page, { shareActivity: true })
+  const video = await openVod(page)
+  await expect.poll(() => showing(page)).toMatchObject({
     kind: 'watching',
     title: 'Morning Sketch',
     detail: 'Studio · Art',
@@ -91,99 +55,178 @@ test('VOD live activity sends rich metadata, Watch on Tally button, and pause st
     buttons: [{ label: 'Watch on Tally', url: 'https://tally.fkn.app/#/video/321' }],
     playback: { paused: false },
   })
-  const countBeforePause = initialSets.length
-
-  await page.keyboard.press('Escape')
+  const before = (await shown(page)).length
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
   await expect(video).toHaveJSProperty('paused', true)
-  await expect.poll(() => sets().then(items => items.length)).toBe(countBeforePause + 1)
-  const afterPause = await sets()
-  expect(afterPause.at(-1)).toMatchObject({ playback: { paused: true } })
+  await expect.poll(async () => (await shown(page)).length).toBe(before + 1)
+  expect(await showing(page)).toMatchObject({ playback: { paused: true } })
+  expect((await calls(page)).every(call => call.type === 'set')).toBe(true)
 })
 
-test('ending a recording in the floating chat window stops activity sharing', async ({ page, browserName }) => {
+test('nothing is shared or even loaded without the switch, whatever Social allows', async ({ page }) => {
+  await serve(page, 'dist')
+  const loads = await stubSocial(page)
+  await openVod(page)
+  expect(loads()).toBe(0)
+  await page.getByRole('button', { name: 'Watch together' }).click()
+  await expect(shareSwitch(page)).toBeEnabled()
+  await expect(shareSwitch(page)).not.toBeChecked()
+  await expect(partySwitch(page)).toHaveCount(0)
+  expect(await calls(page)).toEqual([])
+  // Social allowed it before, so there is nothing to ask.
+  await flip(shareSwitch(page), true)
+  await expect.poll(() => showing(page)).toMatchObject({ title: 'Morning Sketch' })
+  expect((await calls(page)).some(call => call.type === 'ask')).toBe(false)
+})
+
+test('a direct video is never shared', async ({ page }) => {
+  await serve(page, 'dist')
+  const loads = await stubSocial(page)
+  await choose(page, { shareActivity: true, autoWatchTogether: true })
+  await page.goto('/')
+  const field = page.getByRole('combobox', { name: /Channel or Twitch link/ })
+  await field.fill('https://media.test/tiles.mp4?example=unsaved')
+  await field.press('Enter')
+  await expect(page.locator('.player .main-video')).toHaveJSProperty('paused', false)
+  await expect.poll(loads).toBe(1)
+  await page.getByRole('button', { name: 'Pause', exact: true }).click()
+  await page.getByRole('button', { name: 'Play', exact: true }).click()
+  expect(await calls(page)).toEqual([])
+  await expect(sharingIcon(page)).toHaveCount(0)
+})
+
+test('ending a recording in the floating chat window takes the activity down', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Document Picture-in-Picture needs desktop Chromium')
   await serve(page, 'dist')
   await stubSocial(page)
-  await page.addInitScript(() => {
-    localStorage.setItem('tally.prefs', JSON.stringify({ overScreen: { enabled: true } }))
-    Object.assign(window, { catalogPage: true, mediaPage: true })
-  })
-  await mockVodGql(page)
-  await page.goto('/#/video/321')
+  await choose(page, { shareActivity: true, overScreen: { enabled: true } })
+  await openVod(page)
   await expect(page.locator('.player .over-screen')).toBeAttached()
-  await page.getByRole('button', { name: 'Watch together' }).click()
-  await page.getByRole('button', { name: 'Show this on Social' }).click()
-  await expect(page.getByText('Stop sharing activity')).toBeVisible()
-  await page.keyboard.press('Escape')
+  await expect.poll(() => showing(page)).toMatchObject({ title: 'Morning Sketch' })
   const [pip] = await Promise.all([
     page.context().waitForEvent('page', { timeout: 4500 }),
     page.getByRole('button', { name: 'Picture in picture', exact: true }).click(),
   ])
   try {
     await pip.locator('.main-video').evaluate((v: HTMLVideoElement) => { v.currentTime = v.duration - .2 })
-    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'socialCalls').at(-1).type), { timeout: 2000 }).toBe('end')
+    await expect.poll(() => showing(page), { timeout: 2000 }).toBeNull()
   } finally { if (!pip.isClosed()) await pip.close() }
+})
+
+const states = [
+  { discord: 'connected', text: 'Connected', action: 'Discord settings', opens: 'integrations' },
+  { discord: 'paused', text: 'Paused', action: 'Discord settings', opens: 'integrations' },
+  { discord: 'disconnected', text: 'Not connected', action: 'Connect', opens: 'integrations/discord' },
+  { discord: 'expired', text: 'Discord sign-in expired', action: 'Reconnect', opens: 'integrations/discord' },
+]
+test('both places show where Discord stands and open the page that changes it', async ({ page }) => {
+  await serve(page, 'dist')
+  await stubSocial(page)
+  await choose(page, { shareActivity: true })
+  await page.goto('/#/video/123')
+  for (const place of ['Settings', 'Watch together']) {
+    const dialog = page.getByRole('dialog', { name: place })
+    if (place === 'Settings') {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      await dialog.getByRole('button', { name: 'Playback', exact: true }).click()
+    } else await page.getByRole('button', { name: place }).click()
+    await expect(shareSwitch(page)).toBeChecked()
+    // Older versions of Social say nothing about Discord.
+    await tellSocial(page, { integrations: undefined })
+    await expect(dialog.locator('.activity-state')).toHaveCount(0)
+    for (const { discord, text, action, opens } of states) {
+      await tellSocial(page, { integrations: { discord } })
+      await expect(dialog.locator('.activity-state [role=status]')).toHaveText(text)
+      await dialog.getByRole('button', { name: action, exact: true }).click()
+      expect((await calls(page)).at(-1)).toEqual({ type: 'setup', payload: opens })
+    }
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  }
+})
+
+test('the switch says what Social still needs, and is off again after a refusal', async ({ page }) => {
+  await serve(page, 'dist')
+  await stubSocial(page, { ready: true, activity: false })
+  await page.goto('/#/video/123')
+  await page.getByRole('button', { name: 'Watch together' }).click()
+  await flip(shareSwitch(page), true)
+  const state = page.locator('.activity-state')
+  await state.getByRole('button', { name: 'Allow it on Social.' }).click()
+  expect((await calls(page)).at(-1)).toEqual({ type: 'setup', payload: 'apps' })
+  await tellSocial(page, { asked: [] })
+  await expect(shareSwitch(page)).not.toBeChecked()
+  await expect(state).toHaveCount(0)
+  await flip(shareSwitch(page), true)
+  await allow(page)
+  await expect(state).toHaveCount(0)
+  await expect(shareSwitch(page)).toBeChecked()
+  for (const [reason, text] of [
+    ['signed-out', 'Sign in to an FKN account first.'],
+    ['locked', 'The FKN account’s storage is locked on this device.'],
+    ['unavailable', 'Social is not available right now. Try again later.'],
+  ] as const) {
+    await tellSocial(page, { ready: false, reason })
+    await expect(state).toHaveText(text)
+    await expect(shareSwitch(page)).toBeChecked()
+  }
+  await tellSocial(page, { ready: false, reason: 'setup' })
+  await state.getByRole('button', { name: 'Pick a name on Social first.' }).click()
+  expect((await calls(page)).at(-1)?.type).toBe('setup')
 })
 
 const shareLive = async (page: Page, open: number) => {
   await page.clock.install()
   await serve(page, 'dist')
   await stubSocial(page)
+  await choose(page, { shareActivity: true })
   await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
   await page.goto('/#/live/lake')
   const video = page.locator('.player .main-video')
   await expect(video).toHaveJSProperty('paused', false)
+  await expect.poll(() => showing(page)).toMatchObject({ playback: { paused: false } })
   await page.clock.fastForward(open)
-  await page.getByRole('button', { name: 'Watch together' }).click()
-  await page.getByRole('button', { name: 'Show this on Social' }).click()
-  await expect(page.getByRole('button', { name: 'Stop sharing activity' })).toBeVisible()
-  await page.keyboard.press('Escape')
-  const last = () => page.evaluate(() => Reflect.get(window, 'socialCalls').at(-1))
-  await expect.poll(last).toMatchObject({ type: 'set', payload: { playback: { paused: false } } })
-  return { video, last }
+  return video
 }
 
-test('a live stream shares the time since it was opened until a pause of two minutes', async ({ page }) => {
-  const { last } = await shareLive(page, 600_000)
-  const icon = page.locator('.player [aria-label="Sharing activity"]')
-  const { playback } = (await last()).payload
+test('a live stream shares the time since it was opened, and hides after a pause of two minutes', async ({ page }) => {
+  await shareLive(page, 600_000)
+  const press = async (name: 'Pause' | 'Play') => {
+    await page.getByRole('button', { name, exact: true }).click()
+    await expect.poll(() => showing(page)).toMatchObject({ playback: { paused: name === 'Pause' } })
+  }
+  await press('Pause')
+  await page.clock.fastForward(100_000)
+  await press('Play')
+  const { playback } = (await showing(page))!
   expect(playback).toEqual({ position: expect.any(Number), paused: false })
-  expect(playback.position).toBeGreaterThanOrEqual(600)
-  expect(playback.position).toBeLessThan(630)
+  expect(playback.position).toBeGreaterThanOrEqual(700)
+  expect(playback.position).toBeLessThan(730)
   await page.clock.fastForward(300_000)
-  await expect(icon).toBeAttached()
-  await page.getByRole('button', { name: 'Pause', exact: true }).click()
-  await expect.poll(last).toMatchObject({ type: 'set', payload: { playback: { paused: true } } })
-  await page.clock.fastForward(100_000)
-  await page.getByRole('button', { name: 'Play', exact: true }).click()
-  await expect.poll(last).toMatchObject({ type: 'set', payload: { playback: { paused: false } } })
-  expect((await last()).payload.playback.position).toBeGreaterThanOrEqual(1000)
-  await page.clock.fastForward(100_000)
-  await expect(icon).toBeAttached()
-  await page.getByRole('button', { name: 'Pause', exact: true }).click()
-  await expect.poll(last).toMatchObject({ type: 'set', payload: { playback: { paused: true } } })
+  await expect(sharingIcon(page)).toBeAttached()
+  await press('Pause')
   await page.clock.fastForward(121_000)
-  await expect.poll(last).toEqual({ type: 'end' })
-  await expect(icon).toHaveCount(0)
+  await expect.poll(() => showing(page)).toBeNull()
+  await expect(sharingIcon(page)).toHaveCount(0)
+  await press('Play')
+  await expect(sharingIcon(page)).toBeAttached()
 })
 
 test('a live stream that fails and turns out offline is no longer shared after two minutes', async ({ page }) => {
-  const { video, last } = await shareLive(page, 60_000)
+  const video = await shareLive(page, 60_000)
   await video.evaluate(v => v.dispatchEvent(new Event('error')))
-  await expect.poll(last).toMatchObject({ type: 'set', payload: { playback: { paused: true } } })
+  await expect.poll(() => showing(page)).toMatchObject({ playback: { paused: true } })
   await page.evaluate(() => Reflect.set(window, 'playlistStatus', 404))
   await page.getByRole('button', { name: 'Retry', exact: true }).click()
   await expect(page.getByText('Channel is offline')).toBeVisible()
   // The player is gone, and the next one counts from zero.
-  await expect.poll(last).toMatchObject({ type: 'set', payload: { playback: { position: 0, paused: true } } })
+  await expect.poll(() => showing(page)).toMatchObject({ playback: { position: 0, paused: true } })
   await page.clock.fastForward(121_000)
-  await expect.poll(last).toEqual({ type: 'end' })
+  await expect.poll(() => showing(page)).toBeNull()
 })
 
 test('Share via Social loads lazily on menu open, sends timestamped VOD URL, and reports blocked popups', async ({ page }) => {
   await serve(page, 'dist')
-  const distLoads = await stubSocial(page)
+  const loads = await stubSocial(page)
   await page.addInitScript(() => {
     Reflect.set(window, 'catalogPage', true)
     Reflect.set(window, 'mediaPage', true)
@@ -195,19 +238,17 @@ test('Share via Social loads lazily on menu open, sends timestamped VOD URL, and
   await expect(video).toHaveJSProperty('paused', false)
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(2)
   await expect(page.locator('h1')).toHaveText('Morning Sketch')
-  expect(distLoads()).toBe(0)
+  expect(loads()).toBe(0)
 
   await video.evaluate((v: HTMLVideoElement) => { v.currentTime = 12 })
   await page.getByRole('button', { name: 'Share', exact: true }).click()
   const button = page.getByRole('button', { name: 'Share via Social', exact: true })
   await expect(button).toBeVisible()
-  expect(distLoads()).toBe(0)
+  expect(loads()).toBe(0)
   await button.click()
 
-  await expect.poll(() => distLoads()).toBeGreaterThanOrEqual(1)
-  await expect.poll(() => page.evaluate(() =>
-    ((Reflect.get(window, 'socialCalls') ?? []) as Array<{ type: string, payload?: unknown }>)
-      .find(entry => entry.type === 'share')?.payload ?? null)).toEqual({
+  await expect.poll(() => loads()).toBeGreaterThanOrEqual(1)
+  await expect.poll(async () => (await calls(page)).find(call => call.type === 'share')?.payload).toEqual({
     url: 'https://tally.fkn.app/#/video/321?t=12s',
     title: 'Morning Sketch',
   })
