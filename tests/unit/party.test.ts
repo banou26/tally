@@ -52,7 +52,7 @@ it('follows only current leader selections, including a viewer joining after the
     await host.party.create()
     await guest.party.join(host.party.invite()!)
     expect(guest.party.leaderId()).toBe('host')
-    expect(follow.mock.calls).toEqual([['#/live/maker']])
+    await vi.waitFor(() => expect(follow.mock.calls).toEqual([['#/live/maker']]))
     guest.select('#/live/other')
     inject('guest', '#/clip/No')
     inject('host', '#/live/old', true)
@@ -68,6 +68,35 @@ it('follows only current leader selections, including a viewer joining after the
     expect(guest.party.getState()).toEqual({ status: 'ended', reason: 'owner-left' })
     inject('host', '#/live/late')
     expect(follow).toHaveBeenCalledTimes(3)
+  } finally {
+    await Promise.all([host.party.leave(), guest.party.leave()])
+  }
+})
+
+it('follows a repeated choice once, until the leader changes or leaves the shared page', async () => {
+  const { rooms, inject } = roomPair()
+  const follow = vi.fn()
+  const host = watchParty(vi.fn(), rooms('host'))
+  const guest = watchParty(follow, rooms('guest'))
+  try {
+    host.select('#/live/maker')
+    await host.party.create()
+    await guest.party.join(host.party.invite()!)
+    await vi.waitFor(() => expect(follow).toHaveBeenCalledTimes(1))
+    // Somebody else asks, and the answer goes to everyone.
+    inject('friend', null)
+    inject('friend', null)
+    inject('host', '#/live/maker')
+    expect(follow).toHaveBeenCalledTimes(1)
+    host.select(undefined)
+    host.select('#/live/maker')
+    expect(follow).toHaveBeenCalledTimes(2)
+    // A handoff starts over, also when the new leader is on the same page.
+    guest.select('#/live/maker')
+    await host.party.transferLeader('guest')
+    await host.party.reclaimLeader()
+    await vi.waitFor(() => expect(follow).toHaveBeenCalledTimes(3))
+    expect(follow.mock.calls.flat()).toEqual(Array(3).fill('#/live/maker'))
   } finally {
     await Promise.all([host.party.leave(), guest.party.leave()])
   }

@@ -239,6 +239,45 @@ test('two independent viewers follow a recording, a clip and a pause, then leave
   } finally { await guest.close() }
 })
 
+test('somebody joining does not pull a viewer who is looking around back to the leader\u2019s page', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  guest.setDefaultTimeout(4000)
+  try {
+    const traffic = await rooms(page, guest)
+    await guest.goto('https://tally.test/')
+    await page.goto('/#/video/123')
+    await start(page)
+    await open(page)
+    await page.getByText('Start a party').click()
+    const code = await page.getByLabel('Invite code').inputValue()
+    await close(page)
+    await open(guest)
+    await guest.getByLabel('Invite code').fill(code)
+    await guest.getByText('Join party').click()
+    await expect(guest).toHaveURL(/#\/video\/123$/)
+    await close(guest)
+    await start(guest)
+    await guest.getByRole('link', { name: 'Browse', exact: true }).first().click()
+    await expect(guest.locator('.watch.mini video.main-video')).toBeVisible()
+    const looking = guest.url()
+    // A third viewer's Tally asks the leader what to watch, and the answer reaches everyone.
+    const answers = () => traffic.filter(({ from, text }) => from === 'host' && text.includes('#/video/123') && text.includes('"tally"')).length
+    const before = answers()
+    await Promise.all([page, guest].map(member => member.evaluate(seq => {
+      const receive = Reflect.get(window, 'receive')
+      receive({ type: 'joined', member: { id: 'friend' } })
+      receive({ type: 'message', message: { seq, from: 'friend', at: Date.now(), text: JSON.stringify({ wt: 1, t: 'f', f: 'tally', d: null }) } })
+    }, traffic.length + 1)))
+    await expect.poll(answers).toBeGreaterThan(before)
+    await guest.waitForTimeout(300)
+    expect(guest.url()).toBe(looking)
+    // The leader's next choice still brings everyone along.
+    await page.getByLabel('Channel or Twitch link').fill('clips.twitch.tv/Demo')
+    await page.getByLabel('Channel or Twitch link').press('Enter')
+    await expect(guest).toHaveURL(/#\/clip\/Demo$/)
+  } finally { await guest.close() }
+})
+
 test('joining a party on the same live channel leaves the guest recording without losing chat', async ({ page, browser }) => {
   const guest = await browser.newPage()
   guest.setDefaultTimeout(4000)

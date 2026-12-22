@@ -34,12 +34,20 @@ const loadRooms = (bind: (room: Room) => () => void): RoomsLoader => async () =>
 // The player owns the current clock. The party outlives that player when the viewer changes channels.
 const clocks = new WeakMap<Party, () => boolean>()
 
+/** An answer reaches the whole party, so everyone who asks at about the same time shares one. */
+const answerOnce = (answer: () => unknown) => {
+  let asked: ReturnType<typeof setTimeout> | undefined
+  return (value: unknown) => {
+    if (value === null) asked ??= setTimeout(() => { asked = undefined; answer() }, 100)
+  }
+}
+
 /** Each viewer resolves their own public media. Live windows must share a publisher clock. */
 export const syncPlayback = (party: Party, hash: string, video: HTMLVideoElement, program?: ProgramClock) => {
   const target = fromRoute(hash)
   if (!target || (target.kind === 'live') !== !!program) return
   const name = program ? 'tally-live' : 'tally-clock'
-  const clock = party.use(defineFeature(name, ({ onActive, onEnd, onLeaderChange, onMessage, send }) => {
+  const clock = party.use(defineFeature(name, ({ onEnd, onLeaderChange, onMessage, send }) => {
     let link: PlaybackLink | undefined
     let localRate: number | undefined
     let leaderRate: number | undefined
@@ -68,11 +76,11 @@ export const syncPlayback = (party: Party, hash: string, video: HTMLVideoElement
       // A viewer may start playback well after the leader paused.
       if (!party.isLeader()) send(null)
     }
-    onActive(connect)
     onEnd(stop)
-    onLeaderChange(change => { if (change.reason !== 'init') connect() })
+    // This also comes when a party starts.
+    onLeaderChange(connect)
     const fresh = { ignoreSelf: true, ignoreReplayed: true }
-    onMessage(value => { if (value === null) report() }, fresh)
+    onMessage(answerOnce(report), fresh)
     onMessage(value => {
       if (!link || !isPlaybackState(value) || !('hash' in value) || value.hash !== hash ||
         value.rate < 0.5 || value.rate > 2 || (program ? value.rate !== 1 : value.time > video.duration)) return
@@ -93,6 +101,8 @@ export const syncPlayback = (party: Party, hash: string, video: HTMLVideoElement
       exactUntil = Date.now() + 5000
       return send(null)
     }
+    // Nothing announces a party that is already running.
+    if (party.getState().status === 'active') connect()
     return { stop, sync }
   }))
   clocks.set(party, clock.api.sync)
@@ -112,18 +122,27 @@ export const watchParty = (follow: (hash: string) => void, rooms?: RoomsLoader) 
   })
   const party = createParty({ rooms: transport, storage: null, onOwnerLeave: 'end', clock: { samples: 3 } })
   const { api: chat } = party.use(chatFeature())
-  const { api: select } = party.use(defineFeature('tally', ({ onLeaderChange, onMessage, send }) => {
+  const { api: select } = party.use(defineFeature('tally', ({ onEnd, onLeaderChange, onMessage, send }) => {
     let current: string | undefined
+    // The leader repeats its choice for everyone who joins. Whoever followed it before may be looking around by now.
+    let followed: string | undefined
+    // false says that the leader left the shared page, so choosing it again counts. Older versions ignore that.
     const announce = () => {
-      if (party.isLeader() && current) send(current)
+      if (party.isLeader()) send(current ?? false)
     }
+    onEnd(() => { followed = undefined })
     // A joiner's listener can attach after the leader saw the join, so request the current selection once attached.
-    onLeaderChange(() => party.isLeader() ? announce() : send(null))
+    onLeaderChange(({ previousLeaderId, leaderId }) => {
+      if (leaderId !== previousLeaderId) followed = undefined
+      if (party.isLeader()) announce()
+      else send(null)
+    })
+    onMessage(answerOnce(announce), { ignoreSelf: true, ignoreReplayed: true })
     onMessage(value => {
-      if (value === null) announce()
-    }, { ignoreSelf: true, ignoreReplayed: true })
-    onMessage(value => {
-      if (typeof value === 'string' && fromRoute(value)) follow(value)
+      if (value === false) followed = undefined
+      if (typeof value !== 'string' || value === followed || !fromRoute(value)) return
+      followed = value
+      follow(value)
     }, { leaderOnly: true, ignoreSelf: true, ignoreReplayed: true })
     return (hash: string | undefined) => {
       current = hash && fromRoute(hash) ? hash : undefined
