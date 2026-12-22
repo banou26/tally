@@ -49,9 +49,10 @@ await import('./${entry}')
   copyFileSync('LICENSE', 'dist/LICENSE')
   mkdirSync('dist/store', { recursive: true })
   for (const path of images) copyFileSync(path, join('dist', path))
-  const fkn = registered
-    ? { app: rootPkg.fkn.app, signed: true, network, embed, url: homepage + '/', ...listing }
-    : { network, embed, url: homepage + '/', ...listing }
+  // FKN only passes on the browser features a release lists, such as payment for Twitch's checkout.
+  const fkn = {
+    ...registered && { app: rootPkg.fkn.app, signed: true }, network, allow: rootPkg.fkn.allow, embed, url: homepage + '/', ...listing,
+  }
   const manifest = {
     name, version, ...(registered ? {} : { private: true }), license, description, keywords, homepage, repository,
     type: 'module', main, fkn,

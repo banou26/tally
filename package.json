@@ -4,7 +4,8 @@
   "private": true,
   "description": "Watch Twitch streams, rewind live video, browse clips and follow chat with community emotes.",
   "fkn": {
-    "app": "fkn:app:1dd7zbwlwd47hfdoxzjicoor5cd45aol6yypr5mrwdzzt4sht7ewa"
+    "app": "fkn:app:1dd7zbwlwd47hfdoxzjicoor5cd45aol6yypr5mrwdzzt4sht7ewa",
+    "allow": ["payment"]
   },
   "license": "MIT",
   "keywords": [

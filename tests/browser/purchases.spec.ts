@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 import { serve } from './fixture'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -92,6 +93,8 @@ test('signed-in Subscribe and Gift a Sub attach real Twitch /subs frames in-app 
   const subDialog = page.getByRole('dialog', { name: 'Subscribe to STUDIO', exact: true })
   await expect(subDialog).toBeVisible()
   await expect(page.locator('iframe[title="Twitch subscriptions"]')).toHaveAttribute('allow', 'payment')
+  // Inside fkn.app a frame only gets the features that the release itself lists.
+  expect(JSON.parse(readFileSync('dist/package.json', 'utf8')).fkn.allow).toEqual(['payment'])
   const subFrame = page.frameLocator('iframe[title="Twitch subscriptions"]')
   await expect(subFrame.getByRole('button', { name: 'Subscribe $5.99' })).toBeVisible()
   expect(await video.evaluate(node => node.isConnected && !(node as HTMLVideoElement).paused && !(node as HTMLVideoElement).muted)).toBe(true)
