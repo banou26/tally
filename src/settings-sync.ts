@@ -91,6 +91,7 @@ export const syncSettings = (initial: StoredPreferences, apply: (value: StoredPr
     if (connected) seed = false
     connected = false
     base = device
+    status('checking')
     display(device)
   }
   const reconcile = async (fs: Client['fs'], token: number) => {
@@ -170,7 +171,7 @@ export const syncSettings = (initial: StoredPreferences, apply: (value: StoredPr
       saveStored(next)
     }
     if (state === 'device' || state === 'locked') return
-    if (connected) status('saving')
+    if (connected && state !== 'checking') status('saving')
     clearTimeout(pending)
     pending = setTimeout(refresh, 350)
   }

@@ -287,10 +287,20 @@ test('an old copy of the switch on this device shares nothing before the account
   await stubSocial(page)
   await page.evaluate(() => { location.hash = '#/video/123' })
   await expect.poll(() => page.locator('.main-video').evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(.3)
+  // Changing something else meanwhile is no answer.
+  await page.keyboard.press('m')
   await page.getByRole('button', { name: 'Watch together' }).click()
   await expect(shareSwitch(page)).toBeEnabled()
   answer()
   await expect(shareSwitch(page)).not.toBeChecked()
+  // Once the change is saved and read again, another account has to answer for itself.
+  await expect.poll(store.reads).toBe(2)
+  const next = store.pauseRead()
+  await page.evaluate(() => Reflect.get(window, 'accountChanged')({ switched: true }))
+  await expect(shareSwitch(page)).toBeChecked()
+  next()
+  await expect(shareSwitch(page)).not.toBeChecked()
+  expect(store.data()).toEqual({ muted: true })
   expect(await calls(page)).toEqual([])
 })
 
