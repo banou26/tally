@@ -6,7 +6,6 @@ import { watchDetails, type WatchDetails } from './details'
 import { extractArchiveLocation, isRecordingHost, rewriteMutedPlaylist, type ArchiveLocation } from './cdn-archive'
 import { MediaError, mediaRequest, readBytes } from './request'
 import { currentRead, directSource, liveRequest, liveRoot, PlaybackRefused, recordingRoot, RecordingRestricted, twitchSource } from './twitch'
-import origins from '../origins.json'
 
 /** A media resource to play in this tab. Keep the address out of navigation, parties and logs. */
 export type Source = {
@@ -82,7 +81,7 @@ export const sourceRequest = (send: MediaFetch, source: Source) => {
   }
   return mediaRequest(read, url => {
     if (url.origin === base.origin) return true
-    if ((source.url.startsWith(recordingRoot) || source.cdnArchive) && origins['Recording playback'].includes(url.hostname)) return true
+    if ((source.url.startsWith(recordingRoot) || source.cdnArchive) && isRecordingHost(url.hostname)) return true
     // Mux places the master, variants and fragments on three different hosts.
     if (source.type === 'hls' && base.hostname === 'stream.mux.com') {
       return /^(?:manifest|chunk)-[a-z0-9.-]+\.mux\.com$/.test(url.hostname)

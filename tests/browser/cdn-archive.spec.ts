@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { serve } from './fixture'
 
-const host = 'd3vd9lfkzbru3h.cloudfront.net'
+// A server that Twitch names and no list knows yet.
+const host = 'd1newserver00.cloudfront.net'
 const folder = 'c19e8c475d45749581d5_cr_vanilla_316937014131_1797584650'
 const fmp4Playlist = [
   '#EXTM3U',

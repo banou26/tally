@@ -5,7 +5,7 @@ import { sourceRequest } from '../../../src/player/source'
 import { recordingRoot } from '../../../src/player/twitch'
 import { subscriberPlaylist } from '../../../src/player/subscriber'
 
-const address = 'https://d2nvs31859zcd8.cloudfront.net/recording/index.m3u8'
+const address = 'https://d1newserver00.cloudfront.net/recording/index.m3u8'
 const lines = '#EXT-X-STREAM-INF:BANDWIDTH=100000\n'
 const access = {
   currentUser: { id: '42' }, video: { id: '123' },

@@ -131,9 +131,15 @@ describe('CDN archive location extraction and SHA-1 folder derivation', () => {
       playlist: 'index-dvr.m3u8',
     })
 
-    expect(extractArchiveLocation(['https://evil.example/a/storyboards/1-strip-0.jpg'])).toBeUndefined()
-    expect(extractArchiveLocation(['https://d3vd9lfkzbru3h.cloudfront.net/a/../b/storyboards/1-strip-0.jpg'])).toBeUndefined()
-    expect(extractArchiveLocation(['https://static-cdn.jtvnw.net/cf_vods/unlistedhost/abc//thumb/thumb0.jpg'])).toBeUndefined()
+    for (const url of ['https://d1newserver00.cloudfront.net/abc/storyboards/1-strip-0.jpg',
+      'https://static-cdn.jtvnw.net/cf_vods/d1newserver00/abc//thumb/thumb0.jpg']) {
+      expect(extractArchiveLocation([url])).toMatchObject({ host: 'd1newserver00.cloudfront.net', folder: 'abc' })
+    }
+    for (const url of ['https://evil.example/a/storyboards/1-strip-0.jpg', 'https://cloudfront.net/a/storyboards/1-strip-0.jpg',
+      'https://d1newserver00.cloudfront.net.evil.example/a/storyboards/1-strip-0.jpg',
+      'https://d3vd9lfkzbru3h.cloudfront.net/a/../b/storyboards/1-strip-0.jpg']) {
+      expect(extractArchiveLocation([url])).toBeUndefined()
+    }
 
     expect(extractHostsFromUrls([
       'https://d3fi1amfgojobc.cloudfront.net/abc/storyboards/1-strip-0.jpg',

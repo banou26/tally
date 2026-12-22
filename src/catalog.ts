@@ -1,7 +1,6 @@
 import type { Channel } from './twitch'
 import { readBytes, responseHead } from './player/request'
 import { desktopTwitch, targetOf } from './routes'
-import origins from './origins.json'
 import { coStreamFields, readCoStream, type CoStream } from './co-stream'
 import type { BroadcastRef } from './stream-together'
 
@@ -539,9 +538,7 @@ const ownerDetails = (owner?: Broadcaster): Pick<MediaDetails, 'login' | 'name' 
 const storyboardAddress = (value: unknown) => {
   const url = URL.parse(string(value, 512))
   if (!url || url.protocol !== 'https:' || url.username || url.password || url.port || !/\.json$/i.test(url.pathname)) return
-  if (!origins['Recording playback'].includes(url.hostname) &&
-    !/^[a-z0-9-]+\.cloudfront\.net$/.test(url.hostname) &&
-    !/\.(?:ttvnw\.net|jtvnw\.net|twitch\.tv)$/.test(url.hostname)) return
+  if (!/^[a-z0-9]+\.cloudfront\.net$|\.(?:ttvnw\.net|jtvnw\.net|twitch\.tv)$/.test(url.hostname)) return
   return url.href
 }
 

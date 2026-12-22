@@ -37,7 +37,6 @@ export type ArchiveProbeProgress = {
   total: number
 }
 
-const recordingHosts = new Set(origins['Recording playback'])
 const safeFolder = /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/
 const segmentSuffix = /\.(?:ts|mp4|m4s)(?:\?.*)?$/i
 const loginPattern = /^[a-z0-9_]{1,25}$/
@@ -69,8 +68,8 @@ const tiers: readonly Tier[] = [
 
 const fallbackPrimaries = ['1080p60', '720p60', '720p30', '480p30'] as const
 
-/** Check whether a hostname is an approved Twitch CloudFront recording host. */
-export const isRecordingHost = (host: string): boolean => recordingHosts.has(host)
+/** Twitch moves recordings to new CloudFront servers now and then. Any of them counts where Twitch itself names it. */
+export const isRecordingHost = (host: string): boolean => /^[a-z0-9]+\.cloudfront\.net$/.test(host)
 
 /**
  * Rewrite muted Twitch archive segments listed as `-unmuted` to their live `-muted`
@@ -106,7 +105,7 @@ const parseFolderFromUrl = (raw: string | undefined): { host: string, folder: st
   if (!raw || /(?:^|\/)\.\.(?:\/|[?#]|$)/.test(raw)) return
   const url = URL.parse(raw)
   if (!url || url.protocol !== 'https:' || url.username || url.password || url.port) return
-  if (recordingHosts.has(url.hostname)) {
+  if (isRecordingHost(url.hostname)) {
     const match = /^\/(.+?)\/storyboards\//.exec(url.pathname)
     const folder = match?.[1]
     if (folder && isSafeFolder(folder)) return { host: url.hostname, folder }
@@ -116,7 +115,7 @@ const parseFolderFromUrl = (raw: string | undefined): { host: string, folder: st
     const match = /^\/cf_vods\/([a-z0-9-]+)\/(.+?)\/+thumb\//.exec(url.pathname)
     const host = match?.[1] ? match[1] + '.cloudfront.net' : ''
     const folder = match?.[2]
-    if (folder && recordingHosts.has(host) && isSafeFolder(folder)) return { host, folder }
+    if (folder && isRecordingHost(host) && isSafeFolder(folder)) return { host, folder }
   }
 }
 
@@ -238,7 +237,7 @@ export const probeArchiveQualities = async (
   vodId?: string,
 ): Promise<CdnArchive | undefined> => {
   signal.throwIfAborted()
-  if (!recordingHosts.has(location.host) || !isSafeFolder(location.folder)) return
+  if (!isRecordingHost(location.host) || !isSafeFolder(location.folder)) return
   let activePlaylist = location.playlist
   let primaryId: string | undefined
 
@@ -388,7 +387,7 @@ export const probeArchiveByStream = async ({
   const prioritized: string[] = []
   const seen = new Set<string>()
   for (const host of priorityHosts) {
-    if (recordingHosts.has(host) && !seen.has(host)) {
+    if (isRecordingHost(host) && !seen.has(host)) {
       seen.add(host)
       prioritized.push(host)
     }

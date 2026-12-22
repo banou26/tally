@@ -2,14 +2,13 @@ import { parse, type DocumentNode } from '@0no-co/graphql.web'
 import type { Frame } from '@fkn/lib'
 import { directoryFrame, frameTask, type Session } from './auth'
 import { delay } from './delay'
-import origins from './origins.json'
 import { desktopTwitch } from './routes'
 
 /** The non-playing account directory, also used by the follow and notification controls. */
 export const accountPath = '/directory/following/channels'
 
 type Variables = Record<string, unknown>
-type Operation = { document: DocumentNode, variables: Variables, write: boolean, recording?: string, live?: string, hosts?: string[] }
+type Operation = { document: DocumentNode, variables: Variables, write: boolean, recording?: string, live?: string }
 type PlaybackGrant = { authorization?: { isForbidden?: boolean }, signature?: string, value?: string }
 type Client = {
   query: (options: { query: DocumentNode, variables: Variables, fetchPolicy: 'no-cache', errorPolicy: 'all' }) => Promise<Reply>
@@ -21,7 +20,7 @@ type Component = { memoizedProps?: Props, return?: Component }
 
 // Serialized by FKN. Only the directory's own client applies the viewer's session.
 // The provider can move as Twitch wraps the navigation in more components.
-const inDirectory = async ({ document: operation, variables, write, recording, live, hosts }: Operation) => {
+const inDirectory = async ({ document: operation, variables, write, recording, live }: Operation) => {
   const connected = () => location.origin === 'https://www.twitch.tv' && location.pathname === '/directory/following/channels' &&
     !document.querySelector('[data-a-target="login-button"], [data-a-target="passport-login-button"]') &&
     !!document.querySelector('[data-a-target="user-menu-toggle"] img')
@@ -112,7 +111,7 @@ const inDirectory = async ({ document: operation, variables, write, recording, l
           if (next?.protocol !== 'https:' || next.username || next.password || next.port || next.hash ||
             !next.pathname.endsWith('.m3u8')) continue
           if (live ? !next.hostname.endsWith('.playlist.ttvnw.net') :
-            !hosts?.includes(next.hostname) && !next.hostname.endsWith('.ttvnw.net')) continue
+            !/^[a-z0-9]+\.cloudfront\.net$|\.ttvnw\.net$/.test(next.hostname)) continue
           if ([...next.searchParams.keys()].some(key => /^(?:nauth|nauthsig|token|sig|signature|authorization|oauth)$/i.test(key))) continue
           const decoded = decodeURIComponent(next.href)
           if ([grant.value, grant.signature].some(value => line.includes(value) || next.href.includes(value) || decoded.includes(value))) continue
@@ -243,7 +242,7 @@ export const viewerRecording = async (session: Session, id: string, signal: Abor
       ' videoPlaybackAccessToken(id: $vodID, params: { platform: "web", playerBackend: "mediaplayer", playerType: "site" }) {' +
       ' authorization { isForbidden } signature value } }', { noLocation: true })
     const result = await read(frame => frame.evaluate(inDirectory, {
-      document, variables: { vodID: id }, recording: id, hosts: origins['Recording playback'], write: false,
+      document, variables: { vodID: id }, recording: id, write: false,
     }))
     signal.throwIfAborted()
     session.signal.throwIfAborted()

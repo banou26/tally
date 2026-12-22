@@ -277,7 +277,7 @@ it('refreshes moving Twitch playlists over FKN without varying immutable fragmen
   expect(send.mock.calls[2]?.[0]).toBe(send.mock.calls[3]?.[0])
 })
 
-it('keeps the recording time local and accepts only its listed CloudFront distribution', async () => {
+it('keeps the recording time local and accepts any CloudFront server that Twitch names for it', async () => {
   const send = vi.fn<MediaFetch>().mockResolvedValueOnce(Response.json({ data: { videoPlaybackAccessToken: sample } }))
     .mockImplementation(async () => new Response('ok'))
   const video = (await twitchSource({ kind: 'video', id: '123', seconds: 87 }, page, send, signal))!
@@ -290,12 +290,14 @@ it('keeps the recording time local and accepts only its listed CloudFront distri
   expect(url.pathname).toBe('/vod/123.m3u8')
   expect(url.searchParams.get('nauth')).toBe(sample.value)
   expect(url.searchParams.get('nauthsig')).toBe(sample.signature)
-  const delivery = 'https://' + origins['Recording playback'][0] + '/index.m3u8'
+  const delivery = 'https://d1newserver00.cloudfront.net/index.m3u8'
   const read = sourceRequest(send, video)
   await read(delivery, signal)
-  await expect(read('https://other.cloudfront.net/part.ts', signal)).rejects.toThrow()
-  const live = sourceRequest(send, { type: 'hls', url: 'https://usher.ttvnw.net/api/channel/hls/studio.m3u8' })
-  await expect(live(delivery, signal)).rejects.toThrow()
+  await expect(read('https://media.example/part.ts', signal)).rejects.toThrow()
+  // Neither a live channel nor an address the viewer entered leads there.
+  for (const url of ['https://usher.ttvnw.net/api/channel/hls/studio.m3u8', 'https://media.example/index.m3u8']) {
+    await expect(sourceRequest(send, { type: 'hls', url })(delivery, signal)).rejects.toThrow()
+  }
   expect(send).toHaveBeenCalledTimes(2)
 })
 
