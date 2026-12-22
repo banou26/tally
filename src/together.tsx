@@ -213,7 +213,8 @@ export const Together = ({ target, page, watch, activityInfo, video, invite, act
   const [announce, setAnnounce] = useState(false)
   const [arrival, setArrival] = useState('')
   const hash = target && route(target)
-  const opened = useMemo(() => Date.now(), [page && route(page), video])
+  const pageHash = page && route(page)
+  const opened = useMemo(() => Date.now(), [pageHash, video])
   const left = useRef(false)
   const shared = useRef<() => Shared>(undefined)
   shared.current = () => ({
@@ -237,11 +238,10 @@ export const Together = ({ target, page, watch, activityInfo, video, invite, act
       share.current = undefined
     }
   }, [party, activity.shareActivity])
-  useEffect(update, [hash, video, activity.autoWatchTogether,
-    activityInfo?.title, activityInfo?.name, activityInfo?.game, activityInfo?.image, activityInfo?.avatar])
+  useEffect(update, [pageHash, video, activity.autoWatchTogether, JSON.stringify(activityInfo)])
   useEffect(() => {
-    // A stream that fails is unloaded, which pauses it without a pause event.
-    const events = ['playing', 'pause', 'ended', 'emptied', 'seeked', 'ratechange'] as const
+    // A video that ends pauses too. A stream that fails is unloaded, which pauses it without a pause event.
+    const events = ['playing', 'pause', 'emptied', 'seeked', 'ratechange'] as const
     for (const name of events) video?.addEventListener(name, update)
     return () => { for (const name of events) video?.removeEventListener(name, update) }
   }, [video])

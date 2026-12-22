@@ -38,7 +38,7 @@ for (const trigger of ['playback ending', 'permission withdrawal', 'navigation',
     } else {
       await page.getByRole('button', { name: 'Manage shared activity' }).click()
       await flip(shareSwitch(page), false)
-      expect((await calls(page)).at(-1)).toEqual({ type: 'end' })
+      await expect.poll(async () => (await calls(page)).at(-1)).toEqual({ type: 'end' })
     }
     await expect.poll(async () => (await links()).at(-1), { timeout: 1200 }).toBeNull()
     expect(new Set(await links())).toEqual(new Set(['https://clips.twitch.tv/Short', null]))

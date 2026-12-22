@@ -1,4 +1,4 @@
-import type { ActivitySession, LiveActivity, Social } from '@banou/social'
+import type { LiveActivity, Social } from '@banou/social'
 import type { Party, PlaybackLink, RoomLike, RoomsLoader } from '@banou/watch-together'
 import type { Room } from '@fkn/lib/rooms'
 import type { Target } from './routes'
