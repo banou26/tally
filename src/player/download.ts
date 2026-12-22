@@ -8,6 +8,14 @@ import { recordingRoot, RecordingRestricted, type ClipQuality } from './twitch'
 /** Safety ceiling for in-memory Blob fallback when streaming disk writes are unavailable. */
 export const MAX_BLOB_BYTES = 1.5 * 1024 * 1024 * 1024
 
+/** A refusal in words for the viewer. */
+export class DownloadError extends Error {}
+
+/** Avoid displaying upstream errors. A full disk ends a write with QuotaExceededError. */
+export const downloadError = (error: unknown, fallback: string) =>
+  error instanceof DownloadError ? error.message :
+    error instanceof Error && error.name === 'QuotaExceededError' ? 'Not enough space on this device.' : fallback
+
 export type DownloadVariant = {
   id: string
   label: string
@@ -398,7 +406,7 @@ export const loadCdnDownloadOptions = async (
     audioOnly: q.audioOnly,
     url: q.url,
   }))
-  if (!variants.length) throw Error('No downloadable qualities available.')
+  if (!variants.length) throw new DownloadError('No downloadable qualities available.')
   const cache = new Map<string, MediaPlaylist>()
   const loadPlaylist = async (variant: DownloadVariant, sig: AbortSignal): Promise<MediaPlaylist> => {
     const cached = cache.get(variant.url)
@@ -422,7 +430,7 @@ export const loadDownloadOptions = async (
   const fallback = async (hint?: ArchiveLocation, clientId?: string) => {
     if (target.kind !== 'video') throw Error('Download unavailable.')
     const archive = await resolveCdnArchive(target.id, send, signal, hint, clientId)
-    if (!archive) throw Error('Recording not found.')
+    if (!archive) throw new DownloadError('Recording not found.')
     return loadCdnDownloadOptions(archive, send, signal, target.id)
   }
   let item: Awaited<ReturnType<typeof watchSource>>
@@ -454,7 +462,7 @@ export const loadDownloadOptions = async (
   }
   const masterText = new TextDecoder().decode(masterBytes)
   const variants = parseMasterPlaylist(masterText, item.source.url)
-  if (!variants.length) throw Error('No downloadable qualities available.')
+  if (!variants.length) throw new DownloadError('No downloadable qualities available.')
   const cache = new Map<string, MediaPlaylist>()
   const loadPlaylist = async (variant: DownloadVariant, sig: AbortSignal): Promise<MediaPlaylist> => {
     const cached = cache.get(variant.url)
@@ -499,7 +507,7 @@ export const downloadVodRange = async ({
       bytes += payload.byteLength
       if (writable) await writable.write(payload)
       else {
-        if (bytes > MAX_BLOB_BYTES) throw Error('Selection exceeds 1.5 GB in-browser limit. Shorten the range or pick a lower quality.')
+        if (bytes > MAX_BLOB_BYTES) throw new DownloadError('Selection exceeds 1.5 GB in-browser limit. Shorten the range or pick a lower quality.')
         chunks.push(payload)
       }
     }
@@ -602,7 +610,7 @@ export const downloadClipFile = async ({
       bytes += copy.byteLength
       if (writable) await writable.write(copy)
       else {
-        if (bytes > MAX_BLOB_BYTES) throw Error('Clip exceeds in-browser memory limit.')
+        if (bytes > MAX_BLOB_BYTES) throw new DownloadError('Clip exceeds in-browser memory limit.')
         chunks.push(copy)
       }
       const elapsedSec = Math.max(0.1, (Date.now() - startedAt) / 1000)

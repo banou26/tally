@@ -5,7 +5,7 @@ import { liveStreamArchiveSeed } from './catalog'
 import { publicRecordingsPage } from './library'
 import { extractHostsFromUrls, probeArchiveByStream, type CdnArchive } from './player/cdn-archive'
 import {
-  downloadClipFile, downloadExtension, downloadVodRange, formatBytes, loadCdnDownloadOptions,
+  downloadClipFile, DownloadError, downloadError, downloadExtension, downloadVodRange, formatBytes, loadCdnDownloadOptions,
   loadDownloadOptions, safeFilename, selectSegments,
   type DownloadOptions, type DownloadProgress, type MediaPlaylist, type WritableSink,
 } from './player/download'
@@ -168,7 +168,7 @@ export const DownloadDialog = ({ target, archive, title, currentTime, video, sto
               windowForward: 2,
             })
             : undefined
-          if (!probed || !seed?.streamId) throw Error('No public recording available yet.')
+          if (!probed || !seed?.streamId) throw new DownloadError('No public recording available yet.')
           chosenTarget = { kind: 'video', id: seed.streamId, seconds: 0 }
           chosenTitle = chosenTitle || target.id
           loaded = await loadCdnDownloadOptions(probed, send, signal, chosenTarget.id)
@@ -186,7 +186,7 @@ export const DownloadDialog = ({ target, archive, title, currentTime, video, sto
     }
     void run().catch(err => {
       if (signal.aborted) return
-      setError(err instanceof Error && err.message ? err.message : 'Download unavailable.')
+      setError(downloadError(err, 'Download unavailable.'))
       setPhase('error')
     })
     return () => controller.abort()
@@ -274,7 +274,7 @@ export const DownloadDialog = ({ target, archive, title, currentTime, video, sto
         setPhase('ready')
         return
       }
-      setError(err instanceof Error && err.message ? err.message : 'Download failed.')
+      setError(downloadError(err, 'Download failed. Try again.'))
       setPhase('ready')
     } finally {
       if (activeRun.current === controller) activeRun.current = undefined

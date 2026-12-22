@@ -683,6 +683,10 @@ const media = async (address, init) => {
       (searchParams.get('token') !== 'clip+' + window.playbackLookups.at(-1) || searchParams.get('sig') !== 'clip-signature')) {
       throw Error('Missing clip grant')
     }
+    if (pathname === window.downloadFixture?.unreachable) {
+      window.downloadFixture.unreachable = undefined
+      throw Error('@fkn/lib: no broker connection within 60000ms, so a fetch could not be requested')
+    }
     if (window.slowPart) return new Promise((resolve, reject) => {
       init.signal.addEventListener('abort', () => { window.partCancelled = true; reject(init.signal.reason) })
     })

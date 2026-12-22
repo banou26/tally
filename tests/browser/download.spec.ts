@@ -92,6 +92,7 @@ test('clip download dialog lists multiple resolutions and saves the chosen MP4',
         { quality: '1080', sourceURL: 'https://d1ndex63qxojbr.cloudfront.net/clip-1080.mp4' },
         { quality: '480', sourceURL: 'https://d1ndex63qxojbr.cloudfront.net/clip-480.mp4' },
       ],
+      unreachable: '/clip-480.mp4',
     })
   })
   await page.route('https://gql.twitch.tv/gql', route => {
@@ -109,6 +110,8 @@ test('clip download dialog lists multiple resolutions and saves the chosen MP4',
   await expect(quality).toContainText('480p')
   await quality.selectOption('1')
   await dialog.getByRole('button', { name: 'Download', exact: true }).click()
+  await expect(dialog.getByRole('alert')).toHaveText('Download failed. Try again.')
+  await dialog.getByRole('button', { name: 'Download', exact: true }).click()
   const download = await downloadPromise
   expect(download.suggestedFilename()).toBe('Great Clip_Demo.mp4')
   await expect(dialog).toContainText('Saved Great Clip_Demo.mp4')
@@ -120,21 +123,25 @@ test('Live channel exposes Download current broadcast and reports when no public
     Reflect.set(window, 'catalogPage', true)
     Reflect.set(window, 'channelPage', true)
   })
+  let status = 500
   await page.route('https://gql.twitch.tv/gql', route => {
     const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
     const { query } = JSON.parse(route.request().postData() ?? '{}')
     if (query?.includes('TallyBroadcasts')) {
+      if (status !== 200) return route.fulfill({ status, headers })
       return route.fulfill({ headers, json: { data: { user: { login: 'twitchdev', videos: { pageInfo: { hasNextPage: false }, edges: [] } } } } })
     }
     return route.fulfill({ headers, json: { data: { user: { login: 'twitchdev', displayName: 'TwitchDev' } } } })
   })
   await page.goto('/#/live/twitchdev')
-  await page.getByRole('button', { name: 'More channel options' }).click()
-  await page.getByRole('button', { name: 'Download current broadcast' }).click()
   const dialog = page.getByRole('dialog', { name: 'Download video' })
-  await expect(dialog).toBeVisible()
-  await expect(dialog).toContainText('No public recording available yet.')
-  await dialog.getByRole('button', { name: 'Close' }).last().click()
-  await expect(dialog).toHaveCount(0)
+  for (const [answer, words] of [[500, 'Download unavailable.'], [200, 'No public recording available yet.']] as const) {
+    status = answer
+    await page.getByRole('button', { name: 'More channel options' }).click()
+    await page.getByRole('button', { name: 'Download current broadcast' }).click()
+    await expect(dialog.getByRole('alert')).toHaveText(words)
+    await dialog.getByRole('button', { name: 'Close' }).last().click()
+    await expect(dialog).toHaveCount(0)
+  }
 })

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  downloadClipFile, downloadExtension, downloadVodRange, formatBytes, formatTimestamp, loadDownloadOptions,
+  downloadClipFile, downloadError, downloadExtension, downloadVodRange, formatBytes, formatTimestamp, loadDownloadOptions,
   MAX_BLOB_BYTES, parseMasterPlaylist, parseMediaPlaylist, parseTimestamp, safeFilename, selectSegments,
   type RequestFn, type WritableSink,
 } from '../../../src/player/download'
@@ -219,7 +219,23 @@ describe('downloadVodRange, downloadClipFile and authorization boundaries', () =
         data: { videoPlaybackAccessToken: { authorization: { isForbidden: true }, signature: '', value: '' } },
       })
     })
-    await expect(loadDownloadOptions({ kind: 'video', id: '888', seconds: 0 }, missingFetch, new AbortController().signal))
-      .rejects.toThrow('Recording not found.')
+    const missing = await loadDownloadOptions({ kind: 'video', id: '888', seconds: 0 }, missingFetch, new AbortController().signal)
+      .catch(error => error)
+    expect(downloadError(missing, 'Download failed.')).toBe('Recording not found.')
+  })
+
+  it('names a full disk, and keeps the words of an upstream error to itself', async () => {
+    const full: WritableSink = {
+      write: async () => { throw new DOMException('The operation would exceed the storage quota.', 'QuotaExceededError') },
+      close: async () => {},
+    }
+    const answers: RequestFn = async url => ({ url, response: new Response('data') })
+    const unreachable: RequestFn = async () => { throw Error('@fkn/lib: no broker connection within 60000ms, so a fetch could not be requested') }
+    const playlist = parseMediaPlaylist('#EXTM3U\n#EXTINF:2,\n0.ts', 'https://d3vd9lfkzbru3h.cloudfront.net/vod/index.m3u8')
+    const common = { filename: 'a.ts', signal: new AbortController().signal, writable: full }
+    const words = (saving: Promise<unknown>) => saving.then(() => 'Saved', error => downloadError(error, 'Download failed.'))
+    expect(await words(downloadVodRange({ ...common, playlist, startSec: 0, endSec: 2, request: answers }))).toBe('Not enough space on this device.')
+    expect(await words(downloadClipFile({ ...common, url: 'https://d1ndex63qxojbr.cloudfront.net/clip.mp4', request: answers }))).toBe('Not enough space on this device.')
+    expect(await words(downloadClipFile({ ...common, url: 'https://d1ndex63qxojbr.cloudfront.net/clip.mp4', request: unreachable }))).toBe('Download failed.')
   })
 })
