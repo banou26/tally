@@ -396,7 +396,7 @@ export const Together = ({ target, watch, activityInfo, video, invite, auto, tog
               {state.status === 'ended' && state.reason !== 'left' && <p role="status">Party ended.</p>}
             </>)}
           {target && social && <div class="party-sharing" key={'share:' + hash}>
-            <label class="party-announce">Start Watch Together when sharing on Discord
+            <label class="party-announce">Start Watch Together when sharing your activity
               <input type="checkbox" checked={auto} onChange={toggleAuto} />
             </label>
             <Activity social={social} target={target} info={activityInfo} video={video} since={since}

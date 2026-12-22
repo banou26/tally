@@ -112,7 +112,7 @@ export const Settings = ({ page, show, prefs, change, light, toggleTheme, keepPl
         toggle={() => change({ autoTheater: !prefs.autoTheater })} />
       <OptionSwitch label="Keep watching when browsing" checked={keepPlaying} toggle={togglePlaying} />
       <OptionSwitch label="Close mini player with the Tally logo" checked={closeMiniOnHome} toggle={toggleCloseMini} />
-      <OptionSwitch label="Start Watch Together when sharing on Discord" checked={autoWatchTogether} toggle={toggleAutoWatchTogether} />
+      <OptionSwitch label="Start Watch Together when sharing your activity" checked={autoWatchTogether} toggle={toggleAutoWatchTogether} />
       <TwitchLinks />
       <button class="sheet-link" type="button" aria-expanded={playing ? undefined : levels} disabled={!!playing && !qualityPicker}
         onClick={() => {
