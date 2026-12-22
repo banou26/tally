@@ -288,6 +288,7 @@ test('a live stream shares the time since it was opened, and hides after a pause
   await expect(sharingIcon(page)).toHaveCount(0)
   await page.getByRole('button', { name: 'Play', exact: true }).click()
   await expect.poll(() => showing(page)).toMatchObject({ playback: { paused: false } })
+  expect((await showing(page))!.playback.position).toBeGreaterThanOrEqual(821)
   await expect(sharingIcon(page)).toBeAttached()
 })
 
