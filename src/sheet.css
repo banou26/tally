@@ -55,8 +55,8 @@ dialog.app-sheet[data-below-header]::backdrop { background: transparent }
 }
 .activity-state[data-expired] { color: #ffbc85 }
 :root[data-theme="light"] .activity-state[data-expired] { color: #95511b }
-.activity-state button { padding: 6px 0; border: none; background: none; font-size: 13px; font-weight: 600; color: var(--accent) }
-.activity-state button:hover { text-decoration: underline }
+.text-button { padding: 6px 0; border: none; background: none; font-size: 13px; font-weight: 600; color: var(--accent) }
+.text-button:hover { text-decoration: underline }
 .feed-interests { padding: 11px }
 .feed-interests h3 { font-size: 14px; margin-bottom: 10px }
 .feed-interests > div, .quality-preferences { display: flex; gap: 6px; flex-wrap: wrap }

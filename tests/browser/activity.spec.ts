@@ -15,7 +15,7 @@ for (const trigger of ['playback ending', 'permission withdrawal', 'navigation',
     await expect(shareSwitch(page)).toBeEnabled()
     expect(await calls(page)).toEqual([])
     await flip(shareSwitch(page), true)
-    expect((await calls(page)).filter(call => call.type !== 'end')).toEqual([{ type: 'ask' }])
+    expect((await calls(page)).filter(call => call.type !== 'end')).toEqual([{ type: 'ask', payload: { activity: true } }])
     await expect(sharingIcon(page)).toHaveCount(0)
     await allow(page)
     await page.getByText('Close', { exact: true }).click()

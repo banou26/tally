@@ -38,7 +38,8 @@
 .party-preview > img { width: 33%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 7px }
 .party-preview strong { font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere }
 .party-preview small { display: block; margin-top: 4px }
-.party-summary { font-weight: 600 }
+.party-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 14px; font-weight: 600 }
+.party-summary button { margin-block: -6px }
 .party-roster { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; max-height: 36dvh; overflow: auto }
 .party-member { padding-block: 2px }
 .party-member bdi { flex: 1; overflow-wrap: anywhere; font-weight: 530 }
@@ -53,7 +54,7 @@
 .party-sharing .activity-choices { margin-inline: -10px }
 .party-sharing .option-switch { padding-block: 6px }
 .party-sharing .activity-state { padding-inline: 10px }
-.party-sharing .activity-state button { min-height: 0; padding-inline: 0 }
+.party-sheet button.text-button { min-height: 0; padding-inline: 0 }
 .party-actions > button { flex: 1 }
 .party-invite { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px }
 .party-invite label { gap: 5px; grid-template-columns: minmax(0, 1fr); font-weight: 550 }

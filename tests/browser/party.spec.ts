@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { serve } from './fixture'
-import { allow, choose, flip, partySwitch, shareSwitch, sharingIcon, showing, shown, stubSocial, tellSocial } from './social'
+import { allow, calls, choose, flip, partySwitch, shareSwitch, sharingIcon, showing, shown, stubSocial, tellSocial } from './social'
 
 // Only the FKN room transport is simulated. Each page has its own app, Watch Together and decoder.
 const rooms = async (leader: Page, guest: Page, guestBuild = 'dist') => {
@@ -60,22 +60,17 @@ test('party chat uses verified Social names, stays separate from Twitch and clea
   try {
     const traffic = await rooms(page, guest)
     for (const member of [page, guest]) {
-      await member.route(/\/assets\/dist-[\w-]+\.js$/, route => route.fulfill({
-        contentType: 'text/javascript',
-        body: `
-          export const social = { presence(room) {
-            if (room.id !== 'test') throw Error()
-            let linked = true
-            const picture = URL.createObjectURL(new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"/>'], { type: 'image/svg+xml' }))
-            return {
-              of: id => ({ memberId: id, self: id === room.self.id, person: linked && id === 'host'
-                ? { name: 'river', displayName: 'River Sky', friend: false, picture } : null }),
-              on: listener => { window.forgetPerson = () => { linked = false; listener() }; return () => delete window.forgetPerson },
-              end: () => { URL.revokeObjectURL(picture); window.presenceEnded = true },
-            }
-          } }
-        `,
-      }))
+      await stubSocial(member, { ready: true, activity: false }, `room => {
+        if (room.id !== 'test') throw Error()
+        let linked = true
+        const picture = URL.createObjectURL(new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"/>'], { type: 'image/svg+xml' }))
+        return {
+          of: id => ({ memberId: id, self: id === room.self.id, person: linked && id === 'host'
+            ? { name: 'river', displayName: 'River Sky', friend: false, picture } : null }),
+          on: listener => { window.forgetPerson = () => { linked = false; listener() }; return () => delete window.forgetPerson },
+          end: () => { URL.revokeObjectURL(picture); window.presenceEnded = true },
+        }
+      }`)
       await member.addInitScript(() => Reflect.set(window, 'channelPage', true))
       await member.goto('https://tally.test/#/live/lake')
       await expect(member.locator('.main-video')).toHaveJSProperty('paused', false)
@@ -127,6 +122,32 @@ test('party chat uses verified Social names, stays separate from Twitch and clea
     await expect(overlay).toHaveCount(0)
     expect(JSON.stringify(traffic)).not.toMatch(/River Sky|unsent|blob:/)
     expect(await guest.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(/Meet at the bridge|unsent|River Sky/)
+  } finally { await guest.close() }
+})
+
+test('an open party offers to show friends from Social, also without a name there, and asks only when pressed', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  try {
+    await rooms(page, guest)
+    await stubSocial(page)
+    await page.goto('/#/video/123')
+    const friends = page.getByRole('button', { name: 'Show friends from Social' })
+    await open(page)
+    await expect(shareSwitch(page)).toBeEnabled()
+    await expect(friends).toHaveCount(0)
+    await page.getByText('Start a party').click()
+    await expect(friends).toBeVisible()
+    await tellSocial(page, { ready: false, reason: 'unavailable' })
+    await expect(friends).toHaveCount(0)
+    for (const reason of ['signed-out', 'locked', 'setup']) {
+      await tellSocial(page, { reason })
+      await expect(friends).toBeVisible()
+    }
+    expect(await calls(page)).toEqual([])
+    await friends.click()
+    expect(await calls(page)).toEqual([{ type: 'ask', payload: { friends: true } }])
+    await tellSocial(page, { ready: true, friends: true, asked: [] })
+    await expect(friends).toHaveCount(0)
   } finally { await guest.close() }
 })
 

@@ -1,4 +1,4 @@
-import type { Presence } from '@banou/social'
+import type { Presence, Want } from '@banou/social'
 import type { OverlayOptions } from './chat/overlay-options'
 import type { Target } from './routes'
 
@@ -9,7 +9,7 @@ import { defaultName } from '@banou/social/names'
 import { DEFAULT_PARTY_PATH, inviteFromHash } from '@banou/watch-together/invite'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 
-import { ActivityChoices, type ActivityOptions } from './activity-choices'
+import { ActivityChoices, useSocial, type ActivityOptions } from './activity-choices'
 import { buildActivity, shareActivity, type ActivityInfo, type Shared, type watchParty } from './party'
 import { Avatar } from './ui'
 import { PartyChat } from './party-chat'
@@ -65,6 +65,14 @@ const displayName = (party: Party, id: string, presence?: Presence) => {
   return person?.displayName || person?.name || party.nameOf(id) || defaultName(id)
 }
 
+/** Social marks the viewer's friends in the room once they allow it there. Its window also leads to a sign-in and a name. */
+const Friends = () => {
+  const { social, access } = useSocial()
+  if (!access || (access.ready ? access.friends : access.reason === 'unavailable')) return null
+  // Social 0.1.4 takes this one without a type for it.
+  return <button type="button" class="text-button" onClick={() => void social!.ask({ friends: true } as Want)}>Show friends from Social</button>
+}
+
 const Roster = ({ watch, state, presence, announce, toggle, error }: {
   watch: Watch, state: Active, presence?: Presence, announce: boolean, toggle: () => void, error: (text: string) => void,
 }) => {
@@ -102,7 +110,10 @@ const Roster = ({ watch, state, presence, announce, toggle, error }: {
   }
 
   return <>
-    <p class="party-summary">{state.isLeader ? 'You lead' : 'Following ' + displayName(party, state.leader, presence)} · {state.members.length} in party</p>
+    <div class="party-summary">
+      <p>{state.isLeader ? 'You lead' : 'Following ' + displayName(party, state.leader, presence)} · {state.members.length} in party</p>
+      <Friends />
+    </div>
     <ul class="party-roster" aria-label="Who controls playback?">
       {party.roster().map(member => {
         const person = presence?.of(member.id).person

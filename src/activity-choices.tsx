@@ -7,8 +7,9 @@ import type { StoredPreferences } from './preferences'
 export type ActivityOptions = Pick<StoredPreferences, 'shareActivity' | 'autoWatchTogether'>
 export const activityOf = ({ shareActivity, autoWatchTogether }: ActivityOptions): ActivityOptions => ({ shareActivity, autoWatchTogether })
 
-// Social 0.1.4 tells Discord's state and opens its page, without types for either.
+// Social 0.1.4 tells both of these and opens Discord's page, without types for any of it.
 type DiscordState = 'connected' | 'paused' | 'expired' | 'disconnected'
+type SocialAccess = Access & { integrations?: { discord?: DiscordState }, friends?: boolean }
 type State = { text?: string, action?: string, view?: SetupView, expired?: true }
 const discordView = 'integrations/discord' as SetupView
 const discord: Record<DiscordState, State> = {
@@ -23,20 +24,25 @@ const unready: Record<Extract<Access, { ready: false }>['reason'], State> = {
   'signed-out': { text: 'Sign in to an FKN account first.' },
   unavailable: { text: 'Social is not available right now. Try again later.' },
 }
-const stateOf = (access: Access & { integrations?: { discord?: DiscordState } }): State | undefined =>
+const stateOf = (access: SocialAccess): State | undefined =>
   !access.ready ? unready[access.reason]
   : !access.activity ? { action: 'Allow it on Social.', view: 'apps' }
   : access.integrations?.discord && discord[access.integrations.discord]
 
-/** Each place the viewer's activity goes, with its own switch. Settings and the party panel show the same ones. */
-export const ActivityChoices = ({ options, change }: { options: ActivityOptions, change: (patch: Partial<ActivityOptions>) => void }) => {
+/** Social, and where Tally stands with it. It opens its popup only from the click itself, so it has to be here before one. */
+export const useSocial = () => {
   const [social, setSocial] = useState<Social>()
-  const [access, setAccess] = useState<Access>()
-  // Social opens its popup only from the click itself, so it has to be here before one.
+  const [access, setAccess] = useState<SocialAccess>()
   useEffect(() => {
     void import('@banou/social').then(module => setSocial(module.social), () => setAccess({ ready: false, reason: 'unavailable' }))
   }, [])
   useEffect(() => social?.onAccess(setAccess), [social])
+  return { social, access }
+}
+
+/** Each place the viewer's activity goes, with its own switch. Settings and the party panel show the same ones. */
+export const ActivityChoices = ({ options, change }: { options: ActivityOptions, change: (patch: Partial<ActivityOptions>) => void }) => {
+  const { social, access } = useSocial()
   const refused = access?.ready && !access.activity && !access.asked.includes('activity')
   const on = options.shareActivity && !refused
   const state = on && access ? stateOf(access) : undefined
@@ -47,7 +53,7 @@ export const ActivityChoices = ({ options, change }: { options: ActivityOptions,
     }} />
     {state && <div class="activity-state" data-expired={state.expired}>
       {state.text && <span role="status">{state.text}</span>}
-      {state.action && <button type="button" onClick={() => void social!.setup(state.view)}>{state.action}</button>}
+      {state.action && <button type="button" class="text-button" onClick={() => void social!.setup(state.view)}>{state.action}</button>}
     </div>}
     {on && <OptionSwitch label="Start watch parties and share invites in your live activity" checked={options.autoWatchTogether}
       toggle={() => change({ autoWatchTogether: !options.autoWatchTogether })} />}
