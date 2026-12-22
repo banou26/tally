@@ -49,8 +49,10 @@
 .party-remove { display: flex; flex-wrap: wrap; gap: 6px; padding-block: 8px 2px }
 .party-remove > span { width: 100%; font-size: 13px; overflow-wrap: anywhere }
 .party-sheet label.party-announce { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; color: inherit; cursor: pointer }
-.party-sharing { display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line) }
-.party-sharing input { flex: none }
+.party-sharing { padding-top: 6px; border-top: 1px solid var(--line) }
+.party-sharing .option-switch { justify-content: flex-start; padding: 6px 0 }
+.party-sharing .activity-state { padding-inline: 0 }
+.party-sharing .activity-state button { min-height: 0; padding-inline: 0 }
 .party-actions > button { flex: 1 }
 .party-invite { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px }
 .party-invite label { gap: 5px; grid-template-columns: minmax(0, 1fr); font-weight: 550 }

@@ -55,6 +55,7 @@ import { defaultDock, dockPreference } from './player/mini-layout'
 import { playerAudio } from './player/audio'
 import { ambientDefaults, type AmbientOptions } from './player/ambient'
 import { sourceLink } from './player/source'
+import { activityOf, type ActivityOptions } from './activity-choices'
 import { Together, PartyBadge } from './together'
 import { watchParty } from './party'
 import { Rail } from './rail'
@@ -123,11 +124,11 @@ const App = () => {
   }
   const [watch] = useState(() => watchParty(select))
   const [sharing, setSharing] = useState(false)
-  const [autoWatchTogether, setAutoWatchTogether] = useState(initial.autoWatchTogether)
+  const [activity, setActivity] = useState(activityOf(initial))
   const [autoMusic, setAutoMusic] = useState(initial.autoMusic)
-  const toggleAutoWatchTogether = () => {
-    setAutoWatchTogether(!autoWatchTogether)
-    persist({ autoWatchTogether: !autoWatchTogether })
+  const updateActivity = (patch: Partial<ActivityOptions>) => {
+    setActivity(old => ({ ...old, ...patch }))
+    persist(patch)
   }
   const [audio] = useState(() => playerAudio(initial, sound => persist(sound)))
   const [ambient, setAmbient] = useState<AmbientOptions>(initial.ambient)
@@ -507,7 +508,7 @@ const App = () => {
     stored.current = next
     setLight(next.light)
     setKeepPlaying(next.keepPlaying)
-    setAutoWatchTogether(next.autoWatchTogether)
+    setActivity(activityOf(next))
     setAutoMusic(next.autoMusic)
     setDock(next.dock)
     setCloseMiniOnHome(next.closeMiniOnHome)
@@ -590,9 +591,9 @@ const App = () => {
       known={[...directory.known, ...current?.channels ?? []]} games={directory.games} open={open}
       keepPlaying={keepPlaying} togglePlaying={() => updateKeepPlaying(!keepPlaying)}
       light={light} toggleTheme={toggleTheme}>
-      <Together target={publicTarget} watch={watch} invite={invite} auto={autoWatchTogether}
+      <Together target={publicTarget} watch={watch} invite={invite} activity={activity} setActivity={updateActivity}
         messages={overScreen} allowOverlay={!!(active && (!compact || inChatWindow) && !stories && !purchase && !leaving)}
-        toggleAuto={toggleAutoWatchTogether} sharing={setSharing}
+        sharing={setSharing}
         video={publicTarget ? playerVideo : undefined}
         activityInfo={publicTarget ? {
           title: details.title || label,
@@ -604,7 +605,7 @@ const App = () => {
       {controls}
     </Header>
     {panel && <Settings page={panel} show={setPanel} sync={sync} prefs={prefs} change={updateChat} light={light} toggleTheme={toggleTheme}
-      autoWatchTogether={autoWatchTogether} toggleAutoWatchTogether={toggleAutoWatchTogether}
+      activity={activity} setActivity={updateActivity}
       previews={previews} setPreviews={updatePreviews}
       keepPlaying={keepPlaying} togglePlaying={() => updateKeepPlaying(!keepPlaying)} ambient={ambient} setAmbient={updateAmbient}
       closeMiniOnHome={closeMiniOnHome} toggleCloseMini={() => {

@@ -233,99 +233,92 @@ export const buildActivity = (target: Target, info?: ActivityInfo): LiveActivity
   return out
 }
 
-/** Ask in the click itself. Never publish an invite before Social grants access.
- * Only a party opened here should close with sharing. */
-export const activityController = (
-  social: Pick<Social, 'ask' | 'activity' | 'onAccess'>,
-  target: Target,
-  changed: (active: boolean) => void,
-  initialInfo?: ActivityInfo,
-  party?: Party,
-  invite = false,
+/** What plays now. Without a target there is nothing public to show. */
+export type Shared = { target?: Target, info?: ActivityInfo, invite: boolean }
+
+/** As long as Social shows a paused activity. */
+const pausedFor = 120_000
+
+/** Show what plays on Social until stopped. Nothing is sent, and no party is opened, before Social allows it.
+ * With `invite` the link leads to the viewer's party, and a selection that starts without a party opens one. */
+export const shareActivity = (
+  social: Pick<Social, 'activity' | 'onAccess'>,
+  party: Party,
+  read: () => Shared,
+  changed: (shown: boolean) => void,
 ) => {
-  let session: ActivitySession | undefined
-  let unsubscribe: (() => void) | undefined
-  let unwatch: (() => void) | undefined
-  let created = false
-  let cancelled = false
-  let current = initialInfo
-  let lastSent = ''
-  const release = () => {
-    unwatch?.()
-    unwatch = undefined
-    if (created) void party?.leave()
-    created = false
+  const session = social.activity()
+  let allowed = false
+  let shown: string | undefined
+  let sent = ''
+  let pause: ReturnType<typeof setTimeout> | undefined
+  // Only a party opened here closes with sharing. One that is over is not opened again for the same selection.
+  let opened = false
+  let hosted: string | undefined
+  const close = () => {
+    if (!opened) return
+    opened = false
+    void party.leave()
   }
-  const stop = () => {
-    if (cancelled) return
-    cancelled = true
-    unsubscribe?.()
-    session?.end()
-    release()
-  }
-  const decline = () => {
-    if (cancelled) return
-    stop()
+  const hide = () => {
+    clearTimeout(pause)
+    pause = undefined
+    if (shown === undefined) return
+    shown = undefined
+    sent = ''
+    session.set(null)
     changed(false)
   }
-  const push = () => {
-    if (cancelled || !session) return
-    const next = buildActivity(target, current)
-    if (party && invite) {
+  const refresh = () => {
+    const { target, info, invite } = read()
+    const hash = target && route(target)
+    if (!allowed || !invite || !hash) hosted = undefined
+    if (!allowed || !invite) close()
+    const paused = info?.playback?.paused
+    // A video shows from the moment it plays, and again after a pause that outlasted its activity.
+    if (!allowed || !target || !hash || paused && shown !== hash) return hide()
+    if (!paused) {
+      clearTimeout(pause)
+      pause = undefined
+    } else pause ??= setTimeout(hide, pausedFor)
+    const next = buildActivity(target, info)
+    if (invite) {
       const room = party.getState()
-      if (room.status === 'joining') return
-      if (room.status !== 'active') return decline()
-      next.link = partyLink(site, room.invite)
-      next.buttons = [{ label: 'Join Watch together', url: next.link }]
-    }
-    const encoded = JSON.stringify(next)
-    if (encoded === lastSent) return
-    const first = !lastSent
-    lastSent = encoded
-    session.set(next)
-    if (first) changed(true)
-  }
-  const connect = () => {
-    if (cancelled || !session) return
-    if (party && invite) {
-      unwatch = party.subscribe(push)
-      const { status } = party.getState()
-      if (status !== 'active' && status !== 'joining') {
-        created = true
+      const first = hosted !== hash
+      hosted = hash
+      if (room.status === 'active') {
+        next.link = partyLink(site, room.invite)
+        next.buttons = [{ label: 'Join Watch together', url: next.link }]
+      } else if (first && room.status !== 'joining') {
+        opened = true
         void party.create()
-        return
       }
     }
-    push()
+    const encoded = JSON.stringify(next)
+    if (encoded === sent) return
+    shown = hash
+    sent = encoded
+    session.set(next)
+    changed(true)
   }
-  void social.ask({ activity: true }).then(access => {
-    if (cancelled) return
-    if (!access.ready || !access.activity || !fromRoute(route(target))) return decline()
-    // A live session can otherwise republish its last selection when permission returns.
-    const off = social.onAccess(next => {
-      if (!next.ready || !next.activity) decline()
-    })
-    if (cancelled) return off()
-    unsubscribe = off
-    session = social.activity()
-    connect()
-  }).catch(decline)
+  const offParty = party.subscribe(({ status }) => {
+    if (status !== 'active' && status !== 'joining') opened = false
+    refresh()
+  })
+  const offAccess = social.onAccess(access => {
+    // Social out of reach is no refusal. The library shows the activity again once it is back.
+    if (!access.ready && access.reason === 'unavailable') return
+    allowed = access.ready && access.activity
+    refresh()
+  })
   return {
-    update(info?: ActivityInfo, shareInvite = invite) {
-      current = info
-      if (shareInvite === invite) return push()
-      release()
-      invite = shareInvite
-      connect()
+    refresh,
+    stop: () => {
+      offParty()
+      offAccess()
+      hide()
+      close()
+      session.end()
     },
-    stop,
   }
 }
-
-/** Call in the click itself. Cleanup also cancels a pending permission request for the previous selection. */
-export const showActivity = (
-  social: Pick<Social, 'ask' | 'activity' | 'onAccess'>,
-  target: Target,
-  changed: (active: boolean) => void,
-  info?: ActivityInfo,
-) => activityController(social, target, changed, info).stop

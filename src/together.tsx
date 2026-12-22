@@ -1,4 +1,4 @@
-import type { Presence, Social } from '@banou/social'
+import type { Presence } from '@banou/social'
 import type { OverlayOptions } from './chat/overlay-options'
 import type { Target } from './routes'
 
@@ -9,103 +9,19 @@ import { defaultName } from '@banou/social/names'
 import { DEFAULT_PARTY_PATH, inviteFromHash } from '@banou/watch-together/invite'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 
-import { activityController, buildActivity, type ActivityInfo, type watchParty } from './party'
+import { ActivityChoices, type ActivityOptions } from './activity-choices'
+import { buildActivity, shareActivity, type ActivityInfo, type Shared, type watchParty } from './party'
 import { Avatar } from './ui'
 import { PartyChat } from './party-chat'
 import { clock } from './replay'
 import './party.css'
 import { route, site } from './routes'
 
-const playbackOf = (target: Target, video?: HTMLVideoElement): ActivityInfo['playback'] => {
-  if (target.kind === 'live' || !video || !Number.isFinite(video.currentTime)) return
-  return {
-    position: Math.max(0, video.currentTime),
-    duration: Number.isFinite(video.duration) && video.duration > 0 ? video.duration : undefined,
-    rate: Number.isFinite(video.playbackRate) && video.playbackRate > 0 ? video.playbackRate : 1,
-    paused: video.paused,
-  }
-}
-
-const Activity = ({ social, target, info, video, since, party, auto, sharing }: {
-  social: Social
-  party: Party
-  auto: boolean
-  sharing: (enabled: boolean) => void
-  target: Target
-  info?: Omit<ActivityInfo, 'playback'>
-  video?: HTMLVideoElement
-  since: number
-}) => {
-  const controller = useRef<ReturnType<typeof activityController> | undefined>(undefined)
-  const [state, setState] = useState<'off' | 'asking' | 'active' | 'declined'>('off')
-  const merged = (): ActivityInfo | undefined => {
-    const playback = target.kind === 'live'
-      ? { position: (Date.now() - since) / 1000, paused: !video || video.paused }
-      : playbackOf(target, video)
-    return info || playback ? { ...info, playback } : undefined
-  }
-  const clear = () => {
-    controller.current?.stop()
-    controller.current = undefined
-    sharing(false)
-    setState('off')
-  }
-  useLayoutEffect(() => {
-    // The primary video can move into a different document during playback.
-    video?.addEventListener('ended', clear)
-    return () => video?.removeEventListener('ended', clear)
-  }, [video])
-  useLayoutEffect(() => {
-    window.addEventListener('pagehide', clear)
-    return () => {
-      window.removeEventListener('pagehide', clear)
-      controller.current?.stop()
-      sharing(false)
-    }
-  }, [])
-  useEffect(() => {
-    if (state !== 'asking' && state !== 'active') return
-    controller.current?.update(merged(), auto)
-    if (state !== 'active') return
-    let expiry: number | undefined
-    // Social takes a paused activity down after two minutes. Outside a party that also ends the sharing.
-    const expirePause = () => {
-      clearInterval(expiry)
-      if (!video || video.paused) expiry = window.setInterval(() => {
-        if (party.getState().status !== 'active') clear()
-      }, 120_000)
-    }
-    expirePause()
-    const push = (event: Event) => {
-      if (!video || video.ended) return
-      if (event.type === 'seeked' && Number.isFinite(video.duration) && video.duration - video.currentTime < 1) return
-      expirePause()
-      controller.current?.update(merged())
-    }
-    // A stream that fails is unloaded, which pauses it without a pause event.
-    const events = ['play', 'pause', 'emptied', 'seeked', 'ratechange'] as const
-    for (const name of events) video?.addEventListener(name, push)
-    return () => {
-      clearInterval(expiry)
-      for (const name of events) video?.removeEventListener(name, push)
-    }
-  }, [state, info?.title, info?.name, info?.game, info?.image, info?.avatar, target.kind, target.id, video, auto])
-  return <>
-    <button type="button" onClick={() => {
-      if (state === 'active' || state === 'asking') return clear()
-      setState('asking')
-      controller.current = activityController(
-        social,
-        target,
-        active => {
-          sharing(active)
-          setState(active ? 'active' : 'declined')
-        },
-        merged(), party, auto,
-      )
-    }}>{state === 'active' ? 'Stop sharing activity' : state === 'asking' ? 'Cancel sharing' : 'Show this on Social'}</button>
-    {state === 'declined' && <p role="status">Activity sharing is off.</p>}
-  </>
+const playbackOf = (target: Target, opened: number, video?: HTMLVideoElement): ActivityInfo['playback'] => {
+  const paused = !video || video.paused
+  // A live stream has no position of its own, so its activity shows the time since the player opened it.
+  if (target.kind === 'live') return { position: (Date.now() - opened) / 1000, paused }
+  return { position: video?.currentTime ?? 0, duration: video?.duration, rate: video?.playbackRate, paused }
 }
 
 type Watch = ReturnType<typeof watchParty>
@@ -130,7 +46,7 @@ export const PartyBadge = ({ watch, sharing }: { watch: Watch, sharing: boolean 
 
 const Preview = ({ target, info, video }: { target: Target, info?: ActivityInfo, video?: HTMLVideoElement }) => {
   const { title, detail, image, icon } = buildActivity(target, info)
-  const [seconds, setSeconds] = useState(() => playbackOf(target, video)?.position)
+  const [seconds, setSeconds] = useState<number>()
   useEffect(() => {
     if (!video || target.kind === 'live') return
     const tick = () => setSeconds(Math.floor(video.currentTime))
@@ -251,14 +167,14 @@ const Invite = ({ party, invite }: { party: Party, invite: string }) => {
   </div>
 }
 
-/** Keep the party across navigation. Activity sharing stays opt-in for each public selection. */
-export const Together = ({ target, watch, activityInfo, video, invite, auto, toggleAuto, sharing, messages, allowOverlay }: {
+/** Keep the party across navigation, and share what plays for as long as the viewer's switch is on. */
+export const Together = ({ target, watch, activityInfo, video, invite, activity, setActivity, sharing, messages, allowOverlay }: {
   target: Target | undefined
   watch: Watch
   invite?: string
-  auto: boolean
-  toggleAuto: () => void
-  sharing: (enabled: boolean) => void
+  activity: ActivityOptions
+  setActivity: (patch: Partial<ActivityOptions>) => void
+  sharing: (shown: boolean) => void
   activityInfo?: Omit<ActivityInfo, 'playback'>
   video?: HTMLVideoElement
   messages: OverlayOptions
@@ -268,7 +184,6 @@ export const Together = ({ target, watch, activityInfo, video, invite, auto, tog
   const { party } = watch
   const [state, setState] = useState(party.getState)
   const [error, setError] = useState('')
-  const [social, setSocial] = useState<Social>()
   const [presence, setPresence] = useState<Presence>()
   const [revision, refresh] = useState(0)
   const [chatOpen, setChatOpen] = useState(false)
@@ -296,19 +211,58 @@ export const Together = ({ target, watch, activityInfo, video, invite, auto, tog
   const [announce, setAnnounce] = useState(false)
   const [arrival, setArrival] = useState('')
   const hash = target && route(target)
-  // A live stream has no position of its own, so its activity shows the time since the player opened it.
-  const since = useMemo(() => Date.now(), [hash, video])
+  const opened = useMemo(() => Date.now(), [hash, video])
+  const left = useRef(false)
+  const shared = useRef<() => Shared>(undefined)
+  shared.current = () => ({
+    target: left.current || video?.ended ? undefined : target,
+    info: target && { ...activityInfo, playback: playbackOf(target, opened, video) },
+    invite: activity.autoWatchTogether,
+  })
+  const share = useRef<ReturnType<typeof shareActivity>>(undefined)
+  const update = () => share.current?.refresh()
 
   useLayoutEffect(() => { watch.select(hash) }, [hash])
   useEffect(() => {
-    const leave = () => { void party.leave() }
+    if (!activity.shareActivity) return
+    let current = true
+    void import('@banou/social').then(({ social }) => {
+      if (current) share.current = shareActivity(social, party, () => shared.current!(), sharing)
+    }).catch(() => {})
+    return () => {
+      current = false
+      share.current?.stop()
+      share.current = undefined
+    }
+  }, [party, activity.shareActivity])
+  useEffect(update, [hash, video, activity.autoWatchTogether,
+    activityInfo?.title, activityInfo?.name, activityInfo?.game, activityInfo?.image, activityInfo?.avatar])
+  useEffect(() => {
+    // A stream that fails is unloaded, which pauses it without a pause event.
+    const events = ['playing', 'pause', 'ended', 'emptied', 'seeked', 'ratechange'] as const
+    for (const name of events) video?.addEventListener(name, update)
+    return () => { for (const name of events) video?.removeEventListener(name, update) }
+  }, [video])
+  useEffect(() => {
+    // The browser can bring the page back as it was, without the party.
+    const back = () => {
+      left.current = false
+      update()
+    }
+    const leave = () => {
+      left.current = true
+      update()
+      void party.leave()
+    }
     const off = party.subscribe(setState)
     if (invite) void party.join(invite).then(() => {
       if (party.getState().status === 'failed') dialogs.get(party)?.()
     })
     window.addEventListener('pagehide', leave)
+    window.addEventListener('pageshow', back)
     return () => {
       window.removeEventListener('pagehide', leave)
+      window.removeEventListener('pageshow', back)
       off()
       leave()
     }
@@ -338,12 +292,11 @@ export const Together = ({ target, watch, activityInfo, video, invite, auto, tog
     setViewing(true)
     setError('')
     dialog.current?.showModal()
-    if (!social) void import('@banou/social').then(module => setSocial(module.social), () => setError('Social unavailable.'))
   }
   useLayoutEffect(() => {
     dialogs.set(party, open)
     return () => { dialogs.delete(party) }
-  }, [party, social])
+  }, [party])
   const join = (form: HTMLFormElement) => {
     const code = String(new FormData(form).get('invite') ?? '').trim()
     const link = URL.parse(code)
@@ -395,13 +348,7 @@ export const Together = ({ target, watch, activityInfo, video, invite, auto, tog
               {state.status === 'failed' && <p role="alert">Could not connect. Try again.</p>}
               {state.status === 'ended' && state.reason !== 'left' && <p role="status">Party ended.</p>}
             </>)}
-          {target && social && <div class="party-sharing" key={'share:' + hash}>
-            <label class="party-announce">Start Watch Together when sharing your activity
-              <input type="checkbox" checked={auto} onChange={toggleAuto} />
-            </label>
-            <Activity social={social} target={target} info={activityInfo} video={video} since={since}
-              party={party} auto={auto} sharing={sharing} />
-          </div>}
+          {viewing && <div class="party-sharing"><ActivityChoices options={activity} change={setActivity} /></div>}
           {error && <p role="alert">{error}</p>}
         </form>
       </dialog>

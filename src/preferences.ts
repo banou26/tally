@@ -23,6 +23,7 @@ export type PreviewOptions = { enabled: boolean, autoplay: boolean, sound: boole
 export type StoredPreferences = {
   light: boolean
   keepPlaying: boolean
+  shareActivity: boolean
   autoWatchTogether: boolean
   autoMusic?: Selection | false
   dock?: DockLayout
@@ -55,6 +56,7 @@ const initialChat = (): StoredChatPreferences => {
 export const storedDefaults = (): StoredPreferences => ({
   light: false,
   keepPlaying: true,
+  shareActivity: false,
   autoWatchTogether: false,
   closeMiniOnHome: false,
   lowLatency: true,
@@ -150,6 +152,7 @@ export const parsePreferences = (parsed: unknown): StoredPreferences => {
   if (!plainObject(parsed)) return next
   if (typeof parsed.light === 'boolean') next.light = parsed.light
   if (typeof parsed.keepPlaying === 'boolean') next.keepPlaying = parsed.keepPlaying
+  next.shareActivity = parsed.shareActivity === true
   next.autoWatchTogether = parsed.autoWatchTogether === true
   if (parsed.autoMusic === false || parsed.autoMusic === 'all' || isProvider(parsed.autoMusic)) next.autoMusic = parsed.autoMusic
   if (typeof parsed.closeMiniOnHome === 'boolean') next.closeMiniOnHome = parsed.closeMiniOnHome
@@ -198,6 +201,7 @@ export const preferenceValues = (value: StoredPreferences) => {
   const diff: Record<string, unknown> = {}
   if (value.light !== base.light) diff.light = value.light
   if (value.keepPlaying !== base.keepPlaying) diff.keepPlaying = value.keepPlaying
+  if (value.shareActivity === true) diff.shareActivity = true
   if (value.autoWatchTogether === true) diff.autoWatchTogether = true
   if (value.autoMusic === false || value.autoMusic === 'all' || isProvider(value.autoMusic)) diff.autoMusic = value.autoMusic
   if (value.closeMiniOnHome === true) diff.closeMiniOnHome = true

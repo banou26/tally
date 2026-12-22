@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks'
 import { useCollection, collection } from './collection'
 import { Sheet } from './sheet'
 import { OptionSwitch, FeedSettings } from './feed-settings'
+import { ActivityChoices, type ActivityOptions } from './activity-choices'
 import type { Preferences } from './chat/preferences'
 import type { PreviewOptions } from './preferences'
 import { ChatSize } from './chat/messages'
@@ -34,8 +35,8 @@ type Props = {
   light: boolean
   toggleTheme: () => void
   keepPlaying: boolean
-  autoWatchTogether: boolean
-  toggleAutoWatchTogether: () => void
+  activity: ActivityOptions
+  setActivity: (patch: Partial<ActivityOptions>) => void
   togglePlaying: () => void
   closeMiniOnHome: boolean
   toggleCloseMini: () => void
@@ -72,8 +73,7 @@ const Notifications = ({ channels, close, connected }: Pick<Props, 'channels' | 
 
 /** Group the same controls used in playback, live chat and the directory. */
 export const Settings = ({ page, show, prefs, change, light, toggleTheme, keepPlaying, togglePlaying, ambient, setAmbient, previews, setPreviews,
-  autoWatchTogether, toggleAutoWatchTogether,
-  closeMiniOnHome, toggleCloseMini, quality, setQuality, playing, openChat, channels, connected, sync }: Props) => {
+  activity, setActivity, closeMiniOnHome, toggleCloseMini, quality, setQuality, playing, openChat, channels, connected, sync }: Props) => {
   const { settings } = useCollection()
   const [levels, setLevels] = useState(false)
   const close = () => show()
@@ -112,7 +112,7 @@ export const Settings = ({ page, show, prefs, change, light, toggleTheme, keepPl
         toggle={() => change({ autoTheater: !prefs.autoTheater })} />
       <OptionSwitch label="Keep watching when browsing" checked={keepPlaying} toggle={togglePlaying} />
       <OptionSwitch label="Close mini player with the Tally logo" checked={closeMiniOnHome} toggle={toggleCloseMini} />
-      <OptionSwitch label="Start Watch Together when sharing your activity" checked={autoWatchTogether} toggle={toggleAutoWatchTogether} />
+      <ActivityChoices options={activity} change={setActivity} />
       <TwitchLinks />
       <button class="sheet-link" type="button" aria-expanded={playing ? undefined : levels} disabled={!!playing && !qualityPicker}
         onClick={() => {

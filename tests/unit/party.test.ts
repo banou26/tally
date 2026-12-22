@@ -3,7 +3,7 @@ import type { RoomEventLike, RoomLike, RoomsApi } from '@banou/watch-together'
 
 import { expect, it, vi } from 'vitest'
 
-import { activityController, buildActivity, showActivity, syncPlayback, watchParty } from '../../src/party'
+import { buildActivity, shareActivity, syncPlayback, watchParty, type Shared } from '../../src/party'
 
 const roomPair = () => {
   const invite = 'k'.repeat(43) + '.https://example.org/studio'
@@ -188,101 +188,109 @@ it('makes up for a pause that was missed while either connection was down', asyn
   }
 })
 
-const activity = () => {
-  const session = { set: vi.fn(), end: vi.fn() }
-  const pending = Promise.withResolvers<Access>()
-  const unsubscribe = vi.fn()
-  const social = {
-    ask: vi.fn(() => pending.promise), activity: vi.fn(() => session),
-    onAccess: vi.fn((_listener: (state: Access) => void) => unsubscribe),
-  }
-  const changed = vi.fn()
-  const stop = showActivity(social, { kind: 'live', id: 'art' }, changed)
-  return { stop, changed, social, session, pending, unsubscribe }
+const allowed: Access = { ready: true, activity: true, posts: [], asked: [] }
+const lake: Shared = { target: { kind: 'live', id: 'lake' }, info: { name: 'Lake', playback: { position: 5, paused: false } }, invite: false }
+const paused = { name: 'Lake', playback: { position: 5, paused: true } }
+const normal = expect.objectContaining({
+  link: 'https://www.twitch.tv/lake', buttons: [{ label: 'Watch on Tally', url: 'https://tally.fkn.app/lake' }],
+})
+const invitation = (invite?: string) => {
+  const url = 'https://tally.fkn.app/party#' + invite
+  return expect.objectContaining({ link: url, buttons: [{ label: 'Join Watch together', url }] })
 }
 
-it('asks synchronously and shares only the selected public link until cleanup', async () => {
-  const { social, session, pending, changed, stop } = activity()
-  expect(social.ask).toHaveBeenCalledWith({ activity: true })
-  expect(social.activity).not.toHaveBeenCalled()
-  pending.resolve({ ready: true, activity: true, posts: [], asked: [] })
-  await pending.promise
-  expect(session.set).toHaveBeenCalledWith({
-    kind: 'watching', title: 'art', detail: 'Twitch', link: 'https://www.twitch.tv/art',
-  })
-  expect(changed).toHaveBeenCalledWith(true)
-  stop()
-  expect(session.end).toHaveBeenCalledOnce()
-})
+const share = (party: ReturnType<typeof watchParty>['party'], patch: Partial<Shared> = {}) => {
+  const session = { set: vi.fn(), end: vi.fn() }
+  const changed = vi.fn()
+  const off = vi.fn()
+  let tell!: (access: Access) => void
+  let now = { ...lake, ...patch }
+  const { refresh, stop } = shareActivity({
+    activity: () => session,
+    onAccess: listener => { tell = listener; return off },
+  }, party, () => now, changed)
+  const show = (patch: Partial<Shared>) => {
+    now = { ...now, ...patch }
+    refresh()
+  }
+  return { session, changed, off, stop, show, tell: (access: Access) => tell(access) }
+}
 
-it('ignores a late grant once the target changed, and a refusal never starts activity', async () => {
-  const first = activity()
-  first.stop()
-  first.pending.resolve({ ready: true, activity: true, posts: [], asked: [] })
-  await first.pending.promise
-  expect(first.changed).not.toHaveBeenCalled()
-  expect(first.social.activity).not.toHaveBeenCalled()
-  const second = activity()
-  second.pending.resolve({ ready: false, reason: 'signed-out' })
-  await second.pending.promise
-  expect(second.changed).toHaveBeenCalledWith(false)
-  expect(second.social.activity).not.toHaveBeenCalled()
-})
-
-it('ends sharing once when access is lost and never restarts on a later grant', async () => {
-  const { pending, social, session, unsubscribe, changed, stop } = activity()
-  const allowed: Access = { ready: true, activity: true, posts: [], asked: [] }
-  pending.resolve(allowed)
-  await pending.promise
-  const update = social.onAccess.mock.calls[0]![0]
-  update({ ready: false, reason: 'signed-out' })
-  update(allowed)
-  stop()
-  expect(session.end).toHaveBeenCalledOnce()
+it('shows what plays only while Social allows it', () => {
+  const { party } = watchParty(vi.fn(), roomPair().rooms('host'))
+  const { session, changed, off, stop, show, tell } = share(party)
+  show({})
+  tell({ ready: false, reason: 'setup' })
+  tell({ ready: true, activity: false, posts: [], asked: ['activity'] })
+  expect(session.set).not.toHaveBeenCalled()
+  tell(allowed)
+  expect(session.set).toHaveBeenCalledExactlyOnceWith(normal)
+  // Social out of reach is no refusal, and the same activity is not sent twice.
+  tell({ ready: false, reason: 'unavailable' })
+  tell(allowed)
+  show({})
   expect(session.set).toHaveBeenCalledOnce()
-  expect(unsubscribe).toHaveBeenCalledOnce()
-  expect(changed.mock.calls).toEqual([[true], [false]])
+  tell({ ready: false, reason: 'signed-out' })
+  expect(session.set).toHaveBeenLastCalledWith(null)
+  tell(allowed)
+  expect(session.set.mock.calls).toEqual([[normal], [null], [normal]])
+  stop()
+  expect(session.set).toHaveBeenLastCalledWith(null)
+  expect(session.end).toHaveBeenCalledOnce()
+  expect(off).toHaveBeenCalledOnce()
+  expect(changed).toHaveBeenLastCalledWith(false)
 })
 
-const inviteActivity = (party: ReturnType<typeof watchParty>['party']) => {
-  const session = { set: vi.fn(), end: vi.fn() }
-  const grant = Promise.withResolvers<Access>()
-  const changed = vi.fn()
-  const social = { ask: () => grant.promise, activity: () => session, onAccess: () => () => {} }
-  const controller = activityController(social, { kind: 'live', id: 'studio' }, changed, undefined, party, true)
-  const allow = async () => {
-    grant.resolve({ ready: true, activity: true, posts: [], asked: [] })
-    await grant.promise
+it('shows a video once it plays, and again after a pause of more than two minutes', () => {
+  vi.useFakeTimers()
+  const { party } = watchParty(vi.fn(), roomPair().rooms('host'))
+  const { session, changed, stop, show, tell } = share(party, { info: paused })
+  try {
+    tell(allowed)
+    expect(session.set).not.toHaveBeenCalled()
+    show({ info: lake.info })
+    show({ info: paused })
+    vi.advanceTimersByTime(119_000)
+    show({ info: lake.info })
+    show({ info: paused })
+    vi.advanceTimersByTime(60_000)
+    show({ info: { ...paused, title: 'Dawn' } })
+    vi.advanceTimersByTime(59_000)
+    expect(session.set).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Dawn' }))
+    vi.advanceTimersByTime(1_000)
+    expect(session.set).toHaveBeenLastCalledWith(null)
+    expect(changed).toHaveBeenLastCalledWith(false)
+    // More about a paused video does not bring it back.
+    show({ info: paused })
+    expect(session.set).toHaveBeenLastCalledWith(null)
+    show({ info: lake.info })
+    expect(session.set).toHaveBeenLastCalledWith(normal)
+    show({ target: { kind: 'live', id: 'studio' }, info: paused })
+    expect(session.set).toHaveBeenLastCalledWith(null)
+  } finally {
+    stop()
+    vi.useRealTimers()
   }
-  return { session, controller, changed, grant, allow }
-}
+})
 
-it('shares the party somebody hosts or joined only with the switch on, and leaves it open after stopping', async () => {
+it('shares the party somebody hosts or joined only with the party switch on, and leaves it open', async () => {
   const { rooms } = roomPair()
   const host = watchParty(vi.fn(), rooms('host')).party
   const guest = watchParty(vi.fn(), rooms('guest')).party
   try {
     await host.create()
     await guest.join(host.invite()!)
-    const url = 'https://tally.fkn.app/party#' + host.invite()
-    const invited = expect.objectContaining({ link: url, buttons: [{ label: 'Join Watch together', url }] })
     for (const party of [host, guest]) {
-      const refused = inviteActivity(party)
-      refused.grant.resolve({ ready: true, activity: false, posts: [], asked: [] })
-      await refused.grant.promise
-      expect(refused.session.set).not.toHaveBeenCalled()
-      const { session, controller, allow } = inviteActivity(party)
-      await allow()
-      expect(session.set).toHaveBeenCalledExactlyOnceWith(invited)
-      controller.update({ name: 'Studio' }, false)
-      expect(session.set).toHaveBeenLastCalledWith(expect.objectContaining({
-        link: 'https://www.twitch.tv/studio',
-        buttons: [{ label: 'Watch on Tally', url: 'https://tally.fkn.app/studio' }],
-      }))
-      controller.update({ name: 'Studio' }, true)
-      expect(session.set).toHaveBeenLastCalledWith(invited)
-      controller.stop()
-      expect(session.end).toHaveBeenCalledOnce()
+      const { session, stop, show, tell } = share(party, { invite: true })
+      show({})
+      expect(session.set).not.toHaveBeenCalled()
+      tell(allowed)
+      expect(session.set).toHaveBeenCalledExactlyOnceWith(invitation(host.invite()))
+      show({ invite: false })
+      expect(session.set).toHaveBeenLastCalledWith(normal)
+      show({ invite: true })
+      expect(session.set).toHaveBeenLastCalledWith(invitation(host.invite()))
+      stop()
     }
     expect(host.getState().status).toBe('active')
     expect(guest.getState().status).toBe('active')
@@ -291,57 +299,85 @@ it('shares the party somebody hosts or joined only with the switch on, and leave
   }
 })
 
-it('stops sharing a friend\u2019s party when it ends, without falling back to the media link', async () => {
+it('opens one party for as many selections as it lasts, and the next only for a new selection', async () => {
   const { rooms } = roomPair()
-  const host = watchParty(vi.fn(), rooms('host')).party
-  const guest = watchParty(vi.fn(), rooms('guest')).party
-  await host.create()
-  await guest.join(host.invite()!)
-  const { session, changed, allow } = inviteActivity(guest)
-  await allow()
-  await host.leave()
-  await vi.waitFor(() => expect(guest.getState().status).toBe('ended'))
-  expect(session.set).toHaveBeenCalledOnce()
-  expect(session.end).toHaveBeenCalledOnce()
-  expect(changed.mock.calls).toEqual([[true], [false]])
+  const api = rooms('host')
+  const create = vi.fn(api.create)
+  const { party } = watchParty(vi.fn(), { ...api, create })
+  const { session, stop, show, tell } = share(party, { invite: true })
+  const live = () => vi.waitFor(() => expect(party.getState().status).toBe('active'))
+  expect(create).not.toHaveBeenCalled()
+  tell(allowed)
+  await live()
+  expect(session.set).toHaveBeenLastCalledWith(invitation(party.invite()))
+  show({ target: { kind: 'live', id: 'studio' } })
+  show({ target: undefined })
+  expect(session.set).toHaveBeenLastCalledWith(null)
+  show({ target: lake.target })
+  expect(session.set).toHaveBeenLastCalledWith(invitation(party.invite()))
+  expect(create).toHaveBeenCalledOnce()
+  for (const next of [{ kind: 'live', id: 'studio' }, undefined] as const) {
+    // Left by hand, it stays closed for what plays now.
+    await party.leave()
+    create.mockClear()
+    show({ info: { ...lake.info, title: 'Dawn' } })
+    expect(session.set).toHaveBeenLastCalledWith(expect.objectContaining({ link: expect.stringContaining('twitch.tv') }))
+    expect(create).not.toHaveBeenCalled()
+    show({ target: next })
+    show({ target: lake.target })
+    await live()
+    expect(create).toHaveBeenCalledOnce()
+  }
+  stop()
+  expect(party.getState()).toEqual({ status: 'ended', reason: 'left' })
 })
 
-it('cancels an in-flight room before publishing and never restarts it on a metadata update', async () => {
+it('closes the party it opened with either switch or without permission, and never one opened by hand since', async () => {
+  for (const end of ['invite', 'access', 'stop'] as const) for (const byHand of [false, true]) {
+    const { party } = watchParty(vi.fn(), roomPair().rooms('host'))
+    const { stop, show, tell } = share(party, { invite: true })
+    tell(allowed)
+    await vi.waitFor(() => expect(party.getState().status).toBe('active'))
+    if (byHand) {
+      await party.leave()
+      await party.create()
+    }
+    if (end === 'invite') show({ invite: false })
+    else if (end === 'access') tell({ ready: true, activity: false, posts: [], asked: [] })
+    else stop()
+    expect(party.getState().status, `${end}, ${byHand ? 'by hand' : 'opened here'}`).toBe(byHand ? 'active' : 'ended')
+    stop()
+    await party.leave()
+  }
+})
+
+it('shows the normal link while a party opens and when none can, and drops a room that comes too late', async () => {
   const { rooms } = roomPair()
   const api = rooms('host')
   const pending = Promise.withResolvers<RoomLike>()
   const create = vi.fn(() => pending.promise)
-  const party = watchParty(vi.fn(), { ...api, create }).party
-  const { session, controller, allow, changed } = inviteActivity(party)
-  expect(create).not.toHaveBeenCalled()
-  await allow()
+  const first = share(watchParty(vi.fn(), { ...api, create }).party, { invite: true })
+  first.tell(allowed)
   await vi.waitFor(() => expect(create).toHaveBeenCalledOnce())
-  expect(session.set).not.toHaveBeenCalled()
-  expect(changed).not.toHaveBeenCalled()
-  controller.stop()
+  first.stop()
   const leave = vi.fn(async () => {})
   pending.resolve({ ...await api.create(), leave })
   await vi.waitFor(() => expect(leave).toHaveBeenCalledOnce())
-  controller.update({ title: 'Later' })
-  expect(create).toHaveBeenCalledOnce()
-  expect(session.set).not.toHaveBeenCalled()
-  expect(session.end).toHaveBeenCalledOnce()
-})
+  expect(first.session.set.mock.calls).toEqual([[normal], [null]])
 
-it('a room failure or a declined Social request never falls back to broadcasting the media link', async () => {
-  const { rooms } = roomPair()
-  const create = vi.fn(async () => { throw Error('No room') })
-  const party = watchParty(vi.fn(), { ...rooms('host'), create }).party
-  const refused = inviteActivity(party)
-  refused.grant.resolve({ ready: false, reason: 'signed-out' })
-  await refused.grant.promise
-  expect(create).not.toHaveBeenCalled()
-  const failed = inviteActivity(party)
-  await failed.allow()
-  await vi.waitFor(() => expect(failed.changed).toHaveBeenCalledWith(false))
-  expect(failed.session.set).not.toHaveBeenCalled()
-  expect(failed.session.end).toHaveBeenCalledOnce()
-  expect(create).toHaveBeenCalledOnce()
+  // Trying again and again would never let this test end, so the third try gets no answer.
+  const failing = vi.fn(async () => {
+    if (failing.mock.calls.length > 2) await new Promise(() => {})
+    throw Error('No room')
+  })
+  const { party } = watchParty(vi.fn(), { ...api, create: failing })
+  const second = share(party, { invite: true })
+  second.tell(allowed)
+  await vi.waitFor(() => expect(party.getState().status).toBe('failed'))
+  second.show({})
+  expect(second.session.set).toHaveBeenCalledExactlyOnceWith(normal)
+  expect(failing).toHaveBeenCalledOnce()
+  second.stop()
 })
 
 it('formats rich Social live activity and validates media origins', () => {
@@ -377,37 +413,4 @@ it('formats rich Social live activity and validates media origins', () => {
     buttons: [{ label: 'Watch on Tally', url: 'https://tally.fkn.app/#/video/99' }],
     playback: { position: 42, duration: 120, rate: 1.5, paused: true },
   })
-})
-
-it('deduplicates repeated activity updates and flushes the latest metadata once permission is granted', async () => {
-  const session = { set: vi.fn(), end: vi.fn() }
-  const pending = Promise.withResolvers<Access>()
-  const social = {
-    ask: vi.fn(() => pending.promise),
-    activity: vi.fn(() => session),
-    onAccess: vi.fn(() => () => {}),
-  }
-  const changed = vi.fn()
-  const ctrl = activityController(social, { kind: 'video', id: '99', seconds: 0 }, changed, { title: 'First' })
-  ctrl.update({ title: 'Updated', name: 'Studio' })
-  expect(session.set).not.toHaveBeenCalled()
-
-  pending.resolve({ ready: true, activity: true, posts: [], asked: [] })
-  await pending.promise
-  expect(session.set).toHaveBeenCalledTimes(1)
-  expect(session.set).toHaveBeenLastCalledWith({
-    kind: 'watching',
-    title: 'Updated',
-    detail: 'Studio',
-    link: 'https://www.twitch.tv/videos/99',
-    buttons: [{ label: 'Watch on Tally', url: 'https://tally.fkn.app/#/video/99' }],
-  })
-
-  ctrl.update({ title: 'Updated', name: 'Studio' })
-  expect(session.set).toHaveBeenCalledTimes(1)
-
-  ctrl.update({ title: 'Updated', name: 'Studio', playback: { position: 10, paused: true } })
-  expect(session.set).toHaveBeenCalledTimes(2)
-  ctrl.stop()
-  expect(session.end).toHaveBeenCalledOnce()
 })
