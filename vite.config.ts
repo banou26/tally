@@ -37,6 +37,8 @@ export default defineConfig(({ mode }) => ({
         }
         const extra = modules.find(id => /^(?:libav-wasm|jassub|react|react-dom)\//.test(id) || id.endsWith('/ambient-sample.ts'))
         if (extra) this.error('Unexpected player dependency in the app bundle: ' + extra)
+        const sockets = modules.find(id => /^(?:ip-address|readable-stream)\//.test(id))
+        if (sockets) this.error('The FKN client brought its socket code back. Check the treeshake rule below: ' + sockets)
       },
     },
     {
@@ -58,7 +60,11 @@ export default defineConfig(({ mode }) => ({
     target: 'esnext',
     outDir: mode === 'package' ? 'dist' : 'build',
     chunkImportMap: false,
-    rolldownOptions: { output: { entryFileNames: 'index-[hash].js' } },
+    rolldownOptions: {
+      output: { entryFileNames: 'index-[hash].js' },
+      // FKN's client exports sockets, HTTP and DNS from the same entry. Leave them out when nothing uses them.
+      treeshake: { moduleSideEffects: [{ test: /\/@fkn\/lib\/(?:cloud|net|http|dgram|dns)(?:-[\w-]+)?\.js$/, sideEffects: false }] },
+    },
   },
   test: { include: ['tests/unit/**/*.test.ts'] },
 }))
