@@ -190,7 +190,7 @@ To watch only the conversation, use **Chat settings** > **Popout chat** or open 
 - Watch Together shares the leader’s public selection. The leader can pass control to another member, and the owner can take it back. Each viewer resolves their own media. Recordings and clips follow the leader’s position, pause state and speed. Live streams synchronize only where both playlists carry matching broadcast timestamps. Manually entered media stays independent.
 - **Party chat** sends messages to Watch Together participants only. Choose **Show party messages over video** to see new messages on the picture. The party uses names and pictures shared through Social, with generated names when a profile is unavailable. Up to 200 messages stay in memory until you leave.
 - Choose **Watch together** > **Show this on Social** to share just the current selection. A broadcast icon in the player opens the sharing controls. Sharing stops when you leave that selection, finish watching, pause a recording for two minutes or withdraw permission.
-- **Start Watch Together when sharing on Discord** is off by default. Turn it on in **Settings** > **Playback** or **Watch together** to share a join link. Anyone with the link can join. Stopping sharing ends a room started this way. A party you started manually stays open. Only its host can share its invite on Discord.
+- **Start Watch Together when sharing on Discord** is off by default. Turn it on in **Settings** > **Playback** or **Watch together** to share a join link. Anyone with the link can join. In a friend’s party you share the link to that party. Stopping sharing ends a room started this way. A party you joined or started yourself stays open.
 
 ## Verify
 

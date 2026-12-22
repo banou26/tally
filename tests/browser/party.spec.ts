@@ -189,6 +189,57 @@ test('Discord shares one opt-in room only after Allow, a link joins it and Stop 
   } finally { await guest.close() }
 })
 
+test('a guest shares the friend\u2019s party with the switch on and only the recording with it off', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  guest.setDefaultTimeout(4000)
+  try {
+    await rooms(page, guest)
+    await guest.route(/\/assets\/dist-[\w-]+\.js$/, route => route.fulfill({
+      contentType: 'text/javascript',
+      body: `
+        window.shared = []
+        export const social = {
+          ask: async () => ({ ready: true, activity: true }),
+          onAccess: () => () => {},
+          activity: () => ({ set: value => window.shared.push(value), end: () => { window.stopped = true } }),
+        }
+      `,
+    }))
+    for (const member of [page, guest]) await member.addInitScript(() => Reflect.set(window, 'mediaPage', true))
+    await page.goto('/#/video/123')
+    await open(page)
+    await page.getByText('Start a party').click()
+    const code = await page.getByLabel('Invite code').inputValue()
+    await guest.goto('https://tally.test/')
+    await open(guest)
+    await guest.getByLabel('Invite code').fill(code)
+    await guest.getByText('Join party').click()
+    await expect(guest).toHaveURL(/#\/video\/123$/)
+    const auto = guest.getByLabel('Start Watch Together when sharing on Discord')
+    await expect(auto).not.toBeChecked()
+    await guest.getByText('Show this on Social').click()
+    const shown = () => guest.evaluate(() => {
+      const { link, buttons } = Reflect.get(window, 'shared').at(-1) ?? {}
+      return { link, buttons }
+    })
+    const recording = { link: 'https://www.twitch.tv/videos/123', buttons: [{ label: 'Watch on Tally', url: 'https://tally.fkn.app/#/video/123' }] }
+    const link = 'https://tally.fkn.app/party#' + code
+    const party = { link, buttons: [{ label: 'Join Watch together', url: link }] }
+    await expect.poll(shown).toEqual(recording)
+    await auto.check()
+    await expect.poll(shown).toEqual(party)
+    await auto.uncheck()
+    await expect.poll(shown).toEqual(recording)
+    await auto.check()
+    await expect.poll(shown).toEqual(party)
+    await guest.getByText('Stop sharing activity').click()
+    await expect(guest.getByText('Show this on Social')).toBeVisible()
+    await expect(guest.getByText('Leave party')).toBeVisible()
+    expect(await guest.evaluate(() => Reflect.get(window, 'stopped'))).toBe(true)
+    expect(await guest.evaluate(() => Reflect.get(window, 'left'))).toBeUndefined()
+  } finally { await guest.close() }
+})
+
 test('two independent viewers follow a recording, a clip and a pause, then leave without carrying the clock', async ({ page, browser }) => {
   const guest = await browser.newPage()
   guest.setDefaultTimeout(4000)

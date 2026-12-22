@@ -390,10 +390,8 @@ export const Together = ({ target, watch, activityInfo, video, invite, auto, tog
             <label class="party-announce">Start Watch Together when sharing on Discord
               <input type="checkbox" checked={auto} onChange={toggleAuto} />
             </label>
-            {auto && state.status === 'active' && !state.isOwner
-              ? <p role="status">Only the host can share a party invite.</p>
-              : <Activity social={social} target={target} info={activityInfo} video={video}
-                party={party} auto={auto} sharing={sharing} />}
+            <Activity social={social} target={target} info={activityInfo} video={video}
+              party={party} auto={auto} sharing={sharing} />
           </div>}
           {error && <p role="alert">{error}</p>}
         </form>

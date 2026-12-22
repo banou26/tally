@@ -257,34 +257,53 @@ const inviteActivity = (party: ReturnType<typeof watchParty>['party']) => {
   return { session, controller, changed, grant, allow }
 }
 
-it('withdraws a shared invite without ending a manually hosted room or publishing a guest invite', async () => {
+it('shares the party somebody hosts or joined only with the switch on, and leaves it open after stopping', async () => {
   const { rooms } = roomPair()
   const host = watchParty(vi.fn(), rooms('host')).party
   const guest = watchParty(vi.fn(), rooms('guest')).party
   try {
     await host.create()
-    const owned = inviteActivity(host)
-    await owned.allow()
-    const url = 'https://tally.fkn.app/party#' + host.invite()
-    expect(owned.session.set).toHaveBeenCalledWith(expect.objectContaining({
-      link: url, buttons: [{ label: 'Join Watch together', url }],
-    }))
     await guest.join(host.invite()!)
-    const visiting = inviteActivity(guest)
-    await visiting.allow()
-    expect(visiting.session.set).not.toHaveBeenCalled()
-    expect(visiting.changed).toHaveBeenCalledWith(false)
-    owned.controller.update({ name: 'Studio' }, false)
-    expect(owned.session.set).toHaveBeenLastCalledWith(expect.objectContaining({
-      link: 'https://www.twitch.tv/studio',
-      buttons: [{ label: 'Watch on Tally', url: 'https://tally.fkn.app/studio' }],
-    }))
-    owned.controller.stop()
+    const url = 'https://tally.fkn.app/party#' + host.invite()
+    const invited = expect.objectContaining({ link: url, buttons: [{ label: 'Join Watch together', url }] })
+    for (const party of [host, guest]) {
+      const refused = inviteActivity(party)
+      refused.grant.resolve({ ready: true, activity: false, posts: [], asked: [] })
+      await refused.grant.promise
+      expect(refused.session.set).not.toHaveBeenCalled()
+      const { session, controller, allow } = inviteActivity(party)
+      await allow()
+      expect(session.set).toHaveBeenCalledExactlyOnceWith(invited)
+      controller.update({ name: 'Studio' }, false)
+      expect(session.set).toHaveBeenLastCalledWith(expect.objectContaining({
+        link: 'https://www.twitch.tv/studio',
+        buttons: [{ label: 'Watch on Tally', url: 'https://tally.fkn.app/studio' }],
+      }))
+      controller.update({ name: 'Studio' }, true)
+      expect(session.set).toHaveBeenLastCalledWith(invited)
+      controller.stop()
+      expect(session.end).toHaveBeenCalledOnce()
+    }
     expect(host.getState().status).toBe('active')
     expect(guest.getState().status).toBe('active')
   } finally {
     await Promise.all([guest.leave(), host.leave()])
   }
+})
+
+it('stops sharing a friend\u2019s party when it ends, without falling back to the media link', async () => {
+  const { rooms } = roomPair()
+  const host = watchParty(vi.fn(), rooms('host')).party
+  const guest = watchParty(vi.fn(), rooms('guest')).party
+  await host.create()
+  await guest.join(host.invite()!)
+  const { session, changed, allow } = inviteActivity(guest)
+  await allow()
+  await host.leave()
+  await vi.waitFor(() => expect(guest.getState().status).toBe('ended'))
+  expect(session.set).toHaveBeenCalledOnce()
+  expect(session.end).toHaveBeenCalledOnce()
+  expect(changed.mock.calls).toEqual([[true], [false]])
 })
 
 it('cancels an in-flight room before publishing and never restarts it on a metadata update', async () => {

@@ -233,8 +233,8 @@ export const buildActivity = (target: Target, info?: ActivityInfo): LiveActivity
   return out
 }
 
-/** Ask in the click itself. Never publish an invite before Social grants access
- * or for a guest's room. Only a party opened here should close with sharing. */
+/** Ask in the click itself. Never publish an invite before Social grants access.
+ * Only a party opened here should close with sharing. */
 export const activityController = (
   social: Pick<Social, 'ask' | 'activity' | 'onAccess'>,
   target: Target,
@@ -274,7 +274,7 @@ export const activityController = (
     if (party && invite) {
       const room = party.getState()
       if (room.status === 'joining') return
-      if (room.status !== 'active' || !room.isOwner) return decline()
+      if (room.status !== 'active') return decline()
       next.link = partyLink(site, room.invite)
       next.buttons = [{ label: 'Join Watch together', url: next.link }]
     }
