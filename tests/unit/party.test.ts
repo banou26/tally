@@ -5,12 +5,15 @@ import { expect, it, vi } from 'vitest'
 
 import { buildActivity, shareActivity, syncPlayback, watchParty, type Shared } from '../../src/party'
 
-const roomPair = () => {
+/** `tellsOwner`: from `@fkn/lib` 0.9.105 on, a member that comes back hears who owns the room by then. */
+const roomPair = (tellsOwner = true) => {
   const invite = 'k'.repeat(43) + '.https://example.org/studio'
   const subscribers = new Map<string, (event: RoomEventLike) => void>()
   const away = new Set<string>()
+  const unseated = new Set<string>()
   const member = (id: string) => ({ id, maxMessageBytes: 4_096, permissions: { remove: false, block: false } })
   let seq = 0
+  let owner = ''
   const emit = (event: RoomEventLike) => {
     for (const [id, listener] of subscribers) if (!away.has(id)) listener(event)
   }
@@ -19,9 +22,11 @@ const roomPair = () => {
   }
   const rooms = (id: string): RoomsApi => {
     const connect = async (): Promise<RoomLike> => {
+      owner ||= id
+      const known = owner
       emit({ type: 'joined', member: member(id) })
       return {
-        id: 'studio', self: member(id), invite, owner: 'host',
+        id: 'studio', self: member(id), invite, get owner() { return tellsOwner ? owner : known },
         members: async () => Array.from(subscribers.keys()).filter(other => !away.has(other)).map(member),
         send: async text => {
           if (away.has(id)) throw Error('Connection lost')
@@ -43,11 +48,22 @@ const roomPair = () => {
   const inject = (id: string, data: unknown, replayed = false, feature = 'tally') =>
     publish(id, JSON.stringify({ wt: 1, t: 'f', f: feature, d: data }), replayed)
   const drop = (id: string) => { away.add(id) }
+  /** A room ends once everyone has been away for 20 seconds. The next one in opens it again as its owner, and it counts from 1. */
+  const sleep = () => {
+    for (const id of subscribers.keys()) {
+      away.add(id)
+      unseated.add(id)
+    }
+    owner = ''
+    seq = 0
+  }
   const comeBack = (id: string) => {
     away.delete(id)
-    subscribers.get(id)?.({ type: 'rejoined' })
+    owner ||= id
+    if (unseated.delete(id)) emit({ type: 'joined', member: member(id) })
+    subscribers.get(id)?.({ type: 'rejoined', seq })
   }
-  return { rooms, inject, drop, comeBack }
+  return { rooms, inject, drop, sleep, comeBack }
 }
 
 it('follows only current leader selections, including a viewer joining after the first broadcast', async () => {
@@ -187,6 +203,65 @@ it('makes up for a pause that was missed while either connection was down', asyn
     await Promise.all([host.party.leave(), guest.party.leave()])
   }
 })
+
+for (const tellsOwner of [true, false]) {
+  const told = tellsOwner ? 'told' : 'not told'
+  it('keeps the party with its host after a break in which the guest is back first, ' + told + ' of the new owner', async () => {
+    const { rooms, sleep, comeBack } = roomPair(tellsOwner)
+    const lead = vi.fn()
+    const follow = vi.fn()
+    const host = watchParty(lead, rooms('host'))
+    const guest = watchParty(follow, rooms('guest'))
+    try {
+      host.select('#/live/maker')
+      await host.party.create()
+      await guest.party.join(host.party.invite()!)
+      await vi.waitFor(() => expect(follow).toHaveBeenCalledTimes(1))
+      sleep()
+      comeBack('guest')
+      await new Promise(resolve => setTimeout(resolve))
+      expect(guest.party.getState()).toMatchObject({ leader: 'host' })
+      comeBack('host')
+      host.select('#/live/other')
+      await vi.waitFor(() => expect(follow.mock.calls).toEqual([['#/live/maker'], ['#/live/other']]))
+      expect(guest.party.getState()).toMatchObject({ owner: 'host', leader: 'host', members: ['guest', 'host'] })
+      await guest.party.leave()
+      expect(host.party.getState()).toMatchObject({ status: 'active', isOwner: true, isLeader: true })
+      expect(lead).not.toHaveBeenCalled()
+    } finally {
+      await Promise.all([host.party.leave(), guest.party.leave()])
+    }
+  })
+
+  // On a phone the host goes to a messenger to send the link, and its page sleeps meanwhile.
+  it('gives a host the party back from a friend who opened the link first, ' + told + ' of the new owner', async () => {
+    const { rooms, sleep, comeBack } = roomPair(tellsOwner)
+    const lead = vi.fn()
+    const follow = vi.fn()
+    const host = watchParty(lead, rooms('host'))
+    const friend = watchParty(follow, rooms('friend'))
+    const { session, stop, tell } = share(host, { invite: true })
+    try {
+      host.select('#/live/lake')
+      tell(allowed)
+      await vi.waitFor(() => expect(host.party.getState().status).toBe('active'))
+      const invited = invitation(host.party.invite())
+      sleep()
+      await friend.party.join(host.party.invite()!)
+      friend.select('#/live/studio')
+      expect(friend.party.isLeader()).toBe(true)
+      comeBack('host')
+      await vi.waitFor(() => expect(follow.mock.calls).toEqual([['#/live/lake']]))
+      expect(friend.party.getState()).toMatchObject({ owner: 'host', leader: 'host' })
+      expect(host.party.getState()).toMatchObject({ isOwner: true, isLeader: true })
+      expect(lead).not.toHaveBeenCalled()
+      expect(session.set.mock.calls).toEqual([[normal], [invited]])
+    } finally {
+      stop()
+      await Promise.all([host.party.leave(), friend.party.leave()])
+    }
+  })
+}
 
 const allowed: Access = { ready: true, activity: true, posts: [], asked: [] }
 const lake: Shared = { target: { kind: 'live', id: 'lake' }, info: { name: 'Lake', playback: { position: 5, paused: false } }, invite: false }
