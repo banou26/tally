@@ -365,6 +365,31 @@ it('opens one party for as many selections as it lasts, and the next only for a 
   expect(party.getState()).toEqual({ status: 'ended', reason: 'left' })
 })
 
+it('stays on the page of a recording when somebody jumps inside it', async () => {
+  const { rooms } = roomPair()
+  const host = watchParty(vi.fn(), rooms('host'))
+  const guest = watchParty(vi.fn(), rooms('guest'))
+  const at = (seconds: number): Partial<Shared> => ({ target: { kind: 'video', id: '55', seconds } })
+  const { session, stop, show, tell } = share(guest, { invite: true, ...at(0) })
+  try {
+    host.select('#/video/55?t=82s')
+    await host.party.create()
+    await guest.party.join(host.party.invite()!)
+    await vi.waitFor(() => expect(guest.followed).toBe('#/video/55?t=82s'))
+    tell(allowed)
+    expect(session.set).toHaveBeenLastCalledWith(invitation(host.party.invite()))
+    show({ ...at(82), info: paused })
+    expect(session.set).toHaveBeenLastCalledWith(invitation(host.party.invite()))
+    await guest.party.leave()
+    const left = guest.party.getState()
+    show({ ...at(3), info: lake.info })
+    expect(guest.party.getState()).toBe(left)
+  } finally {
+    stop()
+    await Promise.all([guest.party.leave(), host.party.leave()])
+  }
+})
+
 it('closes the party it opened with either switch or without permission, and never one opened by hand since', async () => {
   for (const end of ['invite', 'access', 'stop'] as const) for (const byHand of [false, true]) {
     const watch = watchParty(vi.fn(), roomPair().rooms('host'))

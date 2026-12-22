@@ -245,6 +245,9 @@ export type Shared = { target?: Target, info?: ActivityInfo, invite: boolean }
 /** As long as Social shows a paused activity. */
 const pausedFor = 120_000
 
+/** A jump inside a recording stays on its page. */
+const pageOf = (hash: string) => hash.split('?')[0]
+
 /** Show what plays on Social until stopped. Nothing is sent, and no party is opened, before Social allows it.
  * With `invite` the link leads to the viewer's party, and a selection that starts without a party opens one. */
 export const shareActivity = (
@@ -278,12 +281,12 @@ export const shareActivity = (
   }
   const refresh = () => {
     const { target, info, invite } = read()
-    const hash = target && route(target)
-    if (!allowed || !invite || !hash) hosted = undefined
+    const page = target && pageOf(route(target))
+    if (!allowed || !invite || !page) hosted = undefined
     if (!allowed || !invite) close()
     const paused = info?.playback?.paused
     // A video shows from the moment it plays, and again after a pause that outlasted its activity.
-    if (!allowed || !target || !hash || paused && shown !== hash) return hide()
+    if (!allowed || !target || !page || paused && shown !== page) return hide()
     if (!paused) {
       clearTimeout(pause)
       pause = undefined
@@ -291,11 +294,11 @@ export const shareActivity = (
     const next = buildActivity(target, info)
     if (invite) {
       const room = party.getState()
-      const first = hosted !== hash
-      hosted = hash
+      const first = hosted !== page
+      hosted = page
       if (room.status === 'active') {
         // Whoever looks around shares their own page. The invite would open the leader's.
-        if (watch.followed === undefined || watch.followed === hash) {
+        if (watch.followed === undefined || watch.followed && pageOf(watch.followed) === page) {
           next.link = partyLink(site, room.invite)
           next.buttons = [{ label: 'Join Watch together', url: next.link }]
         }
@@ -306,7 +309,7 @@ export const shareActivity = (
     }
     const encoded = JSON.stringify(next)
     if (encoded === sent) return
-    shown = hash
+    shown = page
     sent = encoded
     session.set(next)
     changed(true)

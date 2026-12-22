@@ -167,9 +167,11 @@ const Invite = ({ party, invite }: { party: Party, invite: string }) => {
   </div>
 }
 
-/** Keep the party across navigation, and share what plays for as long as the viewer's switch is on. */
-export const Together = ({ target, watch, activityInfo, video, invite, activity, setActivity, sharing, messages, allowOverlay }: {
+/** Keep the party across navigation, and share what plays for as long as the viewer's switch is on.
+ * A rewound live stream leads the party into its recording, the `target`, and is shared as its channel, the `page`. */
+export const Together = ({ target, page, watch, activityInfo, video, invite, activity, setActivity, sharing, messages, allowOverlay }: {
   target: Target | undefined
+  page: Target | undefined
   watch: Watch
   invite?: string
   activity: ActivityOptions
@@ -211,12 +213,12 @@ export const Together = ({ target, watch, activityInfo, video, invite, activity,
   const [announce, setAnnounce] = useState(false)
   const [arrival, setArrival] = useState('')
   const hash = target && route(target)
-  const opened = useMemo(() => Date.now(), [hash, video])
+  const opened = useMemo(() => Date.now(), [page && route(page), video])
   const left = useRef(false)
   const shared = useRef<() => Shared>(undefined)
   shared.current = () => ({
-    target: left.current || video?.ended ? undefined : target,
-    info: target && { ...activityInfo, playback: playbackOf(target, opened, video) },
+    target: left.current || video?.ended ? undefined : page,
+    info: page && { ...activityInfo, playback: playbackOf(page, opened, video) },
     invite: activity.autoWatchTogether,
   })
   const share = useRef<ReturnType<typeof shareActivity>>(undefined)

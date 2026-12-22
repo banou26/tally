@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { coBroadcast } from '../fixtures/co-stream'
 import { serve } from './fixture'
+import { choose, showing, shown, stubSocial } from './social'
 
 const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
 const main = (page: Page) => page.locator('video.main-video')
@@ -38,8 +39,9 @@ const openLive = async (page: Page) => {
   await expect.poll(() => position(page)).toBeGreaterThan(14)
 }
 
-const currentBroadcast = async (page: Page) => {
+const currentBroadcast = async (page: Page, prepare?: () => Promise<unknown>) => {
   await serve(page, 'dist')
+  await prepare?.()
   await page.addInitScript(() => Object.assign(window, { catalogPage: true, channelPage: true, mediaPage: true, livePlaylist: true }))
   const createdAt = '2026-01-01T12:00:00Z'
   const user = { login: 'lake', stream: { type: 'live', createdAt, title: 'Painting a lake', viewersCount: 326,
@@ -135,6 +137,21 @@ test('a paused rewind remains paused in the recording and L returns to the live 
   await expect.poll(lookups, { timeout: 2000 }).toEqual(['lake', '123', 'lake'])
   await expect(main(page)).toHaveJSProperty('paused', false)
   await expect.poll(() => position(page)).toBeGreaterThan(14)
+})
+
+test('a rewound live stream is still shared as its channel', async ({ page }) => {
+  const { lookups, select } = await currentBroadcast(page, () =>
+    Promise.all([stubSocial(page), choose(page, { shareActivity: true })]))
+  await expect.poll(() => showing(page)).toMatchObject({ link: 'https://www.twitch.tv/lake', playback: { paused: false } })
+  const before = (await shown(page)).length
+  await select(12)
+  await expect.poll(lookups).toEqual(['lake', '123'])
+  await expect.poll(async () => (await shown(page)).length).toBeGreaterThan(before)
+  await expect.poll(() => showing(page)).toMatchObject({ playback: { paused: false } })
+  for (const activity of await shown(page)) {
+    expect(activity).toMatchObject({ title: 'Painting a lake', link: 'https://www.twitch.tv/lake', image: expect.any(String) })
+    expect(activity!.playback).not.toHaveProperty('duration')
+  }
 })
 
 test('a failed current recording stays on the channel and keeps the live return and chat tab', async ({ page }) => {

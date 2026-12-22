@@ -237,6 +237,7 @@ const App = () => {
   const dockDraft = useMemo(() => ({ text: '' }), [pageKey, session, prefs.anonymous])
   const accountOnly = !!playerKey && playback.restricted === playerKey
   const publicTarget = !accountOnly && selected?.kind !== 'direct' ? selected : undefined
+  const publicPage = publicTarget && (rewind ?? publicTarget)
   const mediaTitle = direct?.source.type === 'hls' ? 'HLS stream' : 'MP4 video'
   const watchClass = compact ? 'watch mini' :
     ['watch', prefs.left && 'left', prefs.theater && 'theater', !showChat && 'hide-chat'].filter(Boolean).join(' ')
@@ -591,15 +592,15 @@ const App = () => {
       known={[...directory.known, ...current?.channels ?? []]} games={directory.games} open={open}
       keepPlaying={keepPlaying} togglePlaying={() => updateKeepPlaying(!keepPlaying)}
       light={light} toggleTheme={toggleTheme}>
-      <Together target={publicTarget} watch={watch} invite={invite} activity={activity} setActivity={updateActivity}
+      <Together target={publicTarget} page={publicPage} watch={watch} invite={invite} activity={activity} setActivity={updateActivity}
         messages={overScreen} allowOverlay={!!(active && (!compact || inChatWindow) && !stories && !purchase && !leaving)}
         sharing={setSharing}
         video={publicTarget ? playerVideo : undefined}
-        activityInfo={publicTarget ? {
+        activityInfo={publicPage ? {
           title: details.title || label,
           name: details.name,
           game: details.game,
-          image: publicTarget.kind === 'live' ? previewURL(publicTarget.id) : undefined,
+          image: publicPage.kind === 'live' ? previewURL(publicPage.id) : undefined,
           avatar: details.avatar,
         } : undefined} />
       {controls}
