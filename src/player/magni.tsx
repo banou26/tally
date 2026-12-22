@@ -2,6 +2,8 @@ import type { PlayerPhase } from './player'
 
 import { useLayoutEffect, useState } from 'preact/hooks'
 
+import { canListen } from './magni-client'
+
 type ClipRequest = {
   port: MessagePort
   signal: AbortSignal
@@ -13,10 +15,8 @@ const playing = (video: HTMLVideoElement | undefined): video is HTMLVideoElement
 
 const record = async (video: HTMLVideoElement, request: ClipRequest) => {
   request.signal.throwIfAborted()
-  const player = video as HTMLVideoElement & { captureStream?: () => MediaStream, mozCaptureStream?: () => MediaStream }
-  const capture = player.captureStream ?? player.mozCaptureStream
-  if (!capture || typeof MediaRecorder === 'undefined') throw Error('Capture unavailable')
-  const stream = capture.call(player)
+  if (!canListen(video)) throw Error('Capture unavailable')
+  const stream = video.captureStream()
   try {
     const track = stream.getAudioTracks().find(t => t.enabled && t.readyState === 'live')
     if (!track) throw Error('No audio')
@@ -97,8 +97,10 @@ export const MagniShare = ({ phase, published, output }: {
     if (step !== 'waiting') return
     const watch = new AbortController()
     const offer = () => {
-      if (request.signal.aborted || !playing(output())) return
+      const video = output()
+      if (request.signal.aborted || !playing(video)) return
       watch.abort()
+      if (!canListen(video)) return request.finish('unavailable')
       request.port.postMessage('consent')
       setStep('ask')
     }

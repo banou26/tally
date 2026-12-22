@@ -297,17 +297,18 @@ const mono = async (audio: AudioBuffer) => {
   return (await context.startRendering()).getChannelData(0)
 }
 
+/** Older Firefox only has mozCaptureStream, which takes the sound away from the speakers for good. Leave its players alone. */
+export const canListen = (video: HTMLVideoElement): video is HTMLVideoElement & { captureStream: () => MediaStream } =>
+  'captureStream' in video && typeof MediaRecorder !== 'undefined' && typeof OfflineAudioContext !== 'undefined'
+
 /** Capture one bounded sample from an active video element without rerouting its audio. */
 export const captureElement = async (video: HTMLVideoElement, signal: AbortSignal, seconds = LISTEN_SECONDS): Promise<Float32Array> => {
   signal.throwIfAborted()
   if (video.paused || video.ended) throw 'no-audio'
   if (video.muted || video.volume === 0) throw 'muted'
-  if (typeof MediaRecorder === 'undefined' || typeof OfflineAudioContext === 'undefined') throw 'unsupported'
+  if (!canListen(video)) throw 'unsupported'
   if (!Number.isFinite(seconds) || seconds < MIN_SECONDS || seconds > MAX_SECONDS) throw 'unreadable'
-  const player = video as HTMLVideoElement & { captureStream?: () => MediaStream, mozCaptureStream?: () => MediaStream }
-  const capture = player.captureStream ?? player.mozCaptureStream
-  if (!capture) throw 'unsupported'
-  const stream = capture.call(player)
+  const stream = video.captureStream()
   try {
     const track = stream.getAudioTracks().find(item => item.enabled && item.readyState === 'live')
     if (!track) throw 'no-audio'

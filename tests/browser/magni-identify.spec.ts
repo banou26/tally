@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { serve } from './fixture'
+import { olderFirefox, serve } from './fixture'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
@@ -165,6 +165,20 @@ test('automatic music starts with an installed Magni and remembers an explicit o
   await expect(auto).not.toBeChecked()
   await expect(page.locator('.now-playing')).toHaveCount(0)
   expect(await page.evaluate(() => Reflect.get(window, 'magniCalls'))).toEqual([])
+})
+
+test('a browser that could only silence the player never listens to it, not even with Magni installed', async ({ page }) => {
+  const silenced = await olderFirefox(page)
+  const video = await openChannel(page, 'dist', false, true)
+  // The automatic search starts by itself, as soon as something plays with sound.
+  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(3)
+  expect(silenced).toEqual([])
+  expect(await page.evaluate(() => Reflect.get(window, 'magniCalls'))).toEqual([])
+  expect(await video.evaluate(el => [(el as HTMLVideoElement).muted, (el as HTMLVideoElement).paused])).toEqual([false, false])
+  await expect(button(page, 'Identify music')).toHaveCount(0)
+  await button(page, 'Player settings').click()
+  await expect(page.locator('.player-settings')).toBeVisible()
+  await expect(page.locator('.player-settings').getByText('Identify music')).toHaveCount(0)
 })
 
 test('automatic identification waits for music, keeps its title in the bar, and stops on request', async ({ page }) => {

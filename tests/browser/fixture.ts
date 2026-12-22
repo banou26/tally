@@ -61,6 +61,21 @@ export const expandSidebar = async (page: Page) => {
   await page.getByRole('button', { name: 'Show sidebar', exact: true }).click()
 }
 
+/** Firefox before captureStream, such as the long-term version 140. Its own method takes the sound from the speakers for good. */
+export const olderFirefox = async (page: Page) => {
+  const silenced: string[] = []
+  await page.exposeFunction('silence', () => { silenced.push('mozCaptureStream') })
+  await page.addInitScript(() => {
+    const player = HTMLMediaElement.prototype as unknown as Record<string, unknown>
+    delete player.captureStream
+    player.mozCaptureStream = () => {
+      void Reflect.get(window, 'silence')()
+      return new AudioContext().createMediaStreamDestination().stream
+    }
+  })
+  return silenced
+}
+
 /** Provide switchable channels through the public directory for playback journeys. */
 export const serveChannels = async (page: Page, dir = 'build') => {
   await serve(page, dir)

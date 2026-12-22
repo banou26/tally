@@ -16,6 +16,7 @@ import { usePictureWindow } from './picture-window'
 import { VideoStats } from './video-stats'
 import { AmbientSettings, type AmbientOptions } from './ambient'
 import { IdentifyMusic, useAutomaticMusic } from './identify-music'
+import { canListen } from './magni-client'
 import type { Selection } from './magni-client'
 import { ChapterMenu, LiveTiming, QualityMenu, SaveMoment, SwitchChannels, qualityLabel, type WatchTools } from './watch-tools'
 
@@ -165,7 +166,8 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
   useLayoutEffect(() => {
     if (!canSwitch && tool === 'switch') closeTool()
   }, [canSwitch, tool])
-  const automatic = useAutomaticMusic(video, audio, stream, allowAutomaticMusic, autoMusic, onAutoMusic)
+  const music = canListen(video)
+  const automatic = useAutomaticMusic(video, audio, stream, allowAutomaticMusic && music, autoMusic, onAutoMusic)
   const [stats, setStats] = useState(false)
   const backToAdvanced = useRef(false)
   const back = () => { backToAdvanced.current = true; setOptions('main') }
@@ -562,10 +564,10 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
         {watchTools?.openRange && <button type="button" onClick={() => fromSettings(watchTools.openRange)}>
           <Scissors size={16} />{stream.live ? 'Clip a moment' : 'Choose a range'}
         </button>}
-        <button type="button" class="compact-action music-action-link" onClick={() => {
+        {music && <button type="button" class="compact-action music-action-link" onClick={() => {
           setOptions(undefined)
           setMusicOpen(true)
-        }}><Music size={16} />Identify music</button>
+        }}><Music size={16} />Identify music</button>}
         {pip.available && <button type="button" class="compact-action pip-action" onClick={() => {
           setOptions(undefined)
           pip.toggle()
@@ -663,7 +665,7 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
         </button> : video.videoHeight > 0 && <span class="single-quality">{video.videoHeight}p</span>)}
         {captions && <button type="button" class="toggle-captions" title="Captions (C)" aria-label="Toggle captions"
           aria-pressed={captions.selected >= 0} onClick={toggleCaptions}><Captions /></button>}
-        {!restore && <button ref={musicButton} type="button" class="identify-music" aria-label="Identify music"
+        {!restore && music && <button ref={musicButton} type="button" class="identify-music" aria-label="Identify music"
           title={automatic.song || (automatic.service ? 'Automatic recognition on' : 'Identify music')}
           aria-expanded={musicOpen} onClick={() => { setOptions(undefined); setMusicOpen(open => !open) }}>
           <Music />

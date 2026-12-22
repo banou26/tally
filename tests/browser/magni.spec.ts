@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 
-import { serve } from './fixture'
+import { olderFirefox, serve } from './fixture'
 
 const listen = (page: Page) => page.evaluate(() => {
   const channel = new MessageChannel()
@@ -85,6 +85,16 @@ test('an offline channel reports offline without offering to share', async ({ pa
   await listen(page)
   await expect(output).toHaveText('offline')
   await expect(share).toHaveCount(0)
+})
+
+test('a browser that could only silence the player says so without asking the viewer', async ({ page }) => {
+  const silenced = await olderFirefox(page)
+  const { share, output, video } = await open(page)
+  await listen(page)
+  await expect(output).toHaveText('unavailable')
+  await expect(share).toHaveCount(0)
+  expect(silenced).toEqual([])
+  expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
 })
 
 test('embedding Tally from another origin does not enable audio requests', async ({ page }) => {
