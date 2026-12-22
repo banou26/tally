@@ -12,6 +12,7 @@ const roomPair = (tellsOwner = true) => {
   const away = new Set<string>()
   const unseated = new Set<string>()
   const member = (id: string) => ({ id, maxMessageBytes: 4_096, permissions: { remove: false, block: false } })
+  const selves = new Map<string, ReturnType<typeof member>>()
   let seq = 0
   let owner = ''
   const emit = (event: RoomEventLike) => {
@@ -24,9 +25,10 @@ const roomPair = (tellsOwner = true) => {
     const connect = async (): Promise<RoomLike> => {
       owner ||= id
       const known = owner
+      selves.set(id, member(id))
       emit({ type: 'joined', member: member(id) })
       return {
-        id: 'studio', self: member(id), invite, get owner() { return tellsOwner ? owner : known },
+        id: 'studio', get self() { return selves.get(id)! }, invite, get owner() { return tellsOwner ? owner : known },
         members: async () => Array.from(subscribers.keys()).filter(other => !away.has(other)).map(member),
         send: async text => {
           if (away.has(id)) throw Error('Connection lost')
@@ -37,7 +39,15 @@ const roomPair = (tellsOwner = true) => {
           return () => subscribers.delete(id)
         },
         leave: async () => emit({ type: 'left', id }),
-        remove: vi.fn(), block: vi.fn(), closed: new Promise(() => {}),
+        grant: async (target, permission) => {
+          if (id !== owner || unseated.has(target)) throw Error('Permission denied')
+          // The library replaces this record too, so one read earlier stays without the permission.
+          selves.set(target, { ...member(target), permissions: { ...selves.get(target)!.permissions, [permission]: true } })
+        },
+        remove: async () => {
+          if (id !== owner && !selves.get(id)!.permissions.remove) throw Error('Permission denied')
+        },
+        block: vi.fn(), closed: new Promise(() => {}),
       }
     }
     return { create: connect, join: async code => {
@@ -60,8 +70,10 @@ const roomPair = (tellsOwner = true) => {
   const comeBack = (id: string) => {
     away.delete(id)
     owner ||= id
-    if (unseated.delete(id)) emit({ type: 'joined', member: member(id) })
+    const anew = unseated.delete(id)
+    if (anew) selves.set(id, member(id))
     subscribers.get(id)?.({ type: 'rejoined', seq })
+    if (anew) emit({ type: 'joined', member: member(id) })
   }
   return { rooms, inject, drop, sleep, comeBack }
 }
@@ -262,6 +274,30 @@ for (const tellsOwner of [true, false]) {
     }
   })
 }
+
+// The guest who opened the room again owns it, and hands the host the right to remove people.
+it('lets the host remove people after a break in which a guest is back first', async () => {
+  const { rooms, sleep, comeBack } = roomPair()
+  const ids = ['host', 'first', 'second']
+  vi.doMock('@fkn/lib/rooms', () => ({
+    create: () => rooms(ids.shift()!).create(),
+    join: (invite: string) => rooms(ids.shift()!).join(invite),
+  }))
+  const [host, ...guests] = ids.map(() => watchParty(() => {}))
+  try {
+    await host!.party.create()
+    for (const guest of guests) await guest.party.join(host!.party.invite()!)
+    sleep()
+    for (const id of ['first', 'host', 'second']) {
+      comeBack(id)
+      await new Promise(resolve => setTimeout(resolve))
+    }
+    await host!.party.kick('second')
+  } finally {
+    vi.doUnmock('@fkn/lib/rooms')
+    await Promise.all([host!, ...guests].map(viewer => viewer.party.leave()))
+  }
+})
 
 const allowed: Access = { ready: true, activity: true, posts: [], asked: [] }
 const lake: Shared = { target: { kind: 'live', id: 'lake' }, info: { name: 'Lake', playback: { position: 5, paused: false } }, invite: false }

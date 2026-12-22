@@ -31,7 +31,7 @@
     "@banou/media-player": "^0.10.85",
     "@banou/social": "0.1.4",
     "@banou/watch-together": "0.0.4",
-    "@fkn/lib": "0.9.103",
+    "@fkn/lib": "0.9.105",
     "@fontsource-variable/inter": "5.3.2",
     "fft.js": "4.0.4",
     "hls.js": "1.7.5",
@@ -40,8 +40,8 @@
     "preact": "11.3.0"
   },
   "devDependencies": {
-    "@fkn/package-manifest": "0.1.18",
-    "@fkn/sign": "0.0.20",
+    "@fkn/package-manifest": "0.1.20",
+    "@fkn/sign": "0.0.22",
     "@playwright/test": "1.61.1",
     "@preact/preset-vite": "2.10.5",
     "@types/node": "24.13.3",
