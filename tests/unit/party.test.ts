@@ -344,7 +344,7 @@ it('a room failure or a declined Social request never falls back to broadcasting
   expect(create).toHaveBeenCalledOnce()
 })
 
-it('formats rich Social live activity, validates media origins, and limits playback to non-live targets', () => {
+it('formats rich Social live activity and validates media origins', () => {
   expect(buildActivity({ kind: 'live', id: 'alice' }, {
     title: 'Speedrunning',
     name: 'Alice',
@@ -360,6 +360,7 @@ it('formats rich Social live activity, validates media origins, and limits playb
     image: 'https://static-cdn.jtvnw.net/previews-ttv/live_user_alice-440x248.jpg',
     imageText: 'Retro',
     buttons: [{ label: 'Watch on Tally', url: 'https://tally.fkn.app/alice' }],
+    playback: { position: 25, paused: true },
   })
 
   expect(buildActivity({ kind: 'video', id: '99', seconds: 0 }, {

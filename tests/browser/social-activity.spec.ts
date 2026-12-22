@@ -1,7 +1,8 @@
+import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { serve } from './fixture'
 
-const stubSocial = async (page: import('@playwright/test').Page) => {
+const stubSocial = async (page: Page) => {
   let requests = 0
   await page.route(/\/assets\/dist-[\w-]+\.js$/, route => {
     requests++
@@ -28,7 +29,7 @@ const stubSocial = async (page: import('@playwright/test').Page) => {
   return () => requests
 }
 
-const mockVodGql = async (page: import('@playwright/test').Page) => {
+const mockVodGql = async (page: Page) => {
   await page.route('https://gql.twitch.tv/gql', route => {
     const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
     const req = route.request()
@@ -123,6 +124,61 @@ test('ending a recording in the floating chat window stops activity sharing', as
     await pip.locator('.main-video').evaluate((v: HTMLVideoElement) => { v.currentTime = v.duration - .2 })
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'socialCalls').at(-1).type), { timeout: 2000 }).toBe('end')
   } finally { if (!pip.isClosed()) await pip.close() }
+})
+
+const shareLive = async (page: Page, open: number) => {
+  await page.clock.install()
+  await serve(page, 'dist')
+  await stubSocial(page)
+  await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
+  await page.goto('/#/live/lake')
+  const video = page.locator('.player .main-video')
+  await expect(video).toHaveJSProperty('paused', false)
+  await page.clock.fastForward(open)
+  await page.getByRole('button', { name: 'Watch together' }).click()
+  await page.getByRole('button', { name: 'Show this on Social' }).click()
+  await expect(page.getByRole('button', { name: 'Stop sharing activity' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  const last = () => page.evaluate(() => Reflect.get(window, 'socialCalls').at(-1))
+  await expect.poll(last).toMatchObject({ type: 'set', payload: { playback: { paused: false } } })
+  return { video, last }
+}
+
+test('a live stream shares the time since it was opened until a pause of two minutes', async ({ page }) => {
+  const { last } = await shareLive(page, 600_000)
+  const icon = page.locator('.player [aria-label="Sharing activity"]')
+  const { playback } = (await last()).payload
+  expect(playback).toEqual({ position: expect.any(Number), paused: false })
+  expect(playback.position).toBeGreaterThanOrEqual(600)
+  expect(playback.position).toBeLessThan(630)
+  await page.clock.fastForward(300_000)
+  await expect(icon).toBeAttached()
+  await page.getByRole('button', { name: 'Pause', exact: true }).click()
+  await expect.poll(last).toMatchObject({ type: 'set', payload: { playback: { paused: true } } })
+  await page.clock.fastForward(100_000)
+  await page.getByRole('button', { name: 'Play', exact: true }).click()
+  await expect.poll(last).toMatchObject({ type: 'set', payload: { playback: { paused: false } } })
+  expect((await last()).payload.playback.position).toBeGreaterThanOrEqual(1000)
+  await page.clock.fastForward(100_000)
+  await expect(icon).toBeAttached()
+  await page.getByRole('button', { name: 'Pause', exact: true }).click()
+  await expect.poll(last).toMatchObject({ type: 'set', payload: { playback: { paused: true } } })
+  await page.clock.fastForward(121_000)
+  await expect.poll(last).toEqual({ type: 'end' })
+  await expect(icon).toHaveCount(0)
+})
+
+test('a live stream that fails and turns out offline is no longer shared after two minutes', async ({ page }) => {
+  const { video, last } = await shareLive(page, 60_000)
+  await video.evaluate(v => v.dispatchEvent(new Event('error')))
+  await expect.poll(last).toMatchObject({ type: 'set', payload: { playback: { paused: true } } })
+  await page.evaluate(() => Reflect.set(window, 'playlistStatus', 404))
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(page.getByText('Channel is offline')).toBeVisible()
+  // The player is gone, and the next one counts from zero.
+  await expect.poll(last).toMatchObject({ type: 'set', payload: { playback: { position: 0, paused: true } } })
+  await page.clock.fastForward(121_000)
+  await expect.poll(last).toEqual({ type: 'end' })
 })
 
 test('Share via Social loads lazily on menu open, sends timestamped VOD URL, and reports blocked popups', async ({ page }) => {

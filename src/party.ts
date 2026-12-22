@@ -217,7 +217,7 @@ export const buildActivity = (target: Target, info?: ActivityInfo): LiveActivity
     out.imageText = clipText(rawGame || rawName || 'Twitch')
   }
   if (icon) out.icon = icon
-  if (target.kind !== 'live' && info.playback && Number.isFinite(info.playback.position) && info.playback.position >= 0) {
+  if (info.playback && Number.isFinite(info.playback.position) && info.playback.position >= 0) {
     const playback: NonNullable<LiveActivity['playback']> = {
       position: Math.floor(info.playback.position),
     }

@@ -240,6 +240,45 @@ test('a guest shares the friend\u2019s party with the switch on and only the rec
   } finally { await guest.close() }
 })
 
+for (const hash of ['#/video/123', '#/live/lake']) {
+  test('a long pause keeps the party open that sharing ' + hash + ' started', async ({ page, browser }) => {
+    const guest = await browser.newPage()
+    try {
+      await page.clock.install()
+      await rooms(page, guest)
+      await page.route(/\/assets\/dist-[\w-]+\.js$/, route => route.fulfill({
+        contentType: 'text/javascript',
+        body: `
+          window.shared = []
+          export const social = {
+            ask: async () => ({ ready: true, activity: true }),
+            onAccess: () => () => {},
+            activity: () => ({ set: value => window.shared.push(value), end: () => { window.stopped = true } }),
+          }
+        `,
+      }))
+      await page.addInitScript(() => Object.assign(window, { channelPage: true, mediaPage: true }))
+      await page.goto('/' + hash)
+      await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+      await open(page)
+      await page.getByLabel('Start Watch Together when sharing on Discord').check()
+      await page.getByText('Show this on Social').click()
+      await expect(page.getByText('Leave party')).toBeVisible()
+      await close(page)
+      const paused = () => page.evaluate(() => Reflect.get(window, 'shared').at(-1).playback.paused)
+      await expect.poll(paused).toBe(false)
+      await page.getByRole('button', { name: 'Pause', exact: true }).click()
+      await expect.poll(paused).toBe(true)
+      await page.clock.fastForward(130_000)
+      await page.clock.fastForward(130_000)
+      await page.getByRole('button', { name: 'Play', exact: true }).click()
+      await expect.poll(paused).toBe(false)
+      await expect(page.locator('.player [aria-label="Sharing activity"]')).toBeAttached()
+      expect(await page.evaluate(() => [Reflect.get(window, 'stopped'), Reflect.get(window, 'left')].some(Boolean))).toBe(false)
+    } finally { await guest.close() }
+  })
+}
+
 test('two independent viewers follow a recording, a clip and a pause, then leave without carrying the clock', async ({ page, browser }) => {
   const guest = await browser.newPage()
   guest.setDefaultTimeout(4000)

@@ -7,7 +7,7 @@ import type { Party, PartyState } from '@banou/watch-together'
 import { createPortal } from 'preact/compat'
 import { defaultName } from '@banou/social/names'
 import { DEFAULT_PARTY_PATH, inviteFromHash } from '@banou/watch-together/invite'
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { activityController, buildActivity, type ActivityInfo, type watchParty } from './party'
 import { Avatar } from './ui'
@@ -26,7 +26,7 @@ const playbackOf = (target: Target, video?: HTMLVideoElement): ActivityInfo['pla
   }
 }
 
-const Activity = ({ social, target, info, video, party, auto, sharing }: {
+const Activity = ({ social, target, info, video, since, party, auto, sharing }: {
   social: Social
   party: Party
   auto: boolean
@@ -34,11 +34,14 @@ const Activity = ({ social, target, info, video, party, auto, sharing }: {
   target: Target
   info?: Omit<ActivityInfo, 'playback'>
   video?: HTMLVideoElement
+  since: number
 }) => {
   const controller = useRef<ReturnType<typeof activityController> | undefined>(undefined)
   const [state, setState] = useState<'off' | 'asking' | 'active' | 'declined'>('off')
   const merged = (): ActivityInfo | undefined => {
-    const playback = playbackOf(target, video)
+    const playback = target.kind === 'live'
+      ? { position: (Date.now() - since) / 1000, paused: !video || video.paused }
+      : playbackOf(target, video)
     return info || playback ? { ...info, playback } : undefined
   }
   const clear = () => {
@@ -63,24 +66,28 @@ const Activity = ({ social, target, info, video, party, auto, sharing }: {
   useEffect(() => {
     if (state !== 'asking' && state !== 'active') return
     controller.current?.update(merged(), auto)
-    if (state !== 'active' || target.kind === 'live' || !video) return
+    if (state !== 'active') return
     let expiry: number | undefined
+    // Social takes a paused activity down after two minutes. Outside a party that also ends the sharing.
     const expirePause = () => {
-      clearTimeout(expiry)
-      if (video.paused) expiry = window.setTimeout(clear, 120_000)
+      clearInterval(expiry)
+      if (!video || video.paused) expiry = window.setInterval(() => {
+        if (party.getState().status !== 'active') clear()
+      }, 120_000)
     }
     expirePause()
     const push = (event: Event) => {
-      if (video.ended) return
+      if (!video || video.ended) return
       if (event.type === 'seeked' && Number.isFinite(video.duration) && video.duration - video.currentTime < 1) return
       expirePause()
       controller.current?.update(merged())
     }
-    const events = ['play', 'pause', 'seeked', 'ratechange'] as const
-    for (const name of events) video.addEventListener(name, push)
+    // A stream that fails is unloaded, which pauses it without a pause event.
+    const events = ['play', 'pause', 'emptied', 'seeked', 'ratechange'] as const
+    for (const name of events) video?.addEventListener(name, push)
     return () => {
-      clearTimeout(expiry)
-      for (const name of events) video.removeEventListener(name, push)
+      clearInterval(expiry)
+      for (const name of events) video?.removeEventListener(name, push)
     }
   }, [state, info?.title, info?.name, info?.game, info?.image, info?.avatar, target.kind, target.id, video, auto])
   return <>
@@ -289,6 +296,8 @@ export const Together = ({ target, watch, activityInfo, video, invite, auto, tog
   const [announce, setAnnounce] = useState(false)
   const [arrival, setArrival] = useState('')
   const hash = target && route(target)
+  // A live stream has no position of its own, so its activity shows the time since the player opened it.
+  const since = useMemo(() => Date.now(), [hash, video])
 
   useLayoutEffect(() => { watch.select(hash) }, [hash])
   useEffect(() => {
@@ -390,7 +399,7 @@ export const Together = ({ target, watch, activityInfo, video, invite, auto, tog
             <label class="party-announce">Start Watch Together when sharing on Discord
               <input type="checkbox" checked={auto} onChange={toggleAuto} />
             </label>
-            <Activity social={social} target={target} info={activityInfo} video={video}
+            <Activity social={social} target={target} info={activityInfo} video={video} since={since}
               party={party} auto={auto} sharing={sharing} />
           </div>}
           {error && <p role="alert">{error}</p>}
