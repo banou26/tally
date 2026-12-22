@@ -365,6 +365,21 @@ test('an account check does not block public Home or send a second catalog reque
   expect(calls).toEqual(['TallyHome'])
 })
 
+for (const [trouble, listing] of [['is empty', ''], ['does not load', 0]] as const) {
+  test('Home shows a signed-in viewer the public channels when Twitch’s page ' + trouble, async ({ page }) => {
+    await page.addInitScript(listing => {
+      sessionStorage.setItem('tally.reconnect', '1')
+      Object.assign(window, { fixtureReturning: true, fixturePages: { '/directory/all': listing } })
+    }, listing)
+    const { calls } = await directory(page)
+    await expect(page.getByRole('link', { name: 'Following', exact: true })).toBeVisible()
+    await expect(page.locator('.streams .tile').first()).toContainText('Studio1', { timeout: 15_000 })
+    await expect(page.locator('.no-results')).toHaveCount(0)
+    await expect(page.locator('.category').first()).toBeVisible()
+    expect(calls).toEqual(['TallyHome'])
+  })
+}
+
 test('Home, Browse and Live share a recent public response but refresh after it expires', async ({ page }) => {
   await page.clock.install()
   const { calls } = await directory(page)

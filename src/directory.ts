@@ -159,7 +159,8 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
     }
     const remember = (rail: AccountRail, patch: Partial<AccountLists>) => {
       if (!session || cancelled()) return
-      setAccount(old => ({ ...(old?.owner === session ? old : undefined), owner: session, stories: rail.stories,
+      setAccount(old => ({ ...(old?.owner === session ? old : undefined), owner: session,
+        ...('stories' in rail && { stories: rail.stories }),
         ...(rail.avatar && { avatar: rail.avatar }), ...(rail.follows && { following: rail.follows }), ...patch }))
     }
     const onRail = (rail: AccountRail) => remember(rail, {})
@@ -202,8 +203,14 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
         // The public Home query contains no account data. Start it alongside
         // the private list, keeping search behind the chosen account read.
         const homeRead = listing.kind === 'live' ? publicPage().catch(() => undefined) : undefined
-        const { channels: rows, account: rail } = await channels(session, listing, signal, accountRail,
-          channels => show({ data: { ...empty, channels }, partial: true }), onRail)
+        const { channels: found, account: rail } = await channels(session, listing, signal, accountRail,
+          channels => show({ data: { ...empty, channels }, partial: true }), onRail).catch(async error => {
+          // A refusal or an ended session is an answer. A page that did not load is not.
+          if (error?.status || !(await homeRead)?.channels.length) throw error
+          return { channels: [], account: {} }
+        })
+        // Twitch's own page can come without a single channel, too. The public ones are better than none.
+        const rows = found.length ? found : (await homeRead)?.channels ?? []
         if (cancelled()) return
         remember(rail, listing.kind === 'live' ? { live: rows } : {})
         // The public lists still have to add games and streams to a search.
