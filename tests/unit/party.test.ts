@@ -8,10 +8,11 @@ import { activityController, buildActivity, showActivity, syncPlayback, watchPar
 const roomPair = () => {
   const invite = 'k'.repeat(43) + '.https://example.org/studio'
   const subscribers = new Map<string, (event: RoomEventLike) => void>()
+  const away = new Set<string>()
   const member = (id: string) => ({ id, maxMessageBytes: 4_096, permissions: { remove: false, block: false } })
   let seq = 0
   const emit = (event: RoomEventLike) => {
-    for (const listener of subscribers.values()) listener(event)
+    for (const [id, listener] of subscribers) if (!away.has(id)) listener(event)
   }
   const publish = (from: string, text: string, replayed = false) => {
     emit({ type: 'message', replayed, message: { seq: ++seq, from, at: Date.now(), text } })
@@ -21,8 +22,11 @@ const roomPair = () => {
       emit({ type: 'joined', member: member(id) })
       return {
         id: 'studio', self: member(id), invite, owner: 'host',
-        members: async () => Array.from(subscribers.keys(), member),
-        send: async text => publish(id, text),
+        members: async () => Array.from(subscribers.keys()).filter(other => !away.has(other)).map(member),
+        send: async text => {
+          if (away.has(id)) throw Error('Connection lost')
+          publish(id, text)
+        },
         on: async listener => {
           subscribers.set(id, listener)
           return () => subscribers.delete(id)
@@ -38,7 +42,12 @@ const roomPair = () => {
   }
   const inject = (id: string, data: unknown, replayed = false, feature = 'tally') =>
     publish(id, JSON.stringify({ wt: 1, t: 'f', f: feature, d: data }), replayed)
-  return { rooms, inject }
+  const drop = (id: string) => { away.add(id) }
+  const comeBack = (id: string) => {
+    away.delete(id)
+    subscribers.get(id)?.({ type: 'rejoined' })
+  }
+  return { rooms, inject, drop, comeBack }
 }
 
 it('follows only current leader selections, including a viewer joining after the first broadcast', async () => {
@@ -134,6 +143,47 @@ it('applies only fresh leader clocks for the current recording and restores the 
     expect(video.playbackRate).toBe(0.75)
   } finally {
     disconnect()
+    await Promise.all([host.party.leave(), guest.party.leave()])
+  }
+})
+
+it('makes up for a pause that was missed while either connection was down', async () => {
+  const { rooms, drop, comeBack } = roomPair()
+  const host = watchParty(vi.fn(), rooms('host'))
+  const guest = watchParty(vi.fn(), rooms('guest'))
+  const player = () => {
+    const video = Object.assign(new EventTarget(), {
+      duration: 500, paused: false, currentTime: 100, playbackRate: 1,
+      play: async () => { video.paused = false; video.dispatchEvent(new Event('play')) },
+      pause: () => { video.paused = true; video.dispatchEvent(new Event('pause')) },
+    })
+    return video
+  }
+  const [leader, follower] = [player(), player()]
+  follower.currentTime = 0
+  const stops = [[host.party, leader], [guest.party, follower]].map(([party, video]) =>
+    syncPlayback(party as typeof host.party, '#/video/55', video as unknown as HTMLVideoElement)!)
+  try {
+    await host.party.create()
+    await guest.party.join(host.party.invite()!)
+    // Joining asks once. Its answer has to be in before anything is missed.
+    await vi.waitFor(() => expect(follower.currentTime).toBeGreaterThan(99))
+    drop('guest')
+    leader.currentTime = 300
+    leader.pause()
+    expect(follower.paused).toBe(false)
+    comeBack('guest')
+    await vi.waitFor(() => expect(follower).toMatchObject({ paused: true, currentTime: 300 }))
+    drop('host')
+    leader.currentTime = 40
+    await leader.play()
+    leader.pause()
+    expect(follower.currentTime).toBe(300)
+    comeBack('host')
+    await vi.waitFor(() => expect(follower).toMatchObject({ paused: true, currentTime: 40 }))
+    expect(host.party.isLeader()).toBe(true)
+  } finally {
+    for (const stop of stops) stop()
     await Promise.all([host.party.leave(), guest.party.leave()])
   }
 })

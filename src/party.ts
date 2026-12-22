@@ -77,7 +77,7 @@ export const syncPlayback = (party: Party, hash: string, video: HTMLVideoElement
       if (!party.isLeader()) send(null)
     }
     onEnd(stop)
-    // This also comes when a party starts.
+    // This also comes when a party starts, and again when a dropped connection is back. Then it makes up for what was missed.
     onLeaderChange(connect)
     const fresh = { ignoreSelf: true, ignoreReplayed: true }
     onMessage(answerOnce(report), fresh)
