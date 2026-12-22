@@ -41,7 +41,7 @@ export const ActivityChoices = ({ options, change }: { options: ActivityOptions,
   const on = options.shareActivity && !refused
   const state = on && access ? stateOf(access) : undefined
   return <div class="activity-choices">
-    <OptionSwitch label="Share live activity on Discord" checked={on} disabled={!social || !access} toggle={() => {
+    <OptionSwitch label="Share live activity on Discord" checked={on} disabled={!on && !(social && access)} toggle={() => {
       if (!on && !(access?.ready && access.activity)) void social!.ask({ activity: true })
       change({ shareActivity: !on })
     }} />

@@ -5,8 +5,9 @@ import { expect } from '@playwright/test'
 export type SocialCall = { type: 'ask' | 'setup' | 'set' | 'end' | 'share', payload?: unknown }
 
 /** Stands in for Social's library. Like the real one it tells every listener where Tally stands, a moment later and
- * again on each change. `ask` stays open until `allow`. Answers how often the page loaded it. */
-export const stubSocial = async (page: Page, access: object = { ready: true, activity: true }) => {
+ * again on each change, and nothing before it knows (`null`). `ask` stays open until `allow`.
+ * Answers how often the page loaded it. */
+export const stubSocial = async (page: Page, access: object | null = { ready: true, activity: true }) => {
   let loads = 0
   await page.route(/\/assets\/dist-[\w-]+\.js$/, route => {
     loads++
@@ -15,7 +16,7 @@ export const stubSocial = async (page: Page, access: object = { ready: true, act
       body: `
         const calls = window.socialCalls = window.socialCalls || [];
         const listeners = new Set();
-        let access = { posts: [], asked: [], ...${JSON.stringify(access)} };
+        let access = ${JSON.stringify(access && { posts: [], asked: [], ...access })};
         window.tellSocial = next => {
           access = { ...access, ...next };
           for (const tell of listeners) tell(access);
@@ -25,7 +26,7 @@ export const stubSocial = async (page: Page, access: object = { ready: true, act
           setup: async payload => { calls.push({ type: 'setup', payload }); return access; },
           onAccess: tell => {
             listeners.add(tell);
-            setTimeout(() => { if (listeners.has(tell)) tell(access) });
+            setTimeout(() => { if (access && listeners.has(tell)) tell(access) });
             return () => listeners.delete(tell);
           },
           activity: () => ({
