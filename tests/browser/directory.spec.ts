@@ -380,6 +380,16 @@ for (const [trouble, listing] of [['is empty', ''], ['does not load', 0]] as con
   })
 }
 
+test('Home says that access was declined, and shows no public channels instead', async ({ page }) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem('tally.reconnect', '1')
+    Object.assign(window, { fixtureReturning: true, denyDirectory: true })
+  })
+  await directory(page)
+  await expect(page.getByText('Twitch access declined.')).toBeVisible()
+  await expect(page.locator('main .tile')).toHaveCount(0)
+})
+
 test('Home, Browse and Live share a recent public response but refresh after it expires', async ({ page }) => {
   await page.clock.install()
   const { calls } = await directory(page)
