@@ -39,6 +39,19 @@ export default defineConfig(({ mode }) => ({
         if (extra) this.error('Unexpected player dependency in the app bundle: ' + extra)
       },
     },
+    {
+      name: 'keep-hashed-files',
+      apply: 'build',
+      enforce: 'post',
+      generateBundle(_, bundle) {
+        if (mode === 'package') return
+        // Their names change with their contents, so browsers never have to ask again. Name each one: the website answers
+        // a missing path with its start page, and a pattern would make browsers keep that under the wrong name.
+        const hashed = Object.keys(bundle).filter(file => /-[\w-]{8}\.(?:js|css|svg|woff2)$/.test(file))
+        this.emitFile({ type: 'asset', fileName: '_headers',
+          source: hashed.map(file => '/' + file + '\n  Cache-Control: public, max-age=31536000, immutable\n').join('') })
+      },
+    },
   ],
   publicDir: mode === 'package' ? false : 'public',
   build: {
