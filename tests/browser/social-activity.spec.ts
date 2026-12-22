@@ -55,6 +55,10 @@ test('with the switch on, a recording is shared by itself with its details, and 
     buttons: [{ label: 'Watch on Tally', url: 'https://tally.fkn.app/#/video/321' }],
     playback: { paused: false },
   })
+  await video.evaluate((v: HTMLVideoElement) => { v.currentTime = 12 })
+  await expect.poll(async () => (await showing(page))?.playback.position).toBeGreaterThanOrEqual(12)
+  await video.evaluate((v: HTMLVideoElement) => { v.playbackRate = .5 })
+  await expect.poll(() => showing(page)).toMatchObject({ playback: { duration: 24, rate: .5 } })
   const before = (await shown(page)).length
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
   await expect(video).toHaveJSProperty('paused', true)
@@ -77,6 +81,8 @@ test('nothing is shared or even loaded without the switch, whatever Social allow
   await flip(shareSwitch(page), true)
   await expect.poll(() => showing(page)).toMatchObject({ title: 'Morning Sketch' })
   expect((await calls(page)).some(call => call.type === 'ask')).toBe(false)
+  await page.reload()
+  await expect.poll(() => showing(page)).toMatchObject({ title: 'Morning Sketch' })
 })
 
 test('a direct video is never shared', async ({ page }) => {

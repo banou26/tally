@@ -246,6 +246,13 @@ test('a party that sharing opened moves on with the host, and one left by hand w
     await choice.press('Enter')
     await expect.poll(() => showing(page)).toMatchObject({ title: 'Video 123', ...invited })
     expect(await created(page)).toBe(2)
+    // The browser can keep the page and bring it back as it was.
+    await page.evaluate(() => { window.dispatchEvent(new Event('pagehide')) })
+    expect(await showing(page)).toBeNull()
+    await expect(sharingIcon(page)).toHaveCount(0)
+    await page.evaluate(() => { window.dispatchEvent(new Event('pageshow')) })
+    await expect.poll(() => showing(page)).toMatchObject({ title: 'Video 123', ...invited })
+    expect(await created(page)).toBe(3)
   } finally { await guest.close() }
 })
 
