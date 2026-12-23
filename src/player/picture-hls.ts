@@ -5,9 +5,11 @@ import { sourceRequest, type Source } from './source'
 import { liveRequest, liveRoot } from './twitch'
 import { bufferCodecs, LiveHls, RecordingHls } from './live-hls'
 import { bufferedAhead, liveCatchUpRate } from './live-catchup'
-import { bufferedSoundDelay, compatibleCodecs, hasStreamAudio, pictureLevels, pictureOffset, picturePosition, previewRequest } from './breaks'
+import {
+  bufferedSoundDelay, compatibleCodecs, hasStreamAudio, pictureLevels, pictureOffset, picturePosition, previewRequest, recordingPosition,
+} from './breaks'
 import type { StreamControls } from './engine'
-import { readBytes, type MediaFetch } from './request'
+import { MediaError, readBytes, type MediaFetch } from './request'
 
 type Preview = {
   main: HTMLVideoElement
@@ -39,11 +41,9 @@ const playPicture = (video: HTMLVideoElement, hls: Hls, address: string, signal:
   }, { signal })
   video.addEventListener('playing', resumed, { signal })
   signal.addEventListener('abort', resumed, { once: true })
-  video.addEventListener('loadedmetadata', () => {
-    void video.play().catch(() => fail('Autoplay unavailable'))
-  }, { signal, once: true })
   hls.attachMedia(video)
   hls.loadSource(address)
+  return () => void video.play().catch(() => fail('Autoplay unavailable'))
 }
 
 // At startup hls.js measures distance from local zero. A 30s window of 2s segments with a 6s
@@ -258,8 +258,8 @@ export const startPreview = (
     if (!data.fatal && data.details === Hls.ErrorDetails.INTERNAL_ABORTED) return
     if (data.fatal || data.type === Hls.ErrorTypes.NETWORK_ERROR) fail('Picture unavailable')
   })
-  video.addEventListener('loadedmetadata', rate, { signal, once: true })
-  playPicture(video, hls, source.url, signal, { main, fail, verify, shown: () => presented, patience: 500 })
+  const start = playPicture(video, hls, source.url, signal, { main, fail, verify, shown: () => presented, patience: 500 })
+  video.addEventListener('loadedmetadata', () => { rate(); start() }, { signal, once: true })
   return verify
 }
 
@@ -276,8 +276,15 @@ export const startRecording = (
   video: HTMLVideoElement, source: Source, send: MediaFetch, signal: AbortSignal, { main, stream, show, fail }: Preview,
 ) => {
   signal.throwIfAborted()
+  const request = sourceRequest(readOften(liveRequest(send)), source)
   const hls = new RecordingHls({
-    loader: streamLoader(sourceRequest(readOften(liveRequest(send)), source)), workerPath,
+    loader: streamLoader(async (...args) => {
+      try { return await request(...args) } catch (error) {
+        // hls.js tries again by itself, but does not pass on that a server asks for a pause.
+        if (error instanceof MediaError && error.retryAt) fail('Picture unavailable', error)
+        throw error
+      }
+    }), workerPath,
     autoStartLoad: false, liveDurationInfinity: true, capLevelToPlayerSize: true, backBufferLength: 0,
   })
   hls.stream = stream
@@ -286,14 +293,15 @@ export const startRecording = (
   let firstTime: number | undefined
   signal.addEventListener('abort', () => hls.destroy(), { once: true })
   hls.once(Hls.Events.MANIFEST_PARSED, () => {
-    // Two pictures decode at once. Some channels only record at full size.
+    // Two pictures decode at once, so 720p is enough, or less if the viewer chose less. Some channels only record at full size.
+    const quality = stream.settings?.().find(track => track.label === 'Quality')
+    const chosen = parseInt(quality?.names[quality.selected] ?? '') || 720
     const heights = hls.levels.map(level => level.height).filter(height => height > 0)
-    const limit = Math.max(720, Math.min(...heights))
+    const limit = Math.max(Math.min(720, chosen), Math.min(...heights))
     for (let i = hls.levels.length - 1; i >= 0; i--) {
       const { height } = hls.levels[i]!
       if (!height || height > limit) hls.removeLevel(i)
     }
-    if (!hls.levels.length) return fail('No compatible picture')
     // Its segments last ten seconds. A smaller first one puts the picture there in time.
     hls.startLevel = Math.max(0, hls.levels.findLastIndex(level => level.height <= 480))
     hls.startLoad(-1)
@@ -306,16 +314,26 @@ export const startRecording = (
     if (signal.aborted || presented || video.paused || video.seeking || video.readyState < 3 || !video.videoWidth) return
     firstTime ??= video.currentTime
     if (video.currentTime <= firstTime || video.getVideoPlaybackQuality().totalVideoFrames < 2) return
+    if (hasStreamAudio(stream.metrics?.().codecs) && !sound) return fail('Missing sound')
     video.muted = true
     presented = show(sound)
   }
-  // The viewer can go back in the broadcast or return to the live point while a break plays. The main video also skips
-  // small gaps by itself, and the end it knows can be a few seconds old. Neither moves the picture.
-  main.addEventListener('seeked', () => {
-    const target = hls.liveSyncPosition
-    if (target != null && video.readyState && Math.abs(target - video.currentTime) > 6) video.currentTime = target
+  // The viewer can go back in the broadcast or return to the live point while a break plays. The picture moves as far, but
+  // never closer to that point than it can play on. The main video also skips small gaps by itself, which moves nothing.
+  let at = main.currentTime
+  main.addEventListener('timeupdate', () => { if (!main.seeking) at = main.currentTime }, { signal })
+  main.addEventListener('seeking', () => {
+    const moved = main.currentTime - at
+    at = main.currentTime
+    const end = hls.latestLevelDetails?.edge
+    if (end == null || !video.readyState) return
+    const move = Math.min(moved, recordingPosition(end, stream.elapsed?.end) - video.currentTime)
+    if (moved < -1 || move > 6) video.currentTime += move
   }, { signal })
   // Some channels only get their next step after twenty seconds. The picture waits for it once and has enough distance from then on.
-  playPicture(video, hls, source.url, signal, { main, fail, verify, shown: () => presented, patience: 10_000 })
+  const start = playPicture(video, hls, source.url, signal, { main, fail, verify, shown: () => presented, patience: 10_000 })
+  // By now hls.js has moved to the start position. Played any earlier, a picture that begins with a gap, as MPEG-TS with
+  // B frames does, is moved behind that gap instead: to the beginning of its segment, up to ten seconds too early.
+  hls.once(Hls.Events.FRAG_BUFFERED, start)
   return verify
 }

@@ -4,6 +4,7 @@ import {
   breakAhead, breakRange, bufferedSoundDelay, compatibleCodecs, hasStreamAudio,
   pendingLiveEdge, pictureLevels, pictureOffset, picturePosition, previewRequest, recordingPosition, refillingAtEdge,
 } from '../../../src/player/breaks'
+import { RecordingHls } from '../../../src/player/live-hls'
 
 const commercial = { class: 'twitch-stitched-ad', startDate: new Date(10_000), endDate: new Date(22_000), plannedDuration: null }
 const part = { programDateTime: 12_000, duration: 2, title: 'commercial' }
@@ -61,12 +62,22 @@ it('only a running preview can wait up to half a second past the last dated frag
 })
 
 it('places a running recording by the broadcast clock, whatever the age of its newest step', () => {
-  for (const end of [1001, 994, 986]) expect(recordingPosition(end, { now: 995, end: 1000 })).toBe(982)
-  expect(recordingPosition(994, { now: 940, end: 1000 })).toBe(940)
+  for (const end of [1001, 994, 986]) expect(recordingPosition(end, 1000, 5)).toBe(982)
+  expect(recordingPosition(994, 1000, 60)).toBe(940)
   expect(recordingPosition(994)).toBe(976)
   // After an interruption the broadcast's count runs ahead, and an earlier broadcast has another count.
-  for (const end of [1040, 5000, 60]) expect(recordingPosition(994, { now: end - 5, end })).toBe(976)
-  expect(recordingPosition(10, { now: 9, end: 14 })).toBe(0)
+  for (const live of [1040, 5000, 60]) expect([5, 60].map(behind => recordingPosition(994, live, behind))).toEqual([976, 934])
+  expect(recordingPosition(10, 14, 5)).toBe(0)
+})
+
+it('starts a recording where the viewer is, and leaves it alone once it plays', () => {
+  const played = { length: 0 }
+  const hls: RecordingHls = Object.create(RecordingHls.prototype, {
+    latestLevelDetails: { value: { edge: 994 } }, media: { value: { played } }, stream: { value: { elapsed: { now: 940, end: 1000 } } },
+  })
+  expect(hls.liveSyncPosition).toBe(940)
+  played.length = 1
+  expect(hls.liveSyncPosition).toBeNull()
 })
 
 it('prepares only a matching imminent break and never looks across a gap', () => {

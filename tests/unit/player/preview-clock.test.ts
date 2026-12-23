@@ -1,5 +1,7 @@
+import Hls from 'hls.js'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import type { StreamControls } from '../../../src/player/engine'
+import { RecordingHls } from '../../../src/player/live-hls'
 import { startPreview, startRecording } from '../../../src/player/picture-hls'
 import { liveRoot, recordingRoot } from '../../../src/player/twitch'
 
@@ -12,21 +14,34 @@ vi.mock('../../../src/player/live-hls', async original => {
   class Decoder extends EventEmitter {
     levels = [{ width: 320, height: 180, bitrate: 150000 }]
     currentLevel = 0
-    latestLevelDetails = { live: true, fragments: [{ start: 0, duration: 60, programDateTime: 0, title: 'live' }] }
+    latestLevelDetails = { live: true, edge: 1000, fragments: [{ start: 0, duration: 60, programDateTime: 0, title: 'live' }] }
+    tracks: object = { audiovideo: { codec: 'mp4a.40.2,avc1.4d400a' } }
     attachMedia() {}
     startLoad() {}
     loadSource() {
       this.emit(Hls.Events.MANIFEST_PARSED)
-      this.emit(Hls.Events.BUFFER_CODECS, null, { audiovideo: { codec: 'mp4a.40.2,avc1.4d400a' } })
+      this.emit(Hls.Events.BUFFER_CODECS, null, this.tracks)
     }
     destroy() { this.removeAllListeners() }
   }
   class Recording extends Decoder {
-    stream?: StreamControls
-    get liveSyncPosition() { return this.stream?.elapsed?.now }
+    static last?: Recording
+    static heights = [180]
+    static silent = false
+    override levels = Recording.heights.map(height => ({ width: 2 * height, height, bitrate: 1000 * height }))
+    startLevel = -1
+    constructor() {
+      super()
+      Recording.last = this
+      if (Recording.silent) this.tracks = { video: { codec: 'avc1.4d400a' } }
+    }
+    removeLevel(index: number) { this.levels.splice(index, 1) }
   }
   return { ...actual, LiveHls: Decoder, RecordingHls: Recording }
 })
+const mocked = RecordingHls as unknown as {
+  heights: number[], silent: boolean, last: { levels: { height: number }[], startLevel: number, emit: (name: string) => void },
+}
 
 afterEach(() => { vi.restoreAllMocks() })
 
@@ -99,26 +114,86 @@ it('a recording on the screen may wait ten seconds for its next step', () => {
   }
 })
 
-it('a recording follows the viewer, and stays when the main video skips a gap by itself', () => {
-  vi.stubGlobal('window', globalThis)
-  const stop = new AbortController()
-  try {
-    const main = media()
-    const video = media()
-    const elapsed = { now: 0, end: 0 }
-    startRecording(video, { type: 'hls', url: recordingRoot + '42.m3u8' }, vi.fn(), stop.signal,
-      { channel: 'lake', main, stream: { live: true, elapsed, window: () => undefined }, show: () => true, fail: vi.fn() })
-    const seek = (difference: number) => {
-      video.currentTime = 100
-      elapsed.now = 100 + difference
-      main.dispatchEvent(new Event('seeked'))
-      return video.currentTime
-    }
-    expect([-5, 5, -10, 30].map(seek)).toEqual([100, 100, 90, 130])
-  } finally {
+it('a recording starts small, up to 720p or the quality the viewer chose, and at full size where there is no other', () => {
+  const sizes = (heights: number[], selected = -1, names = ['1080p60', '360p', 'Audio only']) => {
+    mocked.heights = heights
+    const stop = new AbortController()
+    const settings = () => [{ label: 'Quality' as const, names, selected, choose: () => {} }]
+    startRecording(media(), { type: 'hls', url: recordingRoot + '42.m3u8' }, vi.fn(), stop.signal,
+      { channel: 'lake', main: media(), stream: { live: true, settings, window: () => undefined }, show: () => true, fail: vi.fn() })
     stop.abort()
-    vi.unstubAllGlobals()
+    const { levels, startLevel } = mocked.last
+    return [levels.map(level => level.height), levels[startLevel]!.height]
   }
+  const all = [0, 160, 360, 480, 720, 1080]
+  expect(sizes(all)).toEqual([[160, 360, 480, 720], 480])
+  expect(sizes(all, 0)).toEqual([[160, 360, 480, 720], 480])
+  expect(sizes(all, 1)).toEqual([[160, 360], 360])
+  expect(sizes(all, 2)).toEqual([[160, 360, 480, 720], 480])
+  expect(sizes([1080])).toEqual([[1080], 1080])
+  expect(sizes([1080], 1)).toEqual([[1080], 1080])
+})
+
+it('a recording moves as far as the viewer does, and stays when the main video skips a gap by itself', () => {
+  const stop = new AbortController()
+  const main = media()
+  const video = media()
+  startRecording(video, { type: 'hls', url: recordingRoot + '42.m3u8' }, vi.fn(), stop.signal,
+    { channel: 'lake', main, stream: { live: true, elapsed: { now: 1000, end: 1006 }, window: () => undefined }, show: () => true, fail: vi.fn() })
+  const seek = (from: number, by: number) => {
+    // The main video played on before the viewer moved it, and reports its new time while it still seeks.
+    main.currentTime += 30
+    main.dispatchEvent(new Event('timeupdate'))
+    main.currentTime += by
+    Object.assign(main, { seeking: true })
+    main.dispatchEvent(new Event('timeupdate'))
+    video.currentTime = from
+    main.dispatchEvent(new Event('seeking'))
+    Object.assign(main, { seeking: false })
+    return video.currentTime
+  }
+  // Eighteen seconds behind the live point is as near as a recording can play on.
+  expect(seek(988, -10)).toBe(978)
+  expect(seek(978, -10)).toBe(968)
+  expect(seek(968, 10)).toBe(978)
+  expect(seek(958, 60)).toBe(988)
+  expect(seek(980, 5)).toBe(980)
+  expect(seek(990, 0.2)).toBe(990)
+  expect(seek(990, -0.2)).toBe(990)
+  stop.abort()
+})
+
+it('a recording waits with playing until its first segment is there', () => {
+  const stop = new AbortController()
+  const play = vi.fn(async () => {})
+  const video = Object.assign(media(), { play })
+  startRecording(video, { type: 'hls', url: recordingRoot + '42.m3u8' }, vi.fn(), stop.signal,
+    { channel: 'lake', main: media(), stream: { live: true, window: () => undefined }, show: () => true, fail: vi.fn() })
+  video.dispatchEvent(new Event('loadedmetadata'))
+  expect(play).not.toHaveBeenCalled()
+  mocked.last.emit(Hls.Events.FRAG_BUFFERED)
+  expect(play).toHaveBeenCalledOnce()
+  stop.abort()
+})
+
+it('a recording without the sound of its stream is no picture for a break', () => {
+  mocked.silent = true
+  const start = (codecs: string) => {
+    const stop = new AbortController()
+    const video = media()
+    const show = vi.fn(() => true)
+    const fail = vi.fn()
+    startRecording(video, { type: 'hls', url: recordingRoot + '42.m3u8' }, vi.fn(), stop.signal,
+      { channel: 'lake', main: media(), stream: { live: true, metrics: () => ({ codecs }), window: () => undefined }, show, fail })
+    for (let i = 0; i < 2; i++) {
+      video.currentTime++
+      video.dispatchEvent(new Event('timeupdate'))
+    }
+    stop.abort()
+    return [show.mock.calls, fail.mock.calls]
+  }
+  expect(start('avc1.64002a, mp4a.40.2')).toEqual([[], [['Missing sound']]])
+  expect(start('avc1.64002a')).toEqual([[[false]], []])
 })
 
 it('protects a short continuous preview buffer without chasing each refill or changing user speed', () => {

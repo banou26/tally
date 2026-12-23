@@ -173,10 +173,10 @@ const resolvePlayback = async (
   if (kind === 'live' && playerType === 'site') {
     // Each picture during a break needs its own decision. Do not retain the original document or lookup deadline.
     source.preview = async (stop, recorded) => {
-      const recording = recorded ? await runningRecording(id, stop).catch(() => undefined) : undefined
-      const picture = recording && await resolvePlayback(
-        { kind: 'video', id: recording.id, seconds: 0 }, request, send, stop, 'site').catch(() => undefined)
-      return picture ?? resolvePlayback({ kind, id }, request, send, stop, 'picture-by-picture')
+      if (!recorded) return resolvePlayback({ kind, id }, request, send, stop, 'picture-by-picture')
+      const recording = await runningRecording(id, stop)
+      if (!recording) throw Error('No public recording.')
+      return resolvePlayback({ kind: 'video', id: recording.id, seconds: 0 }, request, send, stop, 'site')
     }
   }
   return source

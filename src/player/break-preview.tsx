@@ -6,7 +6,6 @@ import type { Source } from './source'
 import type { PlayerAudio } from './audio'
 import { hasStreamAudio, keepBreakChoice, previewRequest, type BreakReport } from './breaks'
 import { MediaError } from './request'
-import { recordingRoot } from './twitch'
 
 export type VideoGestures = Pick<VideoHTMLAttributes<HTMLVideoElement>, 'onClick' | 'onPointerDown' | 'onDblClick'>
 type Props = {
@@ -72,13 +71,13 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
   const reachable = useRef(recorded)
   reachable.current = recorded
   const refused = useRef(false)
+  // A simultaneous stream usually gets the same break. It is the picture to try only once a recording did not work.
+  const unrecorded = useRef(false)
+  const [attempt, setAttempt] = useState(0)
   const entered = useRef<number | undefined>(undefined)
   const verify = useRef<(() => void) | undefined>(undefined)
   const [stage, setStage] = useState<'idle' | 'preparing' | 'break'>('idle')
   const active = stage !== 'idle'
-  // A simultaneous stream usually gets the same break. It is the picture to try only without a usable recording.
-  const [unrecorded, setUnrecorded] = useState(false)
-  useLayoutEffect(() => { if (!active) setUnrecorded(false) }, [active])
   const [ready, setReady] = useState(false)
   const [large, setLarge] = useState(true)
   const [sound, setSound] = useState(false)
@@ -137,16 +136,20 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       }
       const recovered = successor && !waiting
       // The last programme fragments before a break must not rearm a refused early lookup.
-      if (recovered && !warming && refused.current) {
-        refused.current = false
-        reset()
+      if (recovered && !warming) {
+        unrecorded.current = false
+        if (refused.current) {
+          refused.current = false
+          reset()
+        }
       }
       if (settled && !now?.upcoming) warming = false
       const edge = stream.window()?.end
       // A playlist update can move the live target without a seek. Once aligned,
       // the two broadcast clocks determine whether the preview can keep playing.
       if (!stream.live || main.paused || main.ended || !needsPreview(main, stream, audio) || refused.current ||
-        (!reachable.current && (!presenting || main.seeking) && !starting && edge != null && edge - main.currentTime > 6) ||
+        ((!reachable.current || unrecorded.current) && (!presenting || main.seeking) && !starting &&
+          edge != null && edge - main.currentTime > 6) ||
         Array.from(main.textTracks).some(t => t.mode === 'showing') ||
         stream.settings?.().some(t => t.label === 'Audio track')) return finish()
       if (continuing && settled) return cancelConfirmation()
@@ -172,8 +175,12 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       // confirmation window once. Repeated updates on the same fragment cannot extend it.
       if (waitingForPlayback && live) cancelConfirmation()
       const state = stream.breakReport?.state
-      if (confirming != null || (state !== 'alternate_playing' && state !== 'ad_detected')) return
-      waitingForPlayback = !main.seeking && (main.readyState < 3 || now?.kind === 'edge')
+      if (state !== 'alternate_playing' && state !== 'ad_detected') return
+      const stalled = main.readyState < 3 || now?.kind === 'edge'
+      // A recording goes on by itself, however long the main video waits for data.
+      if (stalled && !unrecorded.current) return cancelConfirmation()
+      if (confirming != null) return
+      waitingForPlayback = stalled && !main.seeking
       confirming = window.setTimeout(() => {
         if (refused.current) return
         refused.current = true
@@ -208,11 +215,14 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
     if (!active || !video) return
     const stop = new AbortController()
     const { signal } = stop
-    let recording = false
+    const recording = !unrecorded.current
     const fail = (reason: string, error?: unknown) => {
       if (signal.aborted || refused.current) return
       const limited = error instanceof MediaError && error.retryAt
-      if (recording && !limited) return setUnrecorded(true)
+      if (recording && !limited) {
+        unrecorded.current = true
+        return setAttempt(old => old + 1)
+      }
       refused.current = true
       if (limited) {
         stream.pictureRetryAt = limited
@@ -233,11 +243,10 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       setReady(true)
       return true
     }
-    void Promise.all([previewRequest(() => resolve(signal, !unrecorded), signal), import('./picture-hls'), import('../platform')])
+    void Promise.all([previewRequest(() => resolve(signal, recording), signal), import('./picture-hls'), import('../platform')])
       .then(([source, { startPreview, startRecording }, { default: client }]) => {
         if (signal.aborted || refused.current) return
         clearTimeout(timer)
-        recording = source.url.startsWith(recordingRoot)
         // The first ten seconds of a recording arrive in one piece.
         timer = window.setTimeout(() => fail('Picture timed out'), recording ? 15_000 : 5000)
         const start = recording ? startRecording : startPreview
@@ -253,13 +262,15 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       video.load()
       setReady(false)
       setSound(false)
-      setLarge(true)
     }
-  }, [active, unrecorded, resolve, stream, main, channel, audio])
+  }, [active, attempt, resolve, stream, main, channel, audio])
+
+  // A swap lasts for the whole break, also when another picture takes over in it.
+  useLayoutEffect(() => () => setLarge(true), [active])
 
   useLayoutEffect(() => {
-    if (stage === 'break' && !ready) return audio.hold(main)
-  }, [stage, ready, audio, main])
+    if (stage === 'break' && large && !ready) return audio.hold(main)
+  }, [stage, large, ready, audio, main])
 
   useLayoutEffect(() => {
     const video = element.current

@@ -91,11 +91,11 @@ export const refillingAtEdge = (position: number, last: Pick<Fragment, 'end' | '
 // Each step also has to be noticed and downloaded before the picture gets there.
 const recordingDelay = 18
 
-/** Where to play a running recording, in its own seconds: the viewer's own moment, or as close to the live point as it can go on. */
-export const recordingPosition = (end: number, broadcast?: { now: number, end: number }) => {
-  const late = broadcast ? broadcast.end - end : NaN
+/** Where to play a running recording, in its own seconds: as far `behind` the live point as the viewer, or as near to it as it can go on. */
+export const recordingPosition = (end: number, live = end, behind = 0) => {
+  const late = live - end
   // A broadcast that dropped out for a while counts on, its recording does not. Then only the recording's own end is left.
-  return Math.max(0, broadcast && late > -5 && late < 15 ? Math.min(broadcast.now, broadcast.end - recordingDelay) : end - recordingDelay)
+  return Math.max(0, (late > -5 && late < 15 ? live : end) - Math.max(recordingDelay, behind))
 }
 
 type Rendition = { width: number, height: number, frameRate?: number, bitrate: number, audioCodec?: string, videoCodec?: string }

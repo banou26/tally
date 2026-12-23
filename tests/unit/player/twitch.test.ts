@@ -120,7 +120,7 @@ it('requests a separate, optional picture only for the same live selection and u
   expect(send).toHaveBeenCalledTimes(2)
 })
 
-it('plays the public recording of the running broadcast during a break, and the simultaneous stream without one', async () => {
+it('asks for the public recording of the running broadcast, and fails where there is none to play', async () => {
   const createdAt = '2026-01-01T12:00:00Z'
   const recording = { id: '42', createdAt, status: 'RECORDING', broadcastType: 'ARCHIVE', lengthSeconds: 600, restriction: null, owner: { login: 'studio' } }
   const directory = vi.spyOn(globalThis, 'fetch')
@@ -136,12 +136,13 @@ it('plays the public recording of the running broadcast during a break, and the 
   expect(await picture()).toBe('/vod/42.m3u8')
   for (const other of [null, { ...recording, restriction: { type: 'SUB_ONLY' } }, { ...recording, status: 'RECORDED' }]) {
     listed(other)
-    expect(await picture()).toBe('/api/channel/hls/studio.m3u8')
+    await expect(picture()).rejects.toThrow('No public recording.')
   }
   listed(recording)
-  expect(await picture(true)).toBe('/api/channel/hls/studio.m3u8')
+  await expect(picture(true)).rejects.toThrow('Playback unavailable.')
+  // Only an interrupted request is worth a second one, so its reason has to arrive.
   directory.mockRejectedValueOnce(new TypeError('Offline'))
-  expect(await picture()).toBe('/api/channel/hls/studio.m3u8')
+  await expect(picture()).rejects.toThrow(TypeError)
 })
 
 it('a declined companion does not retry or change the original playback decision', async () => {

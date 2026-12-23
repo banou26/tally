@@ -17,14 +17,14 @@ const advanced = async (page: Page) => {
 }
 
 type Scenario = {
-  start?: number, end?: number, breakTail?: 'queued' | 'later', skew?: number, failure?: number, missingClock?: boolean, anotherBreak?: boolean,
+  start?: number, end?: number, again?: [number, number], breakTail?: 'queued' | 'later', skew?: number, failure?: number, missingClock?: boolean, anotherBreak?: boolean,
   rejectFirst?: boolean, pending?: boolean, windowSegments?: 13 | 15, lateClock?: boolean, refresh?: 'normal' | 'late',
   omitMarker?: number[], liveParts?: number[], resumePrimary?: Promise<void>, nextLive?: Promise<void>, shiftLiveTarget?: boolean,
-  recording?: 'public' | 'refused' | 'finished',
+  recording?: 'public' | 'refused' | 'limited' | 'finished' | 'interrupted' | 'silent',
 }
 
 const play = async (page: Page, {
-  start = 0, end = 26, skew = 0, failure, missingClock, anotherBreak, rejectFirst, pending, windowSegments, lateClock,
+  start = 0, end = 26, again, skew = 0, failure, missingClock, anotherBreak, rejectFirst, pending, windowSegments, lateClock,
   omitMarker, liveParts, resumePrimary, nextLive, shiftLiveTarget, breakTail, refresh, recording,
 }: Scenario = {}) => {
   await serve(page)
@@ -74,12 +74,23 @@ const play = async (page: Page, {
   let origin = 0
   let primaryUpdates = 0
   const size = windowSegments ?? 8
+  const breaks = again ? [[start, end], again] : [[start, end]]
   if (recording) {
-    await page.addInitScript(refused => { if (refused) Reflect.set(window, 'recordingStatus', 403) }, recording === 'refused')
+    let interrupted = false
+    await page.addInitScript(status => Reflect.set(window, 'recordingStatus', status),
+      recording === 'refused' ? 403 : recording === 'limited' ? 429 : 0)
     await page.route('https://gql.twitch.tv/gql', route => {
       const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Client-ID, Content-Type' }
       if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
-      if (!route.request().postDataJSON().query.includes('archiveVideo')) return route.fallback()
+      const { query } = route.request().postDataJSON()
+      if (!query.includes('archiveVideo')) return route.fallback()
+      if (query.includes('TallyRunningRecording')) {
+        if (recording === 'silent') return
+        if (recording === 'interrupted' && !interrupted) {
+          interrupted = true
+          return route.abort()
+        }
+      }
       const createdAt = '2026-01-01T12:00:00Z'
       return route.fulfill({ headers, json: { data: { user: { login: 'twitchdev', stream: { createdAt, type: 'live', archiveVideo: {
         id: '42', createdAt, status: 'RECORDING', broadcastType: 'ARCHIVE', lengthSeconds: 10, restriction: null, owner: { login: 'twitchdev' },
@@ -119,8 +130,8 @@ const play = async (page: Page, {
       if (primaryRefresh && shiftLiveTarget) first = 16 - size
       const sequence = first + (other ? 700 : 100)
       const commercial = !other || anotherBreak || (rejectFirst && route.request().url().endsWith('?medium'))
-      const marker = commercial && !omitMarker?.includes(first) ? '#EXT-X-DATERANGE:ID="message",CLASS="twitch-stitched-ad",START-DATE="' +
-        at(start) + '",DURATION=' + (end - start) + '\n' : ''
+      const marker = commercial && !omitMarker?.includes(first) ? breaks.map(([start, end]) =>
+        '#EXT-X-DATERANGE:ID="message-' + start + '",CLASS="twitch-stitched-ad",START-DATE="' + at(start!) + '",DURATION=' + (end! - start!) + '\n').join('') : ''
       const clock = other && missingClock ? '' : '#EXT-X-TWITCH-ELAPSED-SECS:' + first * 2 + '.000\n#EXT-X-PROGRAM-DATE-TIME:' +
         at(first * 2 + (other ? skew : 0)) + '\n'
       let top = windowSegments ? header!.replace('TARGETDURATION:2', 'TARGETDURATION:6') : header!
@@ -147,7 +158,7 @@ const play = async (page: Page, {
       const body = top.replace('SEQUENCE:0', 'SEQUENCE:' + sequence) + (lateClock && !first ? '' : marker + clock) +
         parts.slice(first, first + size).map((segment, i) => {
           const time = (i + first) * 2
-          const title = commercial && time >= start && time < end && !liveParts?.includes(time) ? '' : 'live'
+          const title = commercial && breaks.some(([start, end]) => time >= start! && time < end!) && !liveParts?.includes(time) ? '' : 'live'
           return segment.replace('2.000000,', '2.000000,' + title)
         }).join('')
       return route.fulfill({ body: other ? body.replaceAll('live.mp4', 'live.mp4?fixture=1') : body })
@@ -547,24 +558,100 @@ for (const start of [0, 14]) {
   })
 }
 
-test('the recording follows a viewer who goes back past the reach of a simultaneous stream', async ({ page }) => {
+test('the recording goes back as far as the viewer, past the reach of a simultaneous stream', async ({ page }) => {
   await play(page, { windowSegments: 15, start: 4, recording: 'public', anotherBreak: true })
   await expect(picture(page)).toBeVisible({ timeout: 7500 })
-  await main(page).evaluate((v: HTMLVideoElement) => { v.currentTime = 6 })
-  const difference = async () => {
-    const [red, blue] = await clocks(page).catch(() => [])
-    return Math.abs(red! - blue!)
-  }
-  await expect.poll(difference).toBeLessThan(2)
+  // Six seconds from the live edge for the viewer, eighteen for the recording.
+  const [red, blue] = await clocks(page)
+  expect(red! - blue!).toBeGreaterThan(11)
+  expect(red! - blue!).toBeLessThan(13)
+  await main(page).evaluate((v: HTMLVideoElement) => { v.currentTime -= 8 })
+  await expect.poll(async () => {
+    const [back, live] = await clocks(page).catch(() => [])
+    return red! - back! > 4 && Math.abs(back! - live! - (red! - blue!)) < 1
+  }).toBe(true)
   await expect(status(page)).toHaveAttribute('data-break-state', 'alternate_playing')
   expect(await reads(page)).toEqual([])
 })
 
-for (const recording of ['refused', 'finished'] as const) {
+test('the next break asks for the recording again', async ({ page }) => {
+  await play(page, { start: 12, end: 16, again: [24, 32], recording: 'refused' })
+  await expect(picture(page)).toBeVisible({ timeout: 7500 })
+  await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 9000 })
+  await page.evaluate(() => Reflect.set(window, 'recordingStatus', 0))
+  await expect(picture(page)).toBeVisible({ timeout: 9000 })
+  const [red, blue] = await clocks(page)
+  expect(red! - blue!).toBeGreaterThan(8)
+  expect(await reads(page)).toEqual(['twitchdev'])
+})
+
+test('the recording stays as small as the quality the viewer chose', async ({ page }) => {
+  await page.addInitScript(() => Reflect.set(window, 'recordingLevels', [160, 360, 480, 720, 1080]))
+  await choose(page, { quality: 160 })
+  await play(page, { start: 14, recording: 'public', anotherBreak: true })
+  await expect(picture(page)).toBeVisible({ timeout: 9000 })
+  expect(await page.evaluate(() => [...new Set((Reflect.get(window, 'recordingReads') as string[]).map(path => path.split('/')[2]))])).toEqual(['160'])
+})
+
+test('a server that asks for a pause gets one, for both pictures', async ({ page }) => {
+  await play(page, { recording: 'limited' })
+  await expect(status(page)).toHaveAttribute('data-break-state', 'original_fallback')
+  expect(await reads(page)).toEqual([])
+})
+
+test('one interrupted request does not cost the recording', async ({ page }) => {
+  await play(page, { start: 14, recording: 'interrupted', anotherBreak: true })
+  await expect(picture(page)).toBeVisible({ timeout: 9000 })
+  expect(await reads(page)).toEqual([])
+})
+
+test('the recording goes on while the main video waits for data', async ({ page }) => {
+  const resume = Promise.withResolvers<void>()
+  page.once('close', () => resume.resolve())
+  await play(page, { end: 18, recording: 'public', anotherBreak: true, resumePrimary: resume.promise })
+  await expect(picture(page)).toBeVisible({ timeout: 7500 })
+  await expect.poll(() => main(page).evaluate((v: HTMLVideoElement) => v.readyState), { timeout: 9000 }).toBeLessThan(3)
+  // A simultaneous stream gets four seconds, since it cannot stay in step with a video that stands still.
+  await page.waitForTimeout(5000)
+  await expect(status(page)).toHaveAttribute('data-break-state', 'alternate_playing')
+  await expect(picture(page)).toHaveJSProperty('paused', false)
+  resume.resolve()
+  await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 7000 })
+  expect(await reads(page)).toEqual([])
+})
+
+test('a viewer who comes back to the live point gets the simultaneous stream again where the recording is refused', async ({ page }) => {
+  await play(page, { windowSegments: 15, start: 4, recording: 'refused' })
+  await expect(picture(page)).toBeVisible({ timeout: 9000 })
+  const live = await position(page)
+  await main(page).evaluate((v: HTMLVideoElement) => { v.currentTime = 8 })
+  await expect(page.locator('.break-preview')).toHaveCount(0)
+  await main(page).evaluate((v: HTMLVideoElement, live) => { v.currentTime = live }, live)
+  await expect(picture(page)).toBeVisible({ timeout: 7500 })
+  await expect(status(page)).toHaveAttribute('data-break-state', 'alternate_playing')
+})
+
+test('a swap lasts when the simultaneous stream takes over from the recording', async ({ page }) => {
+  await play(page, { recording: 'public' })
+  await expect(picture(page)).toBeVisible({ timeout: 7500 })
+  await button(page, 'Swap pictures').click()
+  const inset = page.locator('.break-preview[data-size="small"]')
+  await expect(main(page)).toHaveJSProperty('muted', false)
+  await main(page).evaluate(video => video.addEventListener('volumechange', () => {
+    if ((video as HTMLVideoElement).muted) Reflect.set(window, 'silenced', true)
+  }))
+  await inset.evaluate(video => video.dispatchEvent(new Event('error')))
+  await expect.poll(() => reads(page)).toEqual(['twitchdev'])
+  await expect(inset).toBeVisible({ timeout: 7500 })
+  await expect(inset).toHaveJSProperty('muted', true)
+  expect(await page.evaluate(() => Reflect.get(window, 'silenced'))).toBeUndefined()
+})
+
+for (const recording of ['refused', 'finished', 'silent'] as const) {
   test('the simultaneous stream takes over from a recording that is ' + recording, async ({ page }) => {
     await play(page, { start: 14, recording })
     // The first picture on the screen is already the simultaneous one.
-    await expect(picture(page)).toBeVisible({ timeout: 9000 })
+    await expect(picture(page)).toBeVisible({ timeout: 12_000 })
     const [red, blue] = await clocks(page)
     expect(Math.abs(red! - blue!)).toBeLessThan(1)
     expect(await reads(page)).toEqual(['twitchdev'])

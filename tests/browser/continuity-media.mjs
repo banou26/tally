@@ -21,6 +21,9 @@ const media = async (address, init) => {
   if (url.pathname.endsWith('/fra.m3u8') || url.pathname.endsWith('/fra.m4a')) return client.fetch(address, init)
   if (url.hostname === 'd2nvs31859zcd8.cloudfront.net') {
     const file = url.pathname.endsWith('.m3u8') ? 'recording.m3u8' : 'live.mp4'
+    // FKN answers the same request from its cache, which would freeze a growing playlist.
+    if (file === 'recording.m3u8' && !init.headers.has('X-Tally-Live-Second')) throw Error('An old playlist')
+    ;(window.recordingReads ??= []).push(url.pathname)
     const response = await fetch('/fixture/clock/' + file, init)
     return new Response(response.body, { status: response.status, headers: response.headers })
   }

@@ -34,6 +34,9 @@ export class RecordingHls extends Hls {
 
   override get liveSyncPosition() {
     const end = this.latestLevelDetails?.edge
-    return end == null ? null : recordingPosition(end, this.stream?.elapsed)
+    // Once it plays, hls.js has no reason to move it.
+    if (end == null || this.media?.played.length) return null
+    const broadcast = this.stream?.elapsed
+    return recordingPosition(end, broadcast?.end, broadcast && broadcast.end - broadcast.now)
   }
 }

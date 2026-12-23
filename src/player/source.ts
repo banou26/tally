@@ -17,8 +17,8 @@ export type Source = {
   cdnArchive?: boolean
   /** Optional direct clip renditions returned alongside the clip playback grant. */
   qualities?: { label: string, height: number, url: string }[]
-  /** Independent access decision for the picture during a break: the running broadcast's public recording if
-   * the channel keeps one and `recorded` asks for it, otherwise the same channel's simultaneous stream. */
+  /** Independent access decision for the picture during a break: the same channel's simultaneous stream, or the
+   * running broadcast's public recording if `recorded` asks for it. That one fails where the channel keeps none. */
   preview?: (signal: AbortSignal, recorded?: boolean) => Promise<Source>
 }
 
