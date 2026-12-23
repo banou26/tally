@@ -220,6 +220,9 @@ export const startHls = (
       const end = hls.liveTarget ?? level.edge - level.targetduration
       return { start, end: Math.min(end, level.edge) }
     }
+    // Twitch lists a commercial until its last segment leaves the playlist, half a minute after it was live.
+    // A viewer further back than that still has it ahead of them.
+    const breaks: Parameters<typeof breakRange>[1] = {}
     let activeBreak: ReturnType<typeof breakRange>
     // Twitch can add program dates on a later refresh. A chat timestamp can
     // become playable without replacing the video or changing its seek window.
@@ -234,6 +237,7 @@ export const startHls = (
       get broadcast() {
         const level = hls.latestLevelDetails
         if (!level?.live) return
+        Object.assign(breaks, level.dateRanges)
         // The first playlist already identifies the intended live position. Start the
         // optional lookup alongside initial buffering, never for a later, unrelated marker.
         const position = playing ? video.currentTime : hls.liveTarget
@@ -252,9 +256,8 @@ export const startHls = (
           return
         }
         if (current.gap) return
-        const marked = breakRange(current, level.dateRanges)
-        // A refresh may omit the range before the next commercial is listed.
-        // Remember only its times, and only to preserve an existing decision.
+        const marked = breakRange(current, breaks)
+        // Live labels can interrupt a break. Keep its times only to preserve an existing decision.
         if (marked || !keepBreakChoice(stream.breakReport) || video.seeking) activeBreak = marked
         const kind = marked ? 'break' as const :
           current.title?.trim().toLowerCase() === 'live' ? 'live' as const : 'unknown' as const
@@ -264,7 +267,7 @@ export const startHls = (
         const stamp = current.programDateTime
         const time = stamp != null && Number.isFinite(stamp) && offset >= 0 && offset < current.duration
           ? stamp / 1000 + offset : undefined
-        const upcoming = kind === 'live' && breakAhead(position, level.fragments, level.dateRanges, activeBreak)
+        const upcoming = kind === 'live' && breakAhead(position, level.fragments, breaks, activeBreak)
         const pendingEdge = kind === 'live' && !upcoming ? pendingLiveEdge(position, time, level.fragments, activeBreak) : undefined
         return { kind, segment: current.cc + '/' + current.sn, time, upcoming, pendingEdge }
       },

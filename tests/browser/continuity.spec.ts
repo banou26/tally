@@ -19,13 +19,13 @@ const advanced = async (page: Page) => {
 type Scenario = {
   start?: number, end?: number, again?: [number, number], breakTail?: 'queued' | 'later', skew?: number, failure?: number, missingClock?: boolean, anotherBreak?: boolean,
   rejectFirst?: boolean, pending?: boolean, windowSegments?: 13 | 15, lateClock?: boolean, refresh?: 'normal' | 'late',
-  omitMarker?: number[], liveParts?: number[], resumePrimary?: Promise<void>, nextLive?: Promise<void>, shiftLiveTarget?: boolean,
+  omitMarker?: number[], firstEnd?: number, liveParts?: number[], resumePrimary?: Promise<void>, nextLive?: Promise<void>, shiftLiveTarget?: boolean,
   recording?: 'public' | 'refused' | 'limited' | 'finished' | 'interrupted' | 'silent',
 }
 
 const play = async (page: Page, {
   start = 0, end = 26, again, skew = 0, failure, missingClock, anotherBreak, rejectFirst, pending, windowSegments, lateClock,
-  omitMarker, liveParts, resumePrimary, nextLive, shiftLiveTarget, breakTail, refresh, recording,
+  omitMarker, firstEnd, liveParts, resumePrimary, nextLive, shiftLiveTarget, breakTail, refresh, recording,
 }: Scenario = {}) => {
   await serve(page)
   await page.route(/\/assets\/platform-[\w-]+\.js$/, r => r.fulfill({
@@ -131,7 +131,7 @@ const play = async (page: Page, {
       const sequence = first + (other ? 700 : 100)
       const commercial = !other || anotherBreak || (rejectFirst && route.request().url().endsWith('?medium'))
       const marker = commercial && !omitMarker?.includes(first) ? breaks.map(([start, end]) =>
-        '#EXT-X-DATERANGE:ID="message-' + start + '",CLASS="twitch-stitched-ad",START-DATE="' + at(start!) + '",DURATION=' + (end! - start!) + '\n').join('') : ''
+        '#EXT-X-DATERANGE:ID="message-' + start + '",CLASS="twitch-stitched-ad",START-DATE="' + at(start!) + '",DURATION=' + ((first ? end! : firstEnd ?? end!) - start!) + '\n').join('') : ''
       const clock = other && missingClock ? '' : '#EXT-X-TWITCH-ELAPSED-SECS:' + first * 2 + '.000\n#EXT-X-PROGRAM-DATE-TIME:' +
         at(first * 2 + (other ? skew : 0)) + '\n'
       let top = windowSegments ? header!.replace('TARGETDURATION:2', 'TARGETDURATION:6') : header!
@@ -908,8 +908,17 @@ test('one live segment cannot retry a refused preview but a later break can', as
   await expect(main(page)).toHaveJSProperty('paused', false)
 })
 
+test('a break that is only listed at its start keeps the live picture to its end', async ({ page }) => {
+  await play(page, { end: 20, omitMarker: [1, 2, 3, 4, 5, 6, 7, 8] })
+  await expect(picture(page)).toBeVisible()
+  await expect.poll(() => position(page), { timeout: 14_000 }).toBeGreaterThan(18.5)
+  await expect(status(page)).toHaveAttribute('data-break-state', 'alternate_playing')
+  await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 7500 })
+  expect(await reads(page)).toEqual(['twitchdev'])
+})
+
 test('a long unmarked stretch falls back once and ignores the same break when the range reappears', async ({ page }) => {
-  await play(page, { omitMarker: [1, 2, 3, 4] })
+  await play(page, { omitMarker: [1, 2, 3, 4], firstEnd: 14 })
   await expect(picture(page)).toBeVisible()
   await expect(status(page)).toHaveAttribute('data-break-state', 'original_fallback', { timeout: 9000 })
   await expect(page.locator('.break-preview')).toHaveCount(0)
