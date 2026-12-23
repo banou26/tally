@@ -68,8 +68,9 @@ it('a new continuity counter needs a matching broadcast timestamp and consecutiv
   history.update([...before.slice(6), ...next.slice(0, 6)])
   history.update(next)
   expect(history.extend(media, { start: 24, end: 42 }).start).toBe(2)
-  const broken = { ...media, buffered: ranges([2, 23.9], [24, 50]) }
-  expect(history.extend(broken, { start: 24, end: 42 }).start).toBe(24)
+  const buffered = (hole: number) => ({ ...media, buffered: ranges([2, 24 - hole], [24, 50]) })
+  expect(history.extend(buffered(.4), { start: 24, end: 42 }).start).toBe(2)
+  expect(history.extend(buffered(.6), { start: 24, end: 42 }).start).toBe(24)
   for (const altered of [next.map(s => ({ ...s, programDateTime: s.programDateTime + 3000 })),
     next.map(s => ({ ...s, cc: 4 })), next.map(s => ({ ...s, rawProgramDateTime: null })),
     next.slice(1), next.map((s, i) => ({ ...s, gap: i === 0 }))]) {

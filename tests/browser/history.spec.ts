@@ -97,3 +97,35 @@ test('rewind uses retained video beyond a moving playlist and keeps loading new 
   expect(await chat?.evaluate(node => node.isConnected)).toBe(true)
   expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['twitchdev'])
 })
+
+test('a hole between two commercials does not keep the player from reading on behind it', async ({ page }) => {
+  await serve(page, 'dist', false, media)
+  await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
+  let first = 0
+  // The picture of a commercial can end a few frames before the next one starts.
+  const parts = segments.map((segment, i) =>
+    i === 21 ? segment.replace('1.000000', '1.150000') : i === 22 ? '#EXT-X-DISCONTINUITY\n' + segment : segment)
+  await page.route('**/fixture/tiles.m3u8', route => route.fulfill({
+    body: header!.replace('SEQUENCE:0', 'SEQUENCE:' + first) + parts.slice(first, first + 15).join(''),
+  }))
+  await page.goto('/#/live/twitchdev')
+  const video = page.locator('.player .main-video')
+  const buffered = () => video.evaluate((v: HTMLVideoElement) => Array.from({ length: v.buffered.length }, (_, i) =>
+    [v.buffered.start(i), v.buffered.end(i)] as const))
+  await expect.poll(async () => (await buffered()).at(-1)?.[1]).toBeGreaterThan(14.8)
+  first = 8
+  await expect.poll(async () => (await buffered()).length).toBe(2)
+  first = 16
+  await expect.poll(async () => (await buffered()).at(-1)?.[1]).toBeGreaterThan(30.8)
+  expect(await video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeLessThan(22)
+})
+
+test('a recording with such a hole near its end still ends', async ({ page }) => {
+  await serve(page, 'dist', false, media)
+  const parts = segments.map((segment, i) =>
+    i === 93 ? segment.replace('1.000000', '1.150000') : i === 94 ? '#EXT-X-DISCONTINUITY\n' + segment : segment)
+  await page.route('**/fixture/tiles.m3u8', route => route.fulfill({ body: header! + parts.join('') + '#EXT-X-ENDLIST\n' }))
+  await page.goto('/#/video/123?t=91s')
+  await page.getByRole('button', { name: 'Play', exact: true }).click()
+  await expect(page.locator('.player .main-video')).toHaveJSProperty('ended', true, { timeout: 12_000 })
+})

@@ -20,14 +20,20 @@ export const followsLive = (video: Pick<HTMLVideoElement, 'paused' | 'seeking'>,
 
 type Playback = Pick<HTMLVideoElement, 'currentTime' | 'duration' | 'seekable' | 'buffered' | 'ended' | 'seeking' | 'readyState' | 'error'>
 
+/** In seconds. The picture of a commercial can end a few frames before the next one starts, and the player steps over that. */
+export const smallHole = .5
+
 const spanAt = (ranges: TimeRanges, current: number) => {
+  let span: { start: number, end: number, last: boolean } | undefined
   for (let i = 0; i < ranges.length; i++) {
     const start = ranges.start(i)
     const end = ranges.end(i)
-    if (Number.isFinite(start) && Number.isFinite(end) && start < end && start <= current && current <= end) {
-      return { start, end, last: i === ranges.length - 1 }
-    }
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) continue
+    const joined = span && start - span.end <= smallHole
+    if (span && !joined && span.end >= current) break
+    span = { start: joined ? span!.start : start, end, last: i === ranges.length - 1 }
   }
+  if (span && span.start <= current && current <= span.end) return span
 }
 
 /** Earlier samples are useful only if the same playable span still connects to the rolling playlist. */

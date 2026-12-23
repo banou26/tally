@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { clock, followsLive, recordingOrigin, replayTargets, resumeTarget, seekWindow } from '../../src/replay'
+import { clock, followsLive, recordingOrigin, replayTargets, resumeTarget, retainedStart, seekWindow } from '../../src/replay'
 
 const ranges = (...spans: [number, number][]): TimeRanges => ({
   length: spans.length,
@@ -92,6 +92,10 @@ it('skips a retired interval on Play only when the current buffer cannot bridge 
   expect(resumeTarget(live, list)).toBe(72.1)
   expect(resumeTarget({ ...live, buffered: ranges([20, 58], [65, 84]) }, list)).toBe(72.1)
   expect(resumeTarget({ ...live, buffered: ranges([20, 72]) }, list)).toBeUndefined()
+  // Between two commercials a few frames can be missing.
+  expect(resumeTarget({ ...live, buffered: ranges([20, 58], [58.15, 84]) }, list)).toBeUndefined()
+  expect(retainedStart({ ...live, buffered: ranges([2, 9], [20, 58], [58.15, 84]) }, 72)).toBe(20)
+  expect(retainedStart({ ...live, buffered: ranges([20, 58], [58.6, 84]) }, 72)).toBeUndefined()
   expect(resumeTarget({ ...live, seekable: ranges([82, 125]) }, list)).toBe(82.1)
   expect(resumeTarget({ ...live, seekable: ranges([20, 65]) }, list)).toBeUndefined()
   expect(resumeTarget({ ...live, currentTime: 80 }, list)).toBeUndefined()

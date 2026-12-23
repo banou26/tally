@@ -1,10 +1,10 @@
-import Hls, { CapLevelController, type Fragment, type LevelDetails } from 'hls.js'
+import Hls, { CapLevelController, type Bufferable, type BufferInfo, type Fragment, type LevelDetails, type PlaylistLevelType } from 'hls.js'
 import workerPath from 'hls.js/dist/hls.worker.js?url'
 import type { PlaybackFailure, StreamControls, TrackSetting } from './engine'
 import { preferredLevelIndex } from './engine'
 import type { mediaRequest } from './request'
 import { streamLoader } from './loader'
-import { retainedStart, resumeTarget, seekWindow } from '../replay'
+import { retainedStart, resumeTarget, seekWindow, smallHole } from '../replay'
 import { programClock } from './program'
 import { bufferLimits, liveHistory, shareBuffer } from './history'
 import { liveRoot, recordingRoot } from './twitch'
@@ -24,6 +24,19 @@ class PausableHls extends LiveHls {
     if (video && level?.live && video.currentTime < level.fragmentStart &&
       retainedStart(video, level.fragmentStart) !== undefined) return null
     return this.liveTarget
+  }
+}
+
+// hls.js reads nothing behind a hole until the playhead has passed it. For a viewer further back
+// the rest has left the playlist by then, and hls.js moves them to the live point.
+class SteadyReader extends Hls.DefaultConfig.streamController {
+  protected override getFwdBufferInfoAtPos(media: Bufferable | null, position: number, type: PlaylistLevelType, hole: number) {
+    return super.getFwdBufferInfoAtPos(media, position, type, hole && smallHole)
+  }
+  // hls.js looks for the end of a stream from the start of that span, and takes a hole that has passed for one to come.
+  protected override _streamEnded(buffer: BufferInfo, details: LevelDetails) {
+    const start = buffer.buffered?.findLast(range => range.start <= (this.media?.currentTime ?? 0))?.start ?? buffer.start
+    return super._streamEnded({ ...buffer, start }, details)
   }
 }
 
@@ -75,6 +88,7 @@ export const startHls = (
     liveSyncOnStallIncrease: 0,
     liveDurationInfinity: true,
     capLevelToPlayerSize: true,
+    streamController: SteadyReader,
     // Keep Auto sized to the watch surface during a break. The inset would otherwise
     // prime the next full-size live segments at thumbnail resolution.
     capLevelController: class extends CapLevelController {
