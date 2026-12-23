@@ -39,7 +39,7 @@ const useBroadcasts = (data?: Catalog) => {
   return { entries: current?.items ?? [], pending: !!matches?.length && !current, failed: current?.failed, retry: () => retry(n => n + 1) }
 }
 
-/** Public directory results plus recordings already available in this tab. Search never starts media. */
+/** Public directory results plus recordings from the Library and this tab. Search never starts media. */
 export const SearchResults = ({ query, data, retrySearch, languages, choose, edit, pending, partial }: {
   query: string, data?: Catalog, retrySearch: () => void, languages: string[], choose: (next: string[]) => void, edit?: () => void, pending: boolean, partial?: boolean,
 }) => {
@@ -56,18 +56,17 @@ export const SearchResults = ({ query, data, retrySearch, languages, choose, edi
     !hidden.includes(row.login) && matchesLanguage(row, languages)), '', pins) : []
   const games = show('Categories') ? (data?.games ?? []).slice(0, overview ? 12 : undefined) : []
   const term = query.trim().toLowerCase().replace(/^@/, '')
-  const videos = new Map<string, LibraryEntry>()
-  if (show('Videos')) {
-    const local = [...history, ...saved, ...resume.filter(entry => !dismissed.includes(entryKey(entry.target)))]
-    for (const row of [...local, ...entries]) {
-      if (row.target.kind !== 'video' || videos.has(row.target.id)) continue
-      if ([row.title, row.channel, row.name, row.game].some(text => text?.toLowerCase().includes(term))) videos.set(row.target.id, row)
-    }
-  }
+  const matching = (rows: LibraryEntry[]) => rows.filter(({ target, title, channel, name, game }) =>
+    target.kind === 'video' && [title, channel, name, game].some(text => text?.toLowerCase().includes(term)))
+  const own = matching([...history, ...saved, ...resume.filter(entry => !dismissed.includes(entryKey(entry.target)))])
+  const found = matching(entries)
+  // In the overview at most two of the viewer's own come before what was found.
+  const videos = [...new Map((show('Videos') ? [...overview ? own.slice(0, 2) : own, ...found, ...own] : [])
+    .map(row => [row.target.id, row])).values()]
   const cards = (entries: LibraryEntry[]) => <div class={'media-grid' + (settings.compact ? ' dense' : '')}>
     {entries.map(entry => <VideoCard key={entry.target.id} entry={entry} />)}
   </div>
-  const empty = !channels.length && !live.length && !games.length && !videos.size
+  const empty = !channels.length && !live.length && !games.length && !videos.length
   return <>
     <div class="directory-heading">
       <h1>Results for “{query}”</h1>
@@ -99,13 +98,12 @@ export const SearchResults = ({ query, data, retrySearch, languages, choose, edi
       </>}
       {!!live.length && <Channels rows={live} heading="Live" shelf={overview} />}
       {!!games.length && <><div class="section-heading"><h2>Categories</h2></div><Categories games={games} /></>}
-      {!!videos.size && <>
+      {!!videos.length && <>
         <div class="section-heading"><h2>Videos</h2></div>
-        {tab === 'Videos' ? <RecordingView key={query} entries={[...videos.values()]} cards={cards} />
-          : cards([...videos.values()].slice(0, 4))}
+        {tab === 'Videos' ? <RecordingView key={query} entries={videos} cards={cards} /> : cards(videos.slice(0, 4))}
       </>}
-      {show('Videos') && loadingVideos && !videos.size ? <p role="status" class="no-results">Loading videos…</p>
-        : tab === 'Videos' && failed && !videos.size ? <p role="status" class="no-results">Couldn’t load videos. <button type="button" onClick={retry}>Retry</button></p>
+      {show('Videos') && loadingVideos && !videos.length ? <p role="status" class="no-results">Loading videos…</p>
+        : tab === 'Videos' && failed && !videos.length ? <p role="status" class="no-results">Couldn’t load videos. <button type="button" onClick={retry}>Retry</button></p>
         : empty && partial ? <Loading kind="streams" label="Loading results" />
         : empty && <p role="status" class="no-results">No matches here.
           {languages.length && tab === 'Live' ? <button type="button" onClick={() => choose([])}>Any language</button>

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { serve } from './fixture'
+import { played, saved, serve } from './fixture'
 import { image, live, video, portrait, side, pages } from '../fixtures/following'
 
 const setup = async (page: Page, start = '/#/following', overrides: Record<string, string> = {}, rail = side) => {
@@ -154,6 +154,23 @@ test('Following Videos can close and restore Continue watching without forgettin
   await page.getByRole('switch', { name: 'Continue watching' }).click()
   await page.keyboard.press('Escape')
   await expect(heading).toBeVisible()
+})
+
+test('recordings open where the viewer left them in Tally, or on Twitch if they got further there', async ({ page }) => {
+  const earlier = Array.from({ length: 8 }, (_, i) => played(i + 1, 'Earlier ' + (i + 1), 5, 25))
+  await saved(page, Object.assign(played(100, 'Cloud study 100', 3, 15), played(101, 'Cloud study 101', 7, 35), ...earlier))
+  await setup(page, '/#/following/videos')
+  const shelf = (title: string) => page.locator('main .recording-shelf').filter({ has: page.getByRole('heading', { name: title }) })
+  const resume = shelf('Continue watching')
+  await expect(resume.locator('.tile').first()).toHaveAttribute('href', '#/video/101?t=7s')
+  await expect(resume.locator('.tile').nth(1)).toHaveAttribute('href', '#/video/100?t=10s')
+  const card = shelf('Latest videos').locator('.media-card').filter({ hasText: 'Cloud study 101' })
+  await expect(card.locator('.tile')).toHaveAttribute('href', '#/video/101?t=7s')
+  await expect(card.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '35')
+  // The latest videos stay in reach below the unfinished ones.
+  await expect(resume.locator('.tile')).toHaveCount(8)
+  await resume.getByRole('link', { name: 'All', exact: true }).click()
+  await expect(page.locator('main .media-card')).toHaveCount(10)
 })
 
 test('the recording timeline groups local dates, keeps undated entries and filters without another account read', async ({ page }) => {
@@ -670,6 +687,53 @@ test('a permission refusal clears stale account controls and cancels paging unti
   await main.getByRole('button', { name: 'Show more' }).click()
   await expect(main.locator('.tile')).toHaveCount(26)
   expect(await visits(page)).toEqual(['/directory', path, path, path])
+})
+
+for (const way of ['a log out', 'a refused permission']) {
+  test(way + ' takes the rows from Twitch away and leaves what the viewer saved', async ({ page }) => {
+    await saved(page, { ...played(321, 'Morning Sketch', 50, 52), 'later/video/7': { at: 7, value: { title: 'Seven', thumbnail: '' } } })
+    await setup(page, '/#/following/videos', {
+      '/directory/following/videos': video(100, '50') + Array.from({ length: 25 }, (_, i) => video(601 + i, '')).join(''),
+    })
+    const main = page.locator('main')
+    await expect(main.getByText('Cloud study 100', { exact: true })).toBeVisible()
+    if (way === 'a log out') {
+      await page.getByRole('button', { name: 'User menu' }).click()
+      await page.getByRole('button', { name: 'Log Out', exact: true }).click()
+      await expect(page.getByText('Sign in to see followed channels')).toBeVisible()
+    } else {
+      await page.evaluate(() => Reflect.set(window, 'denyDirectory', true))
+      await main.getByRole('button', { name: 'Show more' }).click()
+      await expect(main).toContainText('Twitch access declined.')
+    }
+    for (const [path, title] of [['', 'Morning Sketch'], ['/later', 'Seven'], ['/history', 'Morning Sketch']]) {
+      await page.evaluate(path => { location.hash = path }, '#/library' + path)
+      await expect(main.locator('.media-title')).toHaveText([title!])
+    }
+  })
+}
+
+test('an unfollow in the list takes the pin and the hiding along', async ({ page }) => {
+  await page.addInitScript(() => Reflect.set(window, 'fixtureFollows', { studio: 'off', bluehour: 'off' }))
+  await saved(page, { 'pin/studio': { at: 5, value: 1 }, 'hide/bluehour': { at: 6, value: true } })
+  await setup(page, '/#/following/channels')
+  for (const name of ['Studio', 'bluehour']) {
+    const control = page.getByRole('button', { name: 'Unfollow ' + name, exact: true })
+    await control.click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Unfollow', exact: true }).click()
+    await expect(control).toHaveCount(0)
+  }
+  const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('tally.library')!)[''])
+  expect(kept).toEqual({ 'pin/studio': { at: expect.any(Number) }, 'hide/bluehour': { at: expect.any(Number) } })
+})
+
+test('a pinned channel waits in the sidebar for the list from Twitch', async ({ page }) => {
+  // Without the list its row would have the bare login, and change its name and picture later.
+  await page.addInitScript(() => Reflect.set(window, 'denyDirectory', true))
+  await saved(page, { 'pin/studio': { at: 5, value: 1 } })
+  await setup(page, '/#/following/videos')
+  await expect(page.locator('main')).toContainText('Twitch access declined.')
+  await expect(page.locator('.rail-row')).toHaveCount(0)
 })
 
 test('the same video can appear in both Twitch sections and shared links omit viewing progress', async ({ page }) => {

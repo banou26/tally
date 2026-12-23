@@ -5,6 +5,7 @@ import { isProvider, type Selection } from './player/magni-client'
 import { defaults as chatDefaults, type Preferences as ChatPreferences } from './chat/preferences'
 import { overlayDefaults, overlayOptions, type OverlayOptions } from './chat/overlay-options'
 import { feedDefaults, interests, type FeedOptions } from './collection'
+import { plainObject } from './kept'
 
 /** Local key storing non-default viewer preferences in browser storage without identifiers or URLs. */
 export const PREFS_KEY = 'tally.prefs'
@@ -74,9 +75,6 @@ export const storedDefaults = (): StoredPreferences => ({
   chat: initialChat(),
 })
 
-const plainObject = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
-
 const unit = (value: unknown, min: number): number | undefined => {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > 1) return
   return Math.round(value * 100) / 100
@@ -132,7 +130,8 @@ const validateChat = (raw: unknown): StoredChatPreferences => {
   return next
 }
 
-const storage = (): Storage | undefined => {
+/** Undefined where the browser or the viewer blocks it. */
+export const storage = (): Storage | undefined => {
   try { return typeof localStorage === 'undefined' ? undefined : localStorage } catch { return }
 }
 
@@ -193,7 +192,7 @@ const diffRecord = <T extends Record<string, unknown>>(value: T, base: T): Parti
   return count ? out : undefined
 }
 
-/** Serialize only known, non-default settings. No account, viewing or room data belongs here. */
+/** Serialize only known, non-default settings. What the viewer watches or saves has a file of its own. */
 export const preferenceValues = (value: StoredPreferences) => {
   const base = storedDefaults()
   const validatedChat = validateChat(value.chat)

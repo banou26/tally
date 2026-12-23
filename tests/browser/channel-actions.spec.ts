@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { serve } from './fixture'
+import { serve, stored } from './fixture'
 
 const open = async (page: Page, login = 'lake', subscriptions: Record<string, string> = { lake: 'off' }) => {
   await serve(page, 'dist')
@@ -110,15 +110,14 @@ test('a followed channel beyond the initial grid receives its own bell and read-
     '/directory/following/channels',
   ])
   await expect(page.getByTitle('Channel controls')).toHaveCount(0)
-  expect(await page.evaluate(() => [Object.keys(sessionStorage), { ...localStorage }])).toEqual([[], { 'tally.reconnect': '1' }])
+  expect(await stored(page)).toEqual({ local: { 'tally.reconnect': '1' }, tab: {} })
   await button(page, 'Chat settings').click()
   await page.getByLabel('Anonymous chat').check()
   await button(page, 'Done').click()
   await expect(page.getByTitle('Bits balance')).toHaveCount(0)
   await expect(page.getByTitle('Channel Points balance')).toHaveCount(0)
-  expect(await page.evaluate(() => [Object.keys(sessionStorage), { ...localStorage }])).toEqual([
-    [], { 'tally.reconnect': '1', 'tally.prefs': JSON.stringify({ chat: { anonymous: true } }) },
-  ])
+  expect(await stored(page)).toEqual({ tab: {},
+    local: { 'tally.reconnect': '1', 'tally.prefs': JSON.stringify({ chat: { anonymous: true } }) } })
 })
 
 test('a full first page of 64 follows can stay unchanged until a later viewport reveals the bell', async ({ page }) => {

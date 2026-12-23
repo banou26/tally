@@ -69,7 +69,7 @@ export const Channels = ({ rows, heading, shelf = false, asList = false, onAlert
   </section>
 }
 
-/** A heart denotes this tab's selected category, independent of a creator follow. */
+/** A heart marks a category followed in Tally. The follows on Twitch stay as they are. */
 export const Categories = ({ games, shelf = false }: { games: Category[], shelf?: boolean }) => {
   const [open, setOpen] = useState(false)
   const { categories, settings } = useCollection()

@@ -1,5 +1,6 @@
 import { CalendarDays, Moon, Play, RefreshCw, Video } from 'lucide-preact'
 import { useEffect, useState } from 'preact/hooks'
+import { atLastPlace, useCollection } from './collection'
 import { publicRecordingsPage, type LibraryCard } from './library'
 import { FeaturedPreview } from './player/preview'
 import { route } from './routes'
@@ -33,7 +34,9 @@ type Props = {
 const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 
 /** Channel art, a real link to the most recent recording and a user-initiated live retry. */
-export const OfflineHero = ({ login, name, banner, fallback, latest, remember, retry }: Props) => {
+export const OfflineHero = ({ login, name, banner, fallback, latest: newest, remember, retry }: Props) => {
+  const state = useCollection()
+  const latest = newest && atLastPlace(newest, state)
   const [broken, setBroken] = useState<string[]>([])
   const art = [banner, fallback].find(src => src && !broken.includes(src))
   const published = latest?.date && Number.isFinite(Date.parse(latest.date)) ? date.format(Date.parse(latest.date)) : ''

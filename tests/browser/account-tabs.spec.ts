@@ -1,9 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
-import { serve } from './fixture'
+import { serve, stored } from './fixture'
 
 const ready = (page: Page) => page.getByRole('link', { name: 'Following', exact: true })
 const login = (page: Page) => page.getByRole('button', { name: 'Sign in', exact: true })
-const memory = (page: Page) => page.evaluate(() => ({ local: { ...localStorage }, tab: { ...sessionStorage } }))
 const visits = (page: Page) => page.evaluate(() => (Reflect.get(window, 'twitchVisits') ?? [])
   .map(([url]: string[]) => new URL(url!).pathname))
 
@@ -29,7 +28,7 @@ for (const mode of ['build', 'dist']) {
       const player = await other.locator('.main-video').elementHandle()
       await expect(ready(other)).toBeVisible({ timeout: 3300 })
       expect(await visits(other)).toEqual(['/directory'])
-      expect(await memory(other)).toEqual({ local: { 'tally.reconnect': '1' }, tab: {} })
+      expect(await stored(other)).toEqual({ local: { 'tally.reconnect': '1' }, tab: {} })
       await expect(other.locator('.twitch-auth[open],iframe[title="Twitch sign-in"]')).toHaveCount(0)
       await page.getByRole('button', { name: 'User menu' }).click()
       await page.getByRole('button', { name: 'Log Out' }).click()
@@ -40,7 +39,7 @@ for (const mode of ['build', 'dist']) {
       expect(await player!.evaluate(node => node.isConnected && !(node as HTMLVideoElement).paused)).toBe(true)
       await other.reload()
       await expect(login(other)).toBeVisible()
-      expect(await memory(other)).toEqual({ local: {}, tab: {} })
+      expect(await stored(other)).toEqual({ local: {}, tab: {} })
       expect(await visits(other)).toEqual([])
     } finally { await other.close() }
   })
@@ -55,7 +54,7 @@ test('an expired Twitch sign-in clears the shared choice without showing a form'
     await expect(login(other)).toBeVisible()
     await expect(login(page)).toBeVisible()
     await expect(other.locator('dialog[open]')).toHaveCount(0)
-    expect(await memory(page)).toEqual({ local: {}, tab: {} })
+    expect(await stored(page)).toEqual({ local: {}, tab: {} })
   } finally { await other.close() }
 })
 
@@ -92,7 +91,7 @@ test('cancelling a reconnect in another tab cannot sign the viewer back in on a 
     await expect(login(other)).toBeVisible()
     await other.evaluate(() => Reflect.get(window, 'finishSessionCheck')())
     await expect(ready(other)).toHaveCount(0)
-    expect(await memory(other)).toEqual({ local: {}, tab: {} })
+    expect(await stored(other)).toEqual({ local: {}, tab: {} })
   } finally { await other.close() }
 })
 

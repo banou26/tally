@@ -34,12 +34,12 @@ export const MomentPicture = ({ point, board, number }: { point: Moment, board?:
 /** A marker survives expiry, but its button cannot send the viewer to an unrelated live frame. */
 export const SavedMoments = ({ items, jump, edit, board }: Props) => <div class="saved-moments">
   {items.length ? items.map(({ mark, resolved }) => {
-    const channel = mark.entry.name || mark.entry.channel
+    const { name, channel, title } = mark.entry
     const time = clock(mark.time) + (mark.end != null ? ' to ' + clock(mark.end) : '')
     return <div key={mark.id} class="marker-line">
       <button type="button" class="marker-action" disabled={!resolved} onClick={() => resolved && jump(resolved)}>
         <MomentPicture point={mark} board={board} />
-        <span><b>{mark.label}</b><small>{channel && channel + ' · '}{time}</small></span>
+        <span><b>{mark.label}</b><small>{[time, name || channel, !edit && title].filter(part => part && part !== mark.label).join(' · ')}</small></span>
         {resolved ? <CirclePlay size={18} /> : <small>Expired</small>}
       </button>
       {edit && resolved?.end != null && <button type="button" class="icon-button" aria-label={'Edit range for ' + mark.label}

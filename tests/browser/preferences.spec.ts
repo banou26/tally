@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { choose, serve } from './fixture'
+import { choose, serve, stored } from './fixture'
 
 test('the choices a test starts with do not come back when the app adds a frame', async ({ page }) => {
   await serve(page)
@@ -21,7 +21,7 @@ test('viewer preferences persist across reloads, sync across tabs, and delete wh
   await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
   await page.goto('/#/live/twitchdev')
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
-  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
+  expect(await stored(page)).toEqual({ local: {}, tab: {} })
 
   const tab = await context.newPage()
   await serve(tab, 'dist')
@@ -80,7 +80,7 @@ test('viewer preferences persist across reloads, sync across tabs, and delete wh
   await page.keyboard.press('Escape')
 
   await page.getByLabel('Volume').fill('1')
-  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
+  expect(await stored(page)).toEqual({ local: {}, tab: {} })
   await tab.close()
 })
 

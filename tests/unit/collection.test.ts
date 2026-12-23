@@ -61,12 +61,13 @@ describe('Personal destinations', () => {
     expect(atPosition(recording, NaN, 10, false)).toEqual(recording)
   })
 
-  test('keys include media kind, ignore seek time and clear all personal items on account loss', () => {
+  test('keys include media kind, ignore seek time, and another library replaces all of it but the settings', () => {
     const state = createCollection()
     for (const entry of [recording, clip, live]) state.toggleSaved(entry)
     state.toggleSaved(atPosition(recording, 40, 50, false))
-    expect(state.read().saved).toEqual([live, clip])
-    state.toggleReminder({ key: 'lake/0', login: 'lake', name: 'Lake', title: 'Painting', starts: 10 })
+    expect(state.read().saved.map(entry => entry.target)).toEqual([live.target, clip.target])
+    const starts = Date.now() + 60_000
+    state.toggleReminder({ key: 'lake/' + starts, login: 'lake', name: 'Lake', title: 'Painting', starts })
     state.configure({ compact: true })
     state.setResume([recording])
     state.toggleCategory({ slug: 'art', name: 'Art', tags: [], viewers: '', cover: '' })
@@ -78,14 +79,28 @@ describe('Personal destinations', () => {
     state.togglePin('lake')
     state.toggleHidden('fern')
     state.remember(recording)
-    state.reset()
-    expect(state.read()).toMatchObject({ pins: [], hidden: [], categories: [], resume: [], moments: [],
+    expect(state.read()).toMatchObject({ pins: ['lake'], hidden: ['fern'], history: [recording], reminders: [{ login: 'lake' }] })
+    state.replace({})
+    expect(state.read()).toMatchObject({ pins: [], hidden: [], categories: [], resume: [recording], moments: [],
       settings: { compact: true }, saved: [], history: [], dismissed: [], reminders: [] })
+  })
+
+  test('a reminder that is due goes once its stream plays', () => {
+    const state = createCollection()
+    const [due, next] = [Date.now() - 60_000, Date.now() + 60_000]
+    for (const [login, starts] of [['lake', due], ['lake', next], ['fern', due]] as const) {
+      state.toggleReminder({ key: login + '/' + starts, login, name: login, title: 'Painting', starts })
+    }
+    const keys = () => state.read().reminders.map(item => item.key).sort()
+    state.remember(recording)
+    expect(keys()).toHaveLength(3)
+    state.remember(live)
+    expect(keys()).toEqual(['fern/' + due, 'lake/' + next])
   })
 
   test('only true broadcast times can move a saved selection to a different player', () => {
     const source = Symbol()
-    const mark: SavedMoment = { entry: live, label: 'Evening', time: 20, end: 25, source, id: 1 }
+    const mark: SavedMoment = { entry: live, label: 'Evening', time: 20, end: 25, source, id: 'live/lake/1' }
     const range = { start: 10, end: 36 }
     const program = programClock(() => [{ start: 10, end: 49, programDateTime: 1010000 }], () => range)
     const stream = { live: true, window: () => range, program }

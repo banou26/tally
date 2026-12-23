@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { Bell, Bookmark, BookmarkCheck, ChevronDown, Clapperboard, Download, EllipsisVertical, Eye, EyeOff, ListVideo, Play, Radio, UserRound, Video, X } from 'lucide-preact'
 import { compactCount, previewSizes, previewURL, videoDetails, type Chapter } from './catalog'
-import { collection, entryKey, useCollection, type LibraryEntry } from './collection'
+import { atLastPlace, collection, entryKey, useCollection, type LibraryEntry } from './collection'
 import { durationSeconds } from './media'
 import { clock } from './replay'
 import { channelHref, route, shareLink } from './routes'
@@ -108,9 +108,11 @@ export const CardChapters = ({ entry, remember }: Pick<CardProps, 'entry' | 'rem
   </Menu>
 }
 
-/** A shared live, replay or clip card. Public share links omit the viewer's resume position. */
-export const VideoCard = ({ entry, row, compact, remember, onDownload, onRemove, removeLabel, onAlerts, category, tags }: CardProps) => {
-  const { saved, dismissed, settings } = useCollection()
+/** A shared live, replay or clip card. A replay opens where the viewer left it. Public share links omit that position. */
+export const VideoCard = ({ entry: listed, row, compact, remember, onDownload, onRemove, removeLabel, onAlerts, category, tags }: CardProps) => {
+  const state = useCollection()
+  const { saved, dismissed, settings } = state
+  const entry = atLastPlace(listed, state)
   const [failed, setFailed] = useState('')
   const { target, thumbnail, duration, game, channel, avatar, verified, views, date } = entry
   const start = target.kind === 'video' ? { ...target, seconds: 0 } : target

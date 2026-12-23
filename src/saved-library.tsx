@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'preact/hooks'
-import { Bookmark, History, Users } from 'lucide-preact'
+import { Bookmark, History, Trash2, Users } from 'lucide-preact'
 import type { ComponentChildren } from 'preact'
 import type { Session } from './auth'
 import { collection, continueWatching, entryKey, useCollection, type LibraryEntry } from './collection'
 import { readResume } from './directory'
 import { VideoCard } from './discovery-video'
+import { OptionSwitch } from './feed-settings'
 import { Loading } from './loading'
 import { RecordingView } from './recording-shelves'
 import { libraryTabs, type LibraryTab } from './sections'
+import { Sheet } from './sheet'
 
 type Props = {
   tab: LibraryTab, session?: Session, expire: () => void, revoke: () => void, restoring: boolean,
@@ -17,12 +19,13 @@ const empty = {
   continue: 'No unfinished recordings', clips: 'No saved clips', later: 'No bookmarks yet', history: 'No recent plays',
 }
 
-/** Watch later and History are local. Continue also uses the connected viewer's own progress on request. */
+/** Continue also uses the connected viewer's own progress on Twitch. Everything else is what they saved in Tally. */
 export const SavedLibrary = ({ tab, session, expire, revoke, restoring, remember, onDownload, moments }: Props) => {
   const state = useCollection()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
+  const [clearing, setClearing] = useState(false)
   useEffect(() => {
     setError('')
     setPending(false)
@@ -42,14 +45,12 @@ export const SavedLibrary = ({ tab, session, expire, revoke, restoring, remember
     }).finally(() => { if (!signal.aborted) setPending(false) })
     return () => controller.abort()
   }, [session, tab, restoring, retry])
-  const resume = continueWatching(state)
-  const list = tab === 'continue' ? resume : tab === 'history' ? state.history :
+  const list = tab === 'continue' ? continueWatching(state) : tab === 'history' ? state.history :
     state.saved.filter(entry => (tab === 'clips') === (entry.target.kind === 'clip'))
   const cards = (items: LibraryEntry[]) => <div class={'media-grid' + (state.settings.compact ? ' dense' : '')}>
     {items.map(entry => {
       const key = entryKey(entry.target)
-      const current = tab === 'later' ? resume.find(item => entryKey(item.target) === key) : undefined
-      return <VideoCard key={key} entry={current ?? entry} remember={remember}
+      return <VideoCard key={key} entry={entry} remember={remember}
         onDownload={entry.target.kind !== 'live' ? onDownload : undefined}
         onRemove={tab === 'continue' ? () => collection.dismiss(entry.target) : tab === 'history' ? () => collection.removeHistory(key) : undefined}
         removeLabel={tab === 'continue' ? 'Remove from Continue watching' : 'Remove from history'} />
@@ -69,6 +70,17 @@ export const SavedLibrary = ({ tab, session, expire, revoke, restoring, remember
     </nav>
     {tab === 'moments' ? moments : <>
       {error && <p role="status">{error} <button onClick={() => setRetry(n => n + 1)}>Retry</button></p>}
+      {tab === 'history' && <div class="history-options">
+        <OptionSwitch label="Save watch history" checked={state.keepHistory} toggle={collection.toggleKeepHistory} />
+        {!!list.length && <button type="button" class="feed-button" onClick={() => setClearing(true)}><Trash2 size={16} />Clear history</button>}
+      </div>}
+      {clearing && <Sheet title="Clear history?" close={() => setClearing(false)}>
+        <p>The places Tally kept in recordings go too.</p>
+        <div class="confirm-unfollow">
+          <button type="button" onClick={() => setClearing(false)}>Cancel</button>
+          <button type="button" onClick={() => { collection.clearHistory(); setClearing(false) }}>Clear history</button>
+        </div>
+      </Sheet>}
       {!!channels.length && <>
         <div class="section-heading"><h2>Saved channels</h2></div>
         {cards(channels)}

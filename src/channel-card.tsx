@@ -2,7 +2,7 @@ import type { TargetedEvent } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { CalendarDays, Clapperboard, EllipsisVertical, Play, Video } from 'lucide-preact'
 import { catalog, compactCount } from './catalog'
-import { useCollection } from './collection'
+import { atLastPlace, useCollection } from './collection'
 import { delay } from './delay'
 import { dateLabel } from './discovery-video'
 import { publicRecordingsPage } from './library'
@@ -43,7 +43,8 @@ const place = (card: HTMLElement, anchor: HTMLElement) => {
 const hide = (event: TargetedEvent<HTMLImageElement>) => { event.currentTarget.hidden = true }
 
 const Card = ({ anchor, profile, recordings, playing }: Shown & { playing?: Target }) => {
-  const { settings } = useCollection()
+  const state = useCollection()
+  const { settings } = state
   const card = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     card.current!.showPopover()
@@ -55,7 +56,7 @@ const Card = ({ anchor, profile, recordings, playing }: Shown & { playing?: Targ
   const watch = live && other({ kind: 'live', id: login }) ? channelHref(login) : undefined
   const latest = [
     ...watch ? [{ href: watch, title: profile.title, thumbnail: profile.thumbnail, game: profile.game, duration: 'LIVE' }] : [],
-    ...recordings.filter(item => other(item.target)).map(item => ({ ...item, href: route(item.target) })),
+    ...recordings.filter(item => other(item.target)).map(item => ({ ...item, href: route(atLastPlace(item, state).target) })),
   ].slice(0, 3)
   return <div ref={card} popover="manual" role="dialog" aria-label={name} class="channel-card">
     {profile.banner && <img alt="" src={profile.banner} referrerPolicy="no-referrer" onError={hide} />}

@@ -1,84 +1,10 @@
 import { expect, test, type Page } from '@playwright/test'
-import { choose, serve } from './fixture'
+import { storage } from './cloud'
+import { choose } from './fixture'
 import { calls, shareSwitch, sharingIcon, showing, stubSocial } from './social'
 
 const file = (settings: object) => JSON.stringify({ version: 1, settings })
-const cloud = (initial: string | null = null) => {
-  let version = 0
-  let data = initial
-  let writes = 0
-  let reads = 0
-  let beforeWrite: (() => void) | undefined
-  let delayRead: Promise<void> | undefined
-  let loseReply = false
-  const set = (next: string | null) => { data = next; version++ }
-  const attach = async (page: Page, mode: 'connected' | 'locked' | 'disconnected' = 'connected') => {
-    await serve(page, 'dist')
-    await page.exposeFunction('settingsRead', async (path: string) => {
-      expect(path).toBe('settings/v1/settings.json')
-      reads++
-      const snapshot = data == null ? null : { value: data, stamp: String(version) }
-      const waiting = delayRead
-      delayRead = undefined
-      if (waiting) await waiting
-      return snapshot
-    })
-    await page.exposeFunction('settingsWrite', (path: string, payload: string, stamp: string | null) => {
-      expect(path).toBe('settings/v1/settings.json')
-      beforeWrite?.()
-      beforeWrite = undefined
-      if ((data === null ? null : String(version)) !== stamp) return false
-      writes++
-      set(payload)
-      if (loseReply) { loseReply = false; throw Error('No reply') }
-      return true
-    })
-    await page.addInitScript(state => {
-      let connected = state !== 'disconnected'
-      let locked = state === 'locked'
-      const host = window as unknown as {
-        settingsRead: (path: string) => Promise<{value: string, stamp: string} | null>
-        settingsWrite: (path: string, payload: string, stamp: string | null) => Promise<boolean>
-        accountChanged: (change: { switched: boolean }) => void
-      }
-      Reflect.set(window, 'fixtureSettings', {
-        account: {
-          onChange: async (cb: typeof host.accountChanged) => { host.accountChanged = cb; return () => {} },
-          login: async () => { connected = true; host.accountChanged({ switched: true }); return true },
-        },
-        fs: {
-          availability: async () => connected ? 'connected' : 'disconnected',
-          encryption: async () => ({ enrolled: true, unlocked: !locked }),
-          unlock: async () => { locked = false; return true },
-          isNotFound: (err: Error) => err.message === 'absent',
-          isConflict: (err: Error) => err.message === 'changed',
-          isAccountChanged: () => false,
-          readFileSealed: async (path: string) => {
-            const row = await host.settingsRead(path)
-            if (!row) throw Error('absent')
-            return { updatedAt: row.stamp, data: new TextEncoder().encode(row.value) }
-          },
-          promises: {
-            writeFile: async (path: string, payload: string, options: {ifUpdatedAt: string | null}) => {
-              if (!await host.settingsWrite(path, payload, options.ifUpdatedAt)) throw Error('changed')
-            },
-          },
-        },
-      })
-    }, mode)
-    await page.goto('/#/privacy')
-  }
-  return {
-    attach, set, data: () => data && JSON.parse(data).settings, writes: () => writes, reads: () => reads,
-    race: (other: string) => { beforeWrite = () => set(other) },
-    loseReply: () => { loseReply = true },
-    pauseRead: () => {
-      const gate = Promise.withResolvers<void>()
-      delayRead = gate.promise
-      return gate.resolve
-    },
-  }
-}
+const cloud = (initial?: string) => storage('settings/v1/settings.json', 'settings', initial)
 
 const appearance = async (page: Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -137,6 +63,17 @@ test('locked settings wait for Unlock and a different FKN account cannot inherit
   expect(store.writes()).toBe(0)
 })
 
+test('after a locked account the next one does not take over the settings of the device', async ({ page }) => {
+  const store = cloud()
+  await choose(page, { light: true })
+  const change = await store.attach(page, 'locked')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'cloudReplies'))).toBeGreaterThan(0)
+  await change({ account: 'other', locked: false })
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  expect(store.data('other')).toBeUndefined()
+})
+
 test('guest settings stay local until an explicit FKN connection and remote data does not trigger Twitch login', async ({ page }) => {
   const store = cloud(file({ chat: { fontSize: 17, trackedUsers: 'not-a-setting' }, previews: { autoplay: false } }))
   await store.attach(page, 'disconnected')
@@ -152,6 +89,20 @@ test('guest settings stay local until an explicit FKN connection and remote data
   await expect(dialog.getByRole('switch', { name: 'Autoplay featured previews' })).toHaveAttribute('aria-checked', 'false')
   expect(await page.evaluate(() => Reflect.has(window, 'twitchVisits'))).toBe(false)
   expect(store.writes()).toBe(0)
+})
+
+test('a guest’s change is kept when the same account connects again', async ({ page }) => {
+  const store = cloud(file({}))
+  const change = await store.attach(page)
+  const dialog = await appearance(page)
+  await expect(dialog.getByRole('button', { name: 'Sync FKN settings now' })).toBeVisible()
+  await change({ connected: false }, false)
+  await expect(dialog.getByRole('button', { name: 'Connect FKN' })).toBeVisible()
+  await dialog.getByRole('switch', { name: 'Light theme' }).click()
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await change({ connected: true }, false)
+  await expect.poll(store.data).toEqual({ light: true })
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
 })
 
 test('a conflicting save keeps both devices’ changes within the same section and recovers a lost reply', async ({ page }) => {
@@ -171,6 +122,20 @@ test('a conflicting save keeps both devices’ changes within the same section a
   await expect(sync).toBeVisible()
   expect(store.data()).toEqual({ light: true, feed: { reduce: true }, chat: { timestamps: false } })
   expect(store.writes()).toBe(2)
+})
+
+test('a choice made during a save stays, and is sent with the next one', async ({ page }) => {
+  const store = cloud(file({}))
+  const save = store.pauseWrite()
+  await store.attach(page)
+  const dialog = await appearance(page)
+  await dialog.getByRole('switch', { name: 'Smaller thumbnails' }).click()
+  await save.arrived
+  await dialog.getByRole('switch', { name: 'Light theme' }).click()
+  save.resume()
+  await expect.poll(store.writes).toBe(2)
+  expect(store.data()).toEqual({ light: true, feed: { compact: true } })
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
 })
 
 test('a late profile never replaces another account or edits made before a read completes', async ({ page }) => {

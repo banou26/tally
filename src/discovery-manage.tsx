@@ -52,8 +52,7 @@ export const useManage = ({ directory, session, expire, revoke }: {
       if (action === 'unfollow' && !result.following) {
         directory.reconcile(row, false)
         setRemoved(old => [...old, row.login])
-        if (collection.read().hidden.includes(row.login)) collection.toggleHidden(row.login)
-        if (collection.read().pins.includes(row.login)) collection.togglePin(row.login)
+        collection.forget(row.login)
         setNotice('Unfollowed ' + row.name + '.')
       } else if (result.notifications) {
         const level = result.notifications

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import origins from '../../src/origins.json' with { type: 'json' }
-import { expandSidebar, serve, serveChannels } from './fixture'
+import { expandSidebar, serve, serveChannels, stored } from './fixture'
 import { expectTallyLink } from './share'
 
 for (const dir of ['build', 'dist']) {
@@ -173,7 +173,7 @@ test('sign in, browse follows, search, disconnect and keep watching without an a
   await expect(page.getByText('Last broadcast')).toHaveCount(0)
   await expect(page.getByText('Following Dev')).toHaveCount(0)
   expect(await player?.evaluate(node => node.isConnected)).toBe(true)
-  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
+  expect(await stored(page)).toEqual({ local: {}, tab: {} })
   expect(requests).toEqual([])
 })
 
@@ -211,7 +211,7 @@ test('a reload rechecks Twitch before resuming and disconnect forgets that choic
   await serve(page)
   await page.goto('/#/live/twitchdev')
   await signIn(page)
-  expect(await page.evaluate(() => [Object.keys(sessionStorage), { ...localStorage }])).toEqual([[], { 'tally.reconnect': '1' }])
+  expect(await stored(page)).toEqual({ local: { 'tally.reconnect': '1' }, tab: {} })
   await page.addInitScript(() => Reflect.set(window, 'fixtureReturning', true))
   await page.reload()
   await expect(page.getByRole('link', { name: 'Following' })).toBeVisible()

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
-import { choose, expandSidebar, serve } from './fixture'
+import { choose, expandSidebar, saved, serve } from './fixture'
 import { execFileSync } from 'node:child_process'
 
 const card = (login: string, name: string, viewers: string, game = 'Art') => `<article>
@@ -114,6 +114,19 @@ test('keyboard sorting affects only the followed rail and keeps the playing chan
   await expect(followed.locator('.rail-row').nth(1)).toHaveAttribute('aria-current', 'page')
   expect(await player?.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
   expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['clay'])
+})
+
+test('a pinned channel that Twitch’s first list leaves out keeps its row, and Customize can unpin it', async ({ page }) => {
+  await saved(page, { 'pin/faraway': { at: 5, value: 1 }, 'pin/clay': { at: 6, value: 2 }, 'pin/forest1': { at: 7, value: 3 } })
+  const { rail, channels } = await connect(page)
+  const pinned = rail.getByRole('region', { name: 'Pinned' }).locator('.rail-row')
+  await page.evaluate(() => { location.hash = '#/following/live' })
+  await expect(pinned.locator('strong')).toHaveText(['faraway', 'Clay', 'Forest1'])
+  await expect(pinned.first()).toHaveAttribute('href', '#/live/faraway')
+  await expect(channels.locator('[href="#/live/forest1"]')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Customize' }).click()
+  await page.getByRole('button', { name: 'Unpin faraway' }).click()
+  await expect(pinned.locator('strong')).toHaveText(['Clay', 'Forest1'])
 })
 
 test('a followed channel outside the first twelve stays reachable while playing', async ({ page }) => {

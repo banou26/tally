@@ -110,7 +110,7 @@ export const RecordingView = <T extends LibraryEntry,>({ entries, cards, grid, c
 }
 
 /** Preserve Twitch's shelves in Grid. Combine duplicates by video ID in
- * Timeline, keeping publication metadata and the viewer's local progress. */
+ * Timeline, keeping publication metadata. */
 export const RecordingShelves = ({ resume, latest, videos, ...actions }: ShelfActions & {
   resume: LibraryEntry[], latest: VideoRow[], videos: VideoRow[],
 }) => {
@@ -120,18 +120,15 @@ export const RecordingShelves = ({ resume, latest, videos, ...actions }: ShelfAc
     collection.configure({ resume: !expanded })
     requestAnimationFrame(() => resumeControl.current?.focus({ preventScroll: true }))
   }
-  const local = new Map(resume.map(entry => [entry.target.id, entry]))
-  const unique = new Map(videos.map(entry => [entry.target.id, entry]))
-  const entries = [...unique.values()].map(entry => {
-    const saved = local.get(entry.target.id)
-    return saved ? { ...entry, target: saved.target, progress: saved.progress } : entry
-  })
+  const entries = [...new Map(videos.map(entry => [entry.target.id, entry])).values()]
   return <RecordingView entries={entries} cards={rows => <Cards entries={rows} {...actions} />}
     grid={<Shelf title="Latest videos" entries={latest} {...actions} />}>
     {!!resume.length && (expanded
-      ? <Shelf title="Continue watching" entries={resume} {...actions} action={
+      ? <Shelf title="Continue watching" entries={resume.slice(0, 8)} {...actions} action={<div class="directory-actions">
+        {resume.length > 8 && <a class="more-link" href="#/library">All<ChevronRight size={15} /></a>}
         <button type="button" ref={resumeControl} class="icon-button" title="Hide Continue watching" aria-label="Hide Continue watching"
-          aria-expanded="true" onClick={toggleResume}><X size={18} /></button>} />
+          aria-expanded="true" onClick={toggleResume}><X size={18} /></button>
+      </div>} />
       : <button type="button" ref={resumeControl} class="more-link resume-open" aria-expanded="false"
         onClick={toggleResume}><History size={16} />Show Continue watching</button>)}
   </RecordingView>

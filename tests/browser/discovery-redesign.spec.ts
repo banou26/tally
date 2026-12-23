@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { image, live, pages, side, video } from '../fixtures/following'
-import { choose, serve } from './fixture'
+import { choose, played, saved, serve, stored } from './fixture'
 
 const item = (login: string, name: string, viewers: string, tag: string, slug: string, game: string) =>
   live(login, name + ' on location', name, login === 'studio').replaceAll('Painting', tag)
@@ -31,7 +31,7 @@ const connected = async (page: Page, tab = '') => {
 }
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const changes = (page: Page) => page.evaluate(() => Reflect.get(window, 'accountChanges') ?? [])
-const persisted = (page: Page) => page.evaluate(() => JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)]))
+const persisted = async (page: Page) => JSON.stringify(await stored(page))
 
 test('Following live cards hand one muted preview between rooms in grid and list view', async ({ page }) => {
   await connected(page, '/live')
@@ -405,6 +405,15 @@ test('search separates public replays, live cards and creator destinations witho
   await search.press('Escape')
   expect(calls).toEqual([{ name: 'TallySearch', variables: { query: 'Lake', tag: 'Lake' } }, { name: 'TallyBroadcasts', variables: { login: 'lakeradio' } }])
   expect(await persisted(page)).not.toMatch(/lakeradio|Lake|500/)
+})
+
+test('what a search found stands behind two of the viewer’s own videos at most', async ({ page }) => {
+  await saved(page, Object.assign(...[3, 2, 1].map(id => played(id, 'Lake ' + id, 5, 25)) as [object, object, object]))
+  await publicDirectory(page, '/#/search?term=Lake')
+  const media = page.locator('main .following-video .media-title')
+  await expect(media).toHaveText(['Lake 3', 'Lake 2', 'A replay of the lake', 'Lake 1'])
+  await button(page, 'Videos').click()
+  await expect(media).toHaveText(['Lake 3', 'Lake 2', 'Lake 1', 'A replay of the lake'])
 })
 
 test('connected search never supplies an attached channel or follow list to public recording lookups', async ({ page }) => {

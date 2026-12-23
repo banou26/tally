@@ -1,4 +1,4 @@
-import { Check, ChevronRight, Plus, UsersRound } from 'lucide-preact'
+import { Check, ChevronRight, Eye, PinOff, Plus, UsersRound } from 'lucide-preact'
 import { collection, interests, useCollection } from './collection'
 export { interests }
 
@@ -29,5 +29,15 @@ export const FeedSettings = () => {
     </div>
     <a class="sheet-link" href="#/following/channels"><UsersRound size={17} />
       <span>Manage channels<small>{hidden.length} hidden · {pins.length} pinned</small></span><ChevronRight size={16} /></a>
+    {!!pins.length && <div class="feed-interests">
+      <h3>Pinned channels</h3>
+      <div>{pins.map(login => <button type="button" key={login} aria-label={'Unpin ' + login} title={'Unpin ' + login}
+        onClick={() => collection.togglePin(login)}><PinOff size={15} />{login}</button>)}</div>
+    </div>}
+    {!!hidden.length && <div class="feed-interests">
+      <h3>Hidden channels</h3>
+      <div>{hidden.map(login => <button type="button" key={login} aria-label={'Show ' + login} title={'Show ' + login}
+        onClick={() => collection.toggleHidden(login)}><Eye size={15} />{login}</button>)}</div>
+    </div>}
   </>
 }

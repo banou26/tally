@@ -4,7 +4,7 @@ import type { Session } from './auth'
 import { compactCount, previewURL, type Catalog } from './catalog'
 import { ChannelAbout } from './channel-about'
 import { ChannelActions, useChannelActions } from './channel-actions'
-import { collection, continueWatching, entryKey, useCollection, type LibraryEntry, type Reminder } from './collection'
+import { collection, useCollection, type LibraryEntry, type Reminder } from './collection'
 import type { useDirectory } from './directory'
 import { VideoCard } from './discovery-video'
 import { publicRecordingsPage, type ClipPeriod, type LibraryCard, type VideoType, type VideoSort } from './library'
@@ -83,8 +83,7 @@ export const CreatorShelf = ({ kind, login, name, avatar, verified, full, exclud
   const [retry, setRetry] = useState(0)
   const [failed, setFailed] = useState(false)
   const [page, setPage] = useState<Awaited<ReturnType<typeof publicRecordingsPage>>>()
-  const state = useCollection()
-  const resume = continueWatching(state)
+  const { settings } = useCollection()
   const clips = kind === 'clips'
   const channelLink = '#/channel/' + login
   useEffect(() => {
@@ -99,11 +98,8 @@ export const CreatorShelf = ({ kind, login, name, avatar, verified, full, exclud
   useEffect(() => {
     if (!full && type === 'ARCHIVE' && sort === 'TIME') onLatest?.(page?.items[0])
   }, [full, page, onLatest, type, sort])
-  const rows = page?.items.filter(row => row.target.id !== exclude).map(item => {
-    const progress = resume.find(row => entryKey(row.target) === entryKey(item.target))
-    return { ...item, target: progress?.target ?? item.target, progress: progress?.progress, channel: login, name, avatar, verified }
-  })
-  const cards = (entries: LibraryEntry[]) => <div class={'media-grid' + (state.settings.compact ? ' dense' : '')}>
+  const rows = page?.items.filter(row => row.target.id !== exclude).map(item => ({ ...item, channel: login, name, avatar, verified }))
+  const cards = (entries: LibraryEntry[]) => <div class={'media-grid' + (settings.compact ? ' dense' : '')}>
     {entries.map(entry => <VideoCard key={entry.target.id} remember={remember} onDownload={onDownload} entry={entry} />)}
   </div>
   if (!full && (failed || !rows?.length)) return null

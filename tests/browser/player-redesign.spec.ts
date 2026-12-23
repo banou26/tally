@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { coBroadcast } from '../fixtures/co-stream'
-import { choose, serve } from './fixture'
+import { choose, serve, stored } from './fixture'
 import { showing, shown, stubSocial } from './social'
 
 const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
@@ -442,7 +442,7 @@ test('the recording title follows the active tab and clears on navigation', asyn
   await expect(page).toHaveTitle('studio · Tally')
 })
 
-test('reload resumes this recording without changing its URL or saving a watch list', async ({ page }) => {
+test('reload resumes this recording without changing its URL', async ({ page }) => {
   await playRecording(page, '/#/video/321?t=7s')
   await pauseAt(page, 42)
   const url = page.url()
@@ -456,7 +456,7 @@ test('reload resumes this recording without changing its URL or saving a watch l
   await expect.poll(() => position(page)).toBeGreaterThanOrEqual(41.9)
   expect(await position(page)).toBeLessThan(46)
   await expect(page).toHaveURL(url)
-  expect(await page.evaluate(() => [Object.keys(localStorage), Object.keys(sessionStorage)])).toEqual([[], []])
+  expect(await stored(page)).toEqual({ local: {}, tab: {} })
   await page.goto('/#/video/321?t=15s')
   await expect.poll(() => position(page)).toBeLessThan(20)
   expect(await position(page)).toBeGreaterThanOrEqual(14.9)

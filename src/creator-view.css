@@ -46,6 +46,9 @@
 .library-empty > svg { color: var(--muted) }
 .library-empty a { border-radius: 8px; padding: 9px 18px }
 .saved-library .saved-moments { margin-top: 16px }
+.history-options { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px }
+.history-options .option-switch { width: auto; margin-inline-start: -10px }
+.sheet-body > p:has(+ .confirm-unfollow) { margin: 8px 10px 4px }
 .saved-library .saved-moments .marker-art { width: min(95px, 28%) }
 .saved-library .saved-moments .marker-action { font-size: 14px }
 .watch > article > .creator-shelf { padding: 1px 24px 28px }

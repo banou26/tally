@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { serve } from './fixture'
+import { serve, stored } from './fixture'
 import { image, pages, side } from '../fixtures/following'
 
 const creator = 'studio'
@@ -211,7 +211,7 @@ test('creator tabs group public media, schedule reminders, profile and account a
   expect(calls).toEqual(expect.arrayContaining(['TallySchedule', 'TallyClips', 'TallyBroadcasts']))
   await expect(page.locator('iframe')).toHaveCount(0)
   await page.reload()
-  await expect(page.getByText('No bookmarks yet')).toBeVisible()
+  await expect(page.locator('main .media-title')).toHaveText('Light in the valley')
 })
 
 test('chapter arrows work on opening before the next animation frame and keep the new focus', async ({ page }) => {
@@ -326,7 +326,7 @@ test('a chapter seeks without a second decoder and a named bookmark reopens from
   await expect.poll(() => player(page).evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThanOrEqual(7.95)
   expect(await original.evaluate(element => element.isConnected)).toBe(true)
   await expect(player(page)).toHaveCount(1)
-  expect(await page.evaluate(() => JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)]))).not.toContain('Bring out the stars')
+  expect(JSON.stringify(await stored(page))).not.toContain('Bring out the stars')
 })
 
 test('a signed-in watch can open channel details and settings, browse with a dock and return on a phone', async ({ page }) => {
@@ -408,7 +408,7 @@ test('settings, keyboard shortcuts and a movable desktop mini player share the c
   expect(await original.evaluate(element => element.isConnected)).toBe(true)
 })
 
-test('active account data and personal saves do not survive sign-out', async ({ page }) => {
+test('a saved clip stays after signing out of Twitch', async ({ page }) => {
   await open(page, '#/channel/studio/clips', true)
   await expect(button(page, 'Unfollow')).toBeEnabled()
   await button(page, 'Save for later').click()
@@ -417,7 +417,8 @@ test('active account data and personal saves do not survive sign-out', async ({ 
   await expect(page.getByText('One last detail', { exact: true })).toBeVisible()
   await button(page, 'User menu').click()
   await button(page, 'Log Out').click()
-  await expect(page.getByText('No saved clips')).toBeVisible()
+  await expect(button(page, 'Sign in')).toBeVisible()
+  await expect(page.getByText('One last detail', { exact: true })).toBeVisible()
   expect(await page.evaluate(() => Reflect.get(window, 'accountChanges') ?? [])).toEqual([])
 })
 
@@ -551,11 +552,13 @@ test('full-page ambient light shines through channel and chat actions without di
   expect(await colors()).toEqual(normal)
 })
 
-test('a reminder becomes unread again at the scheduled time and opens the channel', async ({ page }) => {
+test('a reminder becomes unread at the scheduled time and opens the channel', async ({ page }) => {
   await page.clock.install()
   await open(page, '#/channel/studio/schedule')
   await button(page, 'Remind me').click()
+  await expect(button(page, 'Reminder on')).toBeVisible()
   const bell = button(page, 'My notifications')
+  await expect(bell).not.toHaveAttribute('data-unread', 'true')
   await bell.click()
   await expect(page.getByRole('dialog', { name: 'Notifications' })).toContainText('Night skies')
   await page.keyboard.press('Escape')
