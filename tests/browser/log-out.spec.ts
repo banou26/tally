@@ -57,9 +57,9 @@ test('declining the permission presses nothing and keeps the viewer connected', 
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'logoutConsent'))).toBe(false)
   await expect(page.getByTitle('Twitch sign-out')).toHaveCount(0)
   await expect(following(page)).toBeVisible()
-  await expect(page.getByRole('alert')).toHaveCount(0)
+  // FKN may answer an earlier no again without a question, so the press must not look dead.
+  await expect(page.getByRole('alert')).toContainText('Couldn’t log out of Twitch.')
   expect(await state(page)).toEqual({ logouts: undefined, flag: '1' })
-  // The control is available again after the refusal.
   await page.evaluate(() => Reflect.set(window, 'denyLogout', false))
   await logOut(page)
   await expect(button(page, 'Sign in')).toBeVisible()

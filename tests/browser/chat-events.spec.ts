@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test'
 import { serve } from './fixture'
 
-test('a free vote and prediction require separate viewer choices, and removing a pin retires the text', async ({ page }) => {
+// FKN Desktop hides the page while it asks. The ballot has to be there still when the answer comes.
+for (const host of ['extension', 'FKN Desktop']) test('with the ' + host + ', a free vote and prediction require separate viewer choices, and removing a pin retires the text', async ({ page }) => {
   await serve(page)
+  if (host === 'FKN Desktop') await page.addInitScript(() => Reflect.set(window, 'desktopBridge', 'current'))
   const startedAt = new Date().toISOString()
   const poll = {
     id: 'poll', title: 'Play?', startedAt, status: 'ACTIVE', durationSeconds: 90,
@@ -81,6 +83,11 @@ test('a free vote and prediction require separate viewer choices, and removing a
   await expect(button('Channel Points balance')).toBeVisible()
   await button('Poll').click()
   await chat.getByRole('radio', { name: 'Puzzle' }).check()
+  // An open ballot stays as it is while the search, or chat that follows a late picture, covers it.
+  await button('Search messages').click()
+  await expect(button('Poll')).toBeHidden()
+  await button('Search messages').click()
+  await expect(chat.getByRole('radio', { name: 'Puzzle' })).toBeChecked()
   expect(await writes()).toEqual([])
   await button('Free vote').click()
   await expect(chat.getByRole('status').filter({ hasText: 'Voted' })).toBeVisible()

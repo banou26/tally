@@ -313,6 +313,34 @@ test('automatic bonuses stop pending approval on buffer loss and keep an unsent 
   await expect.poll(() => writes(page)).toMatchObject([{ name: 'TallyClaimBonus', variables: { input: { claimID: 'first' } } }])
 })
 
+// FKN Desktop hides the page while it asks, so the no reaches a check that has already ended.
+for (const late of [false, true]) test('FKN Desktop asks for a bonus once' + (late ? ', also when its question is closed only after the check gave up' : ''), async ({ page }) => {
+  await page.clock.install()
+  await page.addInitScript(() => {
+    Reflect.set(window, 'desktopBridge', 'current')
+    // The page's clock does not move the browser's own time limits.
+    AbortSignal.timeout = ms => {
+      const limit = new AbortController()
+      setTimeout(() => limit.abort(new DOMException('Too slow', 'TimeoutError')), ms)
+      return limit.signal
+    }
+  })
+  const { toggle } = await offerBonus(page)
+  await page.evaluate(() => Object.assign(window, { holdChatWrite: true, denyChatWrite: true }))
+  await toggle(true)
+  await expect.poll(() => page.evaluate(() => Reflect.has(window, 'finishGrant'))).toBe(true)
+  if (late) await page.clock.fastForward(46_000)
+  await page.evaluate(() => {
+    Reflect.set(window, 'holdChatWrite', false)
+    Reflect.get(window, 'finishGrant')()
+  })
+  await expect.poll(() => page.evaluate(() => document.hidden)).toBe(false)
+  await page.clock.fastForward(31_000)
+  await expect(page.getByText('Auto-claim stopped. Check your points.')).toBeVisible()
+  expect(await page.evaluate(() => Reflect.get(window, 'questions').filter((asked: string) => asked === 'interaction'))).toHaveLength(1)
+  expect(await writes(page)).toEqual([])
+})
+
 test('a declined bonus stays stopped after switching into and out of anonymous chat', async ({ page }) => {
   const { toggle, checks } = await offerBonus(page)
   await page.evaluate(() => Reflect.set(window, 'denyChatWrite', true))

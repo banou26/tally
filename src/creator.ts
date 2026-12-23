@@ -38,7 +38,7 @@ const withClips = async <T>(session: Session, tab: ClipTab, cancel: AbortSignal,
   const iframe = directoryFrame('My clips')
   try {
     return await frameTask(signal, async () => {
-      const frame = await session.attach(iframe, () => closed.abort(), 'clips')
+      const frame = await session.attach(iframe, () => closed.abort(), ['dashboard.twitch.tv'])
       signal.throwIfAborted()
       await permitted(frame, 'storage', signal)
       await frame.goto(dashboard + '/content/clips/' + tab, { waitUntil: 'commit', timeout: 15_000 })

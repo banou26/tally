@@ -3,7 +3,8 @@ import type platform from '../../src/platform'
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 import { accountStatus, connect } from '../../src/auth'
 
-const fixture = (backend: 'native' | 'cloud' = 'native') => {
+/** With `desktop`, the host is FKN Desktop, which asks the viewer before it signs its own frames in. */
+const fixture = (backend: 'native' | 'cloud' = 'native', desktop = false) => {
   let url = 'https://www.twitch.tv/login'
   let state = 'login'
   let menu = false
@@ -32,8 +33,10 @@ const fixture = (backend: 'native' | 'cloud' = 'native') => {
     },
   } as unknown as Frame
   const attach = vi.fn<(_options: AttachFrameOptions) => Promise<Frame>>(async () => frame)
+  const ask = vi.fn(async (_asks: unknown) => [{ allow: true }])
   const lib = {
     backend, attachFrame: attach, cloudLogin: attach, isLocatorInvalid: () => false,
+    requiresNetworkForFrameSignIn: () => desktop, askPermissions: ask,
     isLocatorUnsupported: () => false, isPermissionDenied: (error: unknown) => error instanceof Error && error.name === 'PermissionDeniedError',
   } as unknown as typeof platform & { backend: typeof backend }
   const show = (next: string, path = 'https://www.twitch.tv/') => {
@@ -48,7 +51,7 @@ const fixture = (backend: 'native' | 'cloud' = 'native') => {
     attach.mockClear()
     return (await result)!
   }
-  return { lib, frame, attach, iframe, show, pressed, signedIn }
+  return { lib, frame, attach, ask, iframe, show, pressed, signedIn }
 }
 
 beforeEach(() => vi.useFakeTimers())
@@ -94,7 +97,7 @@ it('never turns a refused URL read into an older extension check', async () => {
 })
 
 it('waits for confirmation, then attaches account pages on the same browser session', async () => {
-  const { lib, iframe, frame, attach, show } = fixture()
+  const { lib, iframe, frame, attach, ask, show } = fixture()
   const result = connect(lib, iframe, new AbortController().signal)
   expect(attach).toHaveBeenCalledWith({ iframe, cookies: 'native', domains: ['www.twitch.tv'], onClose: expect.any(Function) })
   await vi.advanceTimersByTimeAsync(650)
@@ -107,11 +110,24 @@ it('waits for confirmation, then attaches account pages on the same browser sess
   const next = {} as HTMLIFrameElement
   expect(await session.attach(next)).toBe(frame)
   expect(attach).toHaveBeenLastCalledWith(expect.objectContaining({ iframe: next, cookies: 'native', domains: ['www.twitch.tv'] }))
-  await session.attach(next, undefined, 'clips')
+  await session.attach(next, undefined, ['dashboard.twitch.tv'])
   expect(attach).toHaveBeenLastCalledWith(expect.objectContaining({ iframe: next, cookies: 'native', domains: ['dashboard.twitch.tv'] }))
   await session.attach(next)
   expect(attach).toHaveBeenLastCalledWith(expect.objectContaining({ domains: ['www.twitch.tv'] }))
   expect(Object.keys(session).sort()).toEqual(['attach', 'backend', 'disconnect', 'signOut', 'signal'])
+  expect(ask).not.toHaveBeenCalled()
+})
+
+it('asks FKN Desktop for each site before attaching it, and a refused one opens nothing', async () => {
+  const { attach, ask, iframe, signedIn } = fixture('native', true)
+  const session = await signedIn()
+  await session.attach(iframe)
+  expect(ask).toHaveBeenLastCalledWith([{ category: 'network', hosts: ['www.twitch.tv'] }])
+  expect(attach).toHaveBeenCalledOnce()
+  ask.mockResolvedValueOnce([{ allow: false }])
+  await expect(session.attach(iframe, undefined, ['dashboard.twitch.tv'])).rejects.toMatchObject({ name: 'PermissionDeniedError', status: 403 })
+  expect(ask).toHaveBeenLastCalledWith([{ category: 'network', hosts: ['dashboard.twitch.tv'] }])
+  expect(attach).toHaveBeenCalledOnce()
 })
 
 it('reconnect checks an ordinary Twitch page and stops on a guest state', async () => {
@@ -181,8 +197,12 @@ it('disconnect stops existing frame operations and refuses new requests', async 
   const session = (await result)!
   const stop = vi.fn()
   session.signal.addEventListener('abort', stop)
+  const later = Promise.withResolvers<Frame>()
+  attach.mockReturnValueOnce(later.promise)
   const attaching = session.attach(iframe)
+  await vi.advanceTimersByTimeAsync(0)
   session.disconnect()
+  later.resolve(frame)
   await expect(attaching).rejects.toThrow()
   await expect(session.attach(iframe)).rejects.toThrow()
   session.disconnect()
@@ -257,6 +277,22 @@ it('a log out Twitch never confirms ends at the time limit', async () => {
   await failed
   await vi.advanceTimersByTimeAsync(0)
   expect(vi.getTimerCount()).toBe(0)
+})
+
+it('asks FKN Desktop before the time limit of a log out, and a refusal keeps the session', async () => {
+  const { attach, ask, iframe, signedIn } = fixture('native', true)
+  const session = await signedIn()
+  const answer = Promise.withResolvers<{ allow: boolean }[]>()
+  ask.mockReturnValueOnce(answer.promise)
+  const limit = vi.spyOn(AbortSignal, 'timeout')
+  const failed = expect(session.signOut(iframe)).rejects.toThrow('Twitch access declined.')
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(ask).toHaveBeenCalled()
+  expect(limit).not.toHaveBeenCalled()
+  answer.resolve([{ allow: false }])
+  await failed
+  expect(attach).not.toHaveBeenCalled()
+  expect(session.signal.aborted).toBe(false)
 })
 
 it('counts a press the page navigates under once the guest page shows', async () => {

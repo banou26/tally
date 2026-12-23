@@ -216,6 +216,27 @@ test('a declined widget leaves a usable card and only retries on request', async
   await expect(page.locator('.extension-panel-frame')).toHaveCount(0)
 })
 
+const widgetHosts = 'network www.twitch.tv supervisor.ext-twitch.tv bttsqjy6dnv05acplp5vy0mflgrh3z.ext-twitch.tv'
+for (const [name, bridge, asks] of [
+  ['asks for the hosts of a guest’s widget and keeps the card usable after a refusal', 'current', [widgetHosts, widgetHosts, 'evaluation www.twitch.tv']],
+  ['loads a guest’s widget through FKN’s cloud when its own frames cannot read Twitch', 'older', undefined],
+] as const) test('FKN Desktop ' + name, async ({ page }) => {
+  const { about } = await open(page, login => ({ ...details, login }))
+  await page.evaluate(value => Object.assign(window, { desktopBridge: value, networkCase: 'closed' }), bridge)
+  await about.scrollIntoViewIfNeeded()
+  await about.getByRole('button', { name: 'Load widget' }).click()
+  if (asks) {
+    await expect(about.getByRole('status')).toContainText('Permission declined')
+    await expect(about.locator('iframe')).toHaveCount(0)
+    expect(await page.evaluate(() => Reflect.get(window, 'extVisits'))).toBeUndefined()
+    await page.evaluate(() => Reflect.deleteProperty(window, 'networkCase'))
+    await about.getByRole('button', { name: 'Retry' }).click()
+  }
+  await expect(about.locator('.extension-panel-frame')).toHaveAttribute('data-ready', 'true')
+  await expect(about.frameLocator('iframe').frameLocator('iframe').getByText('Sound list')).toBeVisible()
+  expect(await page.evaluate(() => Reflect.get(window, 'questions'))).toEqual(asks)
+})
+
 test('a channel change ignores late panels and a missing profile keeps the original description', async ({ page }) => {
   const old = Promise.withResolvers<unknown>()
   const { about, calls } = await open(page, login => login === 'lake' ? old.promise : null)

@@ -125,6 +125,8 @@ export const useFreeBonuses = (account: ChatAccount | undefined, viewer: ChatVie
     let busy = false
     let revision = 0
     let wait = 30_000
+    // FKN Desktop hides the page under its question, which ends the check that asked. The next one sees that no yes came.
+    let asking = false
     const schedule = (delay: number) => {
       timer = window.setTimeout(() => { timer = undefined; void check() }, delay)
     }
@@ -148,7 +150,12 @@ export const useFreeBonuses = (account: ChatAccount | undefined, viewer: ChatVie
       try {
         const id = await availableBonus(account, viewer)
         if (id && current() && !attempts.pending && !attempts.ids.has(id)) {
-          await collectBonus(account, viewer, id, current, guard)
+          if (asking) return guard.stop()
+          asking = true
+          await collectBonus(account, viewer, id, () => {
+            asking = false
+            return current()
+          }, guard)
         }
         wait = 30_000
       } catch (error) {

@@ -15,7 +15,7 @@ let stopped = false
 try {
   const page = await browser.newPage()
   page.setDefaultTimeout(8000)
-  // Advertise Desktop's frame capabilities to the real SDK. Never use a signed-in profile.
+  // Advertise the frames of an FKN Desktop before 0.1.0-alpha.3 to the real SDK. Never use a signed-in profile.
   if (desktop) await page.addInitScript(() => {
     if (location.origin !== 'https://localhost' || window !== top) return
     const mark = () => Object.assign(document.documentElement.dataset, {

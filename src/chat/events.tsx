@@ -411,8 +411,9 @@ export const RoomEvents = (props: Options) => {
       if (disposed) return
       clearTimeout(timer)
       request?.abort()
-      if (!visible || document.hidden) setRoom(undefined)
-      else timer = setTimeout(refresh, 1500)
+      if (!visible) setRoom(undefined)
+      // FKN Desktop hides the page under its question. An open ballot waits there for the answer.
+      else if (!document.hidden) timer = setTimeout(refresh, 1500)
     }
     const observer = new IntersectionObserver(entries => {
       visible = entries.at(-1)?.isIntersecting === true
@@ -436,8 +437,7 @@ export const RoomEvents = (props: Options) => {
   }, [ticking])
   const pin = room?.pin && !props.muted?.includes(room.pin.row.login) && room.pin.ends > now && visiblePin(room.pin.row, props)
   const signed = !prefs.anonymous && viewer && viewer.channelID === room?.id ? viewer : undefined
-  if (props.hidden) return <div class="room-events" ref={root} />
-  return <div class="room-events" ref={root}>
+  return <div class="room-events" ref={root} style={{ display: props.hidden ? 'none' : undefined }}>
     <div class="room-banner">
       {pin && room.pin ? <Pinned key={room.pin.id} row={pin} id={room.pin.id} emotes={props.emotes} prefs={prefs}
         account={signed?.mod && !pin.shared ? account : undefined}

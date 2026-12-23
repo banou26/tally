@@ -1,7 +1,7 @@
 import type { Backend, Session } from './auth'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { RefreshCw, X } from 'lucide-preact'
-import { connect, directoryFrame, accountClient, signedOutFrames } from './auth'
+import { connect, directoryFrame, accountClient, nativeFrames, permitted } from './auth'
 
 const flag = 'tally.reconnect'
 // This preference is only a request to recheck Twitch. No account data crosses tabs.
@@ -21,7 +21,8 @@ const rememberTab = (value?: string) => {
     // Browser storage is optional, including inside the FKN shell.
   }
 }
-const remember = (source?: Backend) => {
+// Declined keeps the next start from asking again. It is no log out, so windows that are connected stay connected.
+const remember = (source?: Backend | 'declined') => {
   const value = source === 'native' ? '1' : source
   try {
     if (value) localStorage.setItem(flag, value)
@@ -100,7 +101,7 @@ export const useAccount = (clearLists: () => void) => {
   const [busy, setBusy] = useState(() => !!returning())
   const [restoring, setRestoring] = useState(busy)
   const [register, setRegister] = useState(false)
-  const [error, setError] = useState(false)
+  const [error, setError] = useState('')
   const [leaving, setLeaving] = useState(false)
   const [stillSignedIn, setStillSignedIn] = useState(false)
 
@@ -119,6 +120,7 @@ export const useAccount = (clearLists: () => void) => {
     const frame = directoryFrame('Twitch sign-out')
     try {
       if (await session.signOut(frame)) disconnect()
+      else setStillSignedIn(true)
     } catch {
       // Another tab or an expired session may have disconnected already.
       if (!session.signal.aborted) setStillSignedIn(true)
@@ -152,7 +154,7 @@ export const useAccount = (clearLists: () => void) => {
     pending.current = controller
     const { signal } = controller
     const sharedCheck = reconnect ? shared() : undefined
-    setError(false)
+    setError('')
     setCloudForm(false)
     setBusy(true)
     setRestoring(reconnect)
@@ -160,7 +162,13 @@ export const useAccount = (clearLists: () => void) => {
     try {
       const client = await accountClient(reconnect ? returning() : undefined, signal)
       if (!client) return
+      const allowed = await permitted(client)
       signal.throwIfAborted()
+      if (!allowed) {
+        if (returning() === 'native') remember('declined')
+        if (!reconnect) setError('Twitch access declined. If FKN Desktop no longer asks, restart it.')
+        return
+      }
       const check = async () => {
         signal.throwIfAborted()
         const frame = directoryFrame('Check Twitch session')
@@ -182,15 +190,14 @@ export const useAccount = (clearLists: () => void) => {
       if (!connected) {
         if (!native) {
           const promote = () => {
-            if (signal.aborted || pending.current !== controller || !client.isExtensionExposed() || signedOutFrames(client)) return
+            if (signal.aborted || pending.current !== controller || !nativeFrames(client)) return
             finish()
             void start(false, signup)
           }
           client.extensionEvents.addEventListener('statuschange', promote)
           signal.addEventListener('abort', () => client.extensionEvents.removeEventListener('statuschange', promote), { once: true })
-          const desktop = signedOutFrames(client)
-          if (!desktop && client.isExtensionExposed()) return promote()
-          setCloudForm(desktop ? 'desktop' : 'browser')
+          if (nativeFrames(client)) return promote()
+          setCloudForm(client.isExtensionExposed() ? 'desktop' : 'browser')
         }
         const frame = document.createElement('iframe')
         frame.title = 'Twitch sign-in'
@@ -203,7 +210,7 @@ export const useAccount = (clearLists: () => void) => {
       if (!connected || signal.aborted) return
       accept(connected)
     } catch {
-      if (!signal.aborted && !reconnect) setError(true)
+      if (!signal.aborted && !reconnect) setError('Couldn’t open Twitch.')
     } finally {
       if (pending.current === controller) finish()
     }
@@ -214,6 +221,7 @@ export const useAccount = (clearLists: () => void) => {
       if (event.key !== flag && event.key !== null) return
       // Same-origin frames also emit events for their tab-only storage.
       try { if (event.storageArea !== localStorage) return } catch { return }
+      if (event.newValue === 'declined') return
       const next = shared()
       if (next) {
         if (session?.backend === next) return
@@ -285,8 +293,8 @@ export const useAccount = (clearLists: () => void) => {
       <div class="twitch-host" ref={host} />
     </dialog>
     {error && <div class="signin-error" role="alert">
-      Couldn’t open Twitch. <button onClick={() => void start(false, register)}>Try again</button>
-      <button type="button" aria-label="Dismiss" onClick={() => setError(false)}><X size={16} /></button>
+      {error} <button onClick={() => void start(false, register)}>Try again</button>
+      <button type="button" aria-label="Dismiss" onClick={() => setError('')}><X size={16} /></button>
     </div>}
   </>}
     {stillSignedIn && <div class="signin-error" role="alert">

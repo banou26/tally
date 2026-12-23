@@ -77,10 +77,45 @@ const locator = (scope, selector, mayRead) => {
   }
 }
 
+// FKN Desktop hides the page under a question and keeps the answer for that host, here for one page load. A closed question keeps nothing.
+const answers = new Map()
+const allows = (category, hosts) => hosts.every(host => answers.get(category + ' ' + host))
+const question = async (category, hosts, ask) => {
+  const open = hosts.filter(host => !answers.has(category + ' ' + host))
+  if (open.length) {
+    const hide = hidden => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    hide(true)
+    await new Promise(resolve => setTimeout(resolve, 50))
+    window.questions ??= []
+    window.questions.push([category, ...open].join(' '))
+    try {
+      const answer = await ask()
+      if (answer !== undefined) for (const host of open) answers.set(category + ' ' + host, answer)
+    } finally { hide(false) }
+  }
+  return [{ allow: allows(category, hosts) }]
+}
+/** What Tally asks FKN Desktop itself: for the hosts it opens, and to run its code in Twitch's own page. */
+const askPermissions = async asks => {
+  const [{ category, hosts, reason }] = asks
+  const code = category === 'evaluation' && hosts.join() === 'www.twitch.tv' && reason
+  if (window.desktopBridge !== 'current' || asks.length !== 1 || category !== 'network' && !code) throw Error('Unexpected question')
+  return question(category, hosts, async () => {
+    if (code) return window.extCase !== 'denied'
+    if (window.holdNetwork) await new Promise(resolve => { window.answerNetwork = resolve })
+    return window.networkCase === 'closed' ? undefined : window.networkCase !== 'denied'
+  })
+}
+
 const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
   if (window.fixtureDenied) throw Object.assign(Error(), { name: 'PermissionDeniedError' })
   if (!iframe || cookies !== (cloud ? 'persistent' : 'native')) throw Error('Wrong attachment backend')
-  if (domains.join(',') !== 'www.twitch.tv') throw Error('Unexpected host')
+  const desktop = window.desktopBridge && !cloud
+  if (domains[0] !== 'www.twitch.tv' || !desktop && domains.length > 1) throw Error('Unexpected host')
+  if (desktop && !allows('network', domains)) throw Error('This frame would stay signed out')
   const doc = iframe.contentDocument
   const accountFrame = iframe.title === 'Channel controls'
   const accountAPI = iframe.title === 'Twitch account'
@@ -90,8 +125,10 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
   const viewer = iframe.title === 'Subscriber playback'
   const extPanel = iframe.title.startsWith('Twitch extension:')
   let extGrant = false
-  // The browser refuses a widget's page around anything but Twitch, unless FKN was told its site.
-  let widgetShown = cloud
+  const mayRun = () => extGrant || desktop && allows('evaluation', ['www.twitch.tv'])
+  // The browser refuses a widget's pages around anything but Twitch, unless FKN was told their hosts:
+  // FKN Desktop at the attachment, the extension at the navigation too.
+  let lifted = domains
   const storyFrame = iframe.title === 'Stories viewer'
   let storyChecks = 0
   const purchaseFrame = iframe.title === 'Twitch subscriptions' || iframe.title === 'Purchase Bits'
@@ -129,7 +166,10 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
           return '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=98000,RESOLUTION=192x108\nhttps://d2nvs31859zcd8.cloudfront.net/viewer/tiles.m3u8\n'
         }
         if (write && (!interaction || !accountAPI)) throw Error('Missing interaction')
-        if (window.failChatRead && !write) throw Error('Read failed')
+        if (window.failChatRead && !write) {
+          if (window.failChatRead !== true) window.failChatRead--
+          throw Error('Read failed')
+        }
         window.chatOperations ??= []
         window.chatOperations.push({ name, variables, write, cookies })
         const client = doc.querySelector('nav button').__reactFiber$fixture.memoizedProps.value.client
@@ -139,8 +179,9 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         } finally { window.chatAnswers = (window.chatAnswers ?? 0) + 1 }
       }
       if (extPanel) {
-        if (!extGrant || !iframe.isConnected || !/^\/[a-z0-9_]{1,25}\/about$/i.test(new URL(current).pathname)) throw Error('Wrong extension scope')
-        doc.body.innerHTML = '<div class="extension-panel"><a href="/ext/' + channel.extId + '">Extension</a><iframe ' + (widgetShown ? 'srcdoc="Sound list"' : '') + '></iframe></div>'
+        if (!mayRun() || !iframe.isConnected || !/^\/[a-z0-9_]{1,25}\/about$/i.test(new URL(current).pathname)) throw Error('Wrong extension scope')
+        const shown = cloud || ['supervisor', channel.extId].every(name => lifted.includes(name + '.ext-twitch.tv'))
+        doc.body.innerHTML = '<div class="extension-panel"><a href="/ext/' + channel.extId + '">Extension</a><iframe ' + (shown ? 'srcdoc="Sound list"' : '') + '></iframe></div>'
         return 'ready'
       }
       const login = channel?.variables?.login
@@ -159,9 +200,8 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
       return '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=98000,RESOLUTION=192x108\nhttps://region.playlist.ttvnw.net/member/tiles.m3u8\n'
     },
     requestPermissions: async asks => {
-      if (window.desktopBridge && !cloud) return asks.map(ask => ({ allow: ask.category === 'network' }))
       if (extPanel) {
-        if (asks.length !== 1 || asks[0].category !== 'evaluation' || !asks[0].reason) throw Error('Wrong extension request')
+        if (desktop || asks.length !== 1 || asks[0].category !== 'evaluation' || !asks[0].reason) throw Error('Wrong extension request')
         return [{ allow: extGrant = window.extCase !== 'denied' }]
       }
       if (viewer) {
@@ -214,9 +254,9 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
       }
       if (extPanel) {
         const dest = new URL(url)
-        if (!extGrant || dest.origin !== 'https://www.twitch.tv' || !/^\/[a-z0-9_]{1,25}\/about$/i.test(dest.pathname)) throw Error('Wrong extension destination')
+        if (!mayRun() || dest.origin !== 'https://www.twitch.tv' || !/^\/[a-z0-9_]{1,25}\/about$/i.test(dest.pathname)) throw Error('Wrong extension destination')
         current = url
-        widgetShown ||= options.domains?.includes('ext-twitch.tv')
+        if (!desktop) lifted = [...domains, ...options.domains ?? []]
         window.extVisits ??= []
         window.extVisits.push(url)
         return
@@ -708,6 +748,23 @@ const media = async (address, init) => {
   throw Error('Unexpected request')
 }
 
+// The current Desktop adds texts, attributes and presses to what its older frames could do.
+const olderDesktop = ['exists', 'count', 'isVisible', 'videoElement', 'addStyleTag', 'evaluate', 'currentUrl', 'waitForUrl', 'signedOutFrames']
+const operations = () => window.desktopBridge === 'older' ? olderDesktop
+  : window.desktopBridge ? [...olderDesktop, 'click', 'fill', 'hover', 'textContent', 'getAttribute', 'allSites']
+    : ['count', 'isVisible', 'getAttribute', 'textContent', 'click', 'evaluate', 'currentUrl']
+
+const attachNative = async options => {
+  const frame = await attachFrame(options)
+  if (window.desktopBridge !== 'current') return frame
+  return { ...frame, requestPermissions: async asks => {
+    const [{ category }] = asks
+    if (allows(category, options.domains)) return frame.requestPermissions(asks)
+    // A no counts as a closed question here, so whoever asks again is seen in `questions`.
+    return question(category, options.domains, async () => (await frame.requestPermissions(asks))[0].allow || undefined)
+  } }
+}
+
 export default {
   settings: window.fixtureSettings ?? {
     fs: { availability: async () => 'disconnected' },
@@ -715,14 +772,13 @@ export default {
   },
   fetch: media,
   onUpdateTaken: update => { window.takeUpdate = update },
-  attachFrame,
+  attachFrame: attachNative,
   cloudLogin: options => attachFrame(options, true),
   extensionEvents: window.extensionEvents = new EventTarget(),
-  readExtensionHandshake: () => window.extensionMissing ? { status: 'absent' } : {
-    status: 'ok', abi: 7, operations: window.desktopBridge
-      ? ['exists', 'count', 'isVisible', 'videoElement', 'addStyleTag', 'evaluate', 'currentUrl', 'waitForUrl', 'signedOutFrames']
-      : ['count', 'isVisible', 'getAttribute', 'textContent', 'click', 'evaluate', 'currentUrl'],
-  },
+  readExtensionHandshake: () => window.extensionMissing ? { status: 'absent' } : { status: 'ok', abi: 7, operations: operations() },
+  supportsOperation: (host, operation) => host.status === 'ok' && host.operations.includes(operation),
+  requiresNetworkForFrameSignIn: () => !window.extensionMissing && operations().includes('signedOutFrames'),
+  askPermissions,
   isExtensionExposed: () => {
     window.checkedExtension = true
     return !window.extensionMissing

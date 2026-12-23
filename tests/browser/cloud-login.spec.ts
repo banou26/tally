@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test'
 import { serve } from './fixture'
 
-test('Desktop sign-in and Following stay in one persistent session when native frames only open signed out', async ({ page }) => {
+test('an older Desktop keeps sign-in and Following in one persistent session, since its own frames cannot read Twitch', async ({ page }) => {
   await serve(page, 'dist')
   await page.addInitScript(() => Object.assign(window, {
-    desktopBridge: true, fixtureReturning: localStorage.getItem('tally.reconnect') === 'cloud',
+    desktopBridge: 'older', fixtureReturning: localStorage.getItem('tally.reconnect') === 'cloud',
   }))
   await page.goto('/#/privacy')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
@@ -18,6 +18,8 @@ test('Desktop sign-in and Following stay in one persistent session when native f
   const live = page.locator('main .tile[href="#/live/studio"]')
   await expect(live).toBeVisible()
   await expect(page.getByText('Twitch access declined.')).toHaveCount(0)
+  // What an extension announces does not start the sign-in over.
+  expect(await page.evaluate(() => Reflect.get(window, 'twitchVisits').filter(([url]: string[]) => url!.endsWith('/login')))).toHaveLength(1)
   await page.reload()
   await expect(live).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('tally.reconnect'))).toBe('cloud')
@@ -28,11 +30,11 @@ test('Desktop sign-in and Following stay in one persistent session when native f
   expect(await page.evaluate(() => Reflect.get(window, 'cookieClears'))).toBe(1)
 })
 
-test('Desktop waits for a new login instead of opening a different account on native restore', async ({ page }) => {
+test('an older Desktop waits for a new login instead of opening a different account on native restore', async ({ page }) => {
   await serve(page)
   await page.addInitScript(() => {
     localStorage.setItem('tally.reconnect', '1')
-    Object.assign(window, { desktopBridge: true, fixtureReturning: true })
+    Object.assign(window, { desktopBridge: 'older', fixtureReturning: true })
   })
   await page.goto('/#/privacy')
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
@@ -42,11 +44,11 @@ test('Desktop waits for a new login instead of opening a different account on na
   await expect(page.locator('.twitch-auth')).not.toContainText('allow it on all sites')
 })
 
-test('a refusal in the Desktop cloud session never tries the native account or reads Following', async ({ page }) => {
+test('a refusal in the cloud session of an older Desktop never tries the native account or reads Following', async ({ page }) => {
   await serve(page)
   await page.addInitScript(() => {
     localStorage.setItem('tally.reconnect', 'cloud')
-    Object.assign(window, { desktopBridge: true, fixtureReturning: true, denyDirectory: true })
+    Object.assign(window, { desktopBridge: 'older', fixtureReturning: true, denyDirectory: true })
   })
   await page.goto('/#/following')
   await expect(page.getByText('Twitch access declined.', { exact: false })).toBeVisible()
