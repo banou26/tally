@@ -128,8 +128,9 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       const waiting = pending != null && waitingOnEdge != null && pending <= waitingOnEdge
       // A brief refill between live fragments suspends confirmation. It cannot
       // erase the first moving fragment or count a paused frame as the next one.
+      // Behind the playlist, hls.js also names each fragment a moment after it began.
       const refilling = presenting && !main.seeking && !continuing &&
-        (now?.kind === 'edge' || (!settled && now?.kind === 'live'))
+        (!now || now.kind === 'edge' || (!settled && now.kind === 'live'))
       if (!waiting && !refilling) {
         liveSegment = live
         waitingOnEdge = undefined

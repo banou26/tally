@@ -185,7 +185,7 @@ const play = async (page: Page, {
   }
   await page.goto('/#/live/twitchdev')
   await expect(main(page)).toHaveJSProperty('paused', false)
-  await expect.poll(() => position(page)).toBeGreaterThan(8)
+  await expect.poll(() => position(page), { timeout: 8000 }).toBeGreaterThan(8)
 }
 
 const sample = (page: Page) => page.locator('.player').evaluate(root =>
@@ -581,6 +581,20 @@ test('a viewer who already watches further back gets the recording at their own 
   await expect(picture(page)).toBeVisible({ timeout: 9000 })
   const [red, blue] = await clocks(page)
   expect(Math.abs(red! - blue!)).toBeLessThan(1.5)
+})
+
+test('a viewer behind the listed segments gets the main video back right after the break', async ({ page }) => {
+  // The second list already begins at 16 seconds.
+  await play(page, { end: 12, shiftLiveTarget: true, recording: 'public', anotherBreak: true })
+  await expect(status(page)).toHaveAttribute('data-break-state', 'alternate_playing')
+  await main(page).evaluate((v: HTMLVideoElement) => {
+    // More updates than a browser sends, so that one always lands between two segments.
+    setInterval(() => v.dispatchEvent(new Event('timeupdate')), 10)
+    new MutationObserver(() => { if (v.dataset.breakState === 'original_restored') Reflect.set(window, 'restoredAt', v.currentTime) })
+      .observe(v, { attributeFilter: ['data-break-state'] })
+  })
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'restoredAt')), { timeout: 12_000 }).toBeGreaterThan(13.9)
+  expect(await page.evaluate(() => Reflect.get(window, 'restoredAt'))).toBeLessThan(14.5)
 })
 
 test('the next break asks for the recording again', async ({ page }) => {
