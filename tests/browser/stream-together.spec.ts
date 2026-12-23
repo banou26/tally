@@ -78,6 +78,7 @@ test('Stream Together shows the other channel, stacked sidebar avatars and only 
   await toolbar.getByRole('button', { name: 'Streaming Together' }).click()
   const menu = page.getByRole('group', { name: 'Streaming Together channels' })
   await expect(menu.getByRole('link', { name: 'Painter' })).toBeInViewport()
+  await expect(menu.getByRole('link', { name: 'Painter' })).toHaveAttribute('data-channel', 'painter')
   await page.keyboard.press('Escape')
   await page.getByRole('region', { name: 'Tally player' }).press('s')
   const dialog = page.getByRole('dialog', { name: 'Switch channels' })
@@ -88,6 +89,30 @@ test('Stream Together shows the other channel, stacked sidebar avatars and only 
   await expect(page.locator('video.main-video')).toHaveCount(1)
   await expect(chat).toBeVisible()
   expect(source.reads).toBe(2)
+})
+
+test('a partner’s name opens a channel card under the picture, but not over it or in fullscreen', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await watch(page)
+  const player = page.getByRole('region', { name: 'Tally player' })
+  const card = page.getByRole('dialog', { name: 'Painter' })
+  await page.locator('.channel-info.toolbar').getByRole('link', { name: 'Painter', exact: true }).hover()
+  await expect(card).toBeVisible()
+  await player.press('t')
+  await player.getByRole('button', { name: 'Channel details' }).click()
+  await expect(player.getByRole('link', { name: 'Painter', exact: true })).toBeVisible()
+  await expect(player.locator('[data-channel]')).toHaveCount(0)
+
+  test.skip(!await page.evaluate(() => document.fullscreenEnabled), 'Fullscreen API unavailable')
+  await player.getByRole('button', { name: 'Fullscreen', exact: true }).click()
+  await player.getByRole('button', { name: 'Show fullscreen chat' }).click()
+  await player.getByRole('button', { name: 'Shared Chat', exact: true }).click()
+  const partner = player.getByRole('group', { name: 'Shared Chat channels' }).getByRole('link', { name: 'Painter' })
+  await partner.hover()
+  await page.waitForTimeout(700)
+  await expect(card).toHaveCount(0)
+  await partner.click()
+  await expect(page).toHaveURL(/#\/live\/painter$/)
 })
 
 test('a direct mature channel can show its collaborators and a Shared Chat ending does not end the video session', async ({ page }) => {

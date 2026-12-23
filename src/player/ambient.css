@@ -71,7 +71,7 @@
   & .chat button.jump-chat { backdrop-filter: blur(18px) }
   & .player .watch-actions button { background: #08080e6b; backdrop-filter: blur(10px) }
   & .player .watch-actions button:hover { background: #08080e9e }
-  & :is(.flyout, .chat-panel, .suggestions, .emote-picker, .player-settings, dialog) {
+  & :is(.flyout, .channel-card, .chat-panel, .suggestions, .emote-picker, .player-settings, dialog) {
     --line: var(--panel-line);
     --button: var(--well);
     --hover: light-dark(#e6e4ee, #323239);

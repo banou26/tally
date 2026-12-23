@@ -30,6 +30,8 @@ export type Channel = {
   startedAt?: string
   banner?: string
   offlineImage?: string
+  followers?: number
+  joined?: string
 }
 
 /** A recording or clip that Twitch lists on the selected channel. */

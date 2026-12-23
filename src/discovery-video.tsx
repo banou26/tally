@@ -12,7 +12,7 @@ import { useCardPreview } from './player/preview'
 import './discovery-video.css'
 
 const posted = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', numberingSystem: 'latn' })
-const dateLabel = (date?: string) => date && /^\d{4}-\d\d-\d\dT/.test(date) && Number.isFinite(Date.parse(date))
+export const dateLabel = (date?: string) => date && /^\d{4}-\d\d-\d\dT/.test(date) && Number.isFinite(Date.parse(date))
   ? posted.format(new Date(date)) : date
 
 /** Keep a public channel address in Watch later without asserting it will still be live. */
@@ -23,10 +23,10 @@ export const streamEntry = (row: Channel): LibraryEntry => ({
 })
 
 /** Keep badges outside the ellipsized text so a narrow card cannot cut them off. */
-export const CardName = ({ name, verified, verifiedAt }: { name: string, verified?: boolean, verifiedAt?: number[] }) => {
-  if (!verified) return <span>{name}</span>
+export const CardName = ({ name, channel, verified, verifiedAt }: { name: string, channel?: string, verified?: boolean, verifiedAt?: number[] }) => {
+  if (!verified) return <span data-channel={channel}>{name}</span>
   const ends = verifiedAt ?? [name.length]
-  return <span class="card-names" title={name}>
+  return <span class="card-names" title={verifiedAt && name} data-channel={channel}>
     {ends.map((end, i) => <span class="verified-name" key={end}>
       <span>{name.slice(ends[i - 1] ?? 0, end)}</span><Verified />
     </span>)}
@@ -133,7 +133,7 @@ export const VideoCard = ({ entry, row, compact, remember, onDownload, onRemove,
   const canDismiss = !!seconds && !dismissed.includes(entryKey(target))
   const byline = name && <>
     {!compact && <Avatar name={name} src={avatar} size={33} />}
-    <CardName name={name} verified={verified} verifiedAt={entry.verifiedAt} />
+    <CardName name={name} channel={channel} verified={verified} verifiedAt={entry.verifiedAt} />
   </>
   const detail = [left, dateLabel(date), !settings.hideCounts && views].filter(Boolean).join(' · ')
   return <article class={'media-card ' + (row ? 'stream-card' : 'following-video') + (compact ? ' resume-card' : '')}>

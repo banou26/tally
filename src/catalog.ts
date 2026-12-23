@@ -88,7 +88,7 @@ const views = {
   }`,
   channel: `query TallyChannel($login: String!, $badges: Boolean!, $global: Boolean!, $rail: Boolean!) {
     user(login: $login) {
-      id ${profile} bannerImageURL offlineImageURL stream {
+      id ${profile} createdAt followers { totalCount } bannerImageURL offlineImageURL stream {
         ${stream} collaborationViewersCount ${coStreamFields}
         archiveVideo { id createdAt status broadcastType lengthSeconds restriction { type } owner { login } }
       }
@@ -107,6 +107,7 @@ type Game = {
 type Broadcaster = {
   id?: string, login?: string, displayName?: string, description?: string, profileImageURL?: string,
   primaryColorHex?: string, bannerImageURL?: string, offlineImageURL?: string, roles?: { isPartner?: boolean, isAffiliate?: boolean }, stream?: Stream | null
+  createdAt?: string, followers?: { totalCount?: number } | null
   broadcastBadges?: Badge[]
 }
 type Stream = {
@@ -173,6 +174,7 @@ const channel = (user?: Broadcaster, video = user?.stream): Channel[] => {
   const tint = string(user?.primaryColorHex)
   const offlineImage = image(user?.offlineImageURL)
   const banner = image(user?.bannerImageURL)
+  const followers = user?.followers?.totalCount
   const tags = Array.isArray(video?.freeformTags) ? video.freeformTags.map(t => string(t?.name, 34)).filter(Boolean) : []
   return [{
     name: string(user?.displayName, 60) || login, login, live, thumbnail: live ? previewURL(login) : '',
@@ -185,6 +187,8 @@ const channel = (user?: Broadcaster, video = user?.stream): Channel[] => {
     ...(user?.roles ? { subscribable: user.roles.isPartner === true || user.roles.isAffiliate === true } : {}),
     ...(offlineImage ? { offlineImage } : {}),
     ...(banner ? { banner } : {}),
+    ...(followers != null && Number.isSafeInteger(followers) && followers >= 0 ? { followers } : {}),
+    ...(user?.createdAt ? { joined: string(user.createdAt, 38) } : {}),
   }]
 }
 

@@ -8,13 +8,14 @@ export type LibraryCard = Recording & { game?: string }
 export type VideoType = 'ARCHIVE' | 'HIGHLIGHT' | 'UPLOAD'
 export type VideoSort = 'TIME' | 'VIEWS'
 export type ClipPeriod = 'ALL_TIME' | 'LAST_MONTH' | 'LAST_WEEK' | 'LAST_DAY'
+type PageSize = 4 | 48 | 100
 
 const videoTypes = new Set<VideoType>(['ARCHIVE', 'HIGHLIGHT', 'UPLOAD'])
 const videoSorts = new Set<VideoSort>(['TIME', 'VIEWS'])
 const clipPeriods = new Set<ClipPeriod>(['ALL_TIME', 'LAST_MONTH', 'LAST_WEEK', 'LAST_DAY'])
-const limits = new Set([48, 100])
+const limits = new Set([4, 48, 100])
 
-const buildQuery = (kind: Library['kind'], limit: 48 | 100, type: VideoType, sort: VideoSort, period: ClipPeriod) => {
+const buildQuery = (kind: Library['kind'], limit: PageSize, type: VideoType, sort: VideoSort, period: ClipPeriod) => {
   if (!limits.has(limit) || !videoTypes.has(type) || !videoSorts.has(sort) || !clipPeriods.has(period)) {
     throw Error('Invalid shelf filter.')
   }
@@ -55,7 +56,7 @@ const isAllowedRestriction = (restriction: Item['resourceRestriction']) =>
 export const publicRecordingsPage = async (
   { kind, login }: Library,
   { type = 'ARCHIVE', sort = 'TIME', period = 'ALL_TIME', limit = 48 }: {
-    type?: VideoType, sort?: VideoSort, period?: ClipPeriod, limit?: 48 | 100,
+    type?: VideoType, sort?: VideoSort, period?: ClipPeriod, limit?: PageSize,
   },
   signal: AbortSignal,
 ): Promise<{ items: LibraryCard[], hasMore: boolean }> => {

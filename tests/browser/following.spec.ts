@@ -280,6 +280,7 @@ test('co-stream cards put localized verification badges next to their own names,
   const checks = author.getByRole('img', { name: 'Verified' })
   await expect(checks).toHaveCount(2)
   await expect(author.locator('.verified-name')).toHaveText(['Canniny', ' avec Zumi'])
+  await expect(author.getByTitle('Canniny avec Zumi')).toBeVisible()
   for (const width of [1440, 820, 390, 320]) {
     await page.setViewportSize({ width, height: 780 })
     expect(await author.evaluate(el => {
@@ -341,6 +342,7 @@ test('the five Following pages load only the selected page and separate recommen
   await nav.getByText('Channels').click()
   const studio = main.locator('a.person[href="#/channel/studio"]')
   await expect(studio.locator('strong')).toHaveText('Studio')
+  await expect(studio.locator('strong')).toHaveAttribute('data-channel', 'studio')
   await expect(studio.getByRole('img', { name: 'Verified' })).toBeVisible()
   const channel = main.getByRole('link', { name: 'bluehour', exact: true })
   await expect(channel.getByRole('img', { name: 'Verified' })).toHaveCount(0)

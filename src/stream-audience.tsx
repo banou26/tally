@@ -23,7 +23,7 @@ export const TogetherMenu = ({ members, login, chat = false }: { members: Togeth
     {members.map(member => {
       const content = <><Avatar src={member.avatar} name={member.name} size={23} /><span>{member.name}</span></>
       return member.link && member.login !== login
-        ? <a key={member.login} href={channelHref(member.login)}>{content}</a>
+        ? <a key={member.login} href={channelHref(member.login)} data-channel={member.login}>{content}</a>
         : <div key={member.login} aria-current={member.login === login ? 'page' : undefined}>{content}</div>
     })}
   </Menu>
@@ -37,7 +37,7 @@ const AudienceRow = ({ member, login }: { member: CoStream['main'], login: strin
     <span class="live-dot" title={count} aria-label={count}>{compactCount(String(member.viewers))}</span>
   </>
   return member.link
-    ? <a class="audience-row" href={channelHref(member.login)} aria-current={member.login === login ? 'page' : undefined}>{row}</a>
+    ? <a class="audience-row" href={channelHref(member.login)} data-channel={member.login} aria-current={member.login === login ? 'page' : undefined}>{row}</a>
     : <div class="audience-row">{row}</div>
 }
 

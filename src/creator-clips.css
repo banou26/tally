@@ -23,7 +23,7 @@
 .clip-rows a:hover strong { color: var(--accent) }
 .clip-rows a :is(strong,span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .clip-rows strong { font-size: 16px }
-.clip-rows a span { color: var(--muted); margin-top: 3px }
+.clip-rows a span { width: fit-content; max-width: 100%; color: var(--muted); margin-top: 3px }
 .clip-rows button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px }
 .clip-options { background: var(--button); padding: 6px 12px; border-radius: 20px }
 .clip-formats { grid-column: 1/-1; display: flex; flex-wrap: wrap; justify-content: end; gap: 10px }

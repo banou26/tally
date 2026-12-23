@@ -75,6 +75,11 @@ it('separates channel and category results, preserving offline channels and vali
   expect(offline.profile?.offlineImage).toBeUndefined()
 })
 
+it('reads how many people follow a channel, also when nobody does, and leaves out a number that cannot be', () => {
+  const followers = (totalCount?: number) => parseCatalog({ user: { ...person, followers: { totalCount } } }).profile?.followers
+  expect([12, 0, -1, 1.5, undefined].map(followers)).toEqual([12, 0, undefined, undefined, undefined])
+})
+
 it('puts the found games people watch first and keeps found streams apart from matching channel names', () => {
   const chess = (slug: string, viewersCount?: number) => ({ node: { ...game, name: 'Chess', slug, viewersCount } })
   const data = parseCatalog({

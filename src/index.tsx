@@ -24,6 +24,7 @@ import { clock, type SeekWindow } from './replay'
 import type { StreamControls } from './player/engine'
 import type { VodStoryboard } from './player/storyboard'
 import { ChannelInfo, useTheaterSpace } from './channel'
+import { ChannelCards } from './channel-card'
 import { ChannelAbout } from './channel-about'
 import { StoryViewer } from './story-viewer'
 import { PurchaseDialog } from './purchase-dialog'
@@ -764,6 +765,7 @@ const App = () => {
       </div>
     </div>
     </DirectoryPreviews>
+    <ChannelCards key={hash} own={creator} playing={target} />
     {!(selected && prefs.theater) && <PhoneNav view={view} library={library} watching={!!selected && !compact}
       watch={publicTarget ? route(publicTarget) : recent[0] ? route(recent[0].target) : undefined} />}
     {error && <div role="alert">{error}</div>}

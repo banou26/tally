@@ -95,7 +95,7 @@ const ClipList = ({ session, tab }: Required<Pick<Props, 'session' | 'tab'>>) =>
           {clip.thumbnail && <img alt="" referrerPolicy="no-referrer" loading="lazy" src={clip.thumbnail}
             onError={e => { e.currentTarget.hidden = true }} />}
         </div>
-        <div><strong title={clip.title}>{clip.title}</strong>{clip.channel && <span>{clip.channel}</span>}</div>
+        <div><strong title={clip.title}>{clip.title}</strong>{clip.channel && <span data-channel={clip.channel.toLowerCase()}>{clip.channel}</span>}</div>
       </a>
       <button type="button" class="clip-options" aria-label={active && !active.error ? 'Cancel download' : 'Download options for ' + clip.title}
         aria-expanded={!!active && !active.error} title={active && !active.error ? 'Cancel' : 'Download options'}

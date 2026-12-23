@@ -164,13 +164,13 @@ export const ChannelInfo = ({ target, details, label, live, coStream, together, 
       </div>
       <div class="channel-copy">
         <div class="host-line">
-          <Heading class="channel-heading" aria-label={secondary || hasMediaTitle ? undefined : label} title={heading}>
-            {link ? <a {...link}>{heading}</a> : heading}
+          <Heading class="channel-heading" aria-label={secondary || hasMediaTitle ? undefined : label} title={login ? undefined : heading}>
+            {link ? <a {...link} data-channel={overlay ? undefined : login}>{heading}</a> : heading}
             {details.verified && <Verified />}
           </Heading>
           {partners && !!partners.length && <span class="stream-partners">with {partners.slice(0, 2).map(member => {
             const content = <><Avatar src={member.avatar} name={member.name} size={21} /><span>{member.name}</span></>
-            return member.link ? <a key={member.login} href={channelHref(member.login)}>{content}</a>
+            return member.link ? <a key={member.login} href={channelHref(member.login)} data-channel={overlay ? undefined : member.login}>{content}</a>
               : <span key={member.login}>{content}</span>
           })}{partners.length > 2 && <small>+{partners.length - 2}</small>}</span>}
           {!overlay && (live && login ? <>

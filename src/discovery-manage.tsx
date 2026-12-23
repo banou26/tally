@@ -127,7 +127,7 @@ const Person = ({ row, pinned, manage }: PersonProps) => {
   return <div class="person-card">
     <a class="person" href={'#/channel/' + login}>
       <Avatar name={name} src={row.avatar} size={42} />
-      <span><strong>{name}{row.verified && <Verified />}</strong>{game && <small>{game}</small>}</span>
+      <span><strong data-channel={login}>{name}{row.verified && <Verified />}</strong>{game && <small>{game}</small>}</span>
     </a>
     <span class="person-count">{quiet ? 'Hidden' : !live ? 'Offline' :
       !settings.hideCounts && viewers ? compactCount(viewers) + ' watching' : 'Live'}</span>

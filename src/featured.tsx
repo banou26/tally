@@ -132,7 +132,7 @@ export const Featured = ({ current, shift, multiple, home = false }:
       <div class="feature-by">
         <a href={'#/channel/' + current.login} class="featured-name">
           <Avatar name={current.name} src={current.avatar} size={30} />
-          <CardName name={current.name} verified={current.verified} verifiedAt={current.verifiedAt} />
+          <CardName key={current.login} name={current.name} channel={current.login} verified={current.verified} verifiedAt={current.verifiedAt} />
         </a>
         {current.game && <><span>·</span><GameLink row={current} /></>}
       </div>

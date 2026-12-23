@@ -13,7 +13,7 @@ import { Loading } from './loading'
 
 const tabs = ['Top', 'Live', 'Channels', 'Categories', 'Videos'] as const
 
-// A connected result, local save or history row must never trigger a public recording read.
+// A connected result, local save or history row must never trigger a public recording read by itself.
 const useBroadcasts = (data?: Catalog) => {
   const matches = data?.publicMatches
   const [result, setResult] = useState<{ source: typeof matches, items: LibraryEntry[], failed: boolean }>()
@@ -89,7 +89,7 @@ export const SearchResults = ({ query, data, retrySearch, languages, choose, edi
           {channels.map(row => <div class="channel-result" key={row.login}>
             <a class="channel-match" href={'#/channel/' + row.login}>
               <Avatar name={row.name} src={row.avatar} size={55} />
-              <span><strong>{row.name}{row.verified && <Verified />}</strong>
+              <span><strong data-channel={row.login}>{row.name}{row.verified && <Verified />}</strong>
                 <small>{row.live ? row.viewers && !settings.hideCounts ? compactCount(row.viewers) + ' watching' : 'Live' : 'View channel'}</small>
               </span>
             </a>

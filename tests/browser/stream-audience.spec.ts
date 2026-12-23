@@ -67,6 +67,7 @@ test('one channel read supplies the unique audience and an internal co-stream ro
   await button.click()
   await expect(panel.locator('[aria-current=page]')).toContainText('Painter0')
   await expect(panel.getByRole('link', { name: /Studio/ })).toHaveAttribute('href', channel('studio'))
+  await expect(panel.getByRole('link', { name: /Studio/ })).toHaveAttribute('data-channel', 'studio')
   source.active = false
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
   await expect(page.locator('.host-line [title="Viewers"]')).toHaveText('413')

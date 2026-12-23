@@ -103,6 +103,16 @@ test('a narrow creator library switches to an empty tab and cancels pending perm
   expect(await clipActions(page)).toEqual(['open created', 'open created', 'open channel'])
 })
 
+test('resting on the channel of a clip shows who it is', async ({ page }) => {
+  await setup(page)
+  await page.route('https://gql.twitch.tv/gql', route => route.fulfill({
+    headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' },
+    json: { data: { user: { login: 'lake', displayName: 'The Lake' } } },
+  }))
+  await page.locator('.clip-rows').getByText('lake', { exact: true }).first().hover()
+  await expect(page.getByRole('dialog', { name: 'The Lake' })).toBeVisible()
+})
+
 test('an empty hidden dashboard dialog leaves the selected format available', async ({ page }) => {
   await setup(page, 'hidden-dialog')
   await options(page).click()
