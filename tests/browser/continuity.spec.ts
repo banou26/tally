@@ -574,6 +574,15 @@ test('the recording goes back as far as the viewer, past the reach of a simultan
   expect(await reads(page)).toEqual([])
 })
 
+test('a viewer who already watches further back gets the recording at their own moment', async ({ page }) => {
+  await play(page, { windowSegments: 15, start: 8, end: 16, recording: 'public', anotherBreak: true })
+  await expect.poll(() => position(page)).toBeGreaterThan(22)
+  await main(page).evaluate((v: HTMLVideoElement) => { v.currentTime = 5 })
+  await expect(picture(page)).toBeVisible({ timeout: 9000 })
+  const [red, blue] = await clocks(page)
+  expect(Math.abs(red! - blue!)).toBeLessThan(1.5)
+})
+
 test('the next break asks for the recording again', async ({ page }) => {
   await play(page, { start: 12, end: 16, again: [24, 32], recording: 'refused' })
   await expect(picture(page)).toBeVisible({ timeout: 7500 })
