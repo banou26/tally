@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import type { StreamControls } from '../../../src/player/engine'
-import { startPreview } from '../../../src/player/picture-hls'
-import { liveRoot } from '../../../src/player/twitch'
+import { startPreview, startRecording } from '../../../src/player/picture-hls'
+import { liveRoot, recordingRoot } from '../../../src/player/twitch'
 
 // Supply a single, continuous live rendition. The production player still owns alignment,
 // the audio handoff, rate changes and the decision to stay on the preview or release it.
@@ -9,34 +9,37 @@ vi.mock('../../../src/player/live-hls', async original => {
   const { EventEmitter } = await import('node:events')
   const { default: Hls } = await import('hls.js')
   const actual = await original<typeof import('../../../src/player/live-hls')>()
-  return {
-    ...actual,
-    LiveHls: class extends EventEmitter {
-      levels = [{ width: 320, height: 180, bitrate: 150000 }]
-      currentLevel = 0
-      latestLevelDetails = { live: true, fragments: [{ start: 0, duration: 60, programDateTime: 0, title: 'live' }] }
-      attachMedia() {}
-      startLoad() {}
-      loadSource() {
-        this.emit(Hls.Events.MANIFEST_PARSED)
-        this.emit(Hls.Events.BUFFER_CODECS, null, { audiovideo: { codec: 'mp4a.40.2,avc1.4d400a' } })
-      }
-      destroy() { this.removeAllListeners() }
-    },
+  class Decoder extends EventEmitter {
+    levels = [{ width: 320, height: 180, bitrate: 150000 }]
+    currentLevel = 0
+    latestLevelDetails = { live: true, fragments: [{ start: 0, duration: 60, programDateTime: 0, title: 'live' }] }
+    attachMedia() {}
+    startLoad() {}
+    loadSource() {
+      this.emit(Hls.Events.MANIFEST_PARSED)
+      this.emit(Hls.Events.BUFFER_CODECS, null, { audiovideo: { codec: 'mp4a.40.2,avc1.4d400a' } })
+    }
+    destroy() { this.removeAllListeners() }
   }
+  class Recording extends Decoder {
+    stream?: StreamControls
+    get liveSyncPosition() { return this.stream?.elapsed?.now }
+  }
+  return { ...actual, LiveHls: Decoder, RecordingHls: Recording }
 })
 
 afterEach(() => { vi.restoreAllMocks() })
+
+const media = () => Object.assign(new EventTarget(), {
+  muted: true, volume: 0.6, currentTime: 10, playbackRate: 1, paused: false, readyState: 4, seeking: false,
+  played: { length: 1 }, videoWidth: 320, videoHeight: 180,
+  buffered: { length: 1, start: () => 0, end: () => 60 }, getVideoPlaybackQuality: () => ({ totalVideoFrames: 24 }),
+}) as unknown as HTMLVideoElement
 
 const setup = (initialDelay = 0) => {
   let now = 100
   vi.spyOn(performance, 'now').mockImplementation(() => now)
   const stop = new AbortController()
-  const media = () => Object.assign(new EventTarget(), {
-    muted: true, volume: 0.6, currentTime: 10, playbackRate: 1, paused: false, readyState: 4, seeking: false,
-    played: { length: 1 }, videoWidth: 320, videoHeight: 180,
-    buffered: { length: 1, start: () => 0, end: () => 60 }, getVideoPlaybackQuality: () => ({ totalVideoFrames: 24 }),
-  }) as unknown as HTMLVideoElement
   const main = media()
   const preview = media()
   main.currentTime += initialDelay
@@ -63,6 +66,60 @@ const setup = (initialDelay = 0) => {
   expect(show).toHaveBeenCalledExactlyOnceWith(true, expect.closeTo(-initialDelay))
   return { main, preview, advance, unmute, show, fail, stop, stream }
 }
+
+it('a recording on the screen may wait ten seconds for its next step', () => {
+  vi.stubGlobal('window', globalThis)
+  vi.useFakeTimers()
+  const stop = new AbortController()
+  try {
+    const video = media()
+    const show = vi.fn(() => true)
+    const fail = vi.fn()
+    startRecording(video, { type: 'hls', url: recordingRoot + '42.m3u8' }, vi.fn(), stop.signal,
+      { channel: 'lake', main: media(), stream: { live: true, window: () => undefined }, show, fail })
+    const say = (name: string) => video.dispatchEvent(new Event(name))
+    say('waiting')
+    vi.advanceTimersByTime(20_000)
+    say('playing')
+    video.currentTime += 0.2
+    say('timeupdate')
+    expect(show).toHaveBeenCalledExactlyOnceWith(true)
+    for (const next of ['playing', '']) {
+      say('waiting')
+      vi.advanceTimersByTime(9900)
+      expect(fail).not.toHaveBeenCalled()
+      if (next) say(next)
+      vi.advanceTimersByTime(200)
+    }
+    expect(fail).toHaveBeenCalledExactlyOnceWith('Playback interrupted')
+  } finally {
+    stop.abort()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('a recording follows the viewer, and stays when the main video skips a gap by itself', () => {
+  vi.stubGlobal('window', globalThis)
+  const stop = new AbortController()
+  try {
+    const main = media()
+    const video = media()
+    const elapsed = { now: 0, end: 0 }
+    startRecording(video, { type: 'hls', url: recordingRoot + '42.m3u8' }, vi.fn(), stop.signal,
+      { channel: 'lake', main, stream: { live: true, elapsed, window: () => undefined }, show: () => true, fail: vi.fn() })
+    const seek = (difference: number) => {
+      video.currentTime = 100
+      elapsed.now = 100 + difference
+      main.dispatchEvent(new Event('seeked'))
+      return video.currentTime
+    }
+    expect([-5, 5, -10, 30].map(seek)).toEqual([100, 100, 90, 130])
+  } finally {
+    stop.abort()
+    vi.unstubAllGlobals()
+  }
+})
 
 it('protects a short continuous preview buffer without chasing each refill or changing user speed', () => {
   const { main, preview, advance, stream, stop } = setup()

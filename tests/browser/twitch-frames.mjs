@@ -496,7 +496,8 @@ const media = async (address, init) => {
         'https://region.playlist.ttvnw.net/thumbnails/' + height + '.m3u8',
       ])].join('\n'))
     }
-    if (pathname === '/api/channel/hls/' + channel + '.m3u8' && searchParams.get('token') === 'companion+' + channel &&
+    const companion = window.previewLookups?.at(-1)
+    if (pathname === '/api/channel/hls/' + companion + '.m3u8' && searchParams.get('token') === 'companion+' + companion &&
       searchParams.get('sig') === 'preview') {
       const variants = ['#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=2050000,RESOLUTION=1280x720', 'https://region.playlist.ttvnw.net/preview/high.m3u8']
       if (window.previewCase !== 'high-only') variants.push(

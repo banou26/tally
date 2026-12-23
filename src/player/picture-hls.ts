@@ -2,19 +2,48 @@ import Hls from 'hls.js'
 import workerPath from 'hls.js/dist/hls.worker.js?url'
 import { streamLoader } from './loader'
 import { sourceRequest, type Source } from './source'
-import { liveRoot } from './twitch'
-import { bufferCodecs, LiveHls } from './live-hls'
+import { liveRequest, liveRoot } from './twitch'
+import { bufferCodecs, LiveHls, RecordingHls } from './live-hls'
 import { bufferedAhead, liveCatchUpRate } from './live-catchup'
 import { bufferedSoundDelay, compatibleCodecs, hasStreamAudio, pictureLevels, pictureOffset, picturePosition, previewRequest } from './breaks'
 import type { StreamControls } from './engine'
-import type { MediaFetch } from './request'
+import { readBytes, type MediaFetch } from './request'
 
 type Preview = {
   main: HTMLVideoElement
   stream: StreamControls
   channel: string
-  show: (audio: boolean, difference: number) => boolean
+  show: (audio: boolean, difference?: number) => boolean
   fail: (reason: string, error?: unknown) => void
+}
+
+/** Start silent, and leave for good once the picture stops. It may wait `patience` ms for its next segment. */
+const playPicture = (video: HTMLVideoElement, hls: Hls, address: string, signal: AbortSignal,
+  { main, fail, shown, verify, patience }: Pick<Preview, 'main' | 'fail'> & { shown: () => boolean, verify: () => void, patience: number },
+) => {
+  video.muted = true
+  video.defaultMuted = true
+  for (const name of ['playing', 'resize', 'seeked', 'timeupdate']) video.addEventListener(name, verify, { signal })
+  for (const name of ['ended', 'error']) video.addEventListener(name, () => fail('Playback stopped'), { signal })
+  video.addEventListener('pause', () => {
+    if (!shown()) return
+    if (document.pictureInPictureElement === video && !video.ended && !video.error) main.pause()
+    else fail('Playback interrupted')
+  }, { signal })
+  // The next segment can land just after the last decoded frame. A brief refill
+  // should not discard the live picture for the rest of a long break.
+  let waiting: number | undefined
+  const resumed = () => { clearTimeout(waiting); waiting = undefined }
+  video.addEventListener('waiting', () => {
+    if (shown()) waiting ??= window.setTimeout(() => fail('Playback interrupted'), patience)
+  }, { signal })
+  video.addEventListener('playing', resumed, { signal })
+  signal.addEventListener('abort', resumed, { once: true })
+  video.addEventListener('loadedmetadata', () => {
+    void video.play().catch(() => fail('Autoplay unavailable'))
+  }, { signal, once: true })
+  hls.attachMedia(video)
+  hls.loadSource(address)
 }
 
 // At startup hls.js measures distance from local zero. A 30s window of 2s segments with a 6s
@@ -51,8 +80,6 @@ export const startPreview = (
   signal.throwIfAborted()
   const url = URL.parse(source.url)
   if (source.type !== 'hls' || !url || url.origin + url.pathname !== liveRoot + channel + '.m3u8') return fail('Channel mismatch')
-  video.muted = true
-  video.defaultMuted = true
   const request = sourceRequest(send, source)
   const hls = new LiveHls({
     loader: streamLoader(async (...args) => {
@@ -231,27 +258,64 @@ export const startPreview = (
     if (!data.fatal && data.details === Hls.ErrorDetails.INTERNAL_ABORTED) return
     if (data.fatal || data.type === Hls.ErrorTypes.NETWORK_ERROR) fail('Picture unavailable')
   })
-  for (const name of ['playing', 'resize', 'seeked', 'timeupdate']) video.addEventListener(name, verify, { signal })
-  for (const name of ['ended', 'error']) video.addEventListener(name, () => fail('Playback stopped'), { signal })
-  video.addEventListener('pause', () => {
-    if (!presented) return
-    if (document.pictureInPictureElement === video && !video.ended && !video.error) main.pause()
-    else fail('Playback interrupted')
+  video.addEventListener('loadedmetadata', rate, { signal, once: true })
+  playPicture(video, hls, source.url, signal, { main, fail, verify, shown: () => presented, patience: 500 })
+  return verify
+}
+
+// hls.js reads a playlist again after its target duration. A recording names twelve seconds, and its next step cannot wait that long.
+const readOften = (send: MediaFetch): MediaFetch => async (address, init) => {
+  const response = await send(address, init)
+  if (!response.ok || !new URL(address).pathname.endsWith('.m3u8')) return response
+  const bytes = await readBytes(response, init.signal!, 16 * 1024 * 1024)
+  return new Response(new TextDecoder().decode(bytes).replace(/(?<=^#EXT-X-TARGETDURATION:)\d+/m, '4'))
+}
+
+/** Play the running broadcast from its own recording, which holds no breaks and lies only seconds behind. */
+export const startRecording = (
+  video: HTMLVideoElement, source: Source, send: MediaFetch, signal: AbortSignal, { main, stream, show, fail }: Preview,
+) => {
+  signal.throwIfAborted()
+  const hls = new RecordingHls({
+    loader: streamLoader(sourceRequest(readOften(liveRequest(send)), source)), workerPath,
+    autoStartLoad: false, liveDurationInfinity: true, capLevelToPlayerSize: true, backBufferLength: 0,
+  })
+  hls.stream = stream
+  let sound = false
+  let presented = false
+  let firstTime: number | undefined
+  signal.addEventListener('abort', () => hls.destroy(), { once: true })
+  hls.once(Hls.Events.MANIFEST_PARSED, () => {
+    // Two pictures decode at once. Some channels only record at full size.
+    const heights = hls.levels.map(level => level.height).filter(height => height > 0)
+    const limit = Math.max(720, Math.min(...heights))
+    for (let i = hls.levels.length - 1; i >= 0; i--) {
+      const { height } = hls.levels[i]!
+      if (!height || height > limit) hls.removeLevel(i)
+    }
+    if (!hls.levels.length) return fail('No compatible picture')
+    // Its segments last ten seconds. A smaller first one puts the picture there in time.
+    hls.startLevel = Math.max(0, hls.levels.findLastIndex(level => level.height <= 480))
+    hls.startLoad(-1)
+  })
+  hls.on(Hls.Events.BUFFER_CODECS, (_, data) => { sound ||= !!bufferCodecs(data).audio })
+  // A channel that went live again keeps its earlier recording on the page for a moment.
+  hls.on(Hls.Events.LEVEL_UPDATED, (_, { details }) => { if (!details.live) fail('Recording ended') })
+  hls.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) fail('Picture unavailable') })
+  const verify = () => {
+    if (signal.aborted || presented || video.paused || video.seeking || video.readyState < 3 || !video.videoWidth) return
+    firstTime ??= video.currentTime
+    if (video.currentTime <= firstTime || video.getVideoPlaybackQuality().totalVideoFrames < 2) return
+    video.muted = true
+    presented = show(sound)
+  }
+  // The viewer can go back in the broadcast or return to the live point while a break plays. The main video also skips
+  // small gaps by itself, and the end it knows can be a few seconds old. Neither moves the picture.
+  main.addEventListener('seeked', () => {
+    const target = hls.liveSyncPosition
+    if (target != null && video.readyState && Math.abs(target - video.currentTime) > 6) video.currentTime = target
   }, { signal })
-  // The next segment can land just after the last decoded frame. A brief refill
-  // should not discard the live picture for the rest of a long break.
-  let waiting: number | undefined
-  const resumed = () => { clearTimeout(waiting); waiting = undefined }
-  video.addEventListener('waiting', () => {
-    if (presented) waiting ??= window.setTimeout(() => fail('Playback interrupted'), 500)
-  }, { signal })
-  video.addEventListener('playing', resumed, { signal })
-  signal.addEventListener('abort', resumed, { once: true })
-  video.addEventListener('loadedmetadata', () => {
-    rate()
-    void video.play().catch(() => fail('Autoplay unavailable'))
-  }, { signal, once: true })
-  hls.attachMedia(video)
-  hls.loadSource(source.url)
+  // Some channels only get their next step after twenty seconds. The picture waits for it once and has enough distance from then on.
+  playPicture(video, hls, source.url, signal, { main, fail, verify, shown: () => presented, patience: 10_000 })
   return verify
 }

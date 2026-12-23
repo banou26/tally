@@ -19,6 +19,11 @@ const media = async (address, init) => {
     return new Response(master.replace('#EXTM3U', audio).replaceAll('#EXT-X-STREAM-INF:', '#EXT-X-STREAM-INF:AUDIO="spoken",'))
   }
   if (url.pathname.endsWith('/fra.m3u8') || url.pathname.endsWith('/fra.m4a')) return client.fetch(address, init)
+  if (url.hostname === 'd2nvs31859zcd8.cloudfront.net') {
+    const file = url.pathname.endsWith('.m3u8') ? 'recording.m3u8' : 'live.mp4'
+    const response = await fetch('/fixture/clock/' + file, init)
+    return new Response(response.body, { status: response.status, headers: response.headers })
+  }
   if (url.hostname !== 'region.playlist.ttvnw.net') return client.fetch(address, init)
   if (init.credentials !== 'omit' || init.headers.has('Authorization')) throw Error('Unexpected credentials')
   const alternate = url.pathname.startsWith('/preview/') || url.pathname.startsWith('/companion/')

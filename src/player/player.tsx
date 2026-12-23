@@ -628,7 +628,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
     </span>}
     {boosting && <span class="speed-boost-pill" role="status" aria-live="polite">2× speed</span>}
     {phase === 'active' && live && (!restore || floating || element.current?.ownerDocument !== document) && !storiesOpen && prefs.liveDuringBreaks && stream && source?.preview &&
-      <BreakPreview main={element.current!} stream={stream} resolve={source.preview} channel={target.id}
+      <BreakPreview main={element.current!} stream={stream} resolve={source.preview} recorded={!!watchTools?.archive} channel={target.id}
         audio={audio} onPicture={setPicture} gestures={gestures} />}
     <canvas class="handoff-frame" ref={still} width={0} height={0} hidden aria-hidden="true" />
     {backToLive && (phase !== 'active' || !stream || !share) &&

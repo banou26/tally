@@ -1,4 +1,6 @@
 import Hls, { type BufferCodecsData } from 'hls.js'
+import { recordingPosition } from './breaks'
+import type { StreamControls } from './engine'
 
 /** hls.js reports a single audio,video pair for multiplexed fMP4 and separate tracks for TS. */
 export const bufferCodecs = (data: BufferCodecsData) => {
@@ -23,5 +25,15 @@ export class LiveHls extends Hls {
   override get liveSyncPosition() {
     this.syncDistance()
     return super.liveSyncPosition
+  }
+}
+
+/** A running recording grows in long steps. The broadcast's own clock tells where to start in it, not its end. */
+export class RecordingHls extends Hls {
+  stream?: Pick<StreamControls, 'elapsed'>
+
+  override get liveSyncPosition() {
+    const end = this.latestLevelDetails?.edge
+    return end == null ? null : recordingPosition(end, this.stream?.elapsed)
   }
 }

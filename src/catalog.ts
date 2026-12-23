@@ -66,6 +66,7 @@ const stream = `viewersCount createdAt title type language isMature game { ${gam
 const live = `edges { node { ${stream} collaborationViewersCount broadcaster { id ${profile} } } } pageInfo { hasNextPage }`
 const details = `${profile} stream { ${stream} }`
 const badgeFields = 'setID version title imageURL(size: DOUBLE)'
+const recordingFields = 'archiveVideo { id createdAt status broadcastType lengthSeconds restriction { type } owner { login } }'
 const views = {
   home: `query TallyHome {
     streams(first: 30) { ${live} }
@@ -90,7 +91,7 @@ const views = {
     user(login: $login) {
       id ${profile} createdAt followers { totalCount } bannerImageURL offlineImageURL stream {
         ${stream} collaborationViewersCount ${coStreamFields}
-        archiveVideo { id createdAt status broadcastType lengthSeconds restriction { type } owner { login } }
+        ${recordingFields}
       }
       broadcastBadges @include(if: $badges) { ${badgeFields} }
     }
@@ -684,6 +685,14 @@ export const videoArchiveInfo = async (
   const video = data.video
   if (!video || typeof video.id !== 'string' || !/^\d{1,24}$/.test(video.id)) return
   return video
+}
+
+/** The public recording Twitch is making of a channel's running broadcast. */
+export const runningRecording = async (login: string, cancel: AbortSignal) => {
+  const data = await publicQuery<Directory>(`query TallyRunningRecording($login: String!) {
+    user(login: $login) { login stream { createdAt ${recordingFields} } }
+  }`, { login }, cancel)
+  return liveRecording(data.user)
 }
 
 /** Public live stream ID, start time, and recent archive preview URLs for CloudFront host priority. */

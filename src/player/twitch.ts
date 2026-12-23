@@ -1,4 +1,4 @@
-import { knownClient, seedPublicClient } from '../catalog'
+import { knownClient, runningRecording, seedPublicClient } from '../catalog'
 import type { ArchiveLocation } from './cdn-archive'
 import type { MediaFetch } from './request'
 import type { Source } from './source'
@@ -171,8 +171,13 @@ const resolvePlayback = async (
   url.searchParams.set(kind === 'live' ? 'sig' : 'nauthsig', signature)
   const source: Source = { type: 'hls', url: url.href }
   if (kind === 'live' && playerType === 'site') {
-    // Each simultaneous preview needs its own decision. Do not retain the original document or lookup deadline.
-    source.preview = stop => resolvePlayback({ kind, id }, request, send, stop, 'picture-by-picture')
+    // Each picture during a break needs its own decision. Do not retain the original document or lookup deadline.
+    source.preview = async (stop, recorded) => {
+      const recording = recorded ? await runningRecording(id, stop).catch(() => undefined) : undefined
+      const picture = recording && await resolvePlayback(
+        { kind: 'video', id: recording.id, seconds: 0 }, request, send, stop, 'site').catch(() => undefined)
+      return picture ?? resolvePlayback({ kind, id }, request, send, stop, 'picture-by-picture')
+    }
   }
   return source
 }

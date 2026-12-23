@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vite-plus/test'
 import { MediaError } from '../../../src/player/request'
 import {
   breakAhead, breakRange, bufferedSoundDelay, compatibleCodecs, hasStreamAudio,
-  pendingLiveEdge, pictureLevels, pictureOffset, picturePosition, previewRequest, refillingAtEdge,
+  pendingLiveEdge, pictureLevels, pictureOffset, picturePosition, previewRequest, recordingPosition, refillingAtEdge,
 } from '../../../src/player/breaks'
 
 const commercial = { class: 'twitch-stitched-ad', startDate: new Date(10_000), endDate: new Date(22_000), plannedDuration: null }
@@ -58,6 +58,15 @@ it('only a running preview can wait up to half a second past the last dated frag
   for (const change of [{ gap: true }, { programDateTime: null }, { programDateTime: NaN }]) {
     expect(refillingAtEdge(16, { ...last, ...change }, false, active)).toBe(false)
   }
+})
+
+it('places a running recording by the broadcast clock, whatever the age of its newest step', () => {
+  for (const end of [1001, 994, 986]) expect(recordingPosition(end, { now: 995, end: 1000 })).toBe(982)
+  expect(recordingPosition(994, { now: 940, end: 1000 })).toBe(940)
+  expect(recordingPosition(994)).toBe(976)
+  // After an interruption the broadcast's count runs ahead, and an earlier broadcast has another count.
+  for (const end of [1040, 5000, 60]) expect(recordingPosition(994, { now: end - 5, end })).toBe(976)
+  expect(recordingPosition(10, { now: 9, end: 14 })).toBe(0)
 })
 
 it('prepares only a matching imminent break and never looks across a gap', () => {

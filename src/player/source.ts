@@ -17,8 +17,9 @@ export type Source = {
   cdnArchive?: boolean
   /** Optional direct clip renditions returned alongside the clip playback grant. */
   qualities?: { label: string, height: number, url: string }[]
-  /** Independent access decision for the same channel's simultaneous picture. */
-  preview?: (signal: AbortSignal) => Promise<Source>
+  /** Independent access decision for the picture during a break: the running broadcast's public recording if
+   * the channel keeps one and `recorded` asks for it, otherwise the same channel's simultaneous stream. */
+  preview?: (signal: AbortSignal, recorded?: boolean) => Promise<Source>
 }
 
 const watchHosts = new Set(['www.twitch.tv', 'twitch.tv', 'clips.twitch.tv'])

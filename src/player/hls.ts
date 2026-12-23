@@ -268,6 +268,14 @@ export const startHls = (
         const pendingEdge = kind === 'live' && !upcoming ? pendingLiveEdge(position, time, level.fragments, activeBreak) : undefined
         return { kind, segment: current.cc + '/' + current.sn, time, upcoming, pendingEdge }
       },
+      get elapsed() {
+        const level = hls.latestLevelDetails
+        const [first] = level?.fragments ?? []
+        const seconds = /^#EXT-X-TWITCH-ELAPSED-SECS:([\d.]+)/m.exec(level?.m3u8 ?? '')?.[1]
+        if (!level || !first || !seconds) return
+        const began = first.start - Number(seconds)
+        return { now: (playing ? video.currentTime : level.edge) - began, end: level.edge - began }
+      },
       window: () => {
         const range = playlist()
         return range && history.extend(video, range)

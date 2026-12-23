@@ -6,6 +6,7 @@ import type { Source } from './source'
 import type { PlayerAudio } from './audio'
 import { hasStreamAudio, keepBreakChoice, previewRequest, type BreakReport } from './breaks'
 import { MediaError } from './request'
+import { recordingRoot } from './twitch'
 
 export type VideoGestures = Pick<VideoHTMLAttributes<HTMLVideoElement>, 'onClick' | 'onPointerDown' | 'onDblClick'>
 type Props = {
@@ -15,6 +16,8 @@ type Props = {
   audio: PlayerAudio
   onPicture: (video?: HTMLVideoElement) => void
   resolve: NonNullable<Source['preview']>
+  /** The page knows a recording of this broadcast, which reaches as far back as the viewer does. */
+  recorded?: boolean
   gestures: VideoGestures
 }
 
@@ -64,13 +67,18 @@ const followPicture = (inset: HTMLVideoElement, large: HTMLVideoElement, refused
 }
 
 /** The main clock, quality controls and rewind history run continuously, including during a handoff. */
-export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve, gestures }: Props) => {
+export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve, recorded, gestures }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
+  const reachable = useRef(recorded)
+  reachable.current = recorded
   const refused = useRef(false)
   const entered = useRef<number | undefined>(undefined)
   const verify = useRef<(() => void) | undefined>(undefined)
   const [stage, setStage] = useState<'idle' | 'preparing' | 'break'>('idle')
   const active = stage !== 'idle'
+  // A simultaneous stream usually gets the same break. It is the picture to try only without a usable recording.
+  const [unrecorded, setUnrecorded] = useState(false)
+  useLayoutEffect(() => { if (!active) setUnrecorded(false) }, [active])
   const [ready, setReady] = useState(false)
   const [large, setLarge] = useState(true)
   const [sound, setSound] = useState(false)
@@ -138,7 +146,7 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       // A playlist update can move the live target without a seek. Once aligned,
       // the two broadcast clocks determine whether the preview can keep playing.
       if (!stream.live || main.paused || main.ended || !needsPreview(main, stream, audio) || refused.current ||
-        ((!presenting || main.seeking) && !starting && edge != null && edge - main.currentTime > 6) ||
+        (!reachable.current && (!presenting || main.seeking) && !starting && edge != null && edge - main.currentTime > 6) ||
         Array.from(main.textTracks).some(t => t.mode === 'showing') ||
         stream.settings?.().some(t => t.label === 'Audio track')) return finish()
       if (continuing && settled) return cancelConfirmation()
@@ -200,11 +208,14 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
     if (!active || !video) return
     const stop = new AbortController()
     const { signal } = stop
+    let recording = false
     const fail = (reason: string, error?: unknown) => {
       if (signal.aborted || refused.current) return
+      const limited = error instanceof MediaError && error.retryAt
+      if (recording && !limited) return setUnrecorded(true)
       refused.current = true
-      if (error instanceof MediaError && error.retryAt) {
-        stream.pictureRetryAt = error.retryAt
+      if (limited) {
+        stream.pictureRetryAt = limited
         reason = 'Rate limited'
       }
       report({ ...stream.breakReport, state: 'original_fallback', reason })
@@ -213,7 +224,7 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
     // The first break also loads the decoder module. Give that lookup time
     // to finish independently of the short audio hold. The main video keeps playing.
     let timer = window.setTimeout(() => fail('Lookup timed out'), 4500)
-    const show = (hasAudio: boolean, offset: number) => {
+    const show = (hasAudio: boolean, offset?: number) => {
       const start = entered.current
       if (start == null || signal.aborted || refused.current || main.paused || !needsPreview(main, stream, audio)) return false
       clearTimeout(timer)
@@ -222,12 +233,15 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       setReady(true)
       return true
     }
-    void Promise.all([previewRequest(() => resolve(signal), signal), import('./picture-hls'), import('../platform')])
-      .then(([source, { startPreview }, { default: client }]) => {
+    void Promise.all([previewRequest(() => resolve(signal, !unrecorded), signal), import('./picture-hls'), import('../platform')])
+      .then(([source, { startPreview, startRecording }, { default: client }]) => {
         if (signal.aborted || refused.current) return
         clearTimeout(timer)
-        timer = window.setTimeout(() => fail('Picture timed out'), 5000)
-        verify.current = startPreview(video, source, client.fetch, signal, { main, stream, channel, show, fail }) || undefined
+        recording = source.url.startsWith(recordingRoot)
+        // The first ten seconds of a recording arrive in one piece.
+        timer = window.setTimeout(() => fail('Picture timed out'), recording ? 15_000 : 5000)
+        const start = recording ? startRecording : startPreview
+        verify.current = start(video, source, client.fetch, signal, { main, stream, channel, show, fail }) || undefined
       }).catch(error => fail('Picture unavailable', error))
     return () => {
       clearTimeout(timer)
@@ -241,7 +255,7 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       setSound(false)
       setLarge(true)
     }
-  }, [active, resolve, stream, main, channel, audio])
+  }, [active, unrecorded, resolve, stream, main, channel, audio])
 
   useLayoutEffect(() => {
     if (stage === 'break' && !ready) return audio.hold(main)

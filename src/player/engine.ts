@@ -38,6 +38,8 @@ export type StreamControls = {
   /** A presenting live feed with little media left must be able to hold automatic catch-up. */
   previewLow?: boolean
   pictureRetryAt?: number
+  /** The playing and the newest moment, in seconds since the broadcast began. Its recording counts from the same start. */
+  readonly elapsed?: { now: number, end: number }
   program?: ProgramClock
   window: () => { start: number, end: number } | undefined
   onChange?: (refresh: () => void) => () => void

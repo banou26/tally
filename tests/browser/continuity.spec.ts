@@ -20,11 +20,12 @@ type Scenario = {
   start?: number, end?: number, breakTail?: 'queued' | 'later', skew?: number, failure?: number, missingClock?: boolean, anotherBreak?: boolean,
   rejectFirst?: boolean, pending?: boolean, windowSegments?: 13 | 15, lateClock?: boolean, refresh?: 'normal' | 'late',
   omitMarker?: number[], liveParts?: number[], resumePrimary?: Promise<void>, nextLive?: Promise<void>, shiftLiveTarget?: boolean,
+  recording?: 'public' | 'refused' | 'finished',
 }
 
 const play = async (page: Page, {
   start = 0, end = 26, skew = 0, failure, missingClock, anotherBreak, rejectFirst, pending, windowSegments, lateClock,
-  omitMarker, liveParts, resumePrimary, nextLive, shiftLiveTarget, breakTail, refresh,
+  omitMarker, liveParts, resumePrimary, nextLive, shiftLiveTarget, breakTail, refresh, recording,
 }: Scenario = {}) => {
   await serve(page)
   await page.route(/\/assets\/platform-[\w-]+\.js$/, r => r.fulfill({
@@ -73,6 +74,30 @@ const play = async (page: Page, {
   let origin = 0
   let primaryUpdates = 0
   const size = windowSegments ?? 8
+  if (recording) {
+    await page.addInitScript(refused => { if (refused) Reflect.set(window, 'recordingStatus', 403) }, recording === 'refused')
+    await page.route('https://gql.twitch.tv/gql', route => {
+      const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Client-ID, Content-Type' }
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+      if (!route.request().postDataJSON().query.includes('archiveVideo')) return route.fallback()
+      const createdAt = '2026-01-01T12:00:00Z'
+      return route.fulfill({ headers, json: { data: { user: { login: 'twitchdev', stream: { createdAt, type: 'live', archiveVideo: {
+        id: '42', createdAt, status: 'RECORDING', broadcastType: 'ARCHIVE', lengthSeconds: 10, restriction: null, owner: { login: 'twitchdev' },
+      } } } } } })
+    })
+    // Ten seconds at a time, as Twitch does it, five of the two-second fragments in each segment.
+    const [header, ...parts] = readFileSync(media + 'live.m3u8', 'utf8').replace('#EXT-X-ENDLIST', '').split(/(?=#EXTINF:)/)
+    const ranges = parts.map(part => /BYTERANGE:(\d+)@(\d+)/.exec(part)!.slice(1).map(Number))
+    await page.route('**/fixture/clock/recording.m3u8*', route => {
+      const elapsed = Math.min(32, 2 * size + 2 * Math.floor((Date.now() - origin) / 2000))
+      const segments = Array.from({ length: Math.floor(elapsed / 10) }, (_, i) => {
+        const group = ranges.slice(i * 5, i * 5 + 5)
+        return '#EXTINF:10.000,\n#EXT-X-BYTERANGE:' + group.reduce((sum, [length]) => sum + length!, 0) + '@' + group[0]![1] + '\nlive.mp4\n'
+      })
+      return route.fulfill({ body: header!.replace('TARGETDURATION:2', 'TARGETDURATION:12\n#EXT-X-PLAYLIST-TYPE:EVENT') +
+        segments.join('') + (recording === 'finished' ? '#EXT-X-ENDLIST\n' : '') })
+    })
+  }
   for (const which of ['primary', 'live']) {
     const other = which === 'live'
     const [header, ...parts] = readFileSync(media + which + '.m3u8', 'utf8').replace('#EXT-X-ENDLIST', '').split(/(?=#EXTINF:)/)
@@ -96,7 +121,8 @@ const play = async (page: Page, {
       const commercial = !other || anotherBreak || (rejectFirst && route.request().url().endsWith('?medium'))
       const marker = commercial && !omitMarker?.includes(first) ? '#EXT-X-DATERANGE:ID="message",CLASS="twitch-stitched-ad",START-DATE="' +
         at(start) + '",DURATION=' + (end - start) + '\n' : ''
-      const clock = other && missingClock ? '' : '#EXT-X-PROGRAM-DATE-TIME:' + at(first * 2 + (other ? skew : 0)) + '\n'
+      const clock = other && missingClock ? '' : '#EXT-X-TWITCH-ELAPSED-SECS:' + first * 2 + '.000\n#EXT-X-PROGRAM-DATE-TIME:' +
+        at(first * 2 + (other ? skew : 0)) + '\n'
       let top = windowSegments ? header!.replace('TARGETDURATION:2', 'TARGETDURATION:6') : header!
       // With the normal six-second lead, the fragment at 18s is published just as playback reaches 14s.
       if (breakTail === 'queued') top += '#EXT-X-SERVER-CONTROL:HOLD-BACK=8\n'
@@ -498,6 +524,53 @@ test('a moving mid-roll plays the blue 880 Hz programme and returns to the red 4
   expect(metrics.longestGap).toBeLessThan(1000)
   await page.evaluate(() => Reflect.get(window, 'testMeter').close())
 })
+
+for (const start of [0, 14]) {
+  test('a break ' + (start ? 'in the middle' : 'before the first frame') + ' goes on from the recording, which gets no break', async ({ page }) => {
+    const asked: number[] = []
+    page.on('request', request => { if (request.url().includes('/clock/recording.m3u8')) asked.push(Date.now()) })
+    await play(page, { start, end: 24, recording: 'public', anotherBreak: true })
+    await page.getByLabel('Volume', { exact: true }).fill('0.6')
+    await expect(picture(page)).toBeVisible({ timeout: 7500 })
+    await expect(picture(page)).toHaveJSProperty('muted', false)
+    await expect(main(page)).toHaveJSProperty('muted', true)
+    const [red, blue] = await clocks(page)
+    expect(red! - blue!).toBeGreaterThan(8)
+    expect(red! - blue!).toBeLessThan(15)
+    await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 19_000 })
+    await expect(main(page)).toHaveJSProperty('muted', false)
+    expect(await page.evaluate(() => Reflect.get(window, 'clockStats').longestGap)).toBeLessThan(1500)
+    // The playlist grows by ten seconds and names twelve as its target duration. Waiting that long would miss its next step.
+    expect(asked.length).toBeGreaterThan(2)
+    expect(Math.max(...asked.slice(1).map((at, i) => at - asked[i]!))).toBeLessThan(6000)
+    expect(await reads(page)).toEqual([])
+  })
+}
+
+test('the recording follows a viewer who goes back past the reach of a simultaneous stream', async ({ page }) => {
+  await play(page, { windowSegments: 15, start: 4, recording: 'public', anotherBreak: true })
+  await expect(picture(page)).toBeVisible({ timeout: 7500 })
+  await main(page).evaluate((v: HTMLVideoElement) => { v.currentTime = 6 })
+  const difference = async () => {
+    const [red, blue] = await clocks(page).catch(() => [])
+    return Math.abs(red! - blue!)
+  }
+  await expect.poll(difference).toBeLessThan(2)
+  await expect(status(page)).toHaveAttribute('data-break-state', 'alternate_playing')
+  expect(await reads(page)).toEqual([])
+})
+
+for (const recording of ['refused', 'finished'] as const) {
+  test('the simultaneous stream takes over from a recording that is ' + recording, async ({ page }) => {
+    await play(page, { start: 14, recording })
+    // The first picture on the screen is already the simultaneous one.
+    await expect(picture(page)).toBeVisible({ timeout: 9000 })
+    const [red, blue] = await clocks(page)
+    expect(Math.abs(red! - blue!)).toBeLessThan(1)
+    expect(await reads(page)).toEqual(['twitchdev'])
+    await expect(status(page)).toHaveAttribute('data-break-state', 'alternate_playing')
+  })
+}
 
 test('a small clock offset is aligned before switching and a pause releases the second decoder', async ({ page }) => {
   await play(page, { skew: -1.2 })

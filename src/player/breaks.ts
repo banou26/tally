@@ -87,6 +87,17 @@ export const refillingAtEdge = (position: number, last: Pick<Fragment, 'end' | '
   !seeking && report?.state === 'alternate_playing' && !last.gap && Number.isFinite(last.programDateTime) &&
   position >= last.end && position - last.end <= 0.5
 
+// Twitch adds ten seconds to a running recording at a time, up to fourteen after they were live.
+// Each step also has to be noticed and downloaded before the picture gets there.
+const recordingDelay = 18
+
+/** Where to play a running recording, in its own seconds: the viewer's own moment, or as close to the live point as it can go on. */
+export const recordingPosition = (end: number, broadcast?: { now: number, end: number }) => {
+  const late = broadcast ? broadcast.end - end : NaN
+  // A broadcast that dropped out for a while counts on, its recording does not. Then only the recording's own end is left.
+  return Math.max(0, broadcast && late > -5 && late < 15 ? Math.min(broadcast.now, broadcast.end - recordingDelay) : end - recordingDelay)
+}
+
 type Rendition = { width: number, height: number, frameRate?: number, bitrate: number, audioCodec?: string, videoCodec?: string }
 const family = (codec: string) => codec.trim().split('.')[0]?.toLowerCase()
 

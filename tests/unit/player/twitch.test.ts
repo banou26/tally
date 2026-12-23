@@ -120,6 +120,30 @@ it('requests a separate, optional picture only for the same live selection and u
   expect(send).toHaveBeenCalledTimes(2)
 })
 
+it('plays the public recording of the running broadcast during a break, and the simultaneous stream without one', async () => {
+  const createdAt = '2026-01-01T12:00:00Z'
+  const recording = { id: '42', createdAt, status: 'RECORDING', broadcastType: 'ARCHIVE', lengthSeconds: 600, restriction: null, owner: { login: 'studio' } }
+  const directory = vi.spyOn(globalThis, 'fetch')
+  const picture = async (isForbidden = false) => {
+    const send = vi.fn<MediaFetch>(async (_, init) => JSON.parse(String(init.body)).variables.isVod
+      ? Response.json({ data: { videoPlaybackAccessToken: { ...sample, authorization: { isForbidden } } } }) : reply(sample))
+    const main = await liveSource('studio', page, send, signal)
+    return new URL((await main!.preview!(signal, true)).url).pathname
+  }
+  const listed = (archiveVideo: unknown) => directory.mockResolvedValueOnce(
+    Response.json({ data: { user: { login: 'studio', stream: { createdAt, archiveVideo } } } }))
+  listed(recording)
+  expect(await picture()).toBe('/vod/42.m3u8')
+  for (const other of [null, { ...recording, restriction: { type: 'SUB_ONLY' } }, { ...recording, status: 'RECORDED' }]) {
+    listed(other)
+    expect(await picture()).toBe('/api/channel/hls/studio.m3u8')
+  }
+  listed(recording)
+  expect(await picture(true)).toBe('/api/channel/hls/studio.m3u8')
+  directory.mockRejectedValueOnce(new TypeError('Offline'))
+  expect(await picture()).toBe('/api/channel/hls/studio.m3u8')
+})
+
 it('a declined companion does not retry or change the original playback decision', async () => {
   const send = vi.fn<MediaFetch>().mockResolvedValueOnce(reply(sample))
     .mockResolvedValueOnce(reply({ ...sample, authorization: { isForbidden: true } }))
