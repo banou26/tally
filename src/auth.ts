@@ -88,8 +88,8 @@ const nextStatus = async (client: Client, frame: Frame, active: AbortSignal, wai
   }
 }
 
-// Twitch sign-in and account requests must stay on the same attached browser session.
-const attach = (client: Client, iframe: HTMLIFrameElement, onClose?: () => void, area: 'viewer' | 'clips' = 'viewer') => {
+/** Twitch sign-in and account requests must stay on the same attached browser session. */
+export const attach = (client: Client, iframe: HTMLIFrameElement, onClose?: () => void, area: 'viewer' | 'clips' = 'viewer') => {
   const options = { iframe, domains: [area === 'clips' ? 'dashboard.twitch.tv' : 'www.twitch.tv'], onClose }
   return client.backend === 'cloud'
     ? client.cloudLogin({ ...options, cookies: 'persistent' })
@@ -120,6 +120,12 @@ export const frameTask = async <T>(signal: AbortSignal, run: () => Promise<T>) =
   } finally {
     signal.removeEventListener('abort', stop)
   }
+}
+
+/** The viewer may take any time to answer FKN's questions. Only the work between them is bounded. */
+export const bounded = <T>(signal: AbortSignal, ms: number, run: (active: AbortSignal) => Promise<T>) => {
+  const active = AbortSignal.any([signal, AbortSignal.timeout(ms)])
+  return frameTask(active, () => run(active))
 }
 
 /** Authenticate through Twitch's own page. A reconnect only checks the existing session and never asks for sign-in. */
@@ -154,11 +160,6 @@ export const connect = async (client: Client, iframe: HTMLIFrameElement, signal:
  * Resolves false when the viewer declines, and leaves the session as it was.
  */
 const signOut = (client: Client, iframe: HTMLIFrameElement, signal: AbortSignal) => {
-  // The viewer may take any time to answer FKN's permission card. Only the page work is bounded.
-  const bounded = <T>(run: (active: AbortSignal) => Promise<T>) => {
-    const active = AbortSignal.any([signal, AbortSignal.timeout(25_000)])
-    return frameTask(active, () => run(active))
-  }
   const settled = async (frame: Frame, active: AbortSignal) => {
     while (true) {
       const state = await nextStatus(client, frame, active)
@@ -166,14 +167,14 @@ const signOut = (client: Client, iframe: HTMLIFrameElement, signal: AbortSignal)
     }
   }
   return frameTask(signal, async () => {
-    const frame = await bounded(() => attach(client, iframe))
+    const frame = await bounded(signal, 25_000, () => attach(client, iframe))
     // FKN clears its own jar without loading Twitch. It never clears the browser's cookies,
     // so the extension's session can only end through Twitch's own control.
     if (client.backend === 'cloud') {
       await frame.clearCookies()
       return true
     }
-    const signedIn = await bounded(async active => {
+    const signedIn = await bounded(signal, 25_000, async active => {
       await frame.goto(desktopTwitch(twitch + '/directory'), { waitUntil: 'commit', timeout: 15_000 })
       return await settled(frame, active) === 'connected'
     })
@@ -181,7 +182,7 @@ const signOut = (client: Client, iframe: HTMLIFrameElement, signal: AbortSignal)
     const [grant] = await frame.requestPermissions([{ category: 'interaction', reason: leaving }])
     signal.throwIfAborted()
     if (!grant?.allow) return false
-    return bounded(async active => {
+    return bounded(signal, 25_000, async active => {
       if (!await visible(frame, logOut)) await frame.locator(menu).first().click({ reason: leaving, timeout: 2400 })
       while (!await visible(frame, logOut)) await delay(300, active)
       let state = await settled(frame, active)

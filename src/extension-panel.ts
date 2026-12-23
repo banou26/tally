@@ -1,5 +1,5 @@
 import type { ExtensionAboutPanel } from './about'
-import { accountClient, frameTask, type Session } from './auth'
+import { accountClient, attach, bounded, frameTask, type Session } from './auth'
 import { desktopTwitch, targetOf } from './routes'
 
 type IsolateArgs = { login: string, extId: string, name: string }
@@ -70,37 +70,30 @@ export const openExtensionPanel = async ({
 }): Promise<'open' | 'denied' | 'unavailable'> => {
   if (!/^[a-z0-9_]{1,25}$/.test(login) || targetOf(login)?.kind !== 'live') return 'unavailable'
   const closed = new AbortController()
-  const active = AbortSignal.any([signal, closed.signal, AbortSignal.timeout(45_000), ...(session ? [session.signal] : [])])
+  const active = AbortSignal.any([signal, closed.signal, ...(session ? [session.signal] : [])])
   active.throwIfAborted()
   return frameTask(active, async () => {
     const close = () => {
       closed.abort()
       onClose()
     }
-    const frame = session
-      ? await session.attach(iframe, close)
-      : await (async () => {
-        const client = await accountClient(undefined, active)
-        if (!client) throw Error('Extension unavailable.')
-        const options = { iframe, domains: ['www.twitch.tv'], onClose: close }
-        return client.backend === 'cloud'
-          ? client.cloudLogin({ ...options, cookies: 'persistent' })
-          : client.attachFrame({ ...options, cookies: 'native' })
-      })()
-    active.throwIfAborted()
+    const client = await accountClient(session?.backend, active)
+    if (!client) throw Error('Extension unavailable.')
+    const frame = await bounded(active, 45_000, () => attach(client, iframe, close))
     const [permission] = await frame.requestPermissions([{
       category: 'evaluation',
       reason: 'Display the ' + panel.name.slice(0, 60) + ' Twitch extension widget',
     }])
     active.throwIfAborted()
     if (!permission?.allow) return 'denied'
-    // The widget's own frames only allow Twitch around them too. FKN's extension lifts that for the sites named here.
-    await frame.goto(desktopTwitch('https://www.twitch.tv/' + login + '/about'), {
-      waitUntil: 'commit', timeout: 25_000, domains: ['ext-twitch.tv'],
+    const outcome = await bounded(active, 45_000, async loading => {
+      // The widget's own frames only allow Twitch around them too. FKN's extension lifts that for the sites named here.
+      await frame.goto(desktopTwitch('https://www.twitch.tv/' + login + '/about'), {
+        waitUntil: 'commit', timeout: 25_000, domains: ['ext-twitch.tv'],
+      })
+      loading.throwIfAborted()
+      return frame.evaluate(isolateExtensionPanel, { login, extId: panel.extId, name: panel.name })
     })
-    active.throwIfAborted()
-    const outcome = await frame.evaluate(isolateExtensionPanel, { login, extId: panel.extId, name: panel.name })
-    active.throwIfAborted()
     if (outcome !== 'ready') return 'unavailable'
     onReady()
     return 'open'
