@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { serve } from './fixture'
+import { serve, stored } from './fixture'
 
 const setup = async (page: Page, mode = 'open', start = '/#/clips/created', dir = 'dist') => {
   await serve(page, dir)
@@ -51,7 +51,7 @@ test('My clips checks the selected row and only uses an offered native download 
   await expect(page.locator('iframe[title="My clips"]')).toHaveCount(0)
   expect(await clipActions(page)).toEqual(['open created', 'open created', 'Share River at dawn', 'Download Landscape Version'])
   expect(await video!.evaluate(node => node.isConnected && !(node as HTMLVideoElement).paused)).toBe(true)
-  expect(await page.evaluate(() => [{ ...localStorage }, sessionStorage.length])).toEqual([{ 'tally.reconnect': '1' }, 0])
+  expect(await stored(page)).toEqual({ local: { 'tally.reconnect': '1' }, tab: {} })
 })
 
 test('the signed-out page and a declined list read do not open a creator document', async ({ page }) => {

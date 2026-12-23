@@ -10,7 +10,7 @@ import { Avatar, Logo, Menu } from './ui'
 
 import type { AppPanel } from './settings'
 import { openFromButton } from './sheet'
-import { useCollection } from './collection'
+import { atLastPlace, useCollection } from './collection'
 
 type Props = {
   searchTick: number
@@ -43,8 +43,8 @@ const SearchBox = ({ known, games, open, view, searchTick }: Pick<Props, 'known'
   const [value, setValue] = useState(entered)
   const [focus, setFocus] = useState(false)
   const [active, setActive] = useState(-1)
-  const { saved, history } = useCollection()
-  const typed = [...history, ...saved].filter(row => row.target.kind !== 'live')
+  const state = useCollection()
+  const typed = [...state.history, ...state.saved].filter(row => row.target.kind !== 'live')
   const term = value.trim()
   const chat = term.includes('/') && chatDestination(term)
   const searchable = !!term && term.length <= 100 && !/[:/?&=]/.test(term)
@@ -54,7 +54,7 @@ const SearchBox = ({ known, games, open, view, searchTick }: Pick<Props, 'known'
   const categories = searchable && !term.startsWith('@') ?
     games.filter(game => game.name.toLowerCase().includes(query)).slice(0, 3) : []
   const videos = searchable ? [...new Map(typed.filter(row => row.title.toLowerCase().includes(query))
-    .map(row => [row.target.id, row])).values()].slice(0, 3) : []
+    .map(row => [row.target.id, row])).values()].slice(0, 3).map(row => atLastPlace(row, state)) : []
   const choices = [...rows.map(row => route({ kind: 'live', id: row.login })), ...categories.map(game => categoryLink(game.slug)), ...videos.map(item => route(item.target))]
   if (searchable) choices.push(searchLink(term))
   const close = (back = false) => {
@@ -174,7 +174,7 @@ export const Header = ({ view, known, games, connected, loading, avatar, logOut,
     return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', refresh) }
   }, [reminders, now])
   const notifications = [...followed.filter(row => row.live).map(row => row.login),
-    ...reminders.map(row => row.key + (row.starts <= now ? '/due' : ''))].sort().join(',')
+    ...reminders.filter(row => row.starts <= now).map(row => row.key)].sort().join(',')
   const showNotifications = () => { setSeen(notifications); show('Notifications') }
   return <header class="topbar">
     <div class="navigation"><Logo />

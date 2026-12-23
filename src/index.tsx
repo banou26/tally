@@ -45,6 +45,7 @@ import { OverlaySettings } from './chat/overlay-settings'
 import type { OverlayOptions } from './chat/overlay-options'
 import type { Preferences } from './chat/preferences'
 import { loadStored, type FollowOrder, type PreviewOptions, type StoredChatPreferences, type StoredPreferences } from './preferences'
+import { syncLibrary } from './library-sync'
 import { useSettingsSync } from './settings-sync'
 import type { Recording } from './twitch'
 import { recordingPosition } from './media'
@@ -71,9 +72,10 @@ const Privacy = () => <main class="privacy">
   </div>)}</dl>
   <p>Twitch handles sign-in and purchases in its own pages. If you sign in with the FKN extension, they open with your browser’s Twitch session. On FKN Desktop or without the extension, they load through FKN, which keeps Twitch’s cookies in this browser, and other fkn.app apps use the same Twitch sign-in. Tally keeps to the way you signed in until you log out. With your permission, Tally reads your profile, channel lists, playback progress, follow status, notification settings and subscription status. Tally applies your follow and notification choices through the connected channel controls. Subscribe, Gift a Sub and Get Bits open Twitch’s own subscription and Bits pages inside an attached frame where Twitch handles payment details directly; Tally never reads or stores payment methods.</p>
   <p>If you enable earlier guest messages, Tally sends the channel name to recent-messages.robotty.de without cookies. You can turn this off in Chat settings.</p>
-  <p>With an FKN account, Tally syncs your theme, playback, previews, chat preferences and filters, sidebar and feed layout through encrypted FKN storage. The first sync can use settings saved in this browser. Signed-out preferences stay on this device. Your Twitch sign-in, viewing history and messages are separate from settings.</p>
-  <p>When you watch a recording, the current browser history entry keeps your position in seconds for a refresh. Bookmarks, Library history, saved moments and their thumbnails, reminders and channel choices clear on reload or sign-out. Tracked chat names and activity stay in this tab and clear on reload.</p>
-  <p>This browser remembers whether to check Twitch when you open Tally. Log Out clears that choice and your lists across Tally tabs. After a sign-in with the extension, it also logs you out of Twitch in this browser. After a sign-in without it, it removes Twitch’s cookies from FKN, which signs other fkn.app apps out of Twitch too. That does not tell Twitch and leaves twitch.tv in your browser as it was.</p>
+  <p>With an FKN account, Tally syncs your theme, playback, previews, chat preferences and filters, sidebar and feed layout through encrypted FKN storage. The first sync can use settings saved in this browser. Signed-out preferences stay on this device.</p>
+  <p>Tally keeps your Library: your bookmarks and saved clips, what you played and your place in recordings, moments you saved in recordings, reminders, pinned and hidden channels and the categories you follow in Tally. For each item it keeps the public title, channel, picture and category, the name and times you gave a moment, when you changed it, and, after you remove it, that it was removed. The newest 100 recordings and 50 live channels and clips stay in History, and newer ones replace them. Without an FKN account the Library is in this browser only, until you remove it or clear this site’s data. When you connect an FKN account, it moves there, encrypted in your browser before it is sent, and every device with Tally and that account shows it. FKN sees the size of the file and when it changes, not what is in it. A copy stays in this browser, and Tally removes it when it sees that you signed out of FKN. You can remove each item, clear your history, or turn off Save watch history, after which new plays stay in the open tab. Deleting Tally’s data in FKN or your FKN account deletes the Library there.</p>
+  <p>When you watch a recording, the current browser history entry also keeps your position in seconds for a refresh. Moments saved on a live stream, pictures of moments, tracked chat names and activity stay in this tab and clear on reload.</p>
+  <p>This browser remembers whether to check Twitch when you open Tally. Log Out clears that choice and the lists that came from your Twitch account across Tally tabs. Your Library stays. After a sign-in with the extension, it also logs you out of Twitch in this browser. After a sign-in without it, it removes Twitch’s cookies from FKN, which signs other fkn.app apps out of Twitch too. That does not tell Twitch and leaves twitch.tv in your browser as it was.</p>
   <p>My clips reads titles, thumbnails and clip links from your Creator Dashboard. Choosing a download uses Twitch’s own control for the selected format. Download links stay in the dashboard.</p>
   <p>Tally requests public playback data, playlists and video segments through FKN. With your permission, Tally checks live playback options on subscribed channels and uses your signed-in Twitch account for recordings that require access. When Twitch declines a recording playback token, Tally may read public archive playlists and video segments from Twitch’s CloudFront hosts through FKN. If Twitch keeps a recording on a server that is not listed above, Tally loads it from there. Playback links stay out of the address bar and room messages.</p>
   <p>Chat reads public messages over a guest connection. With your permission, Tally uses your Twitch session in the account directory for earlier messages, chat identity, emotes, room permissions, balances and rewards. Twitch receives the messages, actions, votes, predictions and redemptions you confirm. Tally checks for and claims free Channel Points bonuses by default during visible live playback. Turn off Auto-claim in Chat settings to stop. Chat history, drafts and muted names stay in this tab until you leave the room. Claim history stays in this Twitch session.</p>
@@ -85,6 +87,8 @@ const Privacy = () => <main class="privacy">
 
 const App = () => {
   useVisibleViewport()
+  // Before the first look at the collection, so that a card or a hidden channel does not appear or leave a moment later.
+  const [refreshLibrary] = useState(syncLibrary)
   const { settings: feed, history: recent, hidden } = useCollection()
   const [panel, setPanel] = useState<AppPanel>()
   const [search, setSearch] = useState(0)
@@ -199,7 +203,7 @@ const App = () => {
   const [archiveLabel, setArchiveLabel] = useState<Recording>()
   const { session, controls, restoring, prompt, chatSignIn, disconnect, reSignIn, logOut, leaving } = useAccount(() => {
     setArchiveLabel(undefined)
-    collection.reset()
+    collection.setResume([])
   })
   const [stories, setStories] = useState<typeof session>()
   const [purchase, setPurchase] = useState<{ owner: typeof session, intent: PurchaseIntent }>()
@@ -262,10 +266,10 @@ const App = () => {
   const revoke = () => {
     directory.revoke()
     setArchiveLabel(undefined)
-    collection.reset()
+    collection.setResume([])
   }
   useLayoutEffect(() => {
-    if (directory.denied) { collection.reset(); setArchiveLabel(undefined) }
+    if (directory.denied) { collection.setResume([]); setArchiveLabel(undefined) }
   }, [directory.denied])
   useLayoutEffect(() => {
     document.documentElement.toggleAttribute('data-reduce', feed.reduce)
@@ -354,10 +358,6 @@ const App = () => {
     hydrate: directory.hydrateAccount,
     record: (state, rail) => {
       if (!owner) return
-      if (!state.following) {
-        if (collection.read().pins.includes(owner)) collection.togglePin(owner)
-        if (collection.read().hidden.includes(owner)) collection.toggleHidden(owner)
-      }
       directory.reconcile({ login: owner, name: details.name || owner, avatar: details.avatar,
         title: details.title || '', game: details.game || '', viewers: details.viewers || '',
         live: livePage, thumbnail: '' }, state.following, rail)
@@ -609,7 +609,7 @@ const App = () => {
         } : undefined} />
       {controls}
     </Header>
-    {panel && <Settings page={panel} show={setPanel} sync={sync} prefs={prefs} change={updateChat} light={light} toggleTheme={toggleTheme}
+    {panel && <Settings page={panel} show={setPanel} sync={{ ...sync, retry: () => void sync.retry()?.then(refreshLibrary) }} prefs={prefs} change={updateChat} light={light} toggleTheme={toggleTheme}
       activity={activity} setActivity={updateActivity}
       previews={previews} setPreviews={updatePreviews}
       keepPlaying={keepPlaying} togglePlaying={() => updateKeepPlaying(!keepPlaying)} ambient={ambient} setAmbient={updateAmbient}

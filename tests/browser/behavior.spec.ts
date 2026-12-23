@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { choose, serve, serveChannels } from './fixture'
+import { choose, serve, serveChannels, stored } from './fixture'
 
 const open = async (page: Page) => {
   await serveChannels(page, 'dist')
@@ -170,7 +170,7 @@ test('theater startup applies to each new selection and allows a temporary exit'
   await next('twitchdev')
   await expect(theater).toHaveAttribute('aria-pressed', 'false')
   await expect(rail).toBeVisible()
-  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
+  expect(await stored(page)).toEqual({ local: {}, tab: {} })
 })
 
 test('narrow players keep the Go live row and the live preferences in view after rewind', async ({ page }) => {

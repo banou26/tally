@@ -37,17 +37,18 @@ test('Log Out ends the Twitch session, so the next sign-in shows Twitch’s form
   expect(await player!.evaluate(node => node.isConnected && !(node as HTMLVideoElement).paused)).toBe(true)
 })
 
-test('Log Out empties History, and closing the player afterwards keeps it empty', async ({ page }) => {
+test('Log Out keeps the Library, and a play that ends afterwards still notes its place', async ({ page }) => {
   await connected(page)
   await page.evaluate(() => { location.hash = '#/library/history' })
-  await expect(page.locator('main .media-card .tile')).toHaveAttribute('href', '/lake')
+  const card = page.locator('main .media-card .tile')
+  await expect(card).toHaveAttribute('href', '/lake')
   await logOut(page)
   await expect(button(page, 'Sign in')).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'No recent plays' })).toBeVisible()
+  await expect(card).toHaveAttribute('href', '/lake')
   await button(page, 'Close mini player').click()
   await expect(page.locator('.player video')).toHaveCount(0)
-  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
-  await expect(page.locator('main .media-card')).toHaveCount(0)
+  await page.reload()
+  await expect(card).toHaveAttribute('href', '/lake')
 })
 
 test('declining the permission presses nothing and keeps the viewer connected', async ({ page }) => {

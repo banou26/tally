@@ -62,6 +62,22 @@ export const choose = async (page: Page, choices: object) => {
   }, choices)
 }
 
+/** What a guest saved in the Library, as an earlier visit stored it. */
+export const saved = async (page: Page, items: object) => {
+  await page.addInitScript(items => {
+    if (window === top && !localStorage.getItem('tally.library')) localStorage.setItem('tally.library', JSON.stringify({ '': items }))
+  }, items)
+}
+/** A recording of an earlier visit, left at this second. */
+export const played = (id: number, title: string, seconds: number, progress: number, more = {}) =>
+  ({ ['history/video/' + id]: { at: id, value: { title, thumbnail: '', seconds, progress, ...more } } })
+
+/** What this browser holds for Tally, without the Library: every play leaves its place there. */
+export const stored = (page: Page) => page.evaluate(() => {
+  const { 'tally.library': _library, ...local } = { ...localStorage }
+  return { local, tab: { ...sessionStorage } }
+})
+
 /** Reopen a compact sidebar by cycling its single control through hidden. */
 export const expandSidebar = async (page: Page) => {
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click()

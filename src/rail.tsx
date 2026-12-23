@@ -188,11 +188,13 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
   const visible = (row: Channel) => !hidden.includes(row.login)
   const sidebar = lists.following ?? []
   const members = connected ? [...sidebar, ...lists.members?.filter(item => !sidebar.some(row => row.login === item.login)) ?? []] : []
-  const pinned = pins.flatMap(login => members.find(row => row.login === login) ?? [])
+  // Twitch's first list can leave a pinned channel out.
+  const known = [...members, ...lists.live ?? []]
+  const pinned: Row[] = lists.following ? pins.map(login => known.find(row => row.login === login) ?? { login }) : []
   const followed = members.filter(row => visible(row) && !pins.includes(row.login))
   const compare = orders[order].compare
   const follows = compare ? followed.toSorted(compare) : followed.toSorted((a, b) => Number(b.live) - Number(a.live))
-  const live = (lists.live ?? []).filter(row => visible(row) && !members.some(f => row.login === f.login))
+  const live = (lists.live ?? []).filter(row => visible(row) && ![...members, ...pinned].some(f => row.login === f.login))
   const selected = (item: Row) => current?.kind === 'live' && current.id === item.login
   const listed = [...pinned, ...follows, ...live]
   const index = listed.findIndex(selected)
@@ -263,7 +265,7 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
       </>}
     </a>
   }
-  const list = (title: string, entries: Channel[], limit = 10) => {
+  const list = (title: string, entries: Row[], limit = 10) => {
     const extended = !!more[title]
     const shown = entries.slice(0, extended || !expanded ? entries.length : limit)
     const active = entries.find(selected)
@@ -280,7 +282,7 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
       </button>}
     </>
   }
-  const group = (title: string, url: string, entries: Channel[], Icon: typeof Video, limit?: number) =>
+  const group = (title: string, url: string, entries: Row[], Icon: typeof Video, limit?: number) =>
     <section aria-label={title}>
       <div class="rail-section-head">
         <h3><a href={url} aria-label={title} title={title}>

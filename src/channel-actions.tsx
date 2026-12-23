@@ -3,6 +3,7 @@ import { Bell, BellDot, BellOff, BellRing, Check, ChevronDown, Diamond, Gift, He
 import type { Session } from './auth'
 import { compactCount } from './catalog'
 import type { ChatSnapshot, SaveChat } from './chat/account'
+import { collection } from './collection'
 import type { AccountRail } from './following'
 import type { PurchaseIntent } from './purchase'
 import { channelAction, levels, subscriptionStatus, type ChannelAction, type NotificationLevel, type Relationship } from './relationship'
@@ -119,6 +120,7 @@ export const useChannelActions = ({ session, login, known, chat, livePlayback, m
       if (!active()) return
       value = next
       update.current(next, account)
+      if (action === 'unfollow' && !next.following) collection.forget(login)
       show(false)
       work.current = undefined
       readingExtras.current = false

@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { choose, serve } from './fixture'
+import { choose, played, saved, serve } from './fixture'
 
 const cdn = 'https://static-cdn.jtvnw.net/'
 const art = { displayName: 'Art', slug: 'art' }
@@ -236,6 +236,28 @@ test('the watch page offers no way back to itself, and a channel’s own page ha
   await page.goto('/#/video/902')
   await rest(page, page.locator('.toolbar .channel-heading a'))
   await expect(card(page).locator('.latest strong')).toHaveText(['Lake study', 'Before that', 'Long ago'])
+})
+
+test('a channel’s recordings open where the viewer left them, on its card, in its lists, in search and while it is offline', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const bookmark = { 'later/video/902': { at: 2000, value: { title: 'Yesterday' } } }
+  await saved(page, { ...played(902, 'Yesterday', 3000, 41), ...played(905, 'Owls', 60, 1), ...bookmark })
+  await open(page, '/#/live/studio')
+  const left = '#/video/902?t=3000s'
+  await page.locator('.toolbar .channel-heading a').hover()
+  await expect(card(page).locator('.latest a').first()).toHaveAttribute('href', left)
+  await page.getByRole('button', { name: 'Recent broadcasts' }).click()
+  await expect(page.locator('.library .tile[href="' + left + '"]')).toHaveCount(1)
+  await page.getByRole('combobox', { name: 'Channel or Twitch link' }).fill('yesterd')
+  await page.getByRole('option', { name: /Yesterday/ }).click()
+  await expect(page).toHaveURL(/#\/video\/902\?t=3000s$/)
+  await page.goto('/#/channel/studio')
+  await expect(page.locator('main .media-card .tile[href="' + left + '"]').first()).toBeVisible()
+  await page.evaluate(() => {
+    Reflect.set(window, 'playlistStatus', 404)
+    location.hash = '#/live/nightowl'
+  })
+  await expect(page.locator('.offline-preview')).toHaveAttribute('href', '#/video/905?t=60s')
 })
 
 test('Escape closes a card before theater and the mini player, and T opens theater under a card', async ({ page }) => {

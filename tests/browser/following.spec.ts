@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { serve } from './fixture'
+import { played, saved, serve } from './fixture'
 import { image, live, video, portrait, side, pages } from '../fixtures/following'
 
 const setup = async (page: Page, start = '/#/following', overrides: Record<string, string> = {}, rail = side) => {
@@ -154,6 +154,23 @@ test('Following Videos can close and restore Continue watching without forgettin
   await page.getByRole('switch', { name: 'Continue watching' }).click()
   await page.keyboard.press('Escape')
   await expect(heading).toBeVisible()
+})
+
+test('recordings open where the viewer left them in Tally, or on Twitch if they got further there', async ({ page }) => {
+  const earlier = Array.from({ length: 8 }, (_, i) => played(i + 1, 'Earlier ' + (i + 1), 5, 25))
+  await saved(page, Object.assign(played(100, 'Cloud study 100', 3, 15), played(101, 'Cloud study 101', 7, 35), ...earlier))
+  await setup(page, '/#/following/videos')
+  const shelf = (title: string) => page.locator('main .recording-shelf').filter({ has: page.getByRole('heading', { name: title }) })
+  const resume = shelf('Continue watching')
+  await expect(resume.locator('.tile').first()).toHaveAttribute('href', '#/video/101?t=7s')
+  await expect(resume.locator('.tile').nth(1)).toHaveAttribute('href', '#/video/100?t=10s')
+  const card = shelf('Latest videos').locator('.media-card').filter({ hasText: 'Cloud study 101' })
+  await expect(card.locator('.tile')).toHaveAttribute('href', '#/video/101?t=7s')
+  await expect(card.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '35')
+  // The latest videos stay in reach below the unfinished ones.
+  await expect(resume.locator('.tile')).toHaveCount(8)
+  await resume.getByRole('link', { name: 'All', exact: true }).click()
+  await expect(page.locator('main .media-card')).toHaveCount(10)
 })
 
 test('the recording timeline groups local dates, keeps undated entries and filters without another account read', async ({ page }) => {

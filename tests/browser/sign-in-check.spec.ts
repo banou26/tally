@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { serve } from './fixture'
+import { serve, stored } from './fixture'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const open = async (page: Page, dir = 'dist') => {
@@ -32,7 +32,7 @@ test('a fresh account check completes sign-in even if the original form stays on
   expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['twitchdev'])
   expect(await page.evaluate(() => Reflect.get(window, 'twitchVisits').map(([url]: string[]) => new URL(url!).pathname)))
     .toEqual(['/directory', '/login', '/directory', '/directory'])
-  expect(await page.evaluate(() => ({ ...localStorage }))).toEqual({ 'tally.reconnect': '1' })
+  expect(await stored(page)).toEqual({ local: { 'tally.reconnect': '1' }, tab: {} })
 })
 
 test('cancelling a pending sign-in recheck discards it and leaves the current player alone', async ({ page }) => {
@@ -48,7 +48,7 @@ test('cancelling a pending sign-in recheck discards it and leaves the current pl
   await expect(button(page, 'Sign in')).toBeVisible()
   await expect(page.locator('.topbar .following-link')).toHaveCount(0)
   await expect(page.getByRole('navigation', { name: 'Tally', exact: true }).getByText('Following')).toBeVisible()
-  expect(await page.evaluate(() => sessionStorage.length + localStorage.length)).toBe(0)
+  expect(await stored(page)).toEqual({ local: {}, tab: {} })
   await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
 })
 
@@ -61,7 +61,7 @@ test('declining the recheck leaves the existing login page usable and never sign
   await expect(check).toBeEnabled()
   await expect(page.getByTitle('Check Twitch session')).toHaveCount(0)
   await button(page, 'Close sign-in').click()
-  expect(await page.evaluate(() => sessionStorage.length + localStorage.length)).toBe(0)
+  expect(await stored(page)).toEqual({ local: {}, tab: {} })
 })
 
 const checks = (page: Page) => page.evaluate(() =>
@@ -81,12 +81,12 @@ for (const [event, dir] of [['focus', 'build'], ['visibilitychange', 'dist']] as
     await expect(page.getByTitle('Check Twitch session')).toHaveCount(0)
     expect(await checks(page)).toBe(2)
     expect(await player!.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
-    expect(await page.evaluate(() => ({ ...localStorage }))).toEqual({ 'tally.reconnect': '1' })
+    expect(await stored(page)).toEqual({ local: { 'tally.reconnect': '1' }, tab: {} })
     await button(page, 'User menu').click()
     await button(page, 'Log Out').click()
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
     await expect(button(page, 'Sign in')).toBeVisible()
-    expect(await page.evaluate(() => sessionStorage.length + localStorage.length)).toBe(0)
+    expect(await stored(page)).toEqual({ local: {}, tab: {} })
   })
 }
 
@@ -112,7 +112,7 @@ test('automatic checks leave a guest’s form untouched and never show a manual 
   expect(await frame!.evaluate(el => el.isConnected)).toBe(true)
   await expect(page.getByText(/still signed out|Couldn’t check sign-in/)).toHaveCount(0)
   await expect(check).toBeEnabled()
-  expect(await page.evaluate(() => sessionStorage.length + localStorage.length)).toBe(0)
+  expect(await stored(page)).toEqual({ local: {}, tab: {} })
 })
 
 test('an automatic account check and a manual check share a single request and both stop on close', async ({ page }) => {
@@ -137,7 +137,7 @@ test('an automatic account check and a manual check share a single request and b
   await expect(page.getByTitle('Check Twitch session')).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Following', exact: true })).toHaveCount(0)
   expect(await checks(page)).toBe(2)
-  expect(await page.evaluate(() => sessionStorage.length + localStorage.length)).toBe(0)
+  expect(await stored(page)).toEqual({ local: {}, tab: {} })
 })
 
 test('returning during a stale guest check triggers one fresh read after it settles', async ({ page }) => {

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { serve } from './fixture'
+import { serve, stored } from './fixture'
 
 test('VOD playback speed persists across reloads, syncs across tabs, leaves live streams at 1x, and clears defaults', async ({ context, page }) => {
   await serve(page, 'dist')
@@ -39,7 +39,7 @@ test('VOD playback speed persists across reloads, syncs across tabs, leaves live
   await page.getByRole('button', { name: 'Player settings' }).click()
   await page.getByLabel('Playback speed', { exact: true }).selectOption('1')
   await page.keyboard.press('Escape')
-  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
+  expect(await stored(page)).toEqual({ local: {}, tab: {} })
   await tab.close()
 })
 

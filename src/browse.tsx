@@ -9,7 +9,7 @@ import { extractHostsFromUrls, parseStartTimeInput, probeArchiveByStream, type A
 import { recordings } from './twitch'
 import { route } from './routes'
 import { Loading } from './loading'
-import { useCollection } from './collection'
+import { atLastPlace, useCollection } from './collection'
 import { BookmarkButton, CardChapters } from './discovery-video'
 import { RecordingView, VideoOrder } from './recording-shelves'
 import { useCardPreview } from './player/preview'
@@ -50,7 +50,7 @@ const Tile = ({ item, remember }: { item: LibraryCard, remember: () => void }) =
 }
 
 const RecordingList = ({ kind, login, session, expire, remember, select, onDownload, onPlayArchive, onDownloadArchive, initial }: LibraryProps & { kind: Library['kind'] }) => {
-  const { saved } = useCollection()
+  const state = useCollection()
   const [type, setType] = useState<VideoType>('ARCHIVE')
   const [sort, setSort] = useState<VideoSort>('TIME')
   const [period, setPeriod] = useState<ClipPeriod>('ALL_TIME')
@@ -185,10 +185,10 @@ const RecordingList = ({ kind, login, session, expire, remember, select, onDownl
     return () => controller.abort()
   }, [kind, login, session, attempt, type, sort, period, limit])
 
-  const cards = (items: LibraryCard[]) => <div class="tiles">{items.map(item => <div class="library-card" key={item.target.id}>
+  const cards = (items: LibraryCard[]) => <div class="tiles">{items.map(item => atLastPlace(item, state)).map(item => <div class="library-card" key={item.target.id}>
     <div class="media-art">
       <Tile item={item} remember={() => remember(item)} />
-      <BookmarkButton entry={{ ...item, name: login, channel: login }} saved={saved} />
+      <BookmarkButton entry={{ ...item, name: login, channel: login }} saved={state.saved} />
     </div>
     {item.target.kind === 'video' && <CardChapters entry={item} remember={next => {
       if (next.target.kind === 'video') remember({ ...item, target: next.target })
