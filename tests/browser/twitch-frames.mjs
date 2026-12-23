@@ -86,6 +86,8 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
   const viewer = iframe.title === 'Subscriber playback'
   const extPanel = iframe.title.startsWith('Twitch extension:')
   let extGrant = false
+  // The browser refuses a widget's page around anything but Twitch, unless FKN was told its site.
+  let widgetShown = cloud
   const storyFrame = iframe.title === 'Stories viewer'
   let storyChecks = 0
   const purchaseFrame = iframe.title === 'Twitch subscriptions' || iframe.title === 'Purchase Bits'
@@ -133,7 +135,7 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
       if (extPanel) {
         if (!extGrant || !iframe.isConnected || !/^\/[a-z0-9_]{1,25}\/about$/i.test(new URL(current).pathname)) throw Error('Wrong extension scope')
         if (window.extCase === 'missing') return 'missing'
-        doc.body.innerHTML = '<div class="extension-panel"><a href="/ext/' + channel.extId + '">Extension</a><iframe src="about:blank"></iframe></div>'
+        doc.body.innerHTML = '<div class="extension-panel"><a href="/ext/' + channel.extId + '">Extension</a><iframe ' + (widgetShown ? 'srcdoc="Sound list"' : '') + '></iframe></div>'
         return 'ready'
       }
       const login = channel?.variables?.login
@@ -191,7 +193,7 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
       if (asks.length !== 1 || asks[0].category !== 'storage' || !asks[0].reason) throw Error('Unexpected grant')
       return [{ allow: !window.denyDirectory }]
     },
-    goto: async url => {
+    goto: async (url, options) => {
       if (!iframe.isConnected) throw Error('Detached')
       const { pathname } = new URL(url)
       window.framePaths ??= []
@@ -206,6 +208,7 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         const dest = new URL(url)
         if (!extGrant || dest.origin !== 'https://www.twitch.tv' || !/^\/[a-z0-9_]{1,25}\/about$/i.test(dest.pathname)) throw Error('Wrong extension destination')
         current = url
+        widgetShown ||= options.domains?.includes('ext-twitch.tv')
         window.extVisits ??= []
         window.extVisits.push(url)
         return

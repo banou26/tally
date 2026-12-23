@@ -194,6 +194,7 @@ test('loading an extension widget attaches a Twitch frame on demand and cleans i
   await about.getByRole('button', { name: 'Load widget' }).click()
   await expect(about.locator('iframe[title="Twitch extension: Sound Alerts"]')).toBeVisible()
   await expect(about.locator('.extension-panel-frame')).toHaveAttribute('data-ready', 'true')
+  await expect(about.frameLocator('iframe').frameLocator('iframe').getByText('Sound list')).toBeVisible()
   const frame = about.locator('.extension-panel-frame')
   await expect(frame).toHaveCSS('width', '320px', { timeout: 1200 })
   await expect(frame).toHaveCSS('height', '420px')

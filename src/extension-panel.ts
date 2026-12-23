@@ -94,7 +94,10 @@ export const openExtensionPanel = async ({
     }])
     active.throwIfAborted()
     if (!permission?.allow) return 'denied'
-    await frame.goto(desktopTwitch('https://www.twitch.tv/' + login + '/about'), { waitUntil: 'commit', timeout: 25_000 })
+    // The widget's own frames only allow Twitch around them too. FKN's extension lifts that for the sites named here.
+    await frame.goto(desktopTwitch('https://www.twitch.tv/' + login + '/about'), {
+      waitUntil: 'commit', timeout: 25_000, domains: ['ext-twitch.tv'],
+    })
     active.throwIfAborted()
     const outcome = await frame.evaluate(isolateExtensionPanel, { login, extId: panel.extId, name: panel.name })
     active.throwIfAborted()
