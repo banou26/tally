@@ -349,19 +349,55 @@ test('the catalog finds a replaced client identifier split across chunks without
   expect(calls).toEqual(['TallyHome'])
 })
 
-test('an account check does not block public Home or send a second catalog request when it finishes', async ({ page }) => {
-  await page.addInitScript(() => {
+// Holds Twitch's answer about the account until the test releases it.
+const returning = async (page: Page, signedIn: boolean, initial?: string) => {
+  await page.addInitScript(signedIn => {
     sessionStorage.setItem('tally.reconnect', '1')
-    Object.assign(window, { holdSessionCheck: true, fixtureReturning: true })
-  })
-  const { calls } = await directory(page)
+    Object.assign(window, { holdSessionCheck: true, fixtureReturning: signedIn })
+    const titles = new Set<string>()
+    Reflect.set(window, 'titles', titles)
+    new MutationObserver(() => {
+      for (const title of document.querySelectorAll('main .media-title, main .feature-caption h2')) titles.add(title.textContent!)
+    }).observe(document, { childList: true, subtree: true })
+  }, signedIn)
+  const catalog = page.waitForResponse('https://gql.twitch.tv/gql')
+  const { calls } = await directory(page, initial)
   await expect.poll(() => page.evaluate(() => Reflect.has(window, 'finishSessionCheck'))).toBe(true)
+  await (await catalog).finished()
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 200)))
+  return { calls, titles: () => page.evaluate(() => [...Reflect.get(window, 'titles') as Set<string>]) }
+}
+
+for (const initial of ['/', '/#/directory/all']) {
+  test('a returning viewer sees no public channels before their own at ' + initial, async ({ page }) => {
+    const { calls, titles } = await returning(page, true, initial)
+    await expect(page.getByRole('status', { name: 'Loading channels' })).toBeVisible()
+    await page.evaluate(() => Reflect.get(window, 'finishSessionCheck')())
+    await expect(page.getByRole('link', { name: 'Following', exact: true })).toBeVisible()
+    await expect(page.locator('main .stream-card .media-title').first()).toHaveText('Studio')
+    await expect(page.locator('.catalog-source')).toHaveCount(0)
+    expect((await titles()).filter(title => title.startsWith('Lake study'))).toEqual([])
+    expect(calls).toEqual(['TallyHome'])
+  })
+}
+
+test('a viewer Twitch has signed out meanwhile gets the public Home from the read that is already there', async ({ page }) => {
+  const { calls, titles } = await returning(page, false)
+  expect(await titles()).toEqual([])
+  await page.evaluate(() => Reflect.get(window, 'finishSessionCheck')())
   await expect(page.locator('.streams .tile').first()).toContainText('Studio1')
-  await expect(page.getByRole('link', { name: 'Following', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+  expect(calls).toEqual(['TallyHome'])
+})
+
+test('Browse is the same for everybody and stays on the screen when the account is confirmed', async ({ page }) => {
+  const { calls } = await returning(page, true, '/#/directory')
+  const category = page.locator('.category').first()
+  await expect(category).toBeVisible()
+  await category.evaluate(node => { node.setAttribute('data-kept', '') })
   await page.evaluate(() => Reflect.get(window, 'finishSessionCheck')())
   await expect(page.getByRole('link', { name: 'Following', exact: true })).toBeVisible()
-  await expect(page.locator('main .stream-card .media-title').first()).toHaveText('Studio')
-  await expect(page.locator('.catalog-source')).toHaveCount(0)
+  await expect(category).toHaveAttribute('data-kept', '')
   expect(calls).toEqual(['TallyHome'])
 })
 

@@ -243,7 +243,11 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
     })
     return () => controller.abort()
   }, [key, session, request, restoring])
-  const base = present?.data ?? (!session && ['home', 'browse', 'live'].includes(view?.kind ?? '') ? home : undefined)
+  // Browse and the smaller rooms are the same for everybody. Twitch chooses the channels of Home and Live
+  // for each viewer, and before those arrive the public ones would only flash by.
+  const chosen = view?.kind === 'home' || (view?.kind === 'live' && !view.small)
+  const open = chosen ? !session && !restoring : view?.kind === 'browse' || view?.kind === 'live'
+  const base = present?.data ?? (open ? home : undefined)
   const filter = (view?.kind === 'game' || (view?.kind === 'live' && !view.small)) && languages.length && !present?.denied ? languages : undefined
   const selected = filter && shelf?.key === key && shelf?.languages === filter ? shelf : undefined
   useEffect(() => {
