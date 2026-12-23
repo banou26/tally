@@ -55,6 +55,18 @@ export const serve = async (page: Page, dir = 'build', realClient = false, media
   })
 }
 
+/** A clock that the test can move, and the browser's own time limits with it. */
+export const movableClock = async (page: Page) => {
+  await page.clock.install()
+  await page.addInitScript(() => {
+    AbortSignal.timeout = ms => {
+      const limit = new AbortController()
+      setTimeout(() => limit.abort(new DOMException('Too slow', 'TimeoutError')), ms)
+      return limit.signal
+    }
+  })
+}
+
 /** The viewer's own choices, as an earlier visit stored them. A frame the app adds later runs this as well, and must not bring them back. */
 export const choose = async (page: Page, choices: object) => {
   await page.addInitScript(choices => {

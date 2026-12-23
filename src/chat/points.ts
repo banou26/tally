@@ -125,8 +125,6 @@ export const useFreeBonuses = (account: ChatAccount | undefined, viewer: ChatVie
     let busy = false
     let revision = 0
     let wait = 30_000
-    // FKN Desktop hides the page under its question, which ends the check that asked. The next one sees that no yes came.
-    let asking = false
     const schedule = (delay: number) => {
       timer = window.setTimeout(() => { timer = undefined; void check() }, delay)
     }
@@ -150,20 +148,14 @@ export const useFreeBonuses = (account: ChatAccount | undefined, viewer: ChatVie
       try {
         const id = await availableBonus(account, viewer)
         if (id && current() && !attempts.pending && !attempts.ids.has(id)) {
-          if (asking) return guard.stop()
-          asking = true
-          await collectBonus(account, viewer, id, () => {
-            asking = false
-            return current()
-          }, guard)
+          await collectBonus(account, viewer, id, current, guard)
         }
         wait = 30_000
       } catch (error) {
-        if (current()) {
-          // A no and another account are answers. A page of Twitch that did not load is asked again, less and less often.
-          if (error instanceof ChatError || declined(error)) return guard.stop()
-          wait = Math.min(wait * 2, 480_000)
-        }
+        // A no and another account are answers. FKN Desktop hides the page under its question, so a no can come after this check has ended.
+        if (declined(error) || current() && error instanceof ChatError) return guard.stop()
+        // A page of Twitch that did not load is asked again, less and less often.
+        if (current()) wait = Math.min(wait * 2, 480_000)
       } finally {
         busy = false
       }

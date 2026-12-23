@@ -49,7 +49,7 @@ export class ViewerPlayback extends EventTarget {
 export const subscriberPlaylist = async (session: Session, channel: string, cancel: AbortSignal) => {
   if (!/^[a-z0-9_]{1,25}$/.test(channel) || targetOf(channel)?.kind !== 'live') return
   const closed = new AbortController()
-  const read = accountRequests(session, AbortSignal.any([cancel, closed.signal]), 'live')
+  const read = accountRequests(session, AbortSignal.any([cancel, closed.signal, AbortSignal.timeout(45_000)]), 'live')
   try {
     return await read(async (frame, signal) => {
       let master = await liveDecision(frame, channel)

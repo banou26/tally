@@ -1,8 +1,8 @@
-import { expect, test } from '@playwright/test'
-import { serve } from './fixture'
+import { expect, test, type Page } from '@playwright/test'
+import { movableClock, serve } from './fixture'
 
-// FKN Desktop hides the page while it asks. The ballot has to be there still when the answer comes.
-for (const host of ['extension', 'FKN Desktop']) test('with the ' + host + ', a free vote and prediction require separate viewer choices, and removing a pin retires the text', async ({ page }) => {
+/** A channel with a pinned message, a poll and a prediction, for a guest whose Twitch session Tally can open. */
+const openRoom = async (page: Page, host: string) => {
   await serve(page)
   if (host === 'FKN Desktop') await page.addInitScript(() => Reflect.set(window, 'desktopBridge', 'current'))
   const startedAt = new Date().toISOString()
@@ -22,7 +22,10 @@ for (const host of ['extension', 'FKN Desktop']) test('with the ' + host + ', a 
         const currentUser = { id: '42', predictionsSettings: { hasAcceptedTOS: true } }
         const user = { id: '1', login: 'lake' }
         if (name === 'TallyPollCheck') return { currentUser, user: { ...user, viewablePoll: { ...poll, self: { voter: null } } } }
-        if (name === 'TallyVoteInPoll') return { voteInPoll: { voter: { id: 'voted' }, error: null } }
+        if (name === 'TallyVoteInPoll') {
+          const answer = { voteInPoll: { voter: { id: 'voted' }, error: null } }
+          return Reflect.get(window, 'holdVote') ? new Promise(resolve => Reflect.set(window, 'finishVote', () => resolve(answer))) : answer
+        }
         if (name === 'TallyPredictionCheck') return {
           currentUser, predictionEvent: { id: 'predict', self: { restriction: null } },
           user: { ...user, channel: {
@@ -66,6 +69,20 @@ for (const host of ['extension', 'FKN Desktop']) test('with the ' + host + ', a 
   const chat = page.getByRole('complementary', { name: 'Stream chat' })
   const button = (name: string) => chat.getByRole('button', { name, exact: true })
   const writes = () => page.evaluate(() => Reflect.get(window, 'chatOperations').filter((op: { write: boolean }) => op.write))
+  /** Connect the Twitch account and choose Puzzle. */
+  const choose = async () => {
+    await button('Poll').click()
+    await button('Sign in to vote').click()
+    await expect(button('Channel Points balance')).toBeVisible()
+    await button('Poll').click()
+    await chat.getByRole('radio', { name: 'Puzzle' }).check()
+  }
+  return { chat, button, writes, choose, remove: () => remove() }
+}
+
+// FKN Desktop hides the page while it asks. The ballot has to be there still when the answer comes.
+for (const host of ['extension', 'FKN Desktop']) test('with the ' + host + ', a free vote and prediction require separate viewer choices, and removing a pin retires the text', async ({ page }) => {
+  const { chat, button, writes, remove } = await openRoom(page, host)
   await expect(button('Pinned message')).toContainText('No [spoiler]')
   const emote = button('Pinned message').getByAltText('Kappa')
   await expect(emote).toBeVisible()
@@ -105,6 +122,62 @@ for (const host of ['extension', 'FKN Desktop']) test('with the ' + host + ', a 
   remove()
   await expect(button('Pinned message')).toHaveCount(0)
   await expect(chat.locator('iframe')).toHaveCount(0)
+})
+
+test('in FKN Desktop a ballot outlives another tab of the room, a closed question and an answer after 46 seconds', async ({ page }) => {
+  await movableClock(page)
+  const { chat, button, writes, choose } = await openRoom(page, 'FKN Desktop')
+  await choose()
+  const puzzle = chat.getByRole('radio', { name: 'Puzzle' })
+  await chat.getByRole('tab', { name: 'Moments' }).click()
+  await expect(puzzle).toBeHidden()
+  await chat.getByRole('tab', { name: 'Chat' }).click()
+  await expect(puzzle).toBeChecked()
+  await page.evaluate(() => Reflect.set(window, 'denyChatWrite', true))
+  await button('Free vote').click()
+  await expect(chat.getByRole('status').filter({ hasText: 'declined' })).toBeVisible()
+  await button('Poll').click()
+  await button('Poll').click()
+  await puzzle.check()
+  await page.evaluate(() => Object.assign(window, { denyChatWrite: false, holdChatWrite: true }))
+  await button('Free vote').click()
+  await expect.poll(() => page.evaluate(() => Reflect.has(window, 'finishGrant'))).toBe(true)
+  await page.clock.fastForward(46_000)
+  expect(await writes()).toEqual([])
+  await page.evaluate(() => Reflect.get(window, 'finishGrant')())
+  await expect(chat.getByRole('status').filter({ hasText: 'Voted' })).toBeVisible()
+  expect(await writes()).toHaveLength(1)
+})
+
+test('what became of a vote shows also when the answer came while the viewer was in another tab', async ({ page }) => {
+  const { chat, button, writes, choose } = await openRoom(page, 'extension')
+  await choose()
+  const away = async (answer: string) => {
+    await expect.poll(() => page.evaluate(answer => Reflect.has(window, answer), answer)).toBe(true)
+    await page.evaluate(answer => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+      Reflect.get(window, answer)()
+    }, answer)
+    await expect(chat.getByRole('button', { name: 'Free vote', disabled: true })).toHaveCount(0)
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: false })
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+  }
+  const vote = button('Free vote')
+  await page.evaluate(() => Object.assign(window, { holdChatWrite: true, denyChatWrite: true }))
+  await vote.click()
+  await away('finishGrant')
+  await expect(chat.getByRole('status').filter({ hasText: 'declined' })).toBeVisible()
+  await button('Poll').click()
+  await button('Poll').click()
+  await chat.getByRole('radio', { name: 'Puzzle' }).check()
+  await page.evaluate(() => Object.assign(window, { holdChatWrite: false, denyChatWrite: false, holdVote: true }))
+  await vote.click()
+  await away('finishVote')
+  await expect(chat.getByRole('status').filter({ hasText: 'Voted' })).toBeVisible()
+  expect(await writes()).toHaveLength(1)
 })
 
 test('a new channel prediction appears during playback, survives a failed refresh and locks when voting closes', async ({ page }) => {

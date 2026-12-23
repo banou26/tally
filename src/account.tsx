@@ -184,8 +184,8 @@ export const useAccount = (clearLists: () => void) => {
       const native = client.backend === 'native'
       let connected = native || reconnect ? await check() : undefined
       signal.throwIfAborted()
-      // A tab can disconnect while this one is waiting for the extension.
-      if (sharedCheck && shared() !== sharedCheck) return
+      // A tab can disconnect while this one is waiting for the extension. A no given in another window is none.
+      if (sharedCheck && shared() !== sharedCheck && localStorage.getItem(flag) !== 'declined') return
       if (!connected && reconnect) return remember()
       if (!connected) {
         if (!native) {
@@ -196,7 +196,6 @@ export const useAccount = (clearLists: () => void) => {
           }
           client.extensionEvents.addEventListener('statuschange', promote)
           signal.addEventListener('abort', () => client.extensionEvents.removeEventListener('statuschange', promote), { once: true })
-          if (nativeFrames(client)) return promote()
           setCloudForm(client.isExtensionExposed() ? 'desktop' : 'browser')
         }
         const frame = document.createElement('iframe')
@@ -286,7 +285,9 @@ export const useAccount = (clearLists: () => void) => {
       </div>
       {cloudForm && <p class="auth-mode">Using FKN cloud.{cloudForm === 'browser' &&
         ' If the FKN extension is enabled, allow it on all sites or click it to use your browser’s Twitch session.'}</p>}
-      {verification === 'guest' && <p role="status">You’re still signed out. {cloudForm
+      {verification === 'guest' && <p role="status">You’re still signed out. {
+        // The installed app runs in a frame that cannot open a tab.
+        cloudForm || window.top !== window
         ? 'Finish signing in, then check again.'
         : <a href="https://www.twitch.tv/login" target="_blank" rel="noopener noreferrer">Log in on Twitch</a>}</p>}
       {verification === 'failed' && <p role="status">Couldn’t check sign-in.</p>}

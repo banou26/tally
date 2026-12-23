@@ -86,20 +86,20 @@ const nextStatus = async (client: Client, frame: Frame, active: AbortSignal, wai
   }
 }
 
-const viewer = ['www.twitch.tv']
+const mainSite = ['www.twitch.tv']
 
 /** FKN Desktop opens a site signed out until the viewer says yes to that exact host. */
 export const asksForHosts = (client: Client) => client.backend === 'native' && client.requiresNetworkForFrameSignIn()
 
 /** Whether the viewer lets Tally open these hosts as them. After a no, Twitch would look like a guest's. The answer may take any time. */
-export const permitted = async (client: Client, hosts = viewer) => {
+export const permitted = async (client: Client, hosts = mainSite, reason?: string) => {
   if (!asksForHosts(client)) return true
-  const [grant] = await client.askPermissions([{ category: 'network', hosts }])
+  const [grant] = await client.askPermissions([{ category: 'network', hosts, reason }])
   return !!grant?.allow
 }
 
 /** Twitch sign-in and account requests must stay on the same attached browser session. */
-export const attach = (client: Client, iframe: HTMLIFrameElement, onClose?: () => void, hosts = viewer) => {
+export const attach = (client: Client, iframe: HTMLIFrameElement, onClose?: () => void, hosts = mainSite) => {
   const options = { iframe, domains: hosts, onClose }
   return client.backend === 'cloud'
     ? client.cloudLogin({ ...options, cookies: 'persistent' })
@@ -177,10 +177,10 @@ const signOut = (client: Client, iframe: HTMLIFrameElement, signal: AbortSignal)
     }
   }
   return frameTask(signal, async () => {
-    if (!await permitted(client)) throw Error('Twitch access declined.')
+    if (!await permitted(client)) return false
     const frame = await bounded(signal, 25_000, () => attach(client, iframe))
     // FKN clears its own jar without loading Twitch. It never clears the browser's cookies,
-    // so the extension's session can only end through Twitch's own control.
+    // so a native session can only end through Twitch's own control.
     if (client.backend === 'cloud') {
       await frame.clearCookies()
       return true
@@ -219,14 +219,10 @@ const twitchSession = (client: Client) => {
     disconnect: () => controller.abort(),
     signOut: (iframe: HTMLIFrameElement) => signOut(client, iframe, signal),
     attach: async (iframe: HTMLIFrameElement, onClose?: () => void, hosts?: string[]) => {
-      signal.throwIfAborted()
       if (!await permitted(client, hosts)) {
         throw Object.assign(Error('Twitch access declined.'), { name: 'PermissionDeniedError', status: 403 })
       }
-      signal.throwIfAborted()
-      const frame = await attach(client, iframe, onClose, hosts)
-      signal.throwIfAborted()
-      return frame
+      return bounded(signal, 45_000, () => attach(client, iframe, onClose, hosts))
     },
   }
 }

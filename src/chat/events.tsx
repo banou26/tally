@@ -319,11 +319,11 @@ const EventCard = ({ login, account, viewer, event, now, onPoints, signIn }: Bal
     setBusy(true)
     try {
       const reply = await submitBallot(account, viewer, login, event, choice, amount, current)
-      if (!current()) return
+      if (choices.current !== panel) return
       if (reply.balance !== undefined) onPoints(reply.balance)
       setResult(reply.message)
     } catch (error) {
-      if (current()) setResult(chatError(error, poll ? 'Vote unconfirmed.' : 'Prediction unconfirmed.'))
+      if (choices.current === panel) setResult(chatError(error, poll ? 'Vote unconfirmed.' : 'Prediction unconfirmed.'))
     } finally {
       pending.current = false
       setBusy(false)
@@ -333,7 +333,10 @@ const EventCard = ({ login, account, viewer, event, now, onPoints, signIn }: Bal
   return <div class="room-event">
     <button type="button" class="room-summary ballot-toggle" title={event.kind + ' · ' + event.title} aria-expanded={open} aria-label={event.kind}
       aria-describedby={summary} onClick={() => {
-        if (!open) setAccess(undefined)
+        if (!open) {
+          setAccess(undefined)
+          setResult('')
+        }
         setOpen(!open)
       }}>
       <Icon size={17} aria-hidden="true" />
@@ -411,9 +414,7 @@ export const RoomEvents = (props: Options) => {
       if (disposed) return
       clearTimeout(timer)
       request?.abort()
-      if (!visible) setRoom(undefined)
-      // FKN Desktop hides the page under its question. An open ballot waits there for the answer.
-      else if (!document.hidden) timer = setTimeout(refresh, 1500)
+      if (visible && !document.hidden) timer = setTimeout(refresh, 1500)
     }
     const observer = new IntersectionObserver(entries => {
       visible = entries.at(-1)?.isIntersecting === true

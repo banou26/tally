@@ -159,16 +159,16 @@ export const readChat = async (frame: Frame, signal: AbortSignal, login: string)
 
 /** Expected refusals stay in Tally. An uncertain write is never retried. */
 export class ChatError extends Error {
-  readonly state: 'ready' | 'locked' | 'review'
+  readonly state: 'ready' | 'locked' | 'review' | 'declined'
   constructor(message: string, state: ChatError['state'] = 'ready') {
     super(message)
     this.state = state
   }
 }
 
-/** A no to one of FKN's questions. */
-export const declined = (error: unknown) => error instanceof Error &&
-  (error.name === 'PermissionDeniedError' || 'status' in error && error.status === 403)
+/** A no to one of FKN's questions, apart from any other failure. */
+export const declined = (error: unknown) => error instanceof ChatError ? error.state === 'declined' :
+  error instanceof Error && (error.name === 'PermissionDeniedError' || 'status' in error && error.status === 403)
 
 /** Avoid displaying upstream errors, documents, account information or a submitted message. */
 export const chatError = (error: unknown, fallback = 'Chat unavailable. Try again.') =>
@@ -208,7 +208,8 @@ export const chatAccount = (run: AccountRequests, login: string, current: () => 
       })
     } catch (error) {
       if (error instanceof ChatError) throw error
-      if (!dispatched || error instanceof Error && error.name === 'PermissionDeniedError') throw new ChatError(chatError(error))
+      if (declined(error)) throw new ChatError(chatError(error), 'declined')
+      if (!dispatched) throw new ChatError(chatError(error))
       throw error
     }
   },

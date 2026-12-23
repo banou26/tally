@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { button, open, writes } from './chat-fixture'
-import { choose } from './fixture'
+import { choose, movableClock } from './fixture'
 
 test('bonus claims refresh the authoritative balance inside the Channel Points panel', async ({ page }) => {
   await open(page)
@@ -313,32 +313,50 @@ test('automatic bonuses stop pending approval on buffer loss and keep an unsent 
   await expect.poll(() => writes(page)).toMatchObject([{ name: 'TallyClaimBonus', variables: { input: { claimID: 'first' } } }])
 })
 
-// FKN Desktop hides the page while it asks, so the no reaches a check that has already ended.
-for (const late of [false, true]) test('FKN Desktop asks for a bonus once' + (late ? ', also when its question is closed only after the check gave up' : ''), async ({ page }) => {
-  await page.clock.install()
-  await page.addInitScript(() => {
-    Reflect.set(window, 'desktopBridge', 'current')
-    // The page's clock does not move the browser's own time limits.
-    AbortSignal.timeout = ms => {
-      const limit = new AbortController()
-      setTimeout(() => limit.abort(new DOMException('Too slow', 'TimeoutError')), ms)
-      return limit.signal
-    }
-  })
-  const { toggle } = await offerBonus(page)
-  await page.evaluate(() => Object.assign(window, { holdChatWrite: true, denyChatWrite: true }))
+/** Auto-claim in FKN Desktop, whose question for a bonus is open. It hides the page meanwhile, so the answer reaches a check that has already ended. */
+const desktopQuestion = async (page: Page) => {
+  await movableClock(page)
+  await page.addInitScript(() => Reflect.set(window, 'desktopBridge', 'current'))
+  const { toggle, visit } = await offerBonus(page)
+  await page.evaluate(() => Reflect.set(window, 'holdChatWrite', true))
   await toggle(true)
   await expect.poll(() => page.evaluate(() => Reflect.has(window, 'finishGrant'))).toBe(true)
-  if (late) await page.clock.fastForward(46_000)
-  await page.evaluate(() => {
-    Reflect.set(window, 'holdChatWrite', false)
-    Reflect.get(window, 'finishGrant')()
-  })
-  await expect.poll(() => page.evaluate(() => document.hidden)).toBe(false)
-  await page.clock.fastForward(31_000)
+  return {
+    visit,
+    answer: async (state: object) => {
+      await page.evaluate(state => {
+        Object.assign(window, { holdChatWrite: false }, state)
+        Reflect.get(window, 'finishGrant')()
+      }, state)
+      await expect.poll(() => page.evaluate(() => document.hidden)).toBe(false)
+    },
+    asked: () => page.evaluate(() => Reflect.get(window, 'questions').filter((asked: string) => asked.startsWith('interaction'))),
+  }
+}
+
+for (const when of ['at once', 'after 46 seconds']) test('FKN Desktop asks for a bonus once, also when its question is closed ' + when, async ({ page }) => {
+  const { visit, answer, asked } = await desktopQuestion(page)
+  if (when === 'after 46 seconds') await page.clock.fastForward(46_000)
+  await answer({ denyChatWrite: true })
   await expect(page.getByText('Auto-claim stopped. Check your points.')).toBeVisible()
-  expect(await page.evaluate(() => Reflect.get(window, 'questions').filter((asked: string) => asked === 'interaction'))).toHaveLength(1)
+  // Neither a closed panel nor the next channel brings the question back.
+  await button(page, 'Chat settings').click()
+  await button(page, 'Done').click()
+  await visit('owl', '3', 'third')
+  await page.clock.fastForward(31_000)
+  expect(await asked()).toHaveLength(1)
   expect(await writes(page)).toEqual([])
+})
+
+test('in FKN Desktop a late yes to a bonus counts, also when the next read of the account fails', async ({ page }) => {
+  const { answer, asked } = await desktopQuestion(page)
+  await page.clock.fastForward(46_000)
+  await answer({ failChatRead: 1 })
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'failChatRead'))).toBe(0)
+  await page.clock.fastForward(31_000)
+  await expect.poll(() => writes(page)).toMatchObject([{ name: 'TallyClaimBonus', variables: { input: { claimID: 'first' } } }])
+  expect(await asked()).toHaveLength(1)
+  await expect(page.getByText('Auto-claim stopped. Check your points.')).toHaveCount(0)
 })
 
 test('a declined bonus stays stopped after switching into and out of anonymous chat', async ({ page }) => {

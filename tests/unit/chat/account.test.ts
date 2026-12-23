@@ -1,10 +1,11 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import type { Frame } from '@fkn/lib'
-import { accountPath, accountRequest, accountRequests } from '../../../src/account-requests'
+import { accountPath, accountRequest, accountRequests, viewerRecording } from '../../../src/account-requests'
 import type { Session } from '../../../src/auth'
 import { chatAccount, chatViewer, readChat } from '../../../src/chat/account'
 import { moderate } from '../../../src/chat/moderation'
 import { canDelete, sendMessage } from '../../../src/chat/submit'
+import { subscriberPlaylist } from '../../../src/player/subscriber'
 
 const data = {
   currentUser: { id: '42', login: 'me', bitsBalance: 0 },
@@ -189,10 +190,10 @@ test('aborting before delivery never runs either operation, and an uncertain mut
   expect(client.mutate).toHaveBeenCalledTimes(1)
 })
 
-test('an account request reuses a single quiet directory and removes it on idle, reset or disconnect', async () => {
+/** Opens Twitch's pages in `frames`. None of them ever answers `evaluate`. */
+const directories = () => {
   vi.useFakeTimers()
   const owner = new AbortController()
-  const cancel = new AbortController()
   const frames: { remove: () => void, isConnected: boolean }[] = []
   vi.stubGlobal('document', {
     createElement: () => ({ isConnected: true, remove() { this.isConnected = false } }),
@@ -200,8 +201,13 @@ test('an account request reuses a single quiet directory and removes it on idle,
   })
   const goto = vi.fn()
   const attach = vi.fn(async () => ({ requestPermissions: async () => [{ allow: true }], goto,
-    locator: () => ({ count: async () => 1 }) }))
-  const session = { signal: owner.signal, attach } as unknown as Session
+    locator: () => ({ count: async () => 1 }), evaluate: () => new Promise(() => {}) }))
+  return { owner, frames, goto, attach, session: { signal: owner.signal, attach } as unknown as Session }
+}
+
+test('an account request reuses a single quiet directory and removes it on idle, reset or disconnect', async () => {
+  const { owner, frames, goto, attach, session } = directories()
+  const cancel = new AbortController()
   const run = accountRequests(session, cancel.signal)
   await Promise.all([run(async () => {}), run(async () => {})])
   expect(attach).toHaveBeenCalledTimes(1)
@@ -219,4 +225,41 @@ test('an account request reuses a single quiet directory and removes it on idle,
   await next(async () => {})
   owner.abort()
   expect(frames[2]?.isConnected).toBe(false)
+})
+
+/** The end of the 45 seconds that a step may take. No other limit ever ends. */
+const endOfStep = () => {
+  const limit = new AbortController()
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => ms === 45_000 ? limit.signal : signal)
+  return () => {
+    limit.abort(new DOMException('Too slow', 'TimeoutError'))
+    timeout.mockRestore()
+  }
+}
+
+for (const step of ['loading', 'request']) test('a page of Twitch that stops answering at its ' + step + ' is given up after 45 seconds, and the next one is new', async () => {
+  const { frames, goto, session } = directories()
+  const run = accountRequests(session, signal)
+  if (step === 'loading') goto.mockReturnValueOnce(new Promise(() => {}))
+  else await run(async () => {})
+  const end = endOfStep()
+  const failed = expect(run((frame, active) => accountRequest(frame, active, query, variables))).rejects.toMatchObject({ name: 'TimeoutError' })
+  await vi.advanceTimersByTimeAsync(0)
+  end()
+  await failed
+  expect(frames[0]?.isConnected).toBe(false)
+  await run(async () => {})
+  expect(frames).toHaveLength(2)
+})
+
+for (const [what, read] of [
+  ['recording', viewerRecording], ['live channel', subscriberPlaylist],
+] as const) test('playback of a ' + what + ' waits 45 seconds for an answer about the account, not longer', async () => {
+  const { attach, session } = directories()
+  attach.mockReturnValueOnce(new Promise(() => {}))
+  const end = endOfStep()
+  const failed = expect(read(session, '123', signal)).rejects.toMatchObject({ name: 'TimeoutError' })
+  await vi.advanceTimersByTimeAsync(0)
+  end()
+  await failed
 })

@@ -83,13 +83,14 @@ export const openExtensionPanel = async ({
     // of a navigation, FKN Desktop for those of the attachment, after a yes for each.
     const widget = ['supervisor.ext-twitch.tv', panel.extId + '.ext-twitch.tv']
     const hosts = ['www.twitch.tv', ...(asksForHosts(client) ? widget : [])]
-    if (!await permitted(client, hosts)) return 'denied'
-    active.throwIfAborted()
+    const reason = 'Display the ' + panel.name.slice(0, 60) + ' Twitch extension widget'
+    if (!await permitted(client, hosts, reason)) return 'denied'
     const frame = await bounded(active, 45_000, () => attach(client, iframe, close, hosts))
-    const [permission] = await frame.requestPermissions([{
-      category: 'evaluation',
-      reason: 'Display the ' + panel.name.slice(0, 60) + ' Twitch extension widget',
-    }])
+    // Tally's code only runs in Twitch's own page. In FKN Desktop the frame would ask for every host of the attachment.
+    const code = { category: 'evaluation' as const, reason }
+    const [permission] = asksForHosts(client)
+      ? await client.askPermissions([{ ...code, hosts: ['www.twitch.tv'] }])
+      : await frame.requestPermissions([code])
     active.throwIfAborted()
     if (!permission?.allow) return 'denied'
     const outcome = await bounded(active, 45_000, async loading => {

@@ -1,6 +1,6 @@
 import { parse, type DocumentNode } from '@0no-co/graphql.web'
 import type { Frame } from '@fkn/lib'
-import { directoryFrame, frameTask, type Session } from './auth'
+import { bounded, directoryFrame, frameTask, type Session } from './auth'
 import { delay } from './delay'
 import { desktopTwitch } from './routes'
 
@@ -148,8 +148,7 @@ export const accountRequest = async <T>(frame: Frame, signal: AbortSignal, query
   const operation = document.definitions[0]
   if (operation?.kind !== 'OperationDefinition' || operation.operation !== (write ? 'mutation' : 'query') ||
     document.definitions.length !== 1) throw Error('Invalid operation.')
-  signal.throwIfAborted()
-  const result = await frame.evaluate(inDirectory, { document, variables, write })
+  const result = await bounded(signal, 45_000, () => frame.evaluate(inDirectory, { document, variables, write }))
   signal.throwIfAborted()
   if (!result || typeof result !== 'object') throw new DirectoryUnavailable('Account request unavailable.')
   return result as T
@@ -181,20 +180,23 @@ export const accountRequests = (session: Session, cancel: AbortSignal, purpose: 
       recording: 'Check whether your Twitch account can play this recording',
       chat: 'Use your Twitch account for the chat controls you choose',
     }[purpose])
-    await frame.goto(desktopTwitch('https://www.twitch.tv' + accountPath), { waitUntil: 'commit', timeout: 12_000 })
-    for (let i = 0; i < 40; i++) {
-      signal.throwIfAborted()
-      if (await frame.locator('[data-a-target="user-menu-toggle"] img').count({ timeout: 1000 })) return frame
-      if (await frame.locator('[data-a-target="login-button"], [data-a-target="passport-login-button"]').count({ timeout: 1000 })) break
-      await delay(250, signal)
-    }
-    throw Error('Missing account.')
+    return bounded(signal, 45_000, async loading => {
+      await frame.goto(desktopTwitch('https://www.twitch.tv' + accountPath), { waitUntil: 'commit', timeout: 12_000 })
+      for (let i = 0; i < 40; i++) {
+        loading.throwIfAborted()
+        if (await frame.locator('[data-a-target="user-menu-toggle"] img').count({ timeout: 1000 })) return frame
+        if (await frame.locator('[data-a-target="login-button"], [data-a-target="passport-login-button"]').count({ timeout: 1000 })) break
+        await delay(250, loading)
+      }
+      throw Error('Missing account.')
+    })
   }
   return async <T>(run: (frame: Frame, signal: AbortSignal) => Promise<T>): Promise<T> => {
     active.throwIfAborted()
     clearTimeout(idle)
     if (!pending) closed = new AbortController()
-    const signal = AbortSignal.any([active, closed.signal, AbortSignal.timeout(45_000)])
+    // Each step below has a limit of its own. This one frees whoever waits for a question that lost its answer.
+    const signal = AbortSignal.any([active, closed.signal, AbortSignal.timeout(600_000)])
     const connection = pending ??= open(signal)
     let connected = false
     tasks++
@@ -206,8 +208,8 @@ export const accountRequests = (session: Session, cancel: AbortSignal, purpose: 
         return run(frame, signal)
       })
     } catch (error) {
-      if (pending === connection && (!connected || !page?.isConnected || signal.aborted ||
-        tasks === 1 && error instanceof DirectoryUnavailable)) release()
+      const stuck = error instanceof DirectoryUnavailable || error instanceof DOMException && error.name === 'TimeoutError'
+      if (pending === connection && (!connected || !page?.isConnected || signal.aborted || tasks === 1 && stuck)) release()
       throw error
     } finally {
       if (!--tasks && page) idle = setTimeout(release, 45_000)
@@ -235,7 +237,7 @@ export const liveDecision = (frame: Frame, login: string) => {
 export const viewerRecording = async (session: Session, id: string, signal: AbortSignal) => {
   if (!/^\d{1,24}$/.test(id)) return
   const close = new AbortController()
-  const read = accountRequests(session, AbortSignal.any([signal, close.signal]), 'recording')
+  const read = accountRequests(session, AbortSignal.any([signal, close.signal, AbortSignal.timeout(45_000)]), 'recording')
   try {
     const document = parse('query TallyRecording($vodID: ID!) {' +
       ' currentUser { id } video(id: $vodID) { id }' +
