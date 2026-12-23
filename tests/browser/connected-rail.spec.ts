@@ -208,11 +208,29 @@ test('a pointer still over the selected avatar can reveal a hint after the sideb
     if (!hint) return
     observer.disconnect()
     nav.dataset.hinted = hint.textContent!
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
   }).observe(nav, { childList: true }))
   await page.mouse.move(avatar.x + 30, avatar.y + 22)
   await expect(rail).toHaveAttribute('data-hinted', /Paint/)
   await expect(rail.getByRole('tooltip')).toHaveCount(0)
+})
+
+test('Escape closes a sidebar hint before the mini player', async ({ page }) => {
+  const { rail, followed } = await connect(page)
+  await page.evaluate(() => { location.hash = '#/following/live' })
+  const row = followed.locator('.rail-row').first()
+  await row.click()
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+  await page.locator('.player').press('i')
+  const mini = page.getByRole('complementary', { name: 'Mini player' })
+  await expect(mini).toBeVisible()
+  await row.hover()
+  await expect(rail.getByRole('tooltip')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(rail.getByRole('tooltip')).toHaveCount(0)
+  await expect(mini).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(mini).toHaveCount(0)
 })
 
 test('a sidebar can disappear completely and reopen over the same playing video', async ({ page }) => {

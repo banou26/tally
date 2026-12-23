@@ -175,10 +175,14 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
   useLayoutEffect(() => {
     if (!hint) return
     const dismiss = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { keepHint(); setHint(undefined) }
+      if (event.key !== 'Escape') return
+      // The mini player and theater close on the same key.
+      event.stopPropagation()
+      keepHint()
+      setHint(undefined)
     }
-    window.addEventListener('keydown', dismiss)
-    return () => window.removeEventListener('keydown', dismiss)
+    document.addEventListener('keydown', dismiss)
+    return () => document.removeEventListener('keydown', dismiss)
   }, [!!hint])
   const label = expanded ? 'Collapse sidebar' : size === 'compact' ? 'Hide sidebar' : 'Show sidebar'
   const visible = (row: Channel) => !hidden.includes(row.login)
