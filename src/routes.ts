@@ -16,7 +16,7 @@ export const twitchHosts = ['www.twitch.tv', 'twitch.tv', 'm.twitch.tv', 'clips.
 /** Only a single channel segment is a watch path. Assets and app pages stay outside the channel namespace. */
 export const channelPath = (path: string): Extract<Target, { kind: 'live' }> | undefined => {
   const id = /^\/([a-z0-9_]{1,25})\/?$/i.exec(path)?.[1]?.toLowerCase()
-  if (id && !reserved.has(id) && !['assets', 'following', 'privacy', 'video', 'clip'].includes(id)) return { kind: 'live', id }
+  if (id && !reserved.has(id) && !['assets', 'following', 'privacy', 'share', 'video', 'clip'].includes(id)) return { kind: 'live', id }
 }
 
 const offset = (time: string | null) => {
@@ -53,6 +53,13 @@ export const targetOf = (raw: string): Target | undefined => {
   if (url.origin === site) return url.pathname === '/' ? fromRoute(url.hash) : watchPath(url)
   if (url.hostname === 'clips.twitch.tv') return clipPath(url.pathname)
   if (twitchHosts.some(host => host === url.hostname)) return watchPath(url)
+}
+
+/** What a phone shares is an address, or a text with one in it. */
+export const sharedTarget = (search: string) => {
+  const query = new URLSearchParams(search)
+  const link = /https:\/\/\S*[\w/]/i.exec(query.get('url') + ' ' + query.get('text'))?.[0]
+  return link ? targetOf(link) : undefined
 }
 
 /** Stable app fragment for browser history and leader-selected content. */
@@ -114,7 +121,8 @@ export const browserRoute = () => {
   const { pathname, hash, search } = location
   if (!standalone) return hash
   if (landing && atLanding()) return landing.hash
-  const target = hash.startsWith('#/') ? fromRoute(hash) : watchPath(location)
+  const shared = pathname === '/share'
+  const target = hash.startsWith('#/') ? fromRoute(hash) : shared ? sharedTarget(search) : watchPath(location)
   if (!hash.startsWith('#/') && (target?.kind === 'video' || target?.kind === 'clip')) {
     const canonical = route(target)
     history.replaceState(history.state, '', '/' + canonical)
@@ -125,8 +133,8 @@ export const browserRoute = () => {
     if (canonical.startsWith('/') && pathname + search + hash !== canonical) history.replaceState(history.state, '', canonical)
     return route(target)
   }
-  if (!hash && pathname !== '/' && pathname !== '/index.html') return '#/unavailable'
-  if (hash && pathname !== '/') history.replaceState(history.state, '', '/' + hash)
+  if (!hash && !shared && pathname !== '/' && pathname !== '/index.html') return '#/unavailable'
+  if ((hash || shared) && pathname !== '/') history.replaceState(history.state, '', '/' + hash)
   return hash
 }
 

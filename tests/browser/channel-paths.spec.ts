@@ -55,6 +55,25 @@ test('site links, channel search, Browse and history reuse the app and preserve 
   expect(documents).toHaveLength(1)
 })
 
+test('a link shared from a phone opens at its own address, and Back does not lead to the shared one', async ({ page }) => {
+  await setup(page)
+  await page.goto('/#/directory')
+  await expect(page.getByRole('heading', { name: 'Browse' })).toBeVisible()
+  await page.goto('/share?url=' + encodeURIComponent('https://www.twitch.tv/Drunge_?sr=a'))
+  await expect(page).toHaveURL('https://tally.test/drunge_')
+  await expect(page.locator('.player .main-video')).toHaveJSProperty('paused', false)
+  expect(await lookups(page)).toEqual(['drunge_'])
+  await page.goBack()
+  await expect(page).toHaveURL('https://tally.test/#/directory')
+  await page.goto('/share?url=&text=' + encodeURIComponent('Look: https://www.twitch.tv/videos/123?t=2m!'))
+  await expect(page).toHaveURL('https://tally.test/#/video/123?t=120s')
+  // Without a link that Tally can play, the start.
+  await page.goto('/share?text=hello')
+  await expect(page).toHaveURL('https://tally.test/')
+  await expect(page.getByRole('heading', { name: 'Link unavailable' })).toHaveCount(0)
+  expect(await lookups(page)).toEqual([])
+})
+
 test('invalid paths do not request an unrelated stream or send a private URL', async ({ page }) => {
   await setup(page)
   for (const path of ['/two/parts', '/not%2Fa%2Flogin', '/assets', '/settings', '/bad-name', '/videos']) {

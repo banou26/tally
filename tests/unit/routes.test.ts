@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { chatHref, chatRoute, fromRoute, route, targetOf, chatDestination, twitchLink } from '../../src/routes'
+import { chatHref, chatRoute, fromRoute, route, sharedTarget, targetOf, chatDestination, twitchLink } from '../../src/routes'
 
 test('Twitch chat links open Tally chat without inheriting embedding or tracking options', () => {
   for (const link of ['https://www.twitch.tv/popout/Rain/chat?popout=', 'https://twitch.tv/embed/rain/chat?parent=other',
@@ -32,6 +32,19 @@ test.each([
   expect(route(t)).toBe(canonical)
   expect(fromRoute(canonical)).toEqual(t)
   expect(targetOf(twitchLink(t))).toEqual(t)
+})
+
+test.each([
+  ['https://www.twitch.tv/TwitchDev?sr=a', '#/live/twitchdev'],
+  ['https://clips.twitch.tv/Clip-AbC_1?tt_medium=mobile_web_share', '#/clip/Clip-AbC_1'],
+  ['https://www.twitch.tv/river/clip/QuietBird-99?sr=a', '#/clip/QuietBird-99'],
+  ['https://www.twitch.tv/videos/123?t=1h3m4s&sr=a', '#/video/123?t=3784s'],
+])('opens what a phone shares: %s', (link, canonical) => {
+  const open = (url: string, text: string) => sharedTarget('?' + new URLSearchParams({ url, text }))
+  for (const [url, text] of [[link, ''], [link, 'https://clips.twitch.tv/Other'], ['', link], ['', 'Look at this: ' + link + '.'],
+    ['', 'これ「' + link + '」を見て https://example.com']] as const) expect(route(open(url, text)!), url + text).toBe(canonical)
+  expect(route(sharedTarget('?text=' + encodeURIComponent(link))!)).toBe(canonical)
+  for (const text of ['', 'hello', 'twitchdev', link.replace('twitch.tv', 'twitch.tv.example.org')]) expect(open('', text), text).toBeUndefined()
 })
 
 test('rejects ambiguous targets, other hosts and malformed room messages', () => {
