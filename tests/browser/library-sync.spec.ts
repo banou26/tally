@@ -242,6 +242,8 @@ test('a tab that wakes up after the sign-out leaves what the guest saved since',
     await expect(page.getByText('No bookmarks yet')).toBeVisible()
     // The page has been away, and hears nothing of what the browser holds now.
     await elsewhere(page, { '': night }, false)
+    // Each tab has its own view of the browser's storage, and it follows a moment later.
+    await expect.poll(() => copies(asleep)).toEqual({ '': night })
     await wake({ connected: false })
     await expect(titles(asleep)).toHaveText(['Night sky'])
     expect(await copies(asleep)).toEqual({ '': night })
