@@ -63,6 +63,17 @@ test('locked settings wait for Unlock and a different FKN account cannot inherit
   expect(store.writes()).toBe(0)
 })
 
+test('after a locked account the next one does not take over the settings of the device', async ({ page }) => {
+  const store = cloud()
+  await choose(page, { light: true })
+  const change = await store.attach(page, 'locked')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'cloudReplies'))).toBeGreaterThan(0)
+  await change({ account: 'other', locked: false })
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  expect(store.data('other')).toBeUndefined()
+})
+
 test('guest settings stay local until an explicit FKN connection and remote data does not trigger Twitch login', async ({ page }) => {
   const store = cloud(file({ chat: { fontSize: 17, trackedUsers: 'not-a-setting' }, previews: { autoplay: false } }))
   await store.attach(page, 'disconnected')

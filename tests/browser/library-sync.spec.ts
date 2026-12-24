@@ -254,8 +254,11 @@ test('a page that was put aside adds to what other tabs saved meanwhile', async 
   await visited(page, { '': lake })
   await cloud().attach(page, 'disconnected', '/#/library/later')
   await expect(titles(page)).toHaveText(['Winter lake'])
-  await elsewhere(page, { '': { ...lake, ...night } }, false)
-  await button(page, 'Remove bookmark').click()
+  // In one step, or the tab finds out through its first look at the account.
+  await button(page, 'Remove bookmark').evaluate((control: HTMLElement, copies) => {
+    localStorage.setItem('tally.library', copies)
+    control.click()
+  }, JSON.stringify({ '': { ...lake, ...night } }))
   await expect(titles(page)).toHaveText(['Night sky'])
   expect((await copies(page))['']).toMatchObject(night)
 })
@@ -406,10 +409,22 @@ test('what changes during a save stays, and is sent with the next one', async ({
   await save.arrived
   await button(page, 'Remove bookmark').click()
   await expect(page.getByText('No bookmarks yet')).toBeVisible()
+  // Longer than a change waits before it is sent.
+  await page.waitForTimeout(600)
   save.resume()
   await expect.poll(store.writes).toBe(2)
   expect(store.data()).toEqual({ ...made, 'later/video/10': { at: expect.any(Number) }, 'later/video/11': { at: expect.any(Number) } })
   await expect(page.getByText('No bookmarks yet')).toBeVisible()
+})
+
+test('a large library opens and takes changes', async ({ page }) => {
+  const many = Object.assign({}, ...Array.from({ length: 400 }, (_, i) => recording(1000 + i, 'Recording ' + i + ' of a long evening by the lake'.repeat(4))))
+  expect(file(many).length).toBeGreaterThan(64 * 1024)
+  const store = cloud(many)
+  await store.attach(page, 'connected', '/#/library/later')
+  await expect(titles(page)).toHaveCount(400)
+  await button(page, 'Remove bookmark').first().click()
+  await expect.poll(store.writes).toBe(1)
 })
 
 test('the place in a recording is sent when the tab is hidden, not while it plays', async ({ page }) => {

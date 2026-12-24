@@ -1,0 +1,50 @@
+import { expect, test, type Page } from '@playwright/test'
+import { saved, serve } from './fixture'
+
+const open = async (page: Page, path: string, items: object) => {
+  await serve(page, 'dist')
+  await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
+  await saved(page, items)
+  await page.goto(path)
+}
+const kept = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('tally.library')!)[''])
+
+test('a live channel without a title does not get the one of an earlier stream', async ({ page }) => {
+  await open(page, '/#/live/studio', { 'history/live/studio': { at: 5, value: {
+    title: 'Three days ago', thumbnail: '', name: 'Studio', channel: 'studio', game: 'Sailing',
+  } } })
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+  await page.evaluate(() => { location.hash = '#/library/history' })
+  await expect(page.locator('main .media-card .tile')).toHaveAttribute('href', '#/live/studio')
+  for (const place of ['main .media-card', '.watch.mini']) await expect(page.locator(place)).not.toContainText(/Three days ago|Sailing/)
+})
+
+test('a reminder goes when it has led to its stream', async ({ page }) => {
+  const [due, next] = [Date.now() - 60_000, Date.now() + 3_600_000]
+  const reminder = (starts: number, title: string) => ({ ['reminder/lake/' + starts]: { at: 5, value: { name: 'Lake', title } } })
+  await open(page, '/#/library', { ...reminder(due, 'Painting'), ...reminder(next, 'Drawing') })
+  const bell = page.getByRole('button', { name: 'My notifications', exact: true })
+  for (const [title, path] of [['Drawing', /#\/channel\/lake\/schedule$/], ['Painting', /lake$/]] as const) {
+    await bell.click()
+    await page.getByRole('dialog', { name: 'Notifications' }).getByRole('link', { name: title }).click()
+    await expect(page).toHaveURL(path)
+  }
+  expect(await kept(page)).toMatchObject({ ['reminder/lake/' + next]: { value: { title: 'Drawing' } } })
+  expect((await kept(page))['reminder/lake/' + due]).toEqual({ at: expect.any(Number) })
+})
+
+test('a followed category that Twitch no longer has can still be unfollowed', async ({ page }) => {
+  await open(page, '/#/directory/game/old-name', { 'category/old-name': { at: 5, value: { name: 'Old name', cover: '', tags: [] } } })
+  await expect(page.getByText('Couldn’t load this list.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Old name' })).toBeVisible()
+  await page.getByRole('button', { name: 'Following', exact: true }).click()
+  await expect.poll(() => kept(page)).toEqual({ 'category/old-name': { at: expect.any(Number) } })
+})
+
+test('moments from two recordings of a channel can be told apart', async ({ page }) => {
+  const moment = (id: number, title: string) => ({ ['moment/video/' + id + '/' + id]: { at: id, value: {
+    label: 'A bird', time: 40, end: 43, entry: { title, thumbnail: '', name: 'Studio', channel: 'studio' },
+  } } })
+  await open(page, '/#/library/moments', { ...moment(321, 'Morning Sketch'), ...moment(322, 'Evening Sketch') })
+  await expect(page.locator('.marker-action small')).toHaveText(['0:40 to 0:43 · Studio · Evening Sketch', '0:40 to 0:43 · Studio · Morning Sketch'])
+})

@@ -39,7 +39,7 @@ const useBroadcasts = (data?: Catalog) => {
   return { entries: current?.items ?? [], pending: !!matches?.length && !current, failed: current?.failed, retry: () => retry(n => n + 1) }
 }
 
-/** Public directory results plus recordings already available in this tab. Search never starts media. */
+/** Public directory results plus recordings from the Library and this tab. Search never starts media. */
 export const SearchResults = ({ query, data, retrySearch, languages, choose, edit, pending, partial }: {
   query: string, data?: Catalog, retrySearch: () => void, languages: string[], choose: (next: string[]) => void, edit?: () => void, pending: boolean, partial?: boolean,
 }) => {

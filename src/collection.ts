@@ -69,7 +69,7 @@ type Shelf = {
   dismissed: string[]
   moments: SavedMoment[]
   reminders: Reminder[]
-  /** Items of the history that this tab has played. */
+  /** Items that this tab changed itself, such as the history of what it played. */
   played: Set<string>
   /** Off: what plays from now on stays in this tab. */
   keepHistory: boolean
@@ -195,7 +195,7 @@ export const createCollection = () => {
     dismiss(target: Target) { put('dismissed/' + entryKey(target), true) },
     remember(entry: LibraryEntry, resumed = false) {
       const id = entryKey(entry.target)
-      if (resumed) remove('dismissed/' + id)
+      if (resumed && state.keepHistory) remove('dismissed/' + id)
       const { target, progress } = entry
       put('history/' + id, { ...packEntry(entry), progress, seconds: target.kind === 'video' ? target.seconds : undefined }, entry, !state.keepHistory)
     },
