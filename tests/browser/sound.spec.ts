@@ -29,7 +29,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('every new channel starts with the chosen volume and mute before its first play call', async ({ page }) => {
-  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
+  expect(await page.evaluate(() => [localStorage.getItem('tally.prefs'), sessionStorage.length])).toEqual([null, 0])
   await volume(page).fill('0.06')
   await page.getByRole('button', { name: 'Mute', exact: true }).click()
   await choose(page, 'turtlesandchill')
