@@ -57,8 +57,9 @@ export const openPurchase = async (
   signal.throwIfAborted()
   await frame.goto(destination, { waitUntil: 'commit', timeout: 25_000 })
   const target = intent.kind === 'bits'
-    ? '[data-a-target="bits-buy-card"], [data-a-target^="bits-purchase-button-"]'
-    : '[data-a-target="sub-modal"], [data-a-target="subscribe-button-tier-1000"], [data-a-target="sub-view-gift-button"], [data-a-target^="gift-button-"]'
+    ? '[data-a-target="bits-buy-card"]'
+    : '[data-a-target="sub-modal"], [data-a-target="subscribe-button-tier-1000"], [data-a-target="sub-view-gift-button"], ' +
+      '[data-a-target="gift-button-1"], [data-a-target="gift-button-oneclick-1"]'
   for (let step = 0; step < 40; step++) {
     signal.throwIfAborted()
     if (await visible(frame, '[data-a-target="passport-login-button"], [data-a-target="login-button"]')) return 'guest'

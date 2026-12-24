@@ -28,7 +28,9 @@ const pages = {
     '<img width="150" height="200" loading="lazy" alt="A moment"></a></div></div><p title="A moment">A moment</p></div>',
 }
 
-const locator = (scope, selector) => {
+// Looking for a piece of a label, class or address tells what the page says, so FKN counts it as reading the page.
+const locator = (scope, selector, mayRead) => {
+  if (!mayRead() && /[\^*$]=/.test(selector)) throw Object.assign(Error('Reads without Site data: ' + selector), { name: 'LocatorDeniedError' })
   const matches = () => scope().querySelectorAll(selector)
   const nth = n => ({
     click: async ({ reason }) => {
@@ -64,7 +66,7 @@ const locator = (scope, selector) => {
       return value
     },
     textContent: async () => matches()[n].textContent,
-    locator: child => locator(() => matches()[n], child),
+    locator: child => locator(() => matches()[n], child, mayRead),
   })
   return {
     nth, first: () => nth(0), count: async () => matches().length,
@@ -82,6 +84,7 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
   const doc = iframe.contentDocument
   const accountFrame = iframe.title === 'Channel controls'
   const accountAPI = iframe.title === 'Twitch account'
+  let reading = false
   let evaluation = false
   let interaction = false
   const viewer = iframe.title === 'Subscriber playback'
@@ -163,7 +166,7 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         return [{ allow: extGrant = window.extCase !== 'denied' }]
       }
       if (viewer) {
-        if (asks.length === 1 && asks[0].category === 'storage' && asks[0].reason) return [{ allow: true }]
+        if (asks.length === 1 && asks[0].category === 'storage' && asks[0].reason) return [{ allow: reading = true }]
         if (asks.length !== 1 || asks[0].category !== 'evaluation' || !asks[0].reason) throw Error('Wrong playback request')
         window.viewerAsks = (window.viewerAsks ?? 0) + 1
         return [{ allow: window.viewerGrant = !window.denyViewer }]
@@ -175,14 +178,16 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         return [{ allow: window.logoutConsent }]
       }
       if (storyFrame) {
-        if (asks.length !== 1 || asks[0].category !== 'interaction' || !asks[0].reason) throw Error('Wrong viewer request')
+        if (asks.length !== 1 || !asks[0].reason) throw Error('Wrong viewer request')
+        if (asks[0].category === 'storage') return [{ allow: reading = window.storyCase !== 'unread' }]
+        if (asks[0].category !== 'interaction') throw Error('Wrong viewer request')
         if (window.storyCase === 'pending') await new Promise(r => { window.allowStory = r })
         window.storyPermission = window.storyCase !== 'denied'
         return [{ allow: window.storyPermission }]
       }
       if (accountFrame || accountAPI) {
         if (asks.length !== 1 || !asks[0].reason) throw Error('Unexpected account grant')
-        if (asks[0].category === 'storage') return [{ allow: !window.denyAccountRead }]
+        if (asks[0].category === 'storage') return [{ allow: reading = !window.denyAccountRead }]
         if (asks[0].category === 'evaluation') return [{ allow: evaluation = !window.denyEvaluation }]
         if (asks[0].category !== 'interaction') throw Error('Unexpected grant')
         if (accountAPI) {
@@ -195,7 +200,7 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
       }
       if (asks.length !== 1 || asks[0].category !== 'storage' || !asks[0].reason) throw Error('Unexpected grant')
       window.directoryAsks = (window.directoryAsks ?? 0) + 1
-      return [{ allow: !window.denyDirectory }]
+      return [{ allow: reading = !window.denyDirectory }]
     },
     goto: async (url, options) => {
       if (!iframe.isConnected) throw Error('Detached')
@@ -414,7 +419,7 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
       if (storyFrame && !current) window.waitingForStoryUrl = true
       return current
     },
-    locator: selector => locator(() => doc, selector),
+    locator: selector => locator(() => doc, selector, () => reading),
   }
 }
 // Only the fixture fetch reaches /fixture. A browser media request to a provider fails the routing check.
