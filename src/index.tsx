@@ -128,6 +128,18 @@ const App = () => {
     else location.hash = next
   }
   const [watch] = useState(() => watchParty(select))
+  useEffect(() => {
+    // Once somebody takes an update of FKN, in any tab, every open app has to load again. FKN would do that at once.
+    const update = () => {
+      const { status } = watch.party.getState()
+      const open = status === 'active' || status === 'joining' || document.querySelector('.watch, .standalone-chat, dialog[open]')
+      // Moments on a live stream are only in this tab.
+      const lost = sync.unsaved() || collection.read().moments.some(({ entry }) => entry.target.kind === 'live')
+      if (open || lost || !navigator.onLine) setTimeout(update, 1000)
+      else location.reload()
+    }
+    void import('./platform').then(({ default: fkn }) => fkn.onUpdateTaken(update)).catch(() => {})
+  }, [])
   const [sharing, setSharing] = useState(false)
   const [activity, setActivity] = useState(activityOf(initial))
   const [autoMusic, setAutoMusic] = useState(initial.autoMusic)
@@ -386,7 +398,7 @@ const App = () => {
     if (full) updateChat({ fullscreenChat: visible })
     else updateShowChat(visible)
   }
-  const changingSource = livePage && (playback.phase === 'resolving' || playback.phase === 'loading' || playback.key !== playerKey)
+  const changingSource = !!channel && (playback.phase === 'resolving' || playback.phase === 'loading' || playback.key !== playerKey)
   const theaterDetails = prefs.theater && !full && (active && published || changingSource) && publicTarget && publicTarget.kind !== 'clip'
   useLayoutEffect(() => setShowDetails(false), [pageKey, prefs.theater, full])
   const extras = useWatchRoom({

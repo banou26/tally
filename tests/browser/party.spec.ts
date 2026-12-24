@@ -596,6 +596,45 @@ test('a handoff preserves the recording clock and only the owner can reclaim con
   } finally { await guest.close() }
 })
 
+test('an update of FKN that somebody took waits until the party is over and no dialog is open', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  const connected = Promise.withResolvers<void>()
+  try {
+    await rooms(page, guest)
+    await page.route(/\/assets\/rooms-[\w-]{8}\.js$/, async route => {
+      await connected.promise
+      return route.fallback()
+    })
+    await page.clock.install()
+    await page.goto('/#/library')
+    await open(page)
+    await page.getByText('Start a party').click()
+    await expect(page.getByText('Cancel connection')).toBeVisible()
+    await close(page)
+    await page.evaluate(() => {
+      Reflect.set(window, 'before', true)
+      Reflect.get(window, 'takeUpdate')()
+    })
+    const stays = async () => {
+      await page.clock.runFor(3000)
+      expect(await page.evaluate(() => Reflect.get(window, 'before'))).toBe(true)
+    }
+    await stays()
+    connected.resolve()
+    await open(page)
+    await expect(page.getByText('Leave party')).toBeVisible()
+    await close(page)
+    await stays()
+    await open(page)
+    await page.getByText('Leave party').click()
+    await stays()
+    await Promise.all([page.waitForEvent('load'), close(page)])
+  } finally {
+    connected.resolve()
+    await guest.close()
+  }
+})
+
 test('the roster uses live membership, announces local arrivals and confirms removal only for the owner', async ({ page, browser }) => {
   const guest = await browser.newPage()
   try {

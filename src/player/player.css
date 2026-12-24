@@ -43,7 +43,7 @@
   :root[data-theme=light] & > aside.chat { color-scheme: light }
   & .chat-surface { scroll-margin: 0 }
   &:not(:has(.break-preview[data-size=large])) > .main-video,
-  & > .break-preview[data-size=large], & > .player-message {
+  & > .break-preview[data-size=large], & > .handoff-frame, & > .player-message {
     position: absolute; inset: 0 auto auto var(--space-left);
     width: var(--screen-width); height: var(--screen-height);
   }
@@ -181,6 +181,11 @@
 }
 .player .seek-indicator.left { left: 16% }
 .player .seek-indicator.right { right: 16% }
+/* Reconnecting, below the ring in the middle of the picture. The title stays free. */
+.player .buffering + .speed-boost-pill {
+  top: calc(var(--picture-center, 50%) + 30px);
+  left: calc(var(--space-left, 0px) + var(--screen-width, 100%) / 2);
+}
 .player .buffering { position: relative; width: 36px; height: 36px; border-radius: 50%; border: 3px solid #ffffff36; border-top-color: var(--accent); pointer-events: none }
 @media (prefers-reduced-motion: no-preference) {
   .player .buffering { animation: buffer-spin .85s linear infinite }

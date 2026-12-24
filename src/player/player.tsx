@@ -7,6 +7,7 @@ import { Play, Radio, Video } from 'lucide-preact'
 import type { Target } from '../routes'
 import type { Session } from '../auth'
 import { viewerRecording } from '../account-requests'
+import { delay, onReturn } from '../delay'
 import { route } from '../routes'
 import { seekWindow } from '../replay'
 import { syncPlayback } from '../party'
@@ -18,17 +19,19 @@ import { attachMediaSession, type MediaSessionInfo } from './media-session'
 import { createSpeedBoostController } from './speed-boost'
 import { attachLiveCatchUp } from './live-catchup'
 import { loadVodStoryboard, type VodStoryboard } from './storyboard'
-import { prepareDecoder, startPlayback } from './engine'
+import { incomplete, needed, prepareDecoder, startPlayback } from './engine'
 import { sourceLink, watchPoster, watchSource } from './source'
+import { MediaError, refused } from './request'
 import { MagniShare } from './magni'
 import { Controls, type PlayerSettings } from './controls'
 import { viewpointPosition } from './viewpoint'
 import { Ambient } from './ambient'
+import { usePictureWindow } from './picture-window'
 import { BreakPreview, type VideoGestures } from './break-preview'
 import { OriginalLink } from '../website-links'
 import { resolveCdnArchive, type ArchiveLocation } from './cdn-archive'
 import { subscriberPlaylist, ViewerPlayback } from './subscriber'
-import { liveRequest, liveRoot, recordingRoot, RecordingRestricted } from './twitch'
+import { liveRequest, liveRoot, PlaybackRefused, recordingRoot, RecordingRestricted } from './twitch'
 import './player.css'
 
 /** Visible state of the player viewport. */
@@ -63,7 +66,7 @@ type Props = PlayerSettings & {
   handoff: (video?: HTMLVideoElement) => void
 }
 
-const load = async () => (await import('../platform')).default.fetch
+const load = async () => (await needed(import('../platform'))).default.fetch
 
 /** One shared playback store per watch target, including theater and mini player handoffs. */
 export const Player = (props: Props) => <SharedPlayer.Provider><WatchPlayer {...props} /></SharedPlayer.Provider>
@@ -75,6 +78,10 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
   const element = useRef<HTMLVideoElement>(null)
   const still = useRef<HTMLCanvasElement>(null)
   const pauseAfterSeek = useRef(false)
+  // What was playing when it broke off. It comes back by itself, a recording at the same place, and paused if it was.
+  const lost = useRef<{ paused: boolean, time: number } | undefined>(undefined)
+  const tries = useRef(0)
+  const brief = useRef(0)
   const mediaKey = target.kind === 'direct' ? target.sequence : target.kind + '/' + target.id
   const loaded = useRef(mediaKey)
   const player = usePlayer()
@@ -107,12 +114,14 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
   const [stream, setStream] = useState<StreamControls>()
   const resumeAt = useRef<number | null | undefined>(watchTools?.resumeAt)
   const [picture, setPicture] = useState<HTMLVideoElement>()
+  const pip = usePictureWindow(element, picture, onChatWindow)
   const [floating, setFloating] = useState(false)
   const [storyboard, setStoryboard] = useState<{ url: string, board: VodStoryboard }>()
   const [boosting, setBoosting] = useState(false)
   const boostRef = useRef<ReturnType<typeof createSpeedBoostController> | undefined>(undefined)
   const [seekBadge, setSeekBadge] = useState<{ delta: number, side: 'left' | 'right' }>()
   const [phase, setPhase] = useState<PlayerPhase>('resolving')
+  const [sleep, setSleep] = useState<{ minutes: number, end: number }>()
   const [restricted, setRestricted] = useState(false)
   const [refusal, setRefusal] = useState<'subscription' | 'account' | 'unknown'>()
   const [choosing, setChoosing] = useState(false)
@@ -222,18 +231,48 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
       }
     }).catch(error => {
       if (signal.aborted) return
+      if (lost.current && !incomplete && !(error instanceof RecordingRestricted || error instanceof PlaybackRefused)) return tryLater()
       if (error instanceof RecordingRestricted) {
         archiveHintRef.current = { hint: error.archiveHint, clientId: error.clientId }
       }
       setRestricted(error instanceof RecordingRestricted)
-      setPhase('failed')
+      // The viewer's own access, or the archive, is asked next. What was lost stays until that has answered.
+      if (!lost.current || !(error instanceof RecordingRestricted)) setPhase('failed')
     })
   }
+  const retry = (media?: Source) => {
+    if (media && media !== published.current) void play(media)
+    else resolve(true)
+  }
+  const tryLater = (media?: Source) => {
+    const controller = new AbortController()
+    active.current = controller
+    setPhase('resolving')
+    const again = () => { controller.abort(); retry(media) }
+    onReturn(again, controller.signal)
+    void delay(Math.min(document.hidden ? 60_000 : 8_000, 1000 * 2 ** tries.current++), controller.signal).then(again, () => {})
+  }
 
+  const shown = useRef<HTMLVideoElement | undefined>(undefined)
+  shown.current = picture
   const clearStill = () => {
     if (!still.current || !still.current.width) return
     still.current.hidden = true
     still.current.width = 0
+  }
+  const keepStill = () => {
+    const displayed = shown.current ?? element.current!
+    const canvas = still.current!
+    if (displayed.readyState < 2 || !displayed.videoWidth) return
+    canvas.width = Math.min(1280, displayed.videoWidth)
+    canvas.height = Math.round(canvas.width * displayed.videoHeight / displayed.videoWidth)
+    try {
+      const context = canvas.getContext('2d')
+      if (context) {
+        context.drawImage(displayed, 0, 0, canvas.width, canvas.height)
+        canvas.hidden = false
+      } else clearStill()
+    } catch { clearStill() }
   }
   // Only the live broadcast and its current recording share a mounted player.
   // Keep the last public frame in memory while the same element changes source.
@@ -241,20 +280,9 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
     if (loaded.current === mediaKey) return
     loaded.current = mediaKey
     const video = element.current!
-    const displayed = picture ?? video
     pauseAfterSeek.current = !!backToLive && phase === 'active' && video.paused
-    const canvas = still.current!
-    if (!restricted && source && published.current === source && displayed.readyState >= 2 && displayed.videoWidth) {
-      canvas.width = Math.min(1280, displayed.videoWidth)
-      canvas.height = Math.round(canvas.width * displayed.videoHeight / displayed.videoWidth)
-      try {
-        const context = canvas.getContext('2d')
-        if (context) {
-          context.drawImage(displayed, 0, 0, canvas.width, canvas.height)
-          canvas.hidden = false
-        } else clearStill()
-      } catch { clearStill() }
-    }
+    lost.current = undefined
+    if (!restricted && source && published.current === source) keepStill()
     clearTimeout(singleClick.current)
     clearTimeout(seekTimer.current)
     setSeekBadge(undefined)
@@ -271,7 +299,9 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
     resolve()
   }, [mediaKey])
   useLayoutEffect(() => {
-    if (phase !== 'loading' && phase !== 'resolving' && phase !== 'active') clearStill()
+    if (phase === 'loading' || phase === 'resolving' || phase === 'active') return
+    clearStill()
+    lost.current = undefined
   }, [phase])
   useEffect(() => {
     const video = element.current!
@@ -420,7 +450,14 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
     appliedPosition.current = position
     setPhase('loading')
     setPoster(undefined)
-    setSource(media.recordingMaster && !media.cdnArchive ? undefined : media)
+    const reusable = media.recordingMaster && !media.cdnArchive ? undefined : media
+    setSource(reusable)
+    let began = 0
+    let opened = false
+    video.addEventListener('loadeddata', () => {
+      began = Date.now()
+      lost.current = undefined
+    }, { once: true, signal })
     const finish = (reason?: PlaybackFailure | 'ended') => {
       if (signal.aborted) return
       if (reason === 'subscriber-timeline' && live && viewer.current) {
@@ -430,14 +467,26 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
         void play(media)
         return
       }
+      if (!reason && (began || opened && lost.current)) {
+        if (began) {
+          tries.current = 0
+          lost.current = { paused: video.paused, time: video.currentTime }
+          keepStill()
+        }
+        // What breaks off soon after each start, or before its first picture, has another fault than the connection.
+        brief.current = began && Date.now() - began > 30_000 ? 0 : brief.current + 1
+        if (brief.current >= 5) lost.current = undefined
+      }
       controller.abort()
       video.removeAttribute('src')
       video.load()
       setStream(undefined)
+      if (!reason && lost.current && !incomplete) return tryLater(reusable)
       if (reason === 'recording-denied' && target.kind === 'video' && media === published.current && !media.cdnArchive) {
         published.current = undefined
         setSource(undefined)
         setRestricted(true)
+        if (lost.current) return setPhase('resolving')
       }
       if (reason === 'ended') return setPhase('ended')
       if (live && typeof reason === 'object') {
@@ -452,23 +501,24 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
       // The current recording grows at a stable playlist URL. A cached copy
       // can end long before a recent rewind, even with a fresh master.
       const growing = backToLive && media.url.startsWith(recordingRoot)
-      await startPlayback(video, media, growing ? liveRequest(send) : send, position, signal, current => {
+      const start = live ? position : lost.current?.time ?? position
+      await startPlayback(video, media, growing ? liveRequest(send) : send, start, signal, current => {
         if (signal.aborted) return
+        opened = true
+        const paused = pauseAfterSeek.current || lost.current?.paused
+        pauseAfterSeek.current = false
         setStream(current)
         setPhase('active')
         // Keep a paused broadcast seekable until its last buffered frame actually finishes.
         if (live && current.live) video.addEventListener('ended', () => finish('ended'), { once: true, signal })
-        if (pauseAfterSeek.current) {
-          pauseAfterSeek.current = false
-          return
-        }
+        if (paused) return
         void player.play().catch(error => {
           if (signal.aborted || error?.name !== 'NotAllowedError' || video.muted || !video.paused) return
           video.muted = true
           void player.play().catch(() => {})
         })
       }, finish, stalledAt, latencyPreference.current, qualityPreference.current, onQuality, live ? viewer : undefined)
-    } catch { finish() }
+    } catch (error) { finish(error instanceof MediaError && refused(error.status) ? 'refused' : undefined) }
   }
 
   // Restoration can finish after the public request. Check the viewer session first
@@ -640,15 +690,18 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
         return current instanceof HTMLVideoElement ? current : undefined
       }} />}
     {phase === 'active' && stream && <Controls video={element.current!} stream={stream} audio={audio} recording={target.kind === 'video'}
-      fullscreenChat={fullscreenChat} openOverlay={openOverlay} onChatWindow={onChatWindow}
+      fullscreenChat={fullscreenChat} openOverlay={openOverlay} pip={pip}
       watchTools={share && watchTools ? { ...watchTools, returnLive: backToLive } : undefined} title={mediaMeta?.title}
       picture={picture} hasPreview={live && !!source?.preview} allowAutomaticMusic={!!share && !restore && !storiesOpen}
       storyboard={board} chapters={chapters}
       minimize={share ? minimize : undefined} restore={restore}
       onLowLatency={onLowLatency} onPlaybackRate={onPlaybackRate} keepPlaying={keepPlaying} onKeepPlaying={onKeepPlaying}
-      autoMusic={autoMusic} onAutoMusic={onAutoMusic}
+      autoMusic={autoMusic} onAutoMusic={onAutoMusic} sleep={sleep} onSleep={setSleep}
       prefs={prefs} change={change} ambient={ambient} onAmbient={onAmbient} />}
-    {(phase === 'resolving' || phase === 'loading' || (restricted && restoring)) && <span class="buffering" role="status" aria-label="Loading video" />}
+    {(phase === 'resolving' || phase === 'loading' || (restricted && restoring)) && <>
+      <span class="buffering" />
+      <span class={lost.current ? 'speed-boost-pill' : 'announce'} role="status">{lost.current ? 'Reconnecting' : 'Loading video'}</span>
+    </>}
     {phase === 'ready' && source && <button class="center-play" onClick={() => void play(source)}
       aria-label="Play" title="Play"><Play fill="currentColor" /></button>}
     {!(restricted && restoring) && ['unavailable', 'offline', 'failed', 'stalled', 'ended'].includes(phase) && <div class="player-message">
@@ -670,10 +723,8 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
       </form> : <div class="player-actions">
         {restricted && !recordingSession && signInForRecording &&
           <button class="primary" onClick={signInForRecording}>Log in to check access</button>}
-        {(live || phase === 'failed') && <button class={manual || (restricted && !recordingSession) ? undefined : 'primary'} onClick={() => {
-          if (source && source !== published.current) void play(source)
-          else resolve(true)
-        }}>Retry</button>}
+        {(live || phase === 'failed') && <button class={manual || (restricted && !recordingSession) ? undefined : 'primary'}
+          onClick={() => incomplete ? location.reload() : retry(source)}>{incomplete ? 'Reload' : 'Retry'}</button>}
         {manual && <button class="primary" onClick={() => setChoosing(true)}>Open video link</button>}
         <OriginalLink />
       </div>}

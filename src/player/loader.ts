@@ -1,7 +1,8 @@
 import { LoadStats } from 'hls.js'
 import type { Loader, LoaderCallbacks, LoaderConfiguration, LoaderContext } from 'hls.js'
 import type { mediaRequest } from './request'
-import { mediaLength, readBytes } from './request'
+import { delay } from '../delay'
+import { ConnectionLost, mediaLength, readBytes } from './request'
 
 /** Use the same FKN request path for playlists, media and byte ranges. Each load owns its deadline. */
 export const streamLoader = (request: ReturnType<typeof mediaRequest>) => class implements Loader<LoaderContext> {
@@ -65,7 +66,8 @@ export const streamLoader = (request: ReturnType<typeof mediaRequest>) => class 
     }
     stats.loading.start = performance.now()
     this.timeout = setTimeout(deadline, maxTimeToFirstByteMs > 0 ? Math.min(total, maxTimeToFirstByteMs) : total)
-    void request(context.url, signal, range).then(async ({ url, response }) => {
+    const load = async (): Promise<void> => {
+      const { url, response } = await request(context.url, signal, range)
       signal.throwIfAborted()
       this.response = response
       stats.loading.first = performance.now()
@@ -86,7 +88,17 @@ export const streamLoader = (request: ReturnType<typeof mediaRequest>) => class 
       if (signal.aborted) return
       this.finish()
       callbacks.onSuccess({ url, code: response.status, data: result }, stats, context, response)
-    }).catch(error => {
+    }
+    // Without a connection hls.js would try the other qualities and end a live stream within two seconds. Ask again until the deadline.
+    // But a file that breaks off a third time is left to it: a smaller one may come through.
+    let broken = 0
+    const attempt = (): Promise<void> => load().catch(async error => {
+      if (!(error instanceof ConnectionLost) || this.response && ++broken > 2) throw error
+      this.response = undefined
+      await delay(1000, signal)
+      return attempt()
+    })
+    void attempt().catch(error => {
       if (!this.pending || signal.aborted) return
       this.finish()
       callbacks.onError({ code: error?.status ?? 0, text: 'Media request failed.' }, context, this.response ?? null, stats)

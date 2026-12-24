@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import type { MediaFetch } from '../../../src/player/request'
-import { RecordingRestricted, twitchSource } from '../../../src/player/twitch'
+import { PlaybackRefused, RecordingRestricted, twitchSource } from '../../../src/player/twitch'
 import { sourceRequest, thumbnailSource, watchSource } from '../../../src/player/source'
 import { knownClient } from '../../../src/catalog'
 import origins from '../../../src/origins.json'
@@ -211,6 +211,18 @@ it('asks what Twitch\u2019s own page asks when its answer cannot be read, then k
     expect(send.mock.calls.map(path)).toEqual(['https://gql.twitch.tv/gql', 'https://www.twitch.tv/studio', 'https://gql.twitch.tv/gql'])
     expect(new Headers(send.mock.calls[2]![1].headers).get('client-id')).toBe(client)
     expect(knownClient()).toBe(client)
+  }
+})
+
+it('takes it as final when Twitch’s page finds nothing to play either', async () => {
+  for (const [target, data] of [
+    [channel, { streamPlaybackAccessToken: null }],
+    [{ kind: 'video', id: '123', seconds: 0 }, { videoPlaybackAccessToken: null }],
+    [{ kind: 'clip', id: 'Gone' }, { clip: null }],
+  ] as const) {
+    const send = vi.fn<MediaFetch>(async address => address === 'https://gql.twitch.tv/gql' ? Response.json({ data }) : new Response(page))
+    await expect(watchSource(target, send, signal)).rejects.toBeInstanceOf(PlaybackRefused)
+    expect(send).toHaveBeenCalledTimes(3)
   }
 })
 

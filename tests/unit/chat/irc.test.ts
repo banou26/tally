@@ -169,16 +169,21 @@ it('stops after an explicit refusal and never connects to an invalid channel', (
   expect(create).not.toHaveBeenCalled()
 })
 
-it('retries silent handshakes three times and never treats a PING as a successful join', () => {
-  const { events, sockets, receive } = setup()
+it('says that chat is unavailable after three silent handshakes, keeps trying, and never treats a PING as a successful join', () => {
+  const { client, events, sockets, receive } = setup()
   vi.advanceTimersByTime(11_000)
   receive('PING :tmi.twitch.tv')
   vi.advanceTimersByTime(1_000)
   expect(events.at(-1)).toEqual({ type: 'status', status: 'reconnecting' })
-  vi.advanceTimersByTime(60_000)
+  vi.advanceTimersByTime(3 * 12_000 + 1_000 + 2_000 + 4_000)
   expect(sockets).toHaveLength(4)
   for (const { socket } of sockets) expect(socket.close).toHaveBeenCalledOnce()
   expect(events.at(-1)).toEqual({ type: 'status', status: 'unavailable' })
+  vi.advanceTimersByTime(8_000)
+  expect(sockets).toHaveLength(5)
+  sockets[4]!.receive('@room-id=78 :tmi.twitch.tv ROOMSTATE #studio')
+  expect(events).toContainEqual({ type: 'status', status: 'joined' })
+  client.leave()
   expect(vi.getTimerCount()).toBe(0)
 })
 
@@ -258,12 +263,13 @@ it('does not reintroduce removed text when the deletion arrives first or the mes
   client.leave()
 })
 
-it('reconnects once per drop, ignores stale sockets and stops after three failed retries', () => {
-  const { receive, events, sockets, join } = setup()
+it('reconnects once per drop, ignores stale sockets and waits longer each time, up to a minute', () => {
+  const { client, receive, events, sockets, join } = setup()
   join()
   receive(':tmi.twitch.tv RECONNECT', '@id=late :old!old PRIVMSG #studio :stale')
   expect(events.at(-1)).toEqual({ type: 'status', status: 'reconnecting' })
-  for (const delay of [1_000, 2_000, 4_000]) {
+  for (const delay of [1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000]) {
+    expect(events.at(-1)).toEqual({ type: 'status', status: delay < 8_000 ? 'reconnecting' : 'unavailable' })
     const count = sockets.length
     vi.advanceTimersByTime(delay - 1)
     expect(sockets).toHaveLength(count)
@@ -271,7 +277,60 @@ it('reconnects once per drop, ignores stale sockets and stops after three failed
     expect(sockets).toHaveLength(count + 1)
     sockets.at(-1)!.socket.dispatchEvent(new Event('error'))
   }
-  expect(events.at(-1)).toEqual({ type: 'status', status: 'unavailable' })
+  client.leave()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('does not wait for the next try when the network or the viewer returns', () => {
+  const { client, events, receive, sockets, join } = setup()
+  client.hurry()
+  expect(sockets).toHaveLength(1)
+  join()
+  receive(':tmi.twitch.tv RECONNECT')
+  for (const delay of [1_000, 2_000, 4_000, 8_000, 16_000]) {
+    vi.advanceTimersByTime(delay)
+    sockets.at(-1)!.socket.close()
+  }
+  expect(sockets).toHaveLength(6)
+  const before = events.length
+  client.hurry()
+  expect(sockets).toHaveLength(7)
+  // One more failure is no news for the viewer, who can still write. The next wait is a short one.
+  sockets[6]!.socket.close()
+  expect(events.slice(before)).toEqual([{ type: 'status', status: 'unavailable' }])
+  vi.advanceTimersByTime(8_000)
+  expect(sockets).toHaveLength(8)
+  // A return during a try shortens the wait after it.
+  sockets[7]!.socket.close()
+  vi.advanceTimersByTime(16_000)
+  client.hurry()
+  sockets[8]!.socket.close()
+  vi.advanceTimersByTime(8_000)
+  expect(sockets).toHaveLength(10)
+  sockets[9]!.receive('@msg-id=msg_channel_suspended :tmi.twitch.tv NOTICE #studio :Unavailable')
+  client.hurry()
+  vi.advanceTimersByTime(60_000)
+  expect(sockets).toHaveLength(10)
+  client.leave()
+  client.hurry()
+  expect(sockets).toHaveLength(10)
+})
+
+it('asks a connection that looks open whether it still is when the network or the viewer returns', () => {
+  const { client, events, receive, sent, sockets, join } = setup()
+  join()
+  client.hurry()
+  expect(sent().at(-1)).toBe('PING\r\n')
+  receive(':tmi.twitch.tv PONG tmi.twitch.tv')
+  vi.advanceTimersByTime(59_000)
+  expect(sockets).toHaveLength(1)
+  client.hurry()
+  vi.advanceTimersByTime(6_000)
+  // Coming back again does not start the wait over.
+  client.hurry()
+  vi.advanceTimersByTime(6_000)
+  expect(events.at(-1)).toEqual({ type: 'status', status: 'reconnecting' })
+  client.leave()
   expect(vi.getTimerCount()).toBe(0)
 })
 

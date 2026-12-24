@@ -706,6 +706,12 @@ test('timestamps first seen in a later window are sufficient to align a live pic
   await play(page, { start: 12, end: 16, lateClock: true })
   await expect(picture(page)).toBeVisible({ timeout: 7800 })
   await expect(status(page)).toHaveAttribute('data-break-state', 'alternate_playing')
+  // When the stream breaks off now, the large picture is the one that stays.
+  await main(page).evaluate(video => { video.dispatchEvent(new Event('error')) })
+  const still = page.locator('.player .handoff-frame')
+  await expect(still).toBeVisible()
+  const [red, , blue] = await still.evaluate((canvas: HTMLCanvasElement) => Array.from(canvas.getContext('2d')!.getImageData(4, 4, 1, 1).data))
+  expect(blue).toBeGreaterThan(red!)
 })
 
 test('a moving break keeps one preview and its audio across missing markers until the programme returns', async ({ page }) => {

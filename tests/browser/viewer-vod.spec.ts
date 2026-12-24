@@ -50,6 +50,27 @@ for (const [backend, cookies] of [['1', 'native'], ['cloud', 'persistent']] as c
   })
 }
 
+test('a recording that needs the viewer’s access comes back where it broke off, still paused', async ({ page }) => {
+  await open(page, { recordingStatus: 403 }, '1')
+  await playing(page)
+  await video(page).evaluate((v: HTMLVideoElement) => {
+    v.pause()
+    v.currentTime = 15
+  })
+  const place = () => video(page).evaluate((v: HTMLVideoElement) => !v.seeking && v.readyState >= 2 && Math.round(v.currentTime))
+  await expect.poll(place).toBe(15)
+  await page.evaluate(() => {
+    const watch = new MutationObserver(() => { if (document.querySelector('.player-message')) Reflect.set(window, 'gaveUp', true) })
+    watch.observe(document.body, { childList: true, subtree: true })
+    document.querySelector('video.main-video')!.dispatchEvent(new Event('error'))
+  })
+  await expect(page.getByRole('status').filter({ hasText: 'Reconnecting' })).toBeVisible()
+  await expect.poll(place).toBe(15)
+  await expect(video(page)).toHaveJSProperty('paused', true)
+  expect(await checks(page)).toHaveLength(2)
+  expect(await page.evaluate(() => Reflect.get(window, 'gaveUp'))).toBeUndefined()
+})
+
 test('signing in after a declined guest recording automatically resumes the selected VOD', async ({ page }) => {
   await open(page, { forbidden: true })
   await expect(button(page, 'Log in to check access')).toBeVisible()

@@ -105,6 +105,33 @@ test('a guest’s change is kept when the same account connects again', async ({
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
 })
 
+test('an update of FKN that somebody took waits for a setting on its way to the account, and for the network', async ({ page, context }) => {
+  const store = cloud()
+  await store.attach(page)
+  const dialog = await appearance(page)
+  await expect(dialog.getByRole('button', { name: 'Sync FKN settings now' })).toBeVisible()
+  const save = store.pauseWrite()
+  await dialog.getByRole('switch', { name: 'Light theme' }).click()
+  await save.arrived
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await page.evaluate(() => {
+    Reflect.set(window, 'before', true)
+    Reflect.get(window, 'takeUpdate')()
+  })
+  const stays = async () => {
+    await page.waitForTimeout(1500)
+    expect(await page.evaluate(() => Reflect.get(window, 'before'))).toBe(true)
+  }
+  await stays()
+  await context.setOffline(true)
+  save.resume()
+  await expect.poll(store.data).toEqual({ light: true })
+  await stays()
+  await Promise.all([page.waitForEvent('load'), context.setOffline(false)])
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+})
+
 test('a conflicting save keeps both devices’ changes within the same section and recovers a lost reply', async ({ page }) => {
   const store = cloud(file({ feed: { compact: true } }))
   await store.attach(page)

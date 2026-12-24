@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import type { LoaderCallbacks, LoaderConfiguration, LoaderContext } from 'hls.js'
 import { streamLoader } from '../../../src/player/loader'
-import { MediaError, mediaRequest, readBytes } from '../../../src/player/request'
+import { MediaError, mediaRequest, readBytes, refused } from '../../../src/player/request'
 
 const signal = new AbortController().signal
 const url = 'https://media.test/live/master.m3u8'
@@ -22,6 +22,11 @@ it('preserves the server retry time for a rate-limited picture without keeping t
   expect(limited(new Date(now + 42_000).toUTCString()).retryAt).toBe(now + 42_000)
   expect(limited('not a time').retryAt).toBe(now + 30_000)
   expect(new MediaError(new Response(null, { status: 403 })).retryAt).toBeUndefined()
+})
+
+it('tells a refusal from a server that is busy or gone', () => {
+  expect([401, 403, 404, 410].map(refused)).toEqual([true, true, true, true])
+  expect([undefined, 0, 200, 408, 429, 500, 503].some(status => refused(status))).toBe(false)
 })
 
 it('resolves a relative redirect through the same transport and keeps the effective URL when FKN omits it', async () => {
@@ -198,4 +203,67 @@ it.each(['abort', 'destroy'] as const)('respects %s during the last progress not
   expect(cb.onSuccess).not.toHaveBeenCalled()
   expect(cb.onError).not.toHaveBeenCalled()
   expect(cb.onAbort).toHaveBeenCalledTimes(action === 'abort' ? 1 : 0)
+})
+
+it('asks again every second while there is no connection, and only until the deadline', async () => {
+  vi.useFakeTimers()
+  let there = false
+  const parts = (...chunks: (string | Error)[]) => new Response(new ReadableStream({ pull(stream) {
+    const next = chunks.shift()
+    if (next instanceof Error) stream.error(next)
+    else if (next === undefined) stream.close()
+    else stream.enqueue(new TextEncoder().encode(next))
+  } }))
+  const send = vi.fn(async () => {
+    if (!there) throw Error('The relay is gone')
+    // The line breaks twice more in the middle of the answer, the second time without a word, and then there is none again.
+    if (send.mock.calls.length === 3) return parts('#EXT', Error('The relay is gone'))
+    if (send.mock.calls.length === 4) return new Response('#EXT', { headers: { 'Content-Length': '7' } })
+    if (send.mock.calls.length === 5) throw Error('The relay is gone')
+    return parts('#EXT', 'M3U')
+  })
+  const Loader = streamLoader(mediaRequest(send, allowed))
+  const late = callbacks()
+  new Loader().load({ ...context }, config, late)
+  await vi.advanceTimersByTimeAsync(1100)
+  expect(send).toHaveBeenCalledTimes(2)
+  there = true
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(late.onSuccess).toHaveBeenCalledWith({ url, code: 200, data: '#EXTM3U' }, expect.anything(), expect.anything(), expect.anything())
+  expect(send).toHaveBeenCalledTimes(6)
+  there = false
+  const never = callbacks()
+  new Loader().load({ ...context }, config, never)
+  await vi.advanceTimersByTimeAsync(2100)
+  expect(never.onTimeout).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(never.onTimeout).toHaveBeenCalledOnce()
+  expect(send).toHaveBeenCalledTimes(9)
+  expect([late.onError, never.onError, never.onSuccess].flatMap(call => call.mock.calls)).toEqual([])
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('reports an answer at once, whatever it says', async () => {
+  vi.useFakeTimers()
+  const send = vi.fn().mockResolvedValue(new Response(null, { status: 404 }))
+  const answer = callbacks()
+  new (streamLoader(mediaRequest(send, allowed)))().load({ ...context }, config, answer)
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(answer.onError).toHaveBeenCalledWith({ code: 404, text: 'Media request failed.' }, expect.anything(), null, expect.anything())
+  expect(send).toHaveBeenCalledOnce()
+})
+
+it('leaves a file that breaks off every time to hls.js, which can take a smaller one', async () => {
+  vi.useFakeTimers()
+  const send = vi.fn(async () => new Response('#EXT', { headers: { 'Content-Length': '7' } }))
+  const Loader = streamLoader(mediaRequest(send, allowed))
+  const cb = callbacks()
+  new Loader().load({ ...context }, config, cb)
+  await vi.advanceTimersByTimeAsync(1900)
+  expect(cb.onError).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(200)
+  expect(cb.onError).toHaveBeenCalledOnce()
+  expect(cb.onError.mock.calls[0]?.[0]).toMatchObject({ code: 0 })
+  expect(send).toHaveBeenCalledTimes(3)
+  expect(vi.getTimerCount()).toBe(0)
 })

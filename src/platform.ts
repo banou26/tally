@@ -1,4 +1,4 @@
-import { account, attachFrame, extension, fetch, isExtensionExposed, isLocatorInvalid, isLocatorUnsupported, isPermissionDenied, readExtensionHandshake } from '@fkn/lib'
+import { account, attachFrame, extension, fetch, isExtensionExposed, isLocatorInvalid, isLocatorUnsupported, isPermissionDenied, readExtensionHandshake, shell } from '@fkn/lib'
 // The whole cloud object would bring raw sockets and Node's streams along. Tally only needs these two parts of it.
 import { attachFrame as cloudLogin } from '@fkn/lib/cloud/frame'
 import * as fs from '@fkn/lib/cloud/fs'
@@ -8,5 +8,6 @@ export default {
   attachFrame, cloudLogin, fetch, isExtensionExposed, readExtensionHandshake, extensionEvents: extension.events,
   isLocatorInvalid, isLocatorUnsupported, isPermissionDenied,
   settings: { fs, account },
+  onUpdateTaken: shell.onUpdateTaken,
   packages: () => import('@fkn/lib/packages'),
 }

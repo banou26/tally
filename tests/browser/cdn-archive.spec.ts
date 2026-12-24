@@ -96,6 +96,19 @@ test('guest plays and downloads a forbidden sub-only VOD via CloudFront with mut
   await dialog.getByRole('button', { name: 'Download another' }).click()
   await quality.selectOption('2')
   await expect(dialog).toContainText('.m4a')
+  await page.keyboard.press('Escape')
+
+  // What broke off comes back at the same place, although the archive is only found on the second question.
+  await video.evaluate((v: HTMLVideoElement) => {
+    v.pause()
+    v.currentTime = 7
+  })
+  const place = () => video.evaluate((v: HTMLVideoElement) => !v.seeking && v.readyState >= 2 && Math.round(v.currentTime))
+  await expect.poll(place).toBe(7)
+  await video.evaluate((v: HTMLVideoElement) => { v.dispatchEvent(new Event('error')) })
+  await expect(page.getByRole('status').filter({ hasText: 'Reconnecting' })).toBeVisible()
+  await expect.poll(place).toBe(7)
+  await expect(video).toHaveJSProperty('paused', true)
 })
 
 test('Find unlisted probes a stream ID and start time, shows found actions or not found, and fits 320px width', async ({ page }) => {

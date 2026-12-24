@@ -27,6 +27,9 @@ export class RecordingRestricted extends Error {
 /** Twitch answered and said no. Asking again in other words would not change that. */
 export class PlaybackRefused extends Error {}
 
+/** Twitch names no grant for what does not exist, or not any more. */
+export class PlaybackMissing extends PlaybackRefused {}
+
 /** Give time-sensitive reads the same FKN cache key within one second. */
 export const currentRead = (init: RequestInit) => {
   const headers = new Headers(init.headers)
@@ -141,12 +144,13 @@ const resolvePlayback = async (
   const bytes = await readBytes(response, signal, 64 * 1024)
   const reply = JSON.parse(new TextDecoder().decode(bytes))
   const data = reply?.data
-  const playback = kind === 'clip' ? data?.clip?.playbackAccessToken
+  const playback = kind === 'clip' ? data?.clip && data.clip.playbackAccessToken
     : kind === 'video' ? data?.videoPlaybackAccessToken : data?.streamPlaybackAccessToken
   if (!reply?.errors?.length && kind === 'video' && playback?.authorization?.isForbidden === true) {
     throw new RecordingRestricted('Playback unavailable.', { clientId: request.client })
   }
   if (!reply?.errors?.length && playback?.authorization?.isForbidden === true) throw new PlaybackRefused('Playback unavailable.')
+  if (!reply?.errors?.length && playback === null) throw new PlaybackMissing('Playback unavailable.')
   if (reply?.errors?.length || playback?.authorization?.isForbidden !== false) throw Error('Playback unavailable.')
   const { value, signature } = playback
   if (typeof value !== 'string' || !value || typeof signature !== 'string' || !signature) throw Error('Incomplete playback data.')

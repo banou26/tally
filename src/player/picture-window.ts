@@ -5,15 +5,16 @@ type DocumentPiP = { requestWindow: (options: { width: number, height: number })
 
 /** A document window can carry the chat overlay with the original MediaSource.
  * Chromium also exposes the API inside frames, where opening it always fails. */
-export const usePictureWindow = (video: HTMLVideoElement, picture?: HTMLVideoElement,
+export const usePictureWindow = (element: { current: HTMLVideoElement | null }, picture?: HTMLVideoElement,
   changed?: (floating?: HTMLVideoElement) => void) => {
   const [child, setChild] = useState<Window>()
   const pending = useRef<AbortController | undefined>(undefined)
-  useLayoutEffect(() => () => pending.current?.abort(), [video])
+  useLayoutEffect(() => () => pending.current?.abort(), [])
   const api: DocumentPiP | undefined = changed && window.top === window ? Reflect.get(window, 'documentPictureInPicture') : undefined
   const toggle = () => {
-    const stage = video.parentElement
-    if (!stage) return
+    const video = element.current
+    const stage = video?.parentElement
+    if (!video || !stage) return
     if (pending.current) return pending.current.abort()
     const floating = document.pictureInPictureElement
     if (floating && stage.contains(floating)) {

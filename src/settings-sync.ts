@@ -78,6 +78,7 @@ export const syncSettings = (initial: StoredPreferences, apply: (value: StoredPr
       }
       link.changed()
     },
+    unsaved: () => link.connected() && !same(current, base),
     retry: link.retry,
     stop: () => { link.stop(); receive() },
   }
@@ -110,6 +111,8 @@ export const useSettingsSync = (stored: { current: StoredPreferences }, apply: (
   return {
     state,
     save: (value: StoredPreferences) => sync.current?.save(value),
+    /** The FKN account does not have the last change yet, and a reload would lose it. */
+    unsaved: () => sync.current?.unsaved(),
     retry: () => sync.current?.retry(),
   }
 }

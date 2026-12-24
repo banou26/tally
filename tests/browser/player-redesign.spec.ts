@@ -139,6 +139,25 @@ test('a paused rewind remains paused in the recording and L returns to the live 
   await expect.poll(() => position(page)).toBeGreaterThan(14)
 })
 
+test('Go live plays, also when a paused rewind has just broken off', async ({ page }) => {
+  const { select, lookups } = await currentBroadcast(page)
+  await button(page, 'Pause').click()
+  await select(7)
+  await expect.poll(() => position(page)).toBeCloseTo(7, 0)
+  await page.evaluate(() => {
+    Reflect.set(window, 'noConnection', true)
+    document.querySelector('video.main-video')!.dispatchEvent(new Event('error'))
+  })
+  await expect(page.getByRole('status').filter({ hasText: 'Reconnecting' })).toBeVisible()
+  await page.evaluate(() => {
+    Reflect.set(window, 'noConnection', false)
+    document.querySelector<HTMLElement>('.back-to-live')!.click()
+  })
+  await expect.poll(lookups).toEqual(['lake', '123', 'lake'])
+  await expect.poll(() => position(page)).toBeGreaterThan(14)
+  await expect(main(page)).toHaveJSProperty('paused', false)
+})
+
 test('a rewound live stream is still shared as its channel', async ({ page }) => {
   const { lookups, select } = await currentBroadcast(page, () =>
     Promise.all([stubSocial(page), choose(page, { shareActivity: true })]))

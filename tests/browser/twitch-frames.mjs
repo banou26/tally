@@ -424,6 +424,10 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
 }
 // Only the fixture fetch reaches /fixture. A browser media request to a provider fails the routing check.
 const media = async (address, init) => {
+  if (window.noConnection) {
+    if (init.body?.includes('PlaybackAccessToken')) window.lostLookups = (window.lostLookups ?? 0) + 1
+    throw TypeError('Failed to fetch')
+  }
   const { hostname, pathname, searchParams } = new URL(address)
   if (hostname === 'www.twitch.tv' && pathname === '/') {
     if (window.holdHomeTail) return new Response(new ReadableStream({
@@ -451,6 +455,7 @@ const media = async (address, init) => {
     // Without a Twitch page in this fixture nothing understands the question, so Tally reads the published page.
     if (!window.channelPage && !window.mediaPage) return Response.json({ errors: [{ message: 'Unknown question' }] })
     window.playbackLookups ??= []
+    if (window.missing) return Response.json({ data: { streamPlaybackAccessToken: null } })
     const authorization = { isForbidden: !!window.forbidden }
     if (operationName === 'VideoAccessToken_Clip') {
       window.playbackLookups.push(variables.slug)
@@ -657,6 +662,7 @@ const media = async (address, init) => {
             .replace('tiles.mp4', url(index < kept ? 'live' : state))).join(''))
     }
     const preview = pathname.startsWith('/preview/')
+    if (window.playlistGone) return new Response(null, { status: 404 })
     if (pathname.startsWith('/member/') && window.memberInterruptions > 0) {
       window.memberInterruptions--
       return new Response(null, { status: 503 })
@@ -719,6 +725,7 @@ export default {
     account: { onChange: async () => () => {}, login: async () => false },
   },
   fetch: media,
+  onUpdateTaken: update => { window.takeUpdate = update },
   attachFrame,
   cloudLogin: options => attachFrame(options, true),
   extensionEvents: window.extensionEvents = new EventTarget(),

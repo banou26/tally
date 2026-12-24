@@ -5,7 +5,7 @@ import type { MediaFetch } from './request'
 import { watchDetails, type WatchDetails } from './details'
 import { extractArchiveLocation, isRecordingHost, rewriteMutedPlaylist, type ArchiveLocation } from './cdn-archive'
 import { MediaError, mediaRequest, readBytes } from './request'
-import { currentRead, directSource, liveRequest, liveRoot, PlaybackRefused, recordingRoot, RecordingRestricted, twitchSource } from './twitch'
+import { currentRead, directSource, liveRequest, liveRoot, PlaybackMissing, PlaybackRefused, recordingRoot, RecordingRestricted, twitchSource } from './twitch'
 
 /** A media resource to play in this tab. Keep the address out of navigation, parties and logs. */
 export type Source = {
@@ -243,9 +243,9 @@ const publicReads = (target: Target, send: MediaFetch, signal: AbortSignal) => {
   return { page, deadline, lookup, open: () => lookup(() => request(page, deadline)) }
 }
 
-// Twitch can change what its own page asks. Only an answer Tally cannot read sends it back to that page.
-const unreadable = (error: unknown) => !(error instanceof PlaybackRefused || error instanceof RecordingRestricted ||
-  error instanceof MediaError && error.status !== 400)
+// Twitch can change what its own page asks. Only an answer Tally cannot read sends it back to that page, or one that knows of nothing to play.
+const unreadable = (error: unknown) => error instanceof PlaybackMissing || !(error instanceof PlaybackRefused ||
+  error instanceof RecordingRestricted || error instanceof MediaError && error.status !== 400)
 
 /** A thumbnail can request a listed live channel or a public recording. */
 export type ThumbnailTarget = Exclude<Target, { kind: 'clip' }>

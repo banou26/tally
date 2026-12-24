@@ -15,6 +15,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { channelHref, chatHref, openChatWindow } from '../routes'
 import { clock } from '../replay'
 import { compactCount } from '../catalog'
+import { onReturn } from '../delay'
 import { TogetherMenu } from '../stream-audience'
 import type { Together } from '../stream-together'
 import { chatError, type ChatSnapshot, type SaveChat } from './account'
@@ -273,7 +274,9 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
       }
       setRows(old => updateRows(old, event, current.restore))
     })
-    return () => chat.leave()
+    const stop = new AbortController()
+    onReturn(chat.hurry, stop.signal)
+    return () => { stop.abort(); chat.leave() }
   }, [login, attempt])
 
   useEffect(() => {

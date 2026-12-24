@@ -12,7 +12,7 @@ import { SLEEP_PRESETS, formatSleepRemaining, sleepLabel } from './sleep-timer'
 import type { VodStoryboard } from './storyboard'
 import { SeekBar, type Scrub } from './seek-bar'
 import { useVolumeHint } from './volume-hint'
-import { usePictureWindow } from './picture-window'
+import type { usePictureWindow } from './picture-window'
 import { VideoStats } from './video-stats'
 import { AmbientSettings, type AmbientOptions } from './ambient'
 import { IdentifyMusic, useAutomaticMusic } from './identify-music'
@@ -134,13 +134,17 @@ type Props = PlayerSettings & {
   hasPreview: boolean
   allowAutomaticMusic: boolean
   storyboard?: VodStoryboard
+  /** When the viewer wants it to pause. It outlives these controls, which go while the player reconnects. */
+  sleep?: { minutes: number, end: number }
+  onSleep: (next?: { minutes: number, end: number }) => void
+  /** The floating window stays while the player reconnects. */
+  pip: ReturnType<typeof usePictureWindow>
 }
 
 /** Keep the main watch page independent of playback events. All clock and control state stays here. */
 export const Controls = ({ video, picture, stream, recording, audio, prefs, change, ambient, onAmbient, minimize, restore, hasPreview, allowAutomaticMusic,
-  storyboard, chapters, title, watchTools, fullscreenChat, openOverlay, onLowLatency, onPlaybackRate, keepPlaying, onKeepPlaying, onChatWindow,
-  autoMusic, onAutoMusic }: Props) => {
-  const pip = usePictureWindow(video, picture, onChatWindow)
+  storyboard, chapters, title, watchTools, fullscreenChat, openOverlay, onLowLatency, onPlaybackRate, keepPlaying, onKeepPlaying,
+  autoMusic, onAutoMusic, sleep, onSleep, pip }: Props) => {
   usePictureInsets(picture ?? video, !!restore && !pip.child)
   const mini = useRef(minimize)
   mini.current = restore ?? minimize
@@ -179,8 +183,8 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
   const [scrub, setScrub] = useState<Scrub>()
   const preview = scrub?.time
   const wakePress = useRef(false)
-  const [sleepMinutes, setSleepMinutes] = useState(0)
-  const [sleepEnd, setSleepEnd] = useState<number>()
+  const sleepMinutes = sleep?.minutes ?? 0
+  const sleepEnd = sleep?.end
   const [sleepRemaining, setSleepRemaining] = useState(0)
   const [sleepNotice, setSleepNotice] = useState(false)
   const [bezel, setBezel] = useState<{ kind: 'play' | 'pause' | 'muted' | 'unmuted', id: number }>()
@@ -198,8 +202,7 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
       if (stopped) return
       stopped = true
       player.pause()
-      setSleepMinutes(0)
-      setSleepEnd(undefined)
+      onSleep(undefined)
       setSleepRemaining(0)
       setSleepNotice(true)
     }
@@ -220,14 +223,13 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
   }, [player, sleepEnd])
   const selectSleep = (minutes: number) => {
     setSleepNotice(false)
-    setSleepMinutes(minutes)
     if (!minutes) {
-      setSleepEnd(undefined)
+      onSleep(undefined)
       setSleepRemaining(0)
       return
     }
     const ms = minutes * 60_000
-    setSleepEnd(Date.now() + ms)
+    onSleep({ minutes, end: Date.now() + ms })
     setSleepRemaining(ms)
   }
   const showBezel = (kind: 'play' | 'pause' | 'muted' | 'unmuted') => {

@@ -97,6 +97,13 @@ test('sleep timer shows a live countdown in Advanced settings and pauses playbac
   await expect(page.locator('.sleep-remaining')).toContainText(/Pauses in 1[45]:/)
   await page.keyboard.press('Escape')
 
+  // It outlives a lost connection.
+  await video.evaluate((v: HTMLVideoElement) => { v.dispatchEvent(new Event('error')) })
+  await expect(page.getByRole('status').filter({ hasText: 'Reconnecting' })).toBeVisible()
+  await page.clock.fastForward(1000)
+  await expect(page.getByRole('button', { name: 'Player settings' })).toBeVisible()
+  await expect(video).toHaveJSProperty('paused', false)
+
   await page.clock.fastForward('15:05')
   await expect(video).toHaveJSProperty('paused', true)
   await expect(page.locator('.sleep-notice')).toHaveText('Sleep timer paused playback')

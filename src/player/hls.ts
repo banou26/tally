@@ -2,7 +2,7 @@ import Hls, { CapLevelController, type Bufferable, type BufferInfo, type Fragmen
 import workerPath from 'hls.js/dist/hls.worker.js?url'
 import type { PlaybackFailure, StreamControls, TrackSetting } from './engine'
 import { preferredLevelIndex } from './engine'
-import type { mediaRequest } from './request'
+import { refused, type mediaRequest } from './request'
 import { streamLoader } from './loader'
 import { retainedStart, resumeTarget, seekWindow, smallHole } from '../replay'
 import { programClock } from './program'
@@ -187,8 +187,8 @@ export const startHls = (
     if (manifest && url.startsWith(recordingRoot) && (data.response?.code === 401 || data.response?.code === 403)) {
       return fail('recording-denied')
     }
-    const absent = manifest && data.response?.code === 404
-    fail(absent && url.startsWith(liveRoot) ? 'offline' : undefined)
+    if (manifest && url.startsWith(liveRoot) && data.response?.code === 404) return fail('offline')
+    fail(manifest && refused(data.response?.code) ? 'refused' : undefined)
   })
   hls.once(Hls.Events.LEVEL_UPDATED, (_, { details }) => {
     if (signal.aborted) return

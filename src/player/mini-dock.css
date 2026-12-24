@@ -148,7 +148,8 @@
   .content:has(> .watch.mini) { padding-bottom: 80px }
   .watch.mini > article { height: 100% }
   .watch.mini .player { border-radius: 0; background: var(--panel) }
-  .watch.mini .player video { width: min(34%, 140px); height: 100%; object-fit: cover; touch-action: auto }
+  .watch.mini .player :is(video, .handoff-frame) { width: min(34%, 140px); height: 100%; object-fit: cover; touch-action: auto }
+  .watch.mini .speed-boost-pill { clip-path: inset(50%) }
   .watch.mini .controls { left: min(34%, 140px); right: 80px; background: none }
   .watch.mini .control-row { justify-content: flex-start; padding: 0 0 0 6px; gap: 2px; color: var(--text) }
   .watch.mini .control-row :is(.edge,.playtime,.pip,.toggle-captions), .watch.mini .control-row .volume-control input,

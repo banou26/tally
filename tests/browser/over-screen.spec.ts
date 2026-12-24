@@ -166,6 +166,10 @@ test('picture in picture carries the same live player, moderated overlay and dra
     await button(pip, 'Pause').click()
     await expect(pip.locator('.main-video')).toHaveJSProperty('paused', true)
     await button(pip, 'Play').click()
+    // The window stays while the stream is lost.
+    await pip.locator('.main-video').evaluate((v: HTMLVideoElement) => { v.dispatchEvent(new Event('error')) })
+    await expect(pip.getByRole('status').filter({ hasText: 'Reconnecting' })).toBeVisible()
+    await expect.poll(() => pip.locator('.main-video').evaluate((v: HTMLVideoElement) => v.readyState >= 2 && !v.paused)).toBe(true)
     await visible(false)
     await button(page, 'Return video to tab').click()
     await expect.poll(() => pip.isClosed()).toBe(true)

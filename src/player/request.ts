@@ -24,6 +24,16 @@ export class MediaError extends Error {
   }
 }
 
+/** An answer that stays the same, however often somebody asks. */
+export const refused = (status = 0) => status >= 400 && status < 500 && status !== 408 && status !== 429
+
+/** Nothing came back, or only a part. That tells of the connection, never of the file. */
+export class ConnectionLost extends TypeError {}
+
+const lost = (signal: AbortSignal) => (cause: unknown): never => {
+  throw signal.aborted ? cause : new ConnectionLost('Media request failed.', { cause })
+}
+
 /** A broker still connecting can outlive the signal. Release a late response even when nobody is waiting. */
 export const responseHead = (request: Promise<Response>, signal: AbortSignal) => {
   const { promise, resolve, reject } = Promise.withResolvers<Response>()
@@ -55,7 +65,7 @@ export const mediaRequest = (send: MediaFetch, allows: (url: URL) => boolean) =>
     let url = resolve(address)
     for (let redirects = 0; redirects <= 3; redirects++) {
       signal.throwIfAborted()
-      const response = await responseHead(send(url, { signal, headers, credentials: 'omit', redirect: 'manual' }), signal)
+      const response = await responseHead(send(url, { signal, headers, credentials: 'omit', redirect: 'manual' }), signal).catch(lost(signal))
       try {
         signal.throwIfAborted()
         if ([301, 302, 303, 307, 308].includes(response.status)) {
@@ -112,7 +122,7 @@ export const readBytes = async (response: Response, signal: AbortSignal, limit: 
   let size = 0
   try {
     while (true) {
-      const { value, done } = await reader.read()
+      const { value, done } = await reader.read().catch(lost(signal))
       signal.throwIfAborted()
       if (done) break
       if (!value.byteLength) continue
@@ -127,7 +137,7 @@ export const readBytes = async (response: Response, signal: AbortSignal, limit: 
       progress?.(size)
     }
     if (!size) throw Error('Empty media data.')
-    if (length !== undefined && length !== size) throw Error('Incomplete media response.')
+    if (length !== undefined && length !== size) throw new ConnectionLost('Incomplete media response.')
     if (fixed) return fixed.buffer
     if (chunks.length === 1 && chunks[0]!.buffer instanceof ArrayBuffer && chunks[0]!.buffer.byteLength === size) {
       return chunks[0]!.buffer as ArrayBuffer

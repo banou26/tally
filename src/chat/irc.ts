@@ -263,7 +263,8 @@ export const joinChat = (
   let timer: ReturnType<typeof setTimeout> | undefined
   let retries = 0
   let joined = false
-  let lastInput = 0
+  // Unknown while the server still owes the answer to a PING.
+  let lastInput: number | undefined
   const seen = new Set<string>()
 
   // IRC may deliver a deletion first or replay a message after reconnecting.
@@ -274,6 +275,7 @@ export const joinChat = (
 
   const disconnect = () => {
     clearTimeout(timer)
+    timer = undefined
     const old = socket
     socket = undefined
     joined = false
@@ -285,24 +287,27 @@ export const joinChat = (
     onEvent({ type: 'status', status: 'unavailable' })
   }
 
+  // After three tries the viewer can press for the next one. It comes by itself all the same, once a minute at the least.
   const reconnect = () => {
-    if (retries >= 3) return unavailable()
     disconnect()
-    timer = setTimeout(connect, 1_000 * 2 ** retries++)
-    onEvent({ type: 'status', status: 'reconnecting' })
+    timer = setTimeout(connect, Math.min(60_000, 1_000 * 2 ** retries))
+    onEvent({ type: 'status', status: retries++ < 3 ? 'reconnecting' : 'unavailable' })
   }
 
   // A half-open socket can stay OPEN forever. Only probe quiet rooms, without arming a timer per message.
   const heartbeat = () => {
-    if (!joined || !socket) return
+    if (!joined || lastInput === undefined) return
     const wait = idleMs - (performance.now() - lastInput)
     if (wait > 0) {
       timer = setTimeout(heartbeat, Math.ceil(wait))
       return
     }
-    const before = lastInput
-    timer = setTimeout(() => lastInput === before ? reconnect() : heartbeat(), timeoutMs)
-    socket.send('PING\r\n')
+    probe()
+  }
+  const probe = () => {
+    lastInput = undefined
+    timer = setTimeout(() => lastInput === undefined ? reconnect() : heartbeat(), timeoutMs)
+    socket?.send('PING\r\n')
   }
 
   const receive = (current: ChatSocket, line: string) => {
@@ -397,6 +402,14 @@ export const joinChat = (
       if (joined && socket?.readyState === 1) socket.send(`PART ${room}\r\n`)
       disconnect()
       seen.clear()
+    },
+    /** The network or the viewer is back. Try now, and ask a connection that looks open whether it still is. */
+    hurry: () => {
+      retries = Math.min(retries, 3)
+      if (joined ? lastInput === undefined : socket || !timer) return
+      clearTimeout(timer)
+      if (joined) probe()
+      else connect()
     },
   }
 }

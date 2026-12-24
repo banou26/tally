@@ -15,7 +15,7 @@ export type TrackSetting = {
 }
 
 /** A live playlist can stop advancing even while every network request succeeds. */
-export type PlaybackFailure = 'offline' | 'recording-denied' | 'subscriber-timeline' | { stalledAt: string }
+export type PlaybackFailure = 'offline' | 'refused' | 'recording-denied' | 'subscriber-timeline' | { stalledAt: string }
 
 /** Optional engine measurements in seconds and bits per second. No media addresses cross this boundary. */
 export type StreamMetrics = {
@@ -73,8 +73,15 @@ export const preferredLevelIndex = (levels: readonly { height?: number, bitrate?
   return exactIndex >= 0 ? exactIndex : fallbackIndex
 }
 
+/** No browser asks again for a part of the page that failed to load once, as after a new release. Only a reload helps then. */
+export let incomplete = false
+export const needed = <T>(part: Promise<T>) => part.catch((error: unknown) => {
+  incomplete = true
+  throw error
+})
+
 // One function per decoder. In a single condition the bundler joins both imports, and a clip fetches the HLS files too.
-const decoders = { mp4: () => import('./mp4'), hls: () => import('./hls') }
+const decoders = { mp4: () => needed(import('./mp4')), hls: () => needed(import('./hls')) }
 
 /** Load the decoder while Twitch answers, so neither waits for the other. A failure is reported once playback starts. */
 export const prepareDecoder = (type: Source['type']) => {

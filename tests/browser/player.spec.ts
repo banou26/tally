@@ -144,6 +144,11 @@ test('an unavailable VOD never embeds its HTML and accepts an explicit media lin
   await expect(page.getByRole('alert')).toContainText('HTTPS')
   await field.fill('https://media.test/tiles.mp4')
   await start(page)
+  // When it breaks off, the same link goes on. The recording itself still has no video.
+  await page.locator('.player video').evaluate(video => { video.dispatchEvent(new Event('error')) })
+  await expect(page.getByRole('status').filter({ hasText: 'Reconnecting' })).toBeVisible()
+  await expect.poll(async () => (await sample(page)).width).toBeGreaterThan(0)
+  await expect(page.locator('.player-message')).toHaveCount(0)
   expect(page.url()).toBe('https://tally.test/#/video/123')
   expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
   expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(365)
