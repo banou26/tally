@@ -2,7 +2,7 @@ const channel = (displayName: string, viewersCount: number) => ({
   login: displayName.toLowerCase(), displayName,
   profileImageURL: 'https://static-cdn.jtvnw.net/jtv_user_pictures/' + displayName + '.png',
   stream: {
-    type: 'live', isMature: false, createdAt: '2026-10-23T10:00:00Z', viewersCount,
+    type: 'live', createdAt: '2026-10-23T10:00:00Z', viewersCount,
     title: 'Live sketch finals', game: { slug: 'art', displayName: 'Art' },
   },
 })

@@ -5,14 +5,14 @@ import { targetOf } from './routes'
 
 /** A publicly listed broadcast, identified again by its start when the roster arrives. */
 export type BroadcastRef = { login: string, id: string, start: number }
-type Member = { login: string, name: string, avatar?: string, link: boolean }
+type Member = { login: string, name: string, avatar?: string }
 /** Twitch reports session guests and active chat participants independently. */
 export type Together = { members: Member[], shared?: Member[], expires: number }
 
 const query = `query TallyStreamTogether($ids: [ID!]!, $channelID: ID!, $chat: Boolean!) {
   guestStarCollaborationStatuses(options: { channelIDs: $ids }) {
     channelCollabs { id session { id guests { user {
-      id login displayName profileImageURL(width: 50) stream { type createdAt isMature title game { slug } }
+      id login displayName profileImageURL(width: 50) stream { type createdAt game { slug } }
     } } } }
   }
   sharedChatSession(channelID: $channelID) @include(if: $chat) {
@@ -23,7 +23,7 @@ const query = `query TallyStreamTogether($ids: [ID!]!, $channelID: ID!, $chat: B
 type Guest = {
   user?: {
     id?: string, login?: string, displayName?: string, profileImageURL?: string
-    stream?: { type?: string, createdAt?: string, isMature?: boolean, title?: string, game?: { slug?: string } } | null
+    stream?: { type?: string, createdAt?: string, game?: { slug?: string } } | null
   } | null
 }
 type Sessions = {
@@ -55,10 +55,9 @@ export const readTogether = (data: Sessions, source: BroadcastRef, current?: str
     }
     if (targetOf(login)?.kind !== 'live' || members.has(login) || ids.has(user.id) || (login !== current && hidden.includes(login))) continue
     ids.add(user.id)
-    const link = video.isMature === false && typeof video.title === 'string' && !/\b18\s*\+/.test(video.title)
     const name = (typeof user.displayName === 'string' && user.displayName.trim().slice(0, 60)) || login
-    const image = (link || login === current) && typeof user.profileImageURL === 'string' ? avatar(user.profileImageURL) : undefined
-    const member = { login, name, avatar: image, link }
+    const image = typeof user.profileImageURL === 'string' ? avatar(user.profileImageURL) : undefined
+    const member = { login, name, avatar: image }
     members.set(login, member)
     if (active.has(user.id)) shared.push(member)
   }

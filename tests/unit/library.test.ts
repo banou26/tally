@@ -19,10 +19,10 @@ it('publishes public and subscriber-only recording IDs while excluding unknown r
     { ...archive, id: '99', resourceRestriction: { type: 'SUB_ONLY' } },
     { ...archive, id: '100', resourceRestriction: { type: 'SUB_ONLY_LIVE' } },
     { ...archive, id: '106', resourceRestriction: { type: 'GEO_BLOCKED' } },
-    { ...archive, id: '101', resourceRestriction: undefined }, { id: '102' }, { ...archive, id: '103', isMature: true },
+    { ...archive, id: '101', resourceRestriction: undefined }, { id: '102' },
     { ...archive, id: '104', title: '18+ Late show' }, { ...archive, id: '105', game: { slug: 'slots' } },
   ])
-  expect(rows.map(row => row.target.id)).toEqual(['424', '99', '100'])
+  expect(rows.map(row => row.target.id)).toEqual(['424', '99', '100', '104'])
   expect(rows[0]).toMatchObject({
     target: { kind: 'video', id: '424', seconds: 0 }, duration: '2:01:00', title: archive.title,
     thumbnail: preview, game: 'Art', views: '2.2K views',
@@ -48,7 +48,7 @@ it('keeps public clips with missing pictures, ignoring malformed slugs and off-s
     clip, { ...clip, slug: 'Bad/Route' }, { ...clip, slug: '' }, { ...clip, slug: 'B', durationSeconds: -5, viewCount: -1,
       thumbnailURL: 'https://static-cdn.jtvnw.net.other.test/image.jpg' },
     { ...clip, slug: 'C', thumbnailURL: preview + '?private=value' }, { ...clip, slug: 'D', thumbnailURL: 'https://user@static-cdn.jtvnw.net/a.jpg' },
-    { ...clip, slug: 'E', title: '18 + late' }, { ...clip, slug: 'F', game: { slug: 'poker' } },
+    { ...clip, slug: 'F', game: { slug: 'poker' } },
   ])
   expect(rows).toHaveLength(4)
   expect(rows[0]).toMatchObject({ target: { kind: 'clip', id: clip.slug }, duration: '0:08', views: '1 view', thumbnail: preview })

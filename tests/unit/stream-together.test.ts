@@ -4,7 +4,7 @@ import { readTogether } from '../../src/stream-together'
 
 const createdAt = '2026-12-21T05:00:00Z'
 const source = { login: 'main', id: '11', start: Date.parse(createdAt) }
-const stream = { createdAt, type: 'live', title: 'Sketching', isMature: false, game: { slug: 'art' } }
+const stream = { createdAt, type: 'live', game: { slug: 'art' } }
 const main = { login: 'main', id: '11', stream }
 const guest = { login: 'guest', id: '12', stream, profileImageURL: 'https://static-cdn.jtvnw.net/jtv_user_pictures/artist.png' }
 const session = (guests: { id: string, login: string, stream: typeof stream }[] = [main, guest]) => ({
@@ -14,16 +14,16 @@ const session = (guests: { id: string, login: string, stream: typeof stream }[] 
   sharedChatSession: { status: 'ACTIVE', participants: [main, guest].map(({ id }) => ({ status: 'ACTIVE', channel: { id } })) },
 })
 
-test('only public, live broadcasts marked for collaboration supply IDs, including a direct channel omitted from discovery', () => {
+test('only public, live broadcasts marked for collaboration supply IDs', () => {
   const live = { ...stream, collaborationViewersCount: 21 }
-  const user = { ...main, stream: { ...live, isMature: true } }
+  const user = { ...main, stream: live }
   const result = parseCatalog({ user, streams: { edges: [
     { node: { ...live, broadcaster: guest } },
-    { node: { ...live, broadcaster: user, isMature: true } },
+    { node: { ...live, broadcaster: user } },
     { node: { ...live, broadcaster: { id: '13', login: 'alone' }, collaborationViewersCount: null } },
   ] } })
   expect(result.collaborations).toEqual([source, { login: 'guest', id: '12', start: source.start }])
-  expect(result.channels.map(row => row.login)).toEqual(['guest', 'alone'])
+  expect(result.channels.map(row => row.login)).toEqual(['guest', 'main', 'alone'])
   for (const change of [{ type: 'rerun' }, { collaborationViewersCount: null }, { collaborationViewersCount: -1 },
     { game: { slug: 'slots' } }, { createdAt: 'invalid' }]) {
     expect(parseCatalog({ user: { ...main, stream: { ...live, ...change } } }).collaborations).toBeUndefined()
@@ -40,8 +40,6 @@ test('require both the channel identity and current broadcast, remove duplicates
   expect(read([main, { ...guest, stream: { ...stream, type: 'rerun' } }])).toBeUndefined()
   expect(read([main, { ...guest, stream: { ...stream, game: { slug: 'slots' } } }])).toBeUndefined()
   expect(readTogether(session(), source, 'main', ['guest'])).toBeUndefined()
-  const restricted = read([main, { ...guest, stream: { ...stream, isMature: true } }])
-  expect(restricted?.members[1]).toMatchObject({ login: 'guest', link: false, avatar: undefined })
   expect(readTogether(session(), source, 'main')?.members[1]?.avatar).toBe(guest.profileImageURL)
 })
 

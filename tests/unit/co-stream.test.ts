@@ -35,15 +35,11 @@ test('unverified, ended or inconsistent broadcasts leave the ordinary viewer cou
   expect(readCoStream(host, eligible)).toBeUndefined()
 })
 
-test('discard mismatched broadcast starts and keep restricted identities non-interactive', () => {
+test('discard mismatched broadcast starts', () => {
   const host = coBroadcast()
   host.stream.costreamDetails.organizer.stream.createdAt = '2026-10-20T00:00:00Z'
   expect(readCoStream(host, eligible)).toBeUndefined()
   const guest = coBroadcast('painter0')
-  guest.stream.isMature = true
-  const neutral = readCoStream(guest, eligible)
-  expect(neutral?.showTitle).toBe(false)
-  expect(neutral?.guests[0]?.link).toBe(false)
   guest.stream.createdAt = '2026-10-21T00:00:00Z'
   expect(readCoStream(guest, eligible)).toBeUndefined()
 })
@@ -53,13 +49,11 @@ test('rows are live, distinct and safe to open inside Tally', () => {
   const { organizer, topCostreamers: list } = host.stream.costreamDetails
   list[0]!.profileImageURL = 'https://other.test/profile.png'
   list[1]!.stream.type = 'offline'
-  list[2]!.stream.isMature = true
   list[3]!.login = 'https://www.twitch.tv/someone'
   list[4]!.stream.game.slug = 'slots'
   list.push(list[0]!, organizer)
   const room = readCoStream(host, eligible)
   expect(room?.guests.map(c => c.login)).toEqual(['painter0', 'painter2'])
   expect(room?.guests[0]?.avatar).toBeUndefined()
-  expect(room?.guests[1]).toMatchObject({ link: false, name: 'Painter2' })
-  expect(room?.guests[1]?.avatar).toBeUndefined()
+  expect(room?.guests[1]).toMatchObject({ name: 'Painter2', avatar: expect.stringContaining('https://static-cdn.jtvnw.net/') })
 })

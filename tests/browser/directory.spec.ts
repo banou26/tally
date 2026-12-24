@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expandSidebar, serve } from './fixture'
 
 const cdn = 'https://static-cdn.jtvnw.net/'
@@ -14,11 +14,11 @@ const person = (i: number) => ({
 })
 const stream = (i: number) => ({
   broadcaster: person(i), title: 'Lake study ' + i, game: topics[i % topics.length], type: 'live',
-  viewersCount: 1234 + i, freeformTags: [{ name: 'Sketch' + i }], createdAt: '2026-10-23T00:00:00Z',
+  viewersCount: 1234 + i, freeformTags: [{ name: 'Sketch' + i }], createdAt: '2026-10-23T00:00:00Z', isMature: i === 2 || i === 7,
 })
 const edges = (n: number) => Array.from({ length: n }, (_, i) => ({ node: stream(i) }))
 
-const directory = async (page: Page, initial = '/', partial = false, failFirst = 0, mature = false) => {
+const directory = async (page: Page, initial = '/', partial = false, failFirst = 0) => {
   await serve(page, 'dist')
   const calls: string[] = []
   const sizes: number[] = []
@@ -50,7 +50,7 @@ const directory = async (page: Page, initial = '/', partial = false, failFirst =
       : operation === 'TallySearch' ? { searchUsers: { edges: [{ node: { ...person(7), stream: stream(7) } }] },
         searchCategories: { edges: [{ node: topics[0] }] }, searchStreams: { edges: [] }, tagged: { edges: [] } }
       : operation === 'TallyChannel' ? {
-        user: { ...person(selected), stream: { ...stream(selected), isMature: mature } },
+        user: { ...person(selected), stream: stream(selected) },
         streams: variables.rail ? { edges: edges(6) } : undefined,
         users: variables.rail ? [{ ...person(7), stream: stream(7) }] : undefined,
       }
@@ -201,8 +201,26 @@ test('loading categories reserve the new artwork aspect while the filters remain
   } finally { release() }
 })
 
-test('a directly opened live channel links to its category even when excluded from public shelves', async ({ page }) => {
-  const { calls } = await directory(page, '/#/live/studio6', false, 0, true)
+test('a channel that Twitch marks as mature shows in the lists and in search with a label, and its page has the title at once', async ({ page }) => {
+  await directory(page, '/#/directory/all')
+  const cards = page.locator('main .stream-card')
+  const label = (scope: Locator) => scope.getByText('Mature', { exact: true })
+  const card = (login: string) => cards.filter({ has: page.locator('[data-channel=' + login + ']') })
+  await expect(cards).toHaveCount(12)
+  await expect(label(card('studio2'))).toBeVisible()
+  await expect(label(cards)).toHaveCount(2)
+  await page.evaluate(() => { location.hash = '#/search?term=studio' })
+  await expect(label(card('studio7'))).toBeVisible()
+  await card('studio7').locator('.media-title').click()
+  const info = page.locator('.channel-info.toolbar')
+  await expect(info).toContainText('Lake study 7')
+  await expect(label(info)).toBeVisible()
+  // Twitch's own page is only read for a title that the listing leaves out.
+  expect(await page.evaluate(() => Reflect.get(window, 'mediaVisits').some(({ hostname }: { hostname: string }) => hostname === 'www.twitch.tv'))).toBe(false)
+})
+
+test('a directly opened live channel links to its category even when no shelf shows it', async ({ page }) => {
+  const { calls } = await directory(page, '/#/live/studio6')
   const category = page.locator('.channel-info.toolbar .game-link')
   await expect(category).toHaveText('Art')
   await expect(category).toHaveAttribute('href', '#/directory/game/art')
@@ -213,7 +231,7 @@ test('a directly opened live channel links to its category even when excluded fr
 })
 
 test('a direct watch keeps the viewer count and uptime even without a public card', async ({ page }) => {
-  await directory(page, '/#/live/studio6', false, 0, true)
+  await directory(page, '/#/live/studio6')
   const toolbar = page.locator('.channel-info.toolbar')
   await expect(toolbar.locator('.game-link')).toHaveText('Art')
   await expect(toolbar.locator('.viewers')).toHaveText('1.2K', { timeout: 1800 })

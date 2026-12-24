@@ -2,7 +2,7 @@ import { avatar } from './card-fields'
 import { targetOf } from './routes'
 
 const identity = 'login displayName profileImageURL(width: 50)'
-const broadcast = 'type viewersCount createdAt isMature title game { slug }'
+const broadcast = 'type viewersCount createdAt game { slug }'
 
 /** Select this only on the current broadcast, alongside the existing channel fields. */
 export const coStreamFields = `costreamDetails {
@@ -14,7 +14,7 @@ export const coStreamFields = `costreamDetails {
 type Broadcaster = {
   login?: string, displayName?: string, profileImageURL?: string
   stream?: {
-    type?: string, viewersCount?: number, isMature?: boolean, title?: string, game?: { slug?: string }
+    type?: string, viewersCount?: number, game?: { slug?: string }
     createdAt?: string, costreamDetails?: unknown
   } | null
 }
@@ -22,9 +22,9 @@ type Details = {
   role?: string, costreamersCount?: number, totalViewersCount?: number
   organizer?: Broadcaster, topCostreamers?: Broadcaster[]
 }
-type Member = { login: string, name: string, avatar?: string, viewers: number, link: boolean }
+type Member = { login: string, name: string, avatar?: string, viewers: number }
 export type CoStream = {
-  login: string, start: number, expires: number, showTitle: boolean
+  login: string, start: number, expires: number
   total: number, count: number, main: Member, guests: Member[]
 }
 
@@ -33,8 +33,6 @@ const loginOf = (value?: string) => typeof value === 'string' && /^[a-z0-9_]{1,2
   targetOf(value)?.kind === 'live' ? value.toLowerCase() : undefined
 const startOf = (value?: string) => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value)
   ? Date.parse(value) : NaN
-const unrestricted = (stream: NonNullable<Broadcaster['stream']>) =>
-  stream.isMature === false && typeof stream.title === 'string' && !/\b18\s*\+/.test(stream.title)
 
 /** Never infer membership from shared chat or sum individual audiences. */
 export const readCoStream = (user: Broadcaster | undefined, eligible: (game?: { slug?: string }) => boolean): CoStream | undefined => {
@@ -46,15 +44,13 @@ export const readCoStream = (user: Broadcaster | undefined, eligible: (game?: { 
   const login = loginOf(user?.login)
   const start = startOf(stream.createdAt)
   if (!login || !Number.isFinite(start)) return
-  const showTitle = unrestricted(stream)
   const member = (row?: Broadcaster): Member | undefined => {
     const id = loginOf(row?.login)
     const video = row?.stream
     if (!id || video?.type !== 'live' || !count(video.viewersCount) || !eligible(video.game)) return
     const name = typeof row?.displayName === 'string' ? row.displayName.trim().slice(0, 60) : ''
-    const link = unrestricted(video) && (id !== login || showTitle)
-    const image = link && typeof row?.profileImageURL === 'string' ? avatar(row.profileImageURL) : undefined
-    return { login: id, name: name || id, avatar: image, viewers: video.viewersCount, link }
+    const image = typeof row?.profileImageURL === 'string' ? avatar(row.profileImageURL) : undefined
+    return { login: id, name: name || id, avatar: image, viewers: video.viewersCount }
   }
   const main = member(data.organizer)
   if (!main || (data.role !== 'ORGANIZER' && data.role !== 'COSTREAMER')) return
@@ -77,6 +73,6 @@ export const readCoStream = (user: Broadcaster | undefined, eligible: (game?: { 
   if (!rows.size || rows.size > data.costreamersCount ||
     (!organizer && rows.size === data.costreamersCount && !rows.has(login))) return
   // useChannel polls every 90s. Allow one request timeout, then drop an unconfirmed status.
-  return { login, start, expires: Date.now() + 105_000, showTitle,
+  return { login, start, expires: Date.now() + 105_000,
     total, count: data.costreamersCount, main, guests: [...rows.values()].slice(0, 5) }
 }

@@ -168,8 +168,7 @@ const category = (item?: Game): Category[] => {
 }
 const channel = (user?: Broadcaster, video = user?.stream): Channel[] => {
   const login = string(user?.login).toLowerCase()
-  if (targetOf(login)?.kind !== 'live' || !/^[a-z0-9_]{1,25}$/.test(login) || video?.isMature ||
-    /\b18\s*\+/.test(video?.title ?? '') || !eligible(video?.game)) return []
+  if (targetOf(login)?.kind !== 'live' || !/^[a-z0-9_]{1,25}$/.test(login) || !eligible(video?.game)) return []
   const live = video != null && video.type === 'live'
   const language = string(video?.language).toUpperCase().replace('-', '_')
   const tint = string(user?.primaryColorHex)
@@ -185,6 +184,7 @@ const channel = (user?: Broadcaster, video = user?.stream): Channel[] => {
     gameSlug: string(video?.game?.slug), tags: [...new Set(tags)].slice(0, 10),
     startedAt: string(video?.createdAt, 38), description: string(user?.description, 500),
     verified: user?.roles?.isPartner === true, color: /^[a-f\d]{6}$/i.test(tint) ? '#' + tint : undefined,
+    ...(video?.isMature && { mature: true }),
     ...(user?.roles ? { subscribable: user.roles.isPartner === true || user.roles.isAffiliate === true } : {}),
     ...(offlineImage ? { offlineImage } : {}),
     ...(banner ? { banner } : {}),
@@ -589,7 +589,6 @@ export const parseVideoDetails = (data: {
   const video = data.video
   if (!video || !eligible(video.game)) return
   const title = string(video.title, 200)
-  if (/\b18\s*\+/.test(title)) return
   return {
     ...ownerDetails(video.owner),
     title: title || undefined,
@@ -634,7 +633,6 @@ export const parseClipDetails = (data: {
   const clip = data.clip
   if (!clip || !eligible(clip.game)) return
   const title = string(clip.title, 200)
-  if (/\b18\s*\+/.test(title)) return
   const curator = string(clip.curator?.displayName, 60) || string(clip.curator?.login, 60)
   return {
     ...ownerDetails(clip.broadcaster),

@@ -321,15 +321,15 @@ const publicDirectory = async (page: Page, start: string, signed = false) => {
       TallyCategory: { games, game: { ...art, streams: { edges: [stream('studio', 3000), stream('haru', 350, 'JA')] } } },
       TallyGameLanguages: { game: { ...art, streams: { edges: [stream('haru', 350, 'JA'), stream('new', 1600)] } } },
       TallySmallRooms: { streams: { edges: [
-        stream('quiet', 0), stream('quiet', 0), stream('near', 2499), stream('large', 2500),
+        stream('quiet', 0), stream('quiet', 0), { node: { ...stream('near', 2499).node, isMature: true } }, stream('large', 2500),
         stream('fourth', 4), stream('fifth', 38), stream('sixth', 21, 'JA'),
-        { node: { ...stream('omitted', 27).node, isMature: true } }, { node: { ...stream('missing', 43).node, game: null } },
+        { node: { ...stream('omitted', 27).node, game: { name: 'Slots', slug: 'slots' } } }, { node: { ...stream('missing', 43).node, game: null } },
       ] } },
       TallySearch: { searchUsers: { edges: [{ node: { ...channel.broadcaster, stream: channel } }] },
         searchCategories: { edges: [{ node: art }] }, searchStreams: { edges: [] }, tagged: { edges: [] } },
       TallyBroadcasts: { user: { login: 'lakeradio', videos: { edges: [
         { node: recording }, { node: { ...recording, id: '501', resourceRestriction: { type: 'UNAVAILABLE' } } },
-        { node: { ...recording, id: '502', isMature: true } },
+        { node: { ...recording, id: '502', game: { slug: 'poker' } } },
       ] } } },
     }
     return route.fulfill({ headers, json: { data: fixtures[name] ?? {} } })
@@ -462,7 +462,7 @@ const partialSearch = async (page: Page, connected = false, tagged: object[] = [
     if (name === 'TallyChannel') {
       const login = variables.login
       return response({ user: login === 'studio' ? { login, displayName: 'Studio', stream: stream('studio', 780).node }
-        : login === 'hidden' ? { login, stream: { ...stream('hidden', 30).node, isMature: true } }
+        : login === 'hidden' ? { login, stream: { ...stream('hidden', 30).node, game: { slug: 'slots' } } }
           : login === 'different' ? { login: 'notrequested' } : null })
     }
     if (name === 'TallyBroadcasts') return response({ user: { login: variables.login, videos: { edges: [{ node: {

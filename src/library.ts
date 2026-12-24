@@ -37,7 +37,7 @@ const buildQuery = (kind: Library['kind'], limit: PageSize, type: VideoType, sor
 type Item = {
   id?: string, slug?: string, title?: string, lengthSeconds?: number, durationSeconds?: number, viewCount?: number,
   publishedAt?: string, createdAt?: string, previewThumbnailURL?: string, thumbnailURL?: string,
-  resourceRestriction?: { type: string } | null, game?: { displayName?: string, slug?: string }, isMature?: boolean,
+  resourceRestriction?: { type: string } | null, game?: { displayName?: string, slug?: string },
   moments?: ChapterList
 }
 type Shelf = { pageInfo?: { hasNextPage?: boolean }, edges?: { node?: Item | null }[] }
@@ -73,11 +73,10 @@ export const publicRecordingsPage = async (
   const cards = new Map<string, LibraryCard>()
   for (const row of rows.slice(0, limit)) {
     const node = row?.node
-    if (!node || node.isMature || !eligible(node.game) || (videos && !isAllowedRestriction(node.resourceRestriction))) continue
+    if (!node || !eligible(node.game) || (videos && !isAllowedRestriction(node.resourceRestriction))) continue
     const id = videos ? node.id : node.slug
     if (typeof id !== 'string' || !(videos ? /^\d{1,24}$/ : /^[\w-]{1,128}$/).test(id)) continue
     const title = typeof node.title === 'string' ? node.title.trim() : ''
-    if (/\b18\s*\+/.test(title)) continue
     const seconds = videos ? node.lengthSeconds : node.durationSeconds
     const date = videos ? node.publishedAt : node.createdAt
     const count = node.viewCount

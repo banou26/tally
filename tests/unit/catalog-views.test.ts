@@ -8,7 +8,7 @@ it('orders audience values from public data, sidebar counts and Twitch card labe
 
 it('keeps live audience and uptime on an unlisted watch page without promoting its content', () => {
   const createdAt = '2026-12-21T08:56:27Z'
-  const live = { ...stream, isMature: true, createdAt }
+  const live = { ...stream, game: { name: 'Slots', slug: 'slots' }, createdAt }
   const data = parseCatalog({ user: { ...person, stream: live }, streams: { edges: [{ node: live }] } })
   expect(data.channels).toHaveLength(0)
   expect(data.profile).toMatchObject({ title: '', game: '', thumbnail: '', tags: [] })
@@ -42,11 +42,12 @@ it('uses the published directory and rejects unsafe images, malformed logins and
   const data = parseCatalog({
     streams: { edges: [stream, stream, { ...stream, broadcaster: { login: 'directory' } },
       { ...stream, type: 'rerun', broadcaster: { login: 'rerun' } },
-      { ...stream, isMature: true, broadcaster: { login: 'exclude' } }].map(node => ({ node })) },
+      { ...stream, game: { slug: 'poker' }, broadcaster: { login: 'exclude' } },
+      { ...stream, isMature: true, title: '18+ Late sketches', broadcaster: { login: 'late' } }].map(node => ({ node })) },
     games: { edges: [{ node: game }, { node: { ...game, boxArtURL: 'https://example.com/file' } }] },
     user: { ...person, profileImageURL: 'https://static-cdn.jtvnw.net.bad.test/image' },
   })
-  expect(data.channels).toHaveLength(1)
+  expect(data.channels.map(row => [row.login, row.mature])).toEqual([['studio', undefined], ['late', true]])
   expect(data.channels[0]).toMatchObject({ verified: true, viewers: '2087 viewers', gameSlug: 'art', tags: ['Drawing'], color: '#ff81fc' })
   expect(data.games).toEqual([{ name: 'Art', slug: 'art', viewers: '21800 viewers', cover: cdn + 'art.jpg', tags: [] }])
   expect(data.profile).toMatchObject({ avatar: '', live: false, viewers: '' })
@@ -86,13 +87,13 @@ it('puts the found games people watch first and keeps found streams apart from m
     searchUsers: { edges: [{ node: person }] },
     searchCategories: { edges: [chess('chess-1992'), chess('chess-2', 4), chess('chess', 55_535), chess('casino-chess', 90_000)] },
     searchStreams: { edges: [{ ...stream, broadcaster: { login: 'lake' } }, { ...stream, type: 'rerun', broadcaster: { login: 'rerun' } },
-      { ...stream, isMature: true, broadcaster: { login: 'exclude' } }].map(node => ({ node })) },
+      { ...stream, isMature: true, broadcaster: { login: 'late' } }].map(node => ({ node })) },
     tagged: { edges: [{ node: { ...stream, broadcaster: { login: 'river' } } }] },
   })
   expect(data.games.map(row => row.slug)).toEqual(['chess', 'chess-2', 'chess-1992'])
   expect(data.channels.map(row => row.login)).toEqual(['studio'])
   expect(data.publicMatches).toEqual(data.channels)
-  expect(data.liveMatches?.map(row => row.login)).toEqual(['lake', 'river'])
+  expect(data.liveMatches?.map(row => row.login)).toEqual(['lake', 'late', 'river'])
   expect(data.moreGames).toBeUndefined()
 })
 
@@ -129,7 +130,8 @@ it('parses rich video and clip details safely while filtering unsuitable entries
   expect(parseVideoDetails({
     video: { id: '322', seekPreviewsURL: 'https://unrelated.example/322-info.json' },
   })?.storyboardUrl).toBeUndefined()
-  expect(parseVideoDetails({ video: { id: '999', title: '18+ Late stream' } })).toBeUndefined()
+  expect(parseVideoDetails({ video: { id: '999', title: '18+ Late stream' } })?.title).toBe('18+ Late stream')
+  expect(parseVideoDetails({ video: { id: '999', game: { slug: 'casino' } } })).toBeUndefined()
 
   expect(parseClipDetails({
     clip: {

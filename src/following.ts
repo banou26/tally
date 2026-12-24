@@ -108,7 +108,7 @@ const recording = async (card: Card): Promise<FollowedVideo | undefined> => {
   const author = 'a[data-a-target="preview-card-channel-link"]'
   const [title, href, game] = await Promise.all([text(card, 'h4', 200), attribute(card, gameLink, 'href'), text(card, gameLink)])
   const slug = gameSlug(href)
-  if (!title || /\b18\s*\+/.test(title) || !eligible({ slug: slug || game })) return
+  if (!title || !eligible({ slug: slug || game })) return
   const bar = '[role="progressbar"][aria-valuemin="0"]'
   const [label, login, photo, picture, position, total, { duration, views, date }] = await Promise.all([
     channelLabel(card, author, 60), attribute(card, author, 'href'), attribute(card, '.preview-card-avatar img', 'src'),

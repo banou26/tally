@@ -11,6 +11,7 @@ export type WatchDetails = {
   viewers?: string
   startedAt?: string
   tags?: string[]
+  mature?: boolean
   login?: string
   verified?: boolean
 }

@@ -6,7 +6,7 @@ import { pageInfo } from './player/source'
 import type { Target } from './routes'
 
 /**
- * Twitch's listings leave some titles out, such as those of age-marked channels, and a listing can fail.
+ * Tally's listings leave some titles out, such as those in gambling categories, and a listing can fail.
  * The watch page still has them. It is large, so read it only while something plays without a title.
  */
 export const usePageDetails = (target: Target | undefined, listed: boolean, found: (page: { key: string, info: WatchDetails }) => void) => {

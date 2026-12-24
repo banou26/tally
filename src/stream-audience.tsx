@@ -22,7 +22,7 @@ export const TogetherMenu = ({ members, login, chat = false }: { members: Togeth
     </>}>
     {members.map(member => {
       const content = <><Avatar src={member.avatar} name={member.name} size={23} /><span>{member.name}</span></>
-      return member.link && member.login !== login
+      return member.login !== login
         ? <a key={member.login} href={channelHref(member.login)} data-channel={member.login}>{content}</a>
         : <div key={member.login} aria-current={member.login === login ? 'page' : undefined}>{content}</div>
     })}
@@ -36,9 +36,7 @@ const AudienceRow = ({ member, login }: { member: CoStream['main'], login: strin
     <span class="broadcaster-name">{member.name}</span>
     <span class="live-dot" title={count} aria-label={count}>{compactCount(String(member.viewers))}</span>
   </>
-  return member.link
-    ? <a class="audience-row" href={channelHref(member.login)} data-channel={member.login} aria-current={member.login === login ? 'page' : undefined}>{row}</a>
-    : <div class="audience-row">{row}</div>
+  return <a class="audience-row" href={channelHref(member.login)} data-channel={member.login} aria-current={member.login === login ? 'page' : undefined}>{row}</a>
 }
 
 /** The audience count and channel switcher share the same expiring broadcast membership. */
@@ -65,8 +63,8 @@ export const StreamAudience = ({ login, viewers, game, title, coStream }: Props)
   return <Menu key={login + coStream.start} className="viewers stream-audience" groupName="Co-stream details"
     name={'Co-stream, ' + total + (coStream.total === 1 ? ' combined viewer' : ' combined viewers')}
     icon={<><RadioTower size={17} />{total}<ChevronDown size={14} /></>}>
-    {coStream.showTitle && game && <p>{game}</p>}
-    {coStream.showTitle && title && <p>{title}</p>}
+    {game && <p>{game}</p>}
+    {title && <p>{title}</p>}
     <h2>Main stream</h2>
     <AudienceRow member={coStream.main} login={login} />
     <hr />

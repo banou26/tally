@@ -27,6 +27,7 @@ export type Channel = {
   verified?: boolean
   verifiedAt?: number[]
   subscribable?: boolean
+  mature?: boolean
   startedAt?: string
   banner?: string
   offlineImage?: string
@@ -130,7 +131,7 @@ const readCard = async (card: Card, view: Listing | Library): Promise<Channel | 
   ])
   const base = { title: title || '', thumbnail: image(src) }
   const slug = gameSlug(href)
-  if (!eligible({ slug: slug || game }) || /\b18\s*\+/.test(base.title)) return
+  if (!eligible({ slug: slug || game })) return
   return { ...base, login: destination.id, name: label.name || destination.id, viewers: stat, game, live: true,
     ...(label.verified && { verified: true, verifiedAt: label.verifiedAt }), ...(slug && { gameSlug: slug }), ...(labels.length && { tags: labels }), avatar: avatar(pictureURL) }
 }

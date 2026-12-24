@@ -14,6 +14,10 @@
 .profile-image { position: relative; flex: none }
 .profile-image a { display: block; border-radius: 50% }
 .stream-tags { flex-wrap: wrap; margin-top: 8px; font-size: 13px; gap: 5px 9px }
+.stream-tags .mature-label {
+  border: 1px solid color-mix(in srgb, currentColor 45%, transparent); border-radius: 100px; padding: 0 8px;
+  color: var(--muted); font-size: 12px; line-height: 18px; font-weight: 600;
+}
 .channel-tools { flex: none; gap: 7px }
 .channel-actions { position: relative; gap: 6px }
 .channel-actions > button, .channel-actions > .menu-anchor > button.icon-button, .follow-status {
