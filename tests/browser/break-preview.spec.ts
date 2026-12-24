@@ -213,7 +213,7 @@ test('a channel ending during a break releases the companion and stops showing L
   await page.evaluate(() => Reflect.set(window, 'broadcastEnded', true))
   await expect(companion(page)).toHaveCount(0)
   await main(page).evaluate((v: HTMLVideoElement) => { v.currentTime = 23.7; v.playbackRate = 1 })
-  await expect(page.getByText('Stream ended', { exact: true })).toBeVisible({ timeout: 2600 })
+  await expect(page.getByText('Channel is offline', { exact: true })).toBeVisible({ timeout: 2600 })
   await expect(page.locator('.channel-info .live-label')).toHaveCount(0)
   await expect(page.locator('.player a[href*="twitch.tv"]')).toHaveCount(0)
   expect((await requests(page)).watch).toEqual(['twitchdev'])

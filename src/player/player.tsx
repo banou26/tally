@@ -43,6 +43,10 @@ export type DirectVideo = { kind: 'direct', source: Source, sequence: number }
 type Props = PlayerSettings & {
   target: Target | DirectVideo
   backToLive?: () => void
+  /** The channel's offline page stands in its place. */
+  offline?: boolean
+  /** Looks for the stream again. What the viewer had stopped comes back stopped, unless they ask for it themselves. */
+  again?: { current?: (byHand?: boolean) => void }
   party: Party
   audio: PlayerAudio
   subscriber?: Session
@@ -74,7 +78,7 @@ export const Player = (props: Props) => <SharedPlayer.Provider><WatchPlayer {...
 const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, recordingSession, signInForRecording, restoring, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
   storyboardUrl, chapters, mediaMeta, onPhase, onVideo, onStream, onStoryboard, onPublished, watchTools, fullscreenChat, openOverlay, minimize, restore, handoff, onChatWindow,
   lowLatency = true, onLowLatency, preferredQuality, onQuality, playbackRate = 1, onPlaybackRate, keepPlaying, onKeepPlaying,
-  autoMusic, onAutoMusic, backToLive }: Props) => {
+  autoMusic, onAutoMusic, backToLive, offline, again }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
   const still = useRef<HTMLCanvasElement>(null)
   const pauseAfterSeek = useRef(false)
@@ -248,10 +252,15 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
     const controller = new AbortController()
     active.current = controller
     setPhase('resolving')
-    const again = () => { controller.abort(); retry(media) }
-    onReturn(again, controller.signal)
-    void delay(nextTry(tries.current++), controller.signal).then(again, () => {})
+    const next = () => { controller.abort(); retry(media) }
+    onReturn(next, controller.signal)
+    void delay(nextTry(tries.current++), controller.signal).then(next, () => {})
   }
+  const look = (byHand?: boolean) => {
+    if (byHand) pauseAfterSeek.current = false
+    retry(source)
+  }
+  if (again) again.current = look
 
   const shown = useRef<HTMLVideoElement | undefined>(undefined)
   shown.current = picture
@@ -301,15 +310,24 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
   useLayoutEffect(() => {
     if (phase === 'loading' || phase === 'resolving' || phase === 'active') return
     clearStill()
+    // A stream that is over can come back later.
+    if (lost.current) pauseAfterSeek.current = lost.current.paused
     lost.current = undefined
   }, [phase])
+  // The controls count the sleep timer down. While there are none, it stops what comes back.
+  useEffect(() => {
+    if (!sleep || phase === 'active') return
+    const timer = setTimeout(() => {
+      pauseAfterSeek.current = true
+      setSleep(undefined)
+    }, sleep.end - Date.now())
+    return () => clearTimeout(timer)
+  }, [sleep, phase === 'active'])
   useEffect(() => {
     const video = element.current!
     audio.apply(video)
-    onVideo?.(video)
     resolve()
     return () => {
-      onVideo?.(undefined)
       clearTimeout(singleClick.current)
       clearTimeout(seekTimer.current)
       active.current?.abort()
@@ -318,6 +336,11 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
       video.load()
     }
   }, [])
+  useEffect(() => {
+    if (offline) return
+    onVideo?.(element.current!)
+    return () => onVideo?.(undefined)
+  }, [offline])
   useEffect(() => {
     const video = element.current
     if (!video) return
@@ -669,7 +692,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
       else if (event.detail === 1) singleClick.current = window.setTimeout(toggle, 240)
     } : undefined,
   }
-  return <section class="player" tabIndex={0} aria-label="Tally player" data-current-recording={backToLive ? true : undefined}>
+  return <section class="player" tabIndex={0} aria-label="Tally player" hidden={offline} data-current-recording={backToLive ? true : undefined}>
     {phase === 'active' && ambient.enabled && !storiesOpen && <Ambient video={picture ?? element.current!} options={ambient} />}
     <video ref={element} class="main-video" aria-label="Video" playsInline poster={poster} preload="metadata"
       data-clickable={clickable || undefined} onLoadedData={clearStill} {...gestures} />
@@ -685,7 +708,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
       <button type="button" class="back-to-live" onClick={backToLive}>Go live</button>}
     {overlay}
     {import.meta.env.MODE !== 'package' && window.parent !== window && target.kind !== 'direct' && !restore && !storiesOpen &&
-      <MagniShare phase={phase} published={!!share} output={() => {
+      <MagniShare phase={offline ? 'offline' : phase} published={!!share} output={() => {
         const current = element.current && audio.output(element.current)
         return current instanceof HTMLVideoElement ? current : undefined
       }} />}
@@ -704,7 +727,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
     </>}
     {phase === 'ready' && source && <button class="center-play" onClick={() => void play(source)}
       aria-label="Play" title="Play"><Play fill="currentColor" /></button>}
-    {!(restricted && restoring) && ['unavailable', 'offline', 'failed', 'stalled', 'ended'].includes(phase) && <div class="player-message">
+    {!offline && !(restricted && restoring) && ['unavailable', 'offline', 'failed', 'stalled', 'ended'].includes(phase) && <div class="player-message">
       {live ? <Radio size={34} /> : <Video size={34} />}
       <strong role="status">{message}</strong>
       {manual && choosing ? <form onSubmit={event => {
@@ -724,7 +747,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
         {restricted && !recordingSession && signInForRecording &&
           <button class="primary" onClick={signInForRecording}>Log in to check access</button>}
         {(live || phase === 'failed') && <button class={manual || (restricted && !recordingSession) ? undefined : 'primary'}
-          onClick={() => incomplete ? location.reload() : retry(source)}>{incomplete ? 'Reload' : 'Retry'}</button>}
+          onClick={() => incomplete ? location.reload() : look(true)}>{incomplete ? 'Reload' : 'Retry'}</button>}
         {manual && <button class="primary" onClick={() => setChoosing(true)}>Open video link</button>}
         <OriginalLink />
       </div>}

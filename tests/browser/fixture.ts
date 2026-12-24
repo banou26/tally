@@ -6,7 +6,7 @@ import origins from '../../src/origins.json' with { type: 'json' }
 
 /** Run the built app with browser-only fixtures, including the FKN tenant document and its CSP. */
 export const serve = async (page: Page, dir = 'build', realClient = false, mediaDir = 'tests/fixtures/media') => {
-  const policy = ["default-src 'self' data: blob: " + Object.values(origins).flat().map(host => 'https://' + host).join(' ') + ' wss://irc-ws.chat.twitch.tv',
+  const policy = ["default-src 'self' data: blob: " + Object.values(origins).flat().map(host => 'https://' + host).join(' ') + ' wss://irc-ws.chat.twitch.tv wss://hermes.twitch.tv',
     "script-src 'self'", "style-src 'self' 'unsafe-inline'", "object-src 'none'"].join('; ')
   // Only intercept network traffic. Local object URLs must reach the browser's media decoder.
   await page.route(/^https?:\/\//, async route => {
@@ -53,6 +53,8 @@ export const serve = async (page: Page, dir = 'build', realClient = false, media
       if (String(value).startsWith('JOIN ')) ws.send('@room-id=1 :tmi.twitch.tv ROOMSTATE ' + String(value).slice(5).trim() + '\r\n')
     })
   })
+  // Twitch's announcements: open, and nothing to say.
+  await page.routeWebSocket('wss://hermes.twitch.tv/**', () => {})
 }
 
 /** A clock that the test can move, and the browser's own time limits with it. */

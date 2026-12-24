@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { atLastPlace, useCollection } from './collection'
 import { publicRecordingsPage, type LibraryCard } from './library'
 import { FeaturedPreview } from './player/preview'
+import { RaidCard, type Raid } from './raid'
 import { route } from './routes'
 import './offline.css'
 
@@ -30,11 +31,12 @@ type Props = {
   latest?: LibraryCard
   remember: (item: LibraryCard) => void
   retry?: () => void
+  raid?: Raid
 }
 const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 
 /** Channel art, a real link to the most recent recording and a user-initiated live retry. */
-export const OfflineHero = ({ login, name, banner, fallback, latest: newest, remember, retry }: Props) => {
+export const OfflineHero = ({ login, name, banner, fallback, latest: newest, remember, retry, raid }: Props) => {
   const state = useCollection()
   const latest = newest && atLastPlace(newest, state)
   const [broken, setBroken] = useState<string[]>([])
@@ -43,6 +45,7 @@ export const OfflineHero = ({ login, name, banner, fallback, latest: newest, rem
   return <section class="offline-hero" aria-label={name + ' offline'}>
     {art && <img class="offline-banner" alt="" src={art} referrerPolicy="no-referrer"
       onError={() => setBroken(old => [...old, art])} />}
+    {raid && <RaidCard raid={raid} />}
     <div class="offline-feature" data-recording={!!latest || undefined}>
       <div class="offline-copy">
         <span class="offline-label" role="status"><Moon size={14} />Channel is offline</span>

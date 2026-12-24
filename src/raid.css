@@ -1,0 +1,30 @@
+/* Where the streamer sends everyone: over the picture, and first on the page once the stream has ended. */
+.raid {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+  width: min(100%, 440px); color: var(--text); background: var(--panel);
+  border-radius: 12px; box-shadow: 0 8px 26px #0006;
+}
+:root[data-theme=light] .raid { color-scheme: light }
+.offline-hero > .raid { margin-bottom: 14px }
+/* Above the controls, wherever the picture ends, and beside or above the chat in fullscreen. */
+.player > .raid {
+  position: absolute; z-index: 3; left: calc(var(--space-left, 0px) + 14px);
+  bottom: calc(var(--picture-gap) + var(--chat-floor, var(--transport-height)) + var(--below, 0px) + 10px);
+  width: min(440px, var(--screen-width, 100%) - 28px);
+}
+.raid p { flex: 1; min-width: 0; display: grid; line-height: 1.35 }
+.raid p > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.raid span { font-size: 13px }
+.raid small { color: var(--muted); font-size: 12px }
+.raid > :is(a, button) { flex: none; padding: 7px 12px; border-radius: 8px; font-size: 13px }
+.raid > a:hover { text-decoration: none }
+/* A small picture keeps to the name and what it is about. */
+@container (max-width: 500px) {
+  .player > .raid { padding: 7px 10px }
+  .player > .raid span { display: none }
+}
+/* The middle of a small picture is under the card. The bar has a Play button too. */
+@container (max-width: 700px) {
+  .player:has(> .raid) > :is(.center-play, .buffering) { visibility: hidden }
+  .player:has(> .raid) > .buffering + .speed-boost-pill { top: 14px }
+}

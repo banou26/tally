@@ -18,16 +18,16 @@ const listen = (page: Page) => page.evaluate(() => {
   Reflect.set(window, 'cancelRequest', () => channel.port1.postMessage('cancel'))
 })
 
-const open = async (page: Page, options: { host?: string, offline?: boolean } = {}) => {
+const open = async (page: Page, options: { host?: string, offline?: boolean, live?: boolean } = {}) => {
   const host = options.host ?? 'https://magni.fkn.app'
   await serve(page)
   await page.route(host + '/', route => route.fulfill({
     contentType: 'text/html',
     body: '<iframe src="https://tally.test/39daph" allow="autoplay" width="960" height="650"></iframe><output></output>',
   }))
-  await page.addInitScript(offline => {
-    Object.assign(window, { mediaPage: true, broadcastEnded: true, playlistStatus: offline ? 404 : 0 })
-  }, !!options.offline)
+  await page.addInitScript(({ offline, live }) => {
+    Object.assign(window, { mediaPage: true, broadcastEnded: !live, playlistStatus: offline ? 404 : 0 })
+  }, options)
   const dir = 'tests/fixtures/media/continuity/primary'
   await page.route('https://tally.test/fixture/tiles.m3u8', route => route.fulfill({
     body: readFileSync(dir + '.m3u8', 'utf8').replaceAll('primary.mp4', 'tiles.mp4'),
@@ -80,8 +80,15 @@ test('declining sharing leaves Tally playing and returns no audio', async ({ pag
   expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
 })
 
-test('an offline channel reports offline without offering to share', async ({ page }) => {
-  const { share, output } = await open(page, { offline: true })
+for (const live of [false, true]) test('an offline channel reports offline without offering to share' + (live ? ', also once its stream has ended' : ''), async ({ page }) => {
+  const { frame, video, share, output } = await open(page, { offline: !live, live })
+  if (live) await expect.poll(async () => {
+    await video.evaluate((v: HTMLVideoElement) => {
+      Reflect.set(window, 'broadcastEnded', true)
+      if (v.buffered.length) v.currentTime = v.buffered.end(v.buffered.length - 1) - .1
+    })
+    return frame.locator('.offline-hero').count()
+  }, { timeout: 15_000 }).toBe(1)
   await listen(page)
   await expect(output).toHaveText('offline')
   await expect(share).toHaveCount(0)

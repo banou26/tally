@@ -7,7 +7,6 @@ import { previewURL } from './catalog'
 import { useAccount } from './account'
 import { Broadcasts } from './browse'
 import { OfflineHero, useOfflineBroadcasts } from './offline'
-import { MagniShare } from './player/magni'
 import { Header, PhoneNav } from './header'
 import { Settings, type AppPanel } from './settings'
 import { CreatorPage, CreatorShelf } from './creator-view'
@@ -47,6 +46,7 @@ import type { Preferences } from './chat/preferences'
 import { loadStored, type FollowOrder, type PreviewOptions, type StoredChatPreferences, type StoredPreferences } from './preferences'
 import { syncLibrary } from './library-sync'
 import { useSettingsSync } from './settings-sync'
+import { RaidCard, useStreamNews } from './raid'
 import type { Recording } from './twitch'
 import { recordingPosition } from './media'
 import { usePageDetails } from './page-details'
@@ -296,15 +296,26 @@ const App = () => {
   const current = useChannel(channel ?? creator, !chatOnly && !directory.rail.live?.length)
   const groups = useStreamTogether(channel, channel ? current?.collaborations : directory.collaborations, hidden)
   const together = channel && (!archive || rewind) ? groups.get(channel) : undefined
-  const offline = selected?.kind === 'live' && !compact && playback.key === playerKey &&
-    (playback.phase === 'offline' || playback.phase === 'failed' && current?.offline === true)
+  const news = useStreamNews(playingChannel, current?.profile)
+  const over = selected?.kind === 'live' && playback.key === playerKey &&
+    ['offline', 'ended', 'stalled', 'failed'].includes(playback.phase)
+  // Fullscreen and the floating window belong to the player. There it says itself that the stream is over.
+  const offline = over && !compact && !full && !inChatWindow && (playback.phase === 'offline' || playback.phase === 'ended' ||
+    current?.offline === true || news.stream?.live === false)
   const offlinePage = useOfflineBroadcasts(offline ? channel : undefined)
-  const retryLive = () => setPlayback({ phase: 'resolving' })
+  const lookAgain = useRef<((byHand?: boolean) => void) | undefined>(undefined)
+  useEffect(() => {
+    const { stream } = news
+    // The new stream can mostly be played within two seconds. Only a list that is not there yet is worth another look.
+    if (!over || !stream?.live || stream.tries > 3 || stream.tries && playback.phase !== 'offline') return
+    const timer = setTimeout(() => lookAgain.current?.(), 3000 * 2 ** stream.tries++)
+    return () => clearTimeout(timer)
+  }, [over, news.stream])
   const offlineChannel = useRef<string | undefined>(undefined)
   useLayoutEffect(() => {
     // Retry automatically only on an observed transition. A stale live
     // listing alongside a 404 must never restart the same lookup in a loop.
-    if (offline && channel && offlineChannel.current === channel && current?.offline === false) retryLive()
+    if (offline && channel && offlineChannel.current === channel && current?.offline === false) lookAgain.current?.()
     offlineChannel.current = offline && current?.offline ? channel : undefined
     if (!playerKey) setPlayback({ phase: 'resolving' })
   }, [playerKey, offline, current?.offline])
@@ -313,6 +324,8 @@ const App = () => {
   const match = directory.known.find(row => row.login === channel)
   const extra = current?.profile?.login === channel ? current?.profile : undefined
   const info = watchInfo?.key === pageKey ? watchInfo?.info : undefined
+  const [stayed, setStayed] = useState<string>()
+  const raid = prefs.raids ? news.raid : undefined
   const saved = selected && archiveLabel?.target.kind === selected.kind &&
     archiveLabel.target.id === selected.id ? archiveLabel : undefined
   const offlineImage = extra?.offlineImage || match?.offlineImage
@@ -677,13 +690,10 @@ const App = () => {
         {selected && <div ref={watchPage} class={watchClass} role={compact ? 'complementary' : 'main'} aria-label={compact ? 'Mini player' : undefined}>
           <article>
             <div class="video-wrap" ref={setVideoWrap}>
-              {offline ? <>
-                <OfflineHero key={selected.id} login={selected.id} name={details.name || selected.id}
-                  banner={extra?.banner} fallback={offlineImage} latest={offlinePage?.items[0]}
-                  remember={setArchiveLabel} retry={retryLive} />
-                {import.meta.env.MODE !== 'package' && window.parent !== window && !stories &&
-                  <MagniShare phase="offline" published={false} output={() => undefined} />}
-              </> : <Player target={selected} onPublished={setPublished} onStream={setStream} onStoryboard={setBoard}
+              {offline && <OfflineHero key={selected.id} login={selected.id} name={details.name || selected.id}
+                banner={extra?.banner} fallback={offlineImage} latest={offlinePage?.items[0]}
+                remember={setArchiveLabel} retry={() => lookAgain.current?.(true)} raid={raid} />}
+              <Player target={selected} offline={offline} again={lookAgain} onPublished={setPublished} onStream={setStream} onStoryboard={setBoard}
                 watchTools={extras.tools && { ...extras.tools,
                   archive: live && replay ? { ...replay, open: seconds => setRecording({
                     currentBroadcast: true,
@@ -723,7 +733,11 @@ const App = () => {
                 } } : undefined}
                 details={info => { if (!rewind) setWatchInfo({ key: pageKey!, info }) }}
                 activity={active => setPlaying(active ? playerKey : undefined)}
-                overlay={!compact && (full || (prefs.theater && (!theaterDetails || showDetails))) && channelInfo(true)} />}
+                overlay={!compact && <>
+                  {(full || prefs.theater && (!theaterDetails || showDetails)) && channelInfo(true)}
+                  {raid && (over || raid.id !== stayed) &&
+                    <RaidCard raid={raid} stay={over ? undefined : () => setStayed(raid.id)} />}
+                </>} />
               {(channel || vodChat) && !compact && !showChat && <button type="button" class="icon-button show-chat" title="Show chat"
                 aria-label="Show chat" onClick={() => updateShowChat(true)}><PanelRightOpen size={19} /></button>}
               {prefs.theater && !active && <button type="button" class="icon-button exit-theater" title="Exit theater"

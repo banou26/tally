@@ -108,6 +108,7 @@ export const Settings = ({ page, show, prefs, change, light, toggleTheme, keepPl
         <OptionSwitch label="Sound on previews" checked={previews.sound}
           toggle={() => setPreviews({ sound: !previews.sound })} />
       </>}
+      <OptionSwitch label="Show raids" checked={prefs.raids} toggle={() => change({ raids: !prefs.raids })} />
       <OptionSwitch label="Open streams in theater" checked={prefs.autoTheater}
         toggle={() => change({ autoTheater: !prefs.autoTheater })} />
       <OptionSwitch label="Keep watching when browsing" checked={keepPlaying} toggle={togglePlaying} />

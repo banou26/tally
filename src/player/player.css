@@ -14,6 +14,7 @@
   container-type: inline-size;
 }
 .player:fullscreen { width: 100vw; height: 100dvh; max-height: none }
+.player[hidden] { display: none }
 /* Keep the transport across the whole window. Both pictures and their
    controls use the remaining area, including when the chat is on the left. */
 .watch .player:fullscreen:has(> .chat) {
@@ -55,6 +56,7 @@
   }
   & > .buffering { translate: -50% -50% }
   & > .controls { z-index: 3 }
+  & > .controls::before { inset: 0 }
   @media (max-width: 820px) and (orientation: portrait) {
     --side: 0px;
     --below: max(195px, 100% - var(--chat-floor) - 56.25vw);
@@ -226,7 +228,7 @@
 .player:has(> .controls[data-quiet]):not(:has(.controls :is(:focus-visible, :active, [data-seeking]))) {
   cursor: none;
   & > :is(video, .center-play, .swap-pictures), & .watch-actions button { cursor: none }
-  & > :is(aside.chat, .stream-overlay, .video-stats) { cursor: auto }
+  & > :is(aside.chat, .stream-overlay, .video-stats, .raid) { cursor: auto }
 }
 .player .control-row, .player .control-row button { display: flex; align-items: center; justify-content: center; gap: 5px }
 .player .control-row { grid-row: 1; position: relative; z-index: 1; padding: 0 12px; pointer-events: none }

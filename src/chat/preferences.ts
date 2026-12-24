@@ -35,6 +35,7 @@ export const defaults = {
   autoClaim: true,
   clickVideo: true,
   liveDuringBreaks: true,
+  raids: true,
   anonymous: false,
   guestHistory: false,
 }

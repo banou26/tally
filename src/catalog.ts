@@ -201,6 +201,18 @@ const channel = (user?: Broadcaster, video = user?.stream): Channel[] => {
   }]
 }
 
+/** What Twitch announces about the channel that a raid goes to. */
+export type RaidTarget = {
+  target_id?: string, target_login?: string, target_display_name?: string, target_profile_image?: string,
+  target_stream_name?: string, target_stream_category?: string, target_viewer_count?: string
+}
+export const raidedChannel = (raid: RaidTarget): Channel | undefined => channel({
+  id: raid.target_id, login: raid.target_login, displayName: raid.target_display_name, profileImageURL: raid.target_profile_image,
+}, {
+  type: 'live', title: raid.target_stream_name, viewersCount: Number(raid.target_viewer_count),
+  game: { displayName: raid.target_stream_category, slug: raid.target_stream_category },
+})[0]
+
 type Followed = { currentUser?: { id?: string, followedLiveUsers?: Rows<Broadcaster> | null } | null }
 /** Who of the followed channels is live, and whether the list names all of them. */
 export const parseFollowed = ({ currentUser }: Followed, viewer: string) => {
