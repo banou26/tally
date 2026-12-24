@@ -129,8 +129,9 @@ export const Explore = ({ view, directory, openSearch }: Props) => {
   if (view.kind === 'live' && view.small) return <main class="directory"><SmallRooms directory={directory} shelf={false} /></main>
   const browse = view.kind === 'browse'
   const category = view.kind === 'game'
-  // A followed one can still be unfollowed after Twitch renamed or removed it.
-  const game = category ? [...data?.games ?? [], ...followed].find(row => row.slug === view.slug) : undefined
+  // A followed one can still be unfollowed after Twitch renamed or removed it. Not before Twitch has answered:
+  // the button would come up under the second half of a double-click on the category's card.
+  const game = category ? [...data?.games ?? [], ...loading ? [] : followed].find(row => row.slug === view.slug) : undefined
   const related = game && relatedCategories(game, [...data?.related ?? [], ...directory.games])
   const match = (str: string) => str.toLowerCase().includes(term.trim().toLowerCase())
   const rows = ordered((data?.channels ?? []).filter(row =>

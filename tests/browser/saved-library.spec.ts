@@ -34,10 +34,18 @@ test('a reminder goes once its stream plays', async ({ page }) => {
 })
 
 test('a followed category that Twitch no longer has can still be unfollowed', async ({ page }) => {
-  await open(page, '/#/directory/game/old-name', { 'category/old-name': { at: 5, value: { name: 'Old name', cover: '', tags: [] } } })
+  await open(page, '/#/library', { 'category/old-name': { at: 5, value: { name: 'Old name', cover: '', tags: [] } } })
+  let answer = () => {}
+  const answered = new Promise<void>(done => { answer = done })
+  await page.route('https://gql.twitch.tv/gql', async route => { await answered; await route.abort() })
+  await page.evaluate(() => { location.hash = '#/directory/game/old-name' })
+  await expect(page.locator('.game-heading.shimmer')).toBeVisible()
+  const following = page.getByRole('button', { name: 'Following', exact: true })
+  await expect(following).toHaveCount(0)
+  answer()
   await expect(page.getByText('Couldn’t load this list.')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Old name' })).toBeVisible()
-  await page.getByRole('button', { name: 'Following', exact: true }).click()
+  await following.click()
   await expect.poll(() => kept(page)).toEqual({ 'category/old-name': { at: expect.any(Number) } })
 })
 
