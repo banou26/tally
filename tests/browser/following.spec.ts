@@ -20,6 +20,9 @@ const setup = async (page: Page, start = '/#/following', overrides: Record<strin
   await page.goto(start)
   await expect(page.getByRole('link', { name: 'Following', exact: true })).toBeVisible()
 }
+const followed = (login: string, status: string) => side.replaceAll('studio', login).replace('Studio', login).replace('1.8K', status)
+/** With somebody offline at its end the sidebar has everybody who is live. Tally needs no other page for them then. */
+const complete = side + followed('nuit', 'Offline')
 const tabs = (page: Page) => page.getByRole('navigation', { name: 'Following views' })
 const visits = (page: Page) => page.evaluate(() => Reflect.get(window, 'twitchVisits').map(([url]: string[]) => new URL(url!).pathname))
 
@@ -33,7 +36,6 @@ const releaseCard = (page: Page, revoked = false) => page.evaluate(revoked => {
 }, revoked)
 
 test('the sidebar keeps followed channels live when Twitch counts viewers in another language', async ({ page }) => {
-  const followed = (login: string, status: string) => side.replaceAll('studio', login).replace('Studio', login).replace('1.8K', status)
   await page.addInitScript(() => Reflect.set(window, 'fixtureFollows', { lune: 'off', hoshi: 'off', nuit: 'off' }))
   await setup(page, '/#/following', {}, followed('lune', '1,2\u00a0k') + followed('hoshi', '1.2万') + followed('nuit', 'Hors ligne'))
   const count = (login: string) => page.locator('.rail-row[href="#/live/' + login + '"] .rail-count')
@@ -77,7 +79,7 @@ test('connected recording cards read chapters only on demand and leave the origi
 test('a slow later card does not hold back the first live rows, their menus, or the account avatar', async ({ page }) => {
   const content = Array.from({ length: 15 }, (_, i) => live('room' + i, 'Painting ' + i, 'Room' + i)).join('')
   await page.addInitScript(() => Reflect.set(window, 'holdCard', '/room6'))
-  await setup(page, '/#/directory/all', { '/directory/all': content })
+  await setup(page, '/#/directory/all', { '/directory/all': content }, complete)
   await waitForCard(page)
   const rows = page.locator('main .stream-card')
   await expect(rows).toHaveCount(6, { timeout: 1500 })
@@ -311,7 +313,7 @@ test('co-stream cards put localized verification badges next to their own names,
 })
 
 test('the connected directory reads the actual name, avatar, tag, category and sidebar in one attachment', async ({ page }) => {
-  await setup(page, '/#/directory/all')
+  await setup(page, '/#/directory/all', {}, complete)
   const card = page.locator('main .stream-card').first()
   await expect(card.locator('.video-owner')).toHaveText('OpenArt', { timeout: 2200 })
   await expect(card.getByRole('img', { name: 'Verified' })).toBeVisible()

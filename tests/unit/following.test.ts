@@ -1,7 +1,7 @@
 import { expect, it } from 'vite-plus/test'
 import { avatar, gameSlug, image } from '../../src/card-fields'
 import { viewOf } from '../../src/directory'
-import { resumeCue, sidebarCount } from '../../src/following'
+import { appendFollowing, liveTab, resumeCue, sidebarCount, type FollowingPage } from '../../src/following'
 import { address, type FollowingTab } from '../../src/twitch'
 
 it('maps Following views to fixed Twitch URLs and rejects unrecognized subpaths', () => {
@@ -23,6 +23,16 @@ it('counts a followed channel as live in every language Twitch writes its viewer
     expect(sidebarCount(status)).toBe(status.replace(/\s/, '\u00a0'))
   }
   for (const status of ['', 'Offline', 'Hors ligne', 'Не в сети', 'オフライン', '오프라인', 'ออฟไลน์', 'غير متصل']) expect(sidebarCount(status)).toBe('')
+})
+
+it('knows everybody who is live only from a Live tab read to its end without a card that failed', () => {
+  const page = (more: Partial<FollowingPage> = {}): FollowingPage => ({ channels: [], games: [], videos: [], account: {}, ...more })
+  const whole = (...pages: FollowingPage[]) => liveTab(pages.reduce(appendFollowing)).whole
+  expect(whole(page())).toBe(true)
+  expect(whole(page({ failed: true }))).toBe(false)
+  expect(whole(page({ next: 24 }))).toBe(false)
+  expect(whole(page({ next: 24 }), page())).toBe(true)
+  expect(whole(page({ next: 24, failed: true }), page())).toBe(false)
 })
 
 it('accepts only a real numeric position within a known recording length', () => {

@@ -25,7 +25,7 @@ const open = async (page: Page, live = true, fail = false) => {
     const request = route.request()
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
     const { query, variables } = request.postDataJSON()
-    const user = { login: 'studio', displayName: 'Studio', stream: live ? {
+    const user = { id: '71', login: 'studio', displayName: 'Studio', stream: live ? {
       type: 'live', isMature: true, title: 'Live now', createdAt: '2026-12-21T08:55:00Z',
       viewersCount: 2478, game: { displayName: 'Art', slug: 'art' },
     } : null }
@@ -50,6 +50,9 @@ test('weekly schedule shows seven local days, a live progress card, reminders an
   await expect(schedule).toBeVisible({ timeout: 2000 })
   await expect(schedule.locator('.schedule-day')).toHaveCount(7)
   await expect(schedule).toContainText('GMT+1')
+  const calendar = schedule.getByRole('link', { name: 'Add to calendar' })
+  await expect(calendar).toHaveAttribute('href', 'https://api.twitch.tv/helix/schedule/icalendar?broadcaster_id=71')
+  await expect(calendar).toHaveAttribute('target', '_blank')
   const progress = schedule.getByRole('progressbar', { name: 'Scheduled time elapsed' })
   await expect(progress).toHaveAttribute('aria-valuenow', '50')
   const live = schedule.getByRole('link', { name: /Live now/ })
@@ -83,6 +86,7 @@ test('a failed schedule can be retried and an empty week keeps the date controls
   await expect(schedule.getByText('Morning show')).toBeVisible()
   await schedule.getByRole('button', { name: 'Previous week' }).click()
   await expect(schedule.getByText('No broadcasts scheduled this week.')).toBeVisible()
+  await expect(schedule.getByRole('link', { name: 'Add to calendar' })).toHaveCount(0)
   await expect(schedule.getByText('Morning show')).toHaveCount(0)
   await schedule.getByRole('button', { name: 'Today' }).click()
   await expect(schedule.getByText('Morning show')).toBeVisible()

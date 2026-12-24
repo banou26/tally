@@ -7,7 +7,7 @@ const item = (login: string, name: string, viewers: string, tag: string, slug: s
     .replace('1.8K viewers', viewers + ' viewers').replace('/category/art', '/category/' + slug).replace('>Art<', '>' + game + '<')
 const rooms = [
   item('studio', 'Studio', '1.8K', 'English', 'art', 'Art'),
-  item('bluehour', 'Bluehour', '472', 'Japanese', 'music', 'Music'),
+  item('bluehour', 'bluehour', '472', 'Japanese', 'music', 'Music'),
   item('craft', 'Craft', '145', 'English', 'makers-and-crafting', 'Makers & Crafting'),
   item('wood', 'Wood', '11', 'Japanese', 'art', 'Art'),
   item('creek', 'Creek', '5.5K', 'French', 'travel-and-outdoors', 'Travel & Outdoors'),

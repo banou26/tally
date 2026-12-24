@@ -10,6 +10,7 @@
 .week-controls .primary { width: auto; padding: 0 19px; font-weight: 640; border-radius: 20px; color: #fff; background: #6932c9 }
 .week-controls button.primary:hover:not(:disabled) { background: #783ee2 }
 .week-controls strong { margin-left: 7px; font-size: 16px; letter-spacing: -.024em; font-weight: 590 }
+.week-controls a { display: flex; align-items: center; gap: 7px; margin-left: auto; font-size: 14px; font-weight: 560; color: var(--accent) }
 .week-date input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer }
 .week-date input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer }
 .week-date:focus-within { outline: 2px solid var(--accent); outline-offset: 2px }
@@ -71,7 +72,7 @@
   .week-scroll { --gutter: 62px; max-height: none }
   .week-grid { min-width: 0 }
   .week-controls { margin-top: 13px }
-  .week-controls strong { flex-basis: 100%; margin: 6px 0 0; font-size: 14px }
+  .week-controls strong { order: 1; flex-basis: 100%; margin: 6px 0 0; font-size: 14px }
   .week-scale { font-size: 12px; line-height: 36px }
   .week-scale .week-track b { display: block; padding-left: 10px; font-weight: 550 }
   .week-scale .week-track > span { display: none }

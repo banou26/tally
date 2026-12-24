@@ -1,7 +1,7 @@
 import { expect, it } from 'vite-plus/test'
 import type { Frame } from '@fkn/lib'
 import { parseCatalog, type Category } from '../../src/catalog'
-import { enrich, viewOf } from '../../src/directory'
+import { enrich, newest, viewOf } from '../../src/directory'
 import { matchesLanguage, ordered, smallRoom } from '../../src/discovery-filters'
 import { relatedCategories, roomInGroup } from '../../src/genres'
 import { readCards, type Channel } from '../../src/twitch'
@@ -60,6 +60,29 @@ it('public recording lookups cannot inherit a private directory login or the vie
   expect(attached.channels.map(row => row.login)).toEqual(['private'])
   expect(attached.publicMatches?.map(row => row.login)).toEqual(['public'])
   expect(parseCatalog({ user: { login: 'studio' } }).publicMatches).toBeUndefined()
+})
+
+it('takes who is live from the newest answer, leaves the rows in place, and doubts nobody whom an incomplete one leaves out', () => {
+  const offline = (login: string): Channel => ({ ...room(login, '', ''), live: false, game: '' })
+  const before = [{ ...room('studio', '800'), avatar: 'studio.png', mature: true }, room('lake', '90'), offline('pond')]
+  const rows = (follows: Channel[] | undefined, whole?: boolean, fresh?: boolean) => newest({ follows, whole }, before, fresh)
+    .map(row => [row.login, row.live, row.viewers, row.title])
+  // A sidebar row has no title, and Twitch can leave out the count.
+  expect(rows([room('reed', '5'), room('pond', '12', ''), room('studio', '', '')]))
+    .toEqual([['studio', true, '', 'Sunset'], ['lake', true, '90', 'Sunset'], ['pond', true, '12', ''], ['reed', true, '5', 'Sunset']])
+  expect(rows([room('pond', '12')], true)).toEqual([['studio', false, '', ''], ['lake', false, '', ''], ['pond', true, '12', 'Sunset']])
+  expect(rows([offline('studio')])).toEqual([['studio', false, '', ''], ['lake', true, '90', 'Sunset'], ['pond', false, '', '']])
+  expect(rows([], true).some(([, live]) => live)).toBe(false)
+  // Twitch's own list has its order, and leaves out who is no longer followed.
+  expect(rows([room('reed', '5'), room('studio', '700', '')], false, true).map(([login]) => login)).toEqual(['reed', 'studio', 'lake'])
+  expect(rows([room('reed', '5'), offline('lake')], true, true).map(([login]) => login)).toEqual(['reed', 'lake'])
+  expect(newest({}, before)).toBe(before)
+  expect(newest({ follows: before })).toEqual(before)
+  // Twitch's sidebar can lack a picture. A stream that is no longer marked as mature loses its label.
+  for (const answer of [{ follows: [], whole: true }, { follows: [offline('studio')] }, { follows: [room('studio', '7')] }]) {
+    expect(newest(answer, before)[0]).toMatchObject({ login: 'studio', avatar: 'studio.png' })
+    expect(newest(answer, before)[0]).not.toHaveProperty('mature')
+  }
 })
 
 it('keeps live search markers from the connected page even without public channel metadata', async () => {

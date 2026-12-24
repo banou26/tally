@@ -55,6 +55,7 @@ const locator = (scope, selector) => {
       if (key === 'src' && window.holdRailAvatar && node.matches('[data-a-target="user-menu-toggle"] img')) {
         await new Promise(resolve => { window.releaseRailAvatar = resolve })
       }
+      if (key === 'href' && window.brokenCard && value === window.brokenCard) throw Error('Timed out')
       if (key === 'href' && window.holdCard && value === window.holdCard &&
         node.matches('[data-a-target="preview-card-image-link"]')) {
         await new Promise(resolve => { window.releaseCard = resolve })
@@ -129,8 +130,10 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         window.chatOperations ??= []
         window.chatOperations.push({ name, variables, write, cookies })
         const client = doc.querySelector('nav button').__reactFiber$fixture.memoizedProps.value.client
-        const result = await client[write ? 'mutate' : 'query']({ [write ? 'mutation' : 'query']: document, variables, fetchPolicy: 'no-cache' })
-        return result.data
+        try {
+          const result = await client[write ? 'mutate' : 'query']({ [write ? 'mutation' : 'query']: document, variables, fetchPolicy: 'no-cache' })
+          return result.data
+        } finally { window.chatAnswers = (window.chatAnswers ?? 0) + 1 }
       }
       if (extPanel) {
         if (!extGrant || !iframe.isConnected || !/^\/[a-z0-9_]{1,25}\/about$/i.test(new URL(current).pathname)) throw Error('Wrong extension scope')
@@ -191,6 +194,7 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         return [{ allow: window.accountConsent }]
       }
       if (asks.length !== 1 || asks[0].category !== 'storage' || !asks[0].reason) throw Error('Unexpected grant')
+      window.directoryAsks = (window.directoryAsks ?? 0) + 1
       return [{ allow: !window.denyDirectory }]
     },
     goto: async (url, options) => {

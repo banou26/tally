@@ -11,6 +11,7 @@ import { desktopTwitch, targetOf } from './routes'
 
 /** A single card from the directory, the viewer's follows or a search result. */
 export type Channel = {
+  id?: string
   login: string
   name: string
   thumbnail: string

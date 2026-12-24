@@ -149,7 +149,7 @@ export const channelLabel = async (scope: Card, selector?: string, max = 60): Pr
   return parseChannelLabel(raw, titles, titles.length > 0, max)
 }
 
-/** Work in small batches so aborting a page change stops the remaining bridge calls. */
+/** Work in small batches so aborting a page change stops the remaining bridge calls. `failed` means that a card gave no answer. */
 export const batch = async <T>(
   cards: Card, signal: AbortSignal, read: (card: Card, index: number) => Promise<T | undefined>, offset = 0, limit = 24,
   first?: (rows: T[]) => void,
@@ -158,6 +158,7 @@ export const batch = async <T>(
   const count = await cards.count()
   const end = Math.min(offset + limit, count)
   const rows: T[] = []
+  let failed = false
   for (let i = offset; i < end; i += 6) {
     signal.throwIfAborted()
     const page = Array.from({ length: Math.min(6, end - i) }, async (_, n) => {
@@ -165,7 +166,7 @@ export const batch = async <T>(
         return await read(cards.nth(i + n), i + n)
       } catch (error) {
         if (signal.aborted || isFatalFrameError(error)) throw error
-        return undefined
+        failed = true
       }
     })
     const results = await Promise.all(page)
@@ -175,5 +176,5 @@ export const batch = async <T>(
     // own array, without making the page redraw after every card.
     if (first && i === 0 && i + 6 < end && rows.length) first(rows.slice())
   }
-  return { rows, next: end < count ? end : undefined }
+  return { rows, failed, next: end < count ? end : undefined }
 }

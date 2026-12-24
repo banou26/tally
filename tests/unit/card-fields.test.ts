@@ -102,7 +102,9 @@ it('skips a single transiently failing card in batch without failing the whole l
     if (index === 1) throw Error('Timed out reading detached card')
     return index
   })
-  expect(result.rows).toEqual([0, 2])
+  expect(result).toMatchObject({ rows: [0, 2], failed: true })
+  // A card that Tally leaves out has answered.
+  expect(await batch(cards, new AbortController().signal, async (_card, index) => index || undefined)).toMatchObject({ rows: [1, 2], failed: false })
   await expect(batch(cards, new AbortController().signal, async (_card, index) => {
     if (index === 1) throw Object.assign(Error('Denied'), { name: 'PermissionDeniedError' })
     return index

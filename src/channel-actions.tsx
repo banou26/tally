@@ -31,7 +31,7 @@ type Options = {
   expire: () => void
   revoke: () => void
   hydrate?: (account: AccountRail) => void
-  record: (state: Relationship, account?: AccountRail) => void
+  record: (state: Relationship) => void
 }
 
 /** Keep a single request per selection across theater, fullscreen and toolbar remounts. */
@@ -72,7 +72,6 @@ export const useChannelActions = ({ session, login, known, chat, livePlayback, m
     work.current = controller
     const signal = controller.signal
     const active = () => !signal.aborted && !session.signal.aborted && work.current === controller
-    let account: AccountRail | undefined
     if (action === 'read') setSnapshot(undefined)
     let subscribed = current?.subscribed
     let subChecked = action === 'read' ? false : current?.subChecked
@@ -93,9 +92,8 @@ export const useChannelActions = ({ session, login, known, chat, livePlayback, m
       show(true)
     }, data => {
       if (!active()) return
-      account = data
       hydrateRef.current?.(data)
-      if (value) update.current(value, account)
+      if (value) update.current(value)
     }, {
       allowed: () => chatAllowed.current,
       playbackOnly: () => !!livePlayback && (document.hidden || playerOnly.current),
@@ -119,7 +117,7 @@ export const useChannelActions = ({ session, login, known, chat, livePlayback, m
     }).then(next => {
       if (!active()) return
       value = next
-      update.current(next, account)
+      update.current(next)
       if (action === 'unfollow' && !next.following) collection.forget(login)
       show(false)
       work.current = undefined

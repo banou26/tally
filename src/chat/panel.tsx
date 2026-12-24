@@ -1,5 +1,6 @@
 import type { ButtonHTMLAttributes } from 'preact'
 import type { Session } from '../auth'
+import type { AccountRail } from '../following'
 import type { StreamControls } from '../player/engine'
 import type { EmoteMap } from './emotes'
 import type { Row } from './history'
@@ -63,6 +64,7 @@ type Options = {
   dockDraft?: { text: string }
   stream?: StreamControls
   saveChat: SaveChat
+  onFollowed?: (rail: AccountRail) => void
   buyBits?: () => void
 }
 type ChatFlag =
@@ -122,7 +124,7 @@ type Panel = { trigger: HTMLElement } & (ChatSelection | { kind: 'settings' | 't
   | { kind: 'send', id?: never, send: () => void })
 
 /** A single, native chat surface remains mounted through account, transport and room failures. */
-export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avatar, snapshot, saveChat, buyBits, liveVideo, room: watch, stream, dockDraft, shared, bonuses }: Options) => {
+export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avatar, snapshot, saveChat, onFollowed, buyBits, liveVideo, room: watch, stream, dockDraft, shared, bonuses }: Options) => {
   const [panel, setPanel] = useState<Panel>()
   const settingsButton = useRequestedSettings(watch?.settingsRequest, trigger => setPanel({ kind: 'settings', trigger }))
   const insert = useRef<((text: string) => void) | null>(null)
@@ -168,7 +170,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const [emotes, setEmotes] = useState<EmoteMap>(new Map())
   const [emoteRevision, setEmoteRevision] = useState(0)
   const auth = prefs.anonymous ? undefined : session
-  const { account, viewer: self, recent: earlier, ensure, update } = useChatAccount(auth, login, room, snapshot, saveChat)
+  const { account, viewer: self, recent: earlier, ensure, update } = useChatAccount(auth, login, room, snapshot, saveChat, onFollowed)
   const eligible = self?.mod && room === self.channelID
   const modView = eligible && (viewChoice ?? prefs.autoModView)
   const showActivity = modView ? modActivity : watchActivity

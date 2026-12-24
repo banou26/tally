@@ -1,4 +1,4 @@
-import { Bell, BellRing, CalendarDays, ChevronLeft, ChevronRight } from 'lucide-preact'
+import { Bell, BellRing, CalendarDays, CalendarPlus, ChevronLeft, ChevronRight } from 'lucide-preact'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { compactCount, type Catalog } from './catalog'
 import { collection, useCollection } from './collection'
@@ -18,10 +18,10 @@ const dateInput = (day: number) => {
   return new Date(day - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 }
 
-type Props = { login: string, name: string, live?: Catalog['watchStream'], title?: string }
+type Props = { id?: string, login: string, name: string, live?: Catalog['watchStream'], title?: string }
 
 /** Weekly channel guide. A scheduled slot does not itself prove the channel is live. */
-export const WeekSchedule = ({ login, name, live, title }: Props) => {
+export const WeekSchedule = ({ id, login, name, live, title }: Props) => {
   const [now, setNow] = useState(Date.now)
   const [selected, setSelected] = useState<number>()
   const [attempt, setAttempt] = useState(0)
@@ -81,6 +81,9 @@ export const WeekSchedule = ({ login, name, live, title }: Props) => {
         }} />
       </label>
       <strong>{(start.getFullYear() === new Date(end).getFullYear() ? dateLabel : dateFull).format(start)} to {dateFull.format(end)}</strong>
+      {id && !!rows?.length && <a href={'https://api.twitch.tv/helix/schedule/icalendar?broadcaster_id=' + id} target="_blank" rel="noreferrer">
+        <CalendarPlus size={17} />Add to calendar
+      </a>}
     </div>
     {result?.week !== week ? <p role="status">Loading schedule…</p> :
       !rows ? <p role="status">Couldn’t load the schedule. <button onClick={() => setAttempt(n => n + 1)}>Retry</button></p> :

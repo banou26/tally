@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { Session } from '../auth'
-import { ChatError, type ChatAccount, type ChatViewer } from './account'
+import { ChatError, declined, type ChatAccount, type ChatViewer } from './account'
 
 const claim = `mutation TallyClaimBonus($input: ClaimCommunityPointsInput!) {
   claimCommunityPoints(input: $input) { claim { id pointsEarnedTotal } currentPoints error { code } }
@@ -124,6 +124,7 @@ export const useFreeBonuses = (account: ChatAccount | undefined, viewer: ChatVie
     let timer: number | undefined
     let busy = false
     let revision = 0
+    let wait = 30_000
     const schedule = (delay: number) => {
       timer = window.setTimeout(() => { timer = undefined; void check() }, delay)
     }
@@ -149,12 +150,17 @@ export const useFreeBonuses = (account: ChatAccount | undefined, viewer: ChatVie
         if (id && current() && !attempts.pending && !attempts.ids.has(id)) {
           await collectBonus(account, viewer, id, current, guard)
         }
-      } catch {
-        if (current()) return guard.stop()
+        wait = 30_000
+      } catch (error) {
+        if (current()) {
+          // A no and another account are answers. A page of Twitch that did not load is asked again, less and less often.
+          if (error instanceof ChatError || declined(error)) return guard.stop()
+          wait = Math.min(wait * 2, 480_000)
+        }
       } finally {
         busy = false
       }
-      if (watching()) schedule(30_000)
+      if (watching()) schedule(wait)
     }
     document.addEventListener('visibilitychange', check, { signal })
     for (const event of ['playing', 'waiting', 'pause', 'ended', 'emptied', 'seeking', 'seeked']) {

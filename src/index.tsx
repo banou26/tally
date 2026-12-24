@@ -262,7 +262,10 @@ const App = () => {
     measure()
     return () => observer.disconnect()
   }, [playerKey, compact, full, prefs.theater, showChat, !!archive])
-  const directory = useDirectory(view?.kind === 'clips' ? undefined : view, session, disconnect, restoring)
+  // The mini player keeps the same decoder. Its playback subscription must
+  // outlive the toolbar, including while another channel profile is open.
+  const playingChannel = pageTarget?.kind === 'live' ? pageTarget.id : undefined
+  const directory = useDirectory(view?.kind === 'clips' ? undefined : view, session, disconnect, restoring, panel === 'Notifications', playingChannel)
   const revoke = () => {
     directory.revoke()
     setArchiveLabel(undefined)
@@ -346,9 +349,6 @@ const App = () => {
   const livePage = live || !!rewind || !!(replay && selected?.kind === 'live' && !offline)
   const vodChat = selected?.kind === 'video' && !archive
   const owner = compact || direct ? undefined : channel && (!archive || rewind) ? channel : details.login
-  // The mini player keeps the same decoder. Its playback subscription must
-  // outlive the toolbar, including while another channel profile is open.
-  const playingChannel = pageTarget?.kind === 'live' ? pageTarget.id : undefined
   const coStream = useActiveCoStream(playingChannel, details.startedAt, current?.coStream)
   const actions = useChannelActions({
     session, login: playingChannel ?? owner, known: directory.isFollowing(playingChannel ?? owner), connecting: chatSignIn.disabled,
@@ -356,11 +356,11 @@ const App = () => {
     expire: disconnect, revoke, chat: !!channel && !prefs.anonymous,
     subscribable: !chatOnly && details.subscribable,
     hydrate: directory.hydrateAccount,
-    record: (state, rail) => {
+    record: state => {
       if (!owner) return
       directory.reconcile({ login: owner, name: details.name || owner, avatar: details.avatar,
         title: details.title || '', game: details.game || '', viewers: details.viewers || '',
-        live: livePage, thumbnail: '' }, state.following, rail)
+        live: livePage, thumbnail: '' }, state.following)
     },
   })
   // The last play of a live channel can be days old. Only the mini player, which asks for no details, needs it.
@@ -577,7 +577,7 @@ const App = () => {
     dockDraft={pageTarget?.kind === 'live' ? dockDraft : undefined}
     stream={liveChat ? playingStream : undefined} room={chatOnly ? undefined : room}
     liveVideo={liveChat && (projection || chatVisible && !compact) && !stories && !purchase && !leaving ? playerVideo : undefined}
-    avatar={directory.avatar} snapshot={actions.chatData} saveChat={actions.saveChat}
+    avatar={directory.avatar} snapshot={actions.chatData} saveChat={actions.saveChat} onFollowed={chatOnly ? undefined : directory.hydrateAccount}
     buyBits={session ? () => openPurchase({ kind: 'bits' }) : undefined}
     badges={current?.badges} hide={chatOnly ? undefined : () => showRoom(false)} prefs={prefs} change={updateChat} />
   const payment = session && purchase?.owner === session && <PurchaseDialog session={session} intent={purchase.intent}
@@ -593,7 +593,7 @@ const App = () => {
   if (chatOnly) return <main class="standalone-chat">{streamChat}{prompt}{payment}</main>
   return <>
     <Header view={view} library={library} show={setPanel} searchTick={search}
-      followed={followed.filter(row => !hidden.includes(row.login))} loading={directory.loadingLists} connected={!!session} avatar={directory.avatar} logOut={() => void logOut()} leaving={leaving} openStories={openStories} openBits={() => openPurchase({ kind: 'bits' })}
+      started={followed.some(row => row.live && directory.started?.includes(row.login) && !hidden.includes(row.login))} loading={directory.loadingLists} connected={!!session} avatar={directory.avatar} logOut={() => void logOut()} leaving={leaving} openStories={openStories} openBits={() => openPurchase({ kind: 'bits' })}
       known={[...directory.known, ...current?.channels ?? []]} games={directory.games} open={open}
       keepPlaying={keepPlaying} togglePlaying={() => updateKeepPlaying(!keepPlaying)}
       light={light} toggleTheme={toggleTheme}>

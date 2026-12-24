@@ -1,10 +1,17 @@
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'preact/hooks'
-import { accountRequests } from '../account-requests'
+import { accountRequests, type AccountRequests } from '../account-requests'
 import type { Session } from '../auth'
+import { followedLive, oldAfter, type AccountRail } from '../following'
 import { chatAccount, ChatError, type ChatSnapshot, type ChatViewer, type SaveChat } from './account'
 
+/** When Twitch was last asked who is live. Every channel opens a page of its own, and all share this clock. */
+const asked = new WeakMap<Session, number>()
+
 /** Bind all reads and writes to one channel, account and anonymous-mode choice. */
-export const useChatAccount = (session: Session | undefined, login: string, room: string, snapshot: ChatSnapshot | undefined, save: SaveChat) => {
+export const useChatAccount = (session: Session | undefined, login: string, room: string, snapshot: ChatSnapshot | undefined, save: SaveChat,
+  onFollowed?: (rail: AccountRail) => void) => {
+  const followed = useRef(onFollowed)
+  followed.current = onFollowed
   const current = useRef<ChatViewer | undefined>(undefined)
   const data = session && snapshot?.login === login ? snapshot : undefined
   const mismatch = !!(data && room && data.viewer.channelID !== room)
@@ -12,7 +19,18 @@ export const useChatAccount = (session: Session | undefined, login: string, room
   const connection = useMemo(() => {
     if (!session) return
     const cancel = new AbortController()
-    const account = chatAccount(accountRequests(session, cancel.signal), login, () => current.current, fresh => {
+    const request = accountRequests(session, cancel.signal)
+    // Twitch's page is open for the request, so it can also say who is live by now.
+    const run: AccountRequests = async task => {
+      const result = await request(task)
+      const viewer = current.current?.id
+      if (viewer && followed.current && Date.now() - (asked.get(session) ?? 0) > oldAfter) {
+        asked.set(session, Date.now())
+        void request((frame, signal) => followedLive(frame, signal, viewer)).then(rail => followed.current?.(rail), () => {})
+      }
+      return result
+    }
+    const account = chatAccount(run, login, () => current.current, fresh => {
       if (cancel.signal.aborted) return
       const { mod, vip, warning, rules } = fresh
       save(old => old.viewer.id === fresh.id && old.viewer.channelID === fresh.channelID

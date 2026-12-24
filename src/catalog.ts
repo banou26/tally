@@ -100,6 +100,13 @@ const views = {
   }`,
 }
 
+/** Only for the viewer's own session. Twitch names at most a hundred. */
+export const followedQuery = `query TallyFollowedLive {
+  currentUser { id followedLiveUsers(first: 100) { edges { node {
+    login displayName profileImageURL(width: 70) roles { isPartner isAffiliate } stream { ${stream} }
+  } } } }
+}`
+
 type Badge = { setID: string, version: string, imageURL: string, title: string }
 type Game = {
   name?: string, displayName?: string, slug?: string, boxArtURL?: string, viewersCount?: number
@@ -185,12 +192,20 @@ const channel = (user?: Broadcaster, video = user?.stream): Channel[] => {
     gameSlug: string(video?.game?.slug), tags: [...new Set(tags)].slice(0, 10),
     startedAt: string(video?.createdAt, 38), description: string(user?.description, 500),
     verified: user?.roles?.isPartner === true, color: /^[a-f\d]{6}$/i.test(tint) ? '#' + tint : undefined,
+    ...(user?.id && /^[1-9]\d{0,19}$/.test(user.id) ? { id: user.id } : {}),
     ...(user?.roles ? { subscribable: user.roles.isPartner === true || user.roles.isAffiliate === true } : {}),
     ...(offlineImage ? { offlineImage } : {}),
     ...(banner ? { banner } : {}),
     ...(followers != null && Number.isSafeInteger(followers) && followers >= 0 ? { followers } : {}),
     ...(user?.createdAt ? { joined: string(user.createdAt, 38) } : {}),
   }]
+}
+
+type Followed = { currentUser?: { id?: string, followedLiveUsers?: Rows<Broadcaster> | null } | null }
+/** Who of the followed channels is live, and whether the list names all of them. */
+export const parseFollowed = ({ currentUser }: Followed, viewer: string) => {
+  const edges = currentUser?.id === viewer ? currentUser.followedLiveUsers?.edges : undefined
+  return edges && { follows: edges.flatMap(row => channel(row?.node)).filter(row => row.live), whole: edges.length < 100 }
 }
 
 const badgeMap = (global: Badge[] = [], channel: Badge[] = []) => {
@@ -263,7 +278,7 @@ export const parseCatalog = (data: Directory): Catalog => {
     // A verified channel keeps its identity when the broadcast isn't eligible for a listing.
     // Discard the listing fields, including its title, image, tags and description.
     profile: data.user ? channel(data.user)[0] ?? channel({
-      login: data.user.login, displayName: data.user.displayName, roles: data.user.roles,
+      id: data.user.id, login: data.user.login, displayName: data.user.displayName, roles: data.user.roles,
     })[0] : undefined,
     offline: data.user ? !data.user.stream : undefined,
     watchStream: selected?.type === 'live' ? {
