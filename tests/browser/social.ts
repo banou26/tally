@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 
 import { expect } from '@playwright/test'
 
-export type SocialCall = { type: 'ask' | 'setup' | 'set' | 'end' | 'share', payload?: unknown }
+type SocialCall = { type: 'ask' | 'setup' | 'set' | 'end' | 'share', payload?: unknown }
 
 /** Stands in for Social's library. Like the real one it tells every listener where Tally stands, a moment later and
  * again on each change, and nothing before it knows (`null`). `ask` answers when Social's window closes. `presence` is

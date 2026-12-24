@@ -72,7 +72,6 @@ const attachFrame = async options => {
       actions.push('open ' + tab)
       const path = '/u/fixture/content/clips/' + tab
       address = dashboard + path
-      if (mode === 'wrong-page') address = dashboard + '/u/fixture/content/video-producer'
       doc.body.innerHTML = '<a role="tab" aria-selected="true" href="' + path + '">Clips</a><div role="grid">' +
         (tab === 'channel' ? '<img width="300" height="225" alt="No clips">' :
           clip('Quiet field', 'QuietField') + clip('River at dawn', 'RiverAtDawn') +

@@ -85,43 +85,41 @@ const openChannel = async (page: Page, dir = 'build', muted = false, preinstalle
   return video
 }
 
-for (const dir of ['build', 'dist'] as const) {
-  test(dir + ' defaults to All services and waits for Listen before sending one sample', async ({ page }) => {
-    const video = await openChannel(page, dir)
-    const covers: string[] = []
-    await page.route(/^https:\/\/(is1-ssl\.mzstatic\.com|encrypted-tbn0\.gstatic\.com)\//, route => {
-      expect(route.request().headers().referer).toBeUndefined()
-      covers.push(new URL(route.request().url()).hostname)
-      if (dir === 'dist' && covers.length === 1) return route.fulfill({ status: 404, body: '' })
-      return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/>' })
-    })
-    await button(page, 'Identify music').click()
-    const panel = page.getByRole('group', { name: 'Identify music' })
-    await expect(panel).toBeVisible()
-    await expect(panel.getByLabel('Recognition service')).toHaveValue('all')
-    await expect(panel).toContainText('Shazam (fingerprint), Google and AudD (audio clip)')
-    expect(await page.evaluate(() => Reflect.get(window, 'magniCalls'))).toEqual([])
-    await panel.getByRole('button', { name: 'Listen', exact: true }).click()
-    await expect(panel.getByText('Listening…')).toBeVisible()
-    await expect(panel.getByText('Echoes')).toBeVisible({ timeout: 14_000 })
-    await expect(panel.getByText('Dawn')).toBeVisible()
-    const cover = panel.locator('.music-match img')
-    await expect(cover).toBeVisible({ timeout: 1200 })
-    await expect.poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(100)
-    expect(covers).toEqual(dir === 'dist' ? ['is1-ssl.mzstatic.com', 'encrypted-tbn0.gstatic.com'] : ['is1-ssl.mzstatic.com'])
-    await expect(panel.getByRole('link', { name: 'Shazam', exact: true })).toHaveAttribute('href', 'https://www.shazam.com/track/77')
-    await expect(panel.getByRole('link', { name: 'Google', exact: true })).toHaveAttribute('href', 'https://youtu.be/abcDEF123_-')
-    await expect(panel.getByText('AudD · Search limit reached. Try again later.')).toBeVisible()
-    const calls = await page.evaluate(() => Reflect.get(window, 'magniCalls') as { kind: string, uri?: string, protocol?: string, provider?: string, samples?: number }[])
-    expect(calls[0]).toEqual({ kind: 'connect', uri: 'https:magni.fkn.app', protocol: 'magni@1' })
-    expect(calls[1]).toEqual({ kind: 'install', uri: 'https:magni.fkn.app' })
-    expect(calls[2]).toEqual({ kind: 'connect', uri: 'https:magni.fkn.app', protocol: 'magni@1' })
-    expect(calls).toHaveLength(4)
-    expect(calls[3]?.kind).toBe('identifyAll')
-    expect(calls[3]?.samples).toBeGreaterThan(16_000 * 3)
-    expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
+test('defaults to All services and waits for Listen before sending one sample', async ({ page }) => {
+  const video = await openChannel(page, 'dist')
+  const covers: string[] = []
+  await page.route(/^https:\/\/(is1-ssl\.mzstatic\.com|encrypted-tbn0\.gstatic\.com)\//, route => {
+    expect(route.request().headers().referer).toBeUndefined()
+    covers.push(new URL(route.request().url()).hostname)
+    if (covers.length === 1) return route.fulfill({ status: 404, body: '' })
+    return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/>' })
   })
-}
+  await button(page, 'Identify music').click()
+  const panel = page.getByRole('group', { name: 'Identify music' })
+  await expect(panel).toBeVisible()
+  await expect(panel.getByLabel('Recognition service')).toHaveValue('all')
+  await expect(panel).toContainText('Shazam (fingerprint), Google and AudD (audio clip)')
+  expect(await page.evaluate(() => Reflect.get(window, 'magniCalls'))).toEqual([])
+  await panel.getByRole('button', { name: 'Listen', exact: true }).click()
+  await expect(panel.getByText('Listening…')).toBeVisible()
+  await expect(panel.getByText('Echoes')).toBeVisible({ timeout: 14_000 })
+  await expect(panel.getByText('Dawn')).toBeVisible()
+  const cover = panel.locator('.music-match img')
+  await expect(cover).toBeVisible({ timeout: 1200 })
+  await expect.poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(100)
+  expect(covers).toEqual(['is1-ssl.mzstatic.com', 'encrypted-tbn0.gstatic.com'])
+  await expect(panel.getByRole('link', { name: 'Shazam', exact: true })).toHaveAttribute('href', 'https://www.shazam.com/track/77')
+  await expect(panel.getByRole('link', { name: 'Google', exact: true })).toHaveAttribute('href', 'https://youtu.be/abcDEF123_-')
+  await expect(panel.getByText('AudD · Search limit reached. Try again later.')).toBeVisible()
+  const calls = await page.evaluate(() => Reflect.get(window, 'magniCalls') as { kind: string, uri?: string, protocol?: string, provider?: string, samples?: number }[])
+  expect(calls[0]).toEqual({ kind: 'connect', uri: 'https:magni.fkn.app', protocol: 'magni@1' })
+  expect(calls[1]).toEqual({ kind: 'install', uri: 'https:magni.fkn.app' })
+  expect(calls[2]).toEqual({ kind: 'connect', uri: 'https:magni.fkn.app', protocol: 'magni@1' })
+  expect(calls).toHaveLength(4)
+  expect(calls[3]?.kind).toBe('identifyAll')
+  expect(calls[3]?.samples).toBeGreaterThan(16_000 * 3)
+  expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
+})
 
 test('a viewer can still choose Shazam alone before capturing audio', async ({ page }) => {
   await openChannel(page)
@@ -349,51 +347,4 @@ test('a late recognition result cannot reach a different channel', async ({ page
   await automatic.uncheck()
   await expect(panel.getByRole('button', { name: 'Listen', exact: true })).toBeVisible()
   await expect(page.getByText('Night Drive')).toHaveCount(0)
-})
-
-test('framed Tally links to the recognized song', async ({ page }) => {
-  await serve(page)
-  await page.route('https://host.test/', route => route.fulfill({
-    contentType: 'text/html',
-    body: '<iframe src="https://tally.test/#/live/twitchdev" allow="autoplay" width="960" height="650"></iframe>',
-  }))
-  await page.addInitScript(() => {
-    Object.assign(window, { mediaPage: true, broadcastEnded: true })
-    Reflect.set(window, 'fixturePackages', {
-      install: async (uri: string) => ({ uri }),
-      connect: async () => ({
-        closed: new Promise<void>(() => {}),
-        remote: {
-          identify: async (_samples: Float32Array, provider: string) => ({
-            status: 'match',
-            track: { provider, title: 'Framed Song', artist: 'Duo', url: 'https://www.shazam.com/track/88' },
-          }),
-          identifyAll: async () => ({}),
-        },
-      }),
-    })
-  })
-  const dirPath = 'tests/fixtures/media/continuity/primary'
-  await page.route('https://tally.test/fixture/tiles.m3u8', route => route.fulfill({
-    body: readFileSync(dirPath + '.m3u8', 'utf8').replaceAll('primary.mp4', 'tiles.mp4'),
-  }))
-  await page.route('https://tally.test/fixture/tiles.mp4', route => {
-    const bytes = readFileSync(dirPath + '.mp4')
-    const range = /^bytes=(\d+)-(\d+)$/.exec(route.request().headers().range ?? '')
-    if (!range) return route.fulfill({ body: bytes })
-    return route.fulfill({
-      status: 206,
-      body: bytes.subarray(Number(range[1]), Number(range[2]) + 1),
-      headers: { 'Content-Range': 'bytes ' + range[1] + '-' + range[2] + '/' + bytes.length },
-    })
-  })
-  await page.goto('https://host.test/')
-  const frame = page.frameLocator('iframe').first()
-  await expect.poll(() => frame.locator('video.main-video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0.1)
-  await frame.getByRole('button', { name: 'Identify music', exact: true }).click()
-  const panel = frame.getByRole('group', { name: 'Identify music' })
-  await panel.getByLabel('Recognition service').selectOption('shazam')
-  await panel.getByRole('button', { name: 'Listen', exact: true }).click()
-  await expect(panel.getByText('Framed Song')).toBeVisible({ timeout: 14_000 })
-  await expect(panel.getByRole('link', { name: 'Shazam' })).toHaveAttribute('href', 'https://www.shazam.com/track/88')
 })

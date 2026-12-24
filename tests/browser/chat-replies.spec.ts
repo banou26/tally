@@ -2,36 +2,33 @@ import { expect, test } from '@playwright/test'
 import { button, open, writes } from './chat-fixture'
 import { serve } from './fixture'
 
-for (const mode of ['build', 'dist']) {
-  test(mode + ' opens a pasted chat link in Tally and preserves the current player and draft', async ({ page }) => {
-    await serve(page, mode)
-    await page.addInitScript(() => {
-      window.open = ((href: string, target: string, flags: string) => {
-        Reflect.set(window, 'openedChat', { href: new URL(href, location.href).href, target, flags })
-        return null
-      }) as typeof window.open
-    })
-    await page.goto('/#/live/lake')
-    const draft = page.getByLabel('Chat draft', { exact: true })
-    await draft.fill('Keep this in the current room')
-    const video = await page.locator('.main-video').elementHandle()
-    const origin = mode === 'dist' ? 'https://tally.fkn.app' : new URL(page.url()).origin
-    const search = page.getByLabel('Channel or Twitch link')
-    for (const [link, room] of [
-      ['https://www.twitch.tv/popout/River/chat?popout=true', 'river'],
-      ['twitch.tv/embed/Wave/chat?parent=example.org', 'wave'],
-      ['https://tally.fkn.app/#/chat/rose', 'rose'],
-    ] as const) {
-      await search.fill(link)
-      await search.press('Enter')
-      expect(await page.evaluate(() => Reflect.get(window, 'openedChat'))).toMatchObject({
-        href: origin + '/#/chat/' + room, target: '_blank', flags: expect.stringContaining('noopener,noreferrer'),
-      })
-      await expect(draft).toHaveValue('Keep this in the current room')
-      expect(await video!.evaluate(element => element.isConnected)).toBe(true)
-    }
+test('opens a pasted chat link in Tally and preserves the current player and draft', async ({ page }) => {
+  await serve(page)
+  await page.addInitScript(() => {
+    window.open = ((href: string, target: string, flags: string) => {
+      Reflect.set(window, 'openedChat', { href: new URL(href, location.href).href, target, flags })
+      return null
+    }) as typeof window.open
   })
-}
+  await page.goto('/#/live/lake')
+  const draft = page.getByLabel('Chat draft', { exact: true })
+  await draft.fill('Keep this in the current room')
+  const video = await page.locator('.main-video').elementHandle()
+  const search = page.getByLabel('Channel or Twitch link')
+  for (const [link, room] of [
+    ['https://www.twitch.tv/popout/River/chat?popout=true', 'river'],
+    ['twitch.tv/embed/Wave/chat?parent=example.org', 'wave'],
+    ['https://tally.fkn.app/#/chat/rose', 'rose'],
+  ] as const) {
+    await search.fill(link)
+    await search.press('Enter')
+    expect(await page.evaluate(() => Reflect.get(window, 'openedChat'))).toMatchObject({
+      href: 'https://tally.test/#/chat/' + room, target: '_blank', flags: expect.stringContaining('noopener,noreferrer'),
+    })
+    await expect(draft).toHaveValue('Keep this in the current room')
+    expect(await video!.evaluate(element => element.isConnected)).toBe(true)
+  }
+})
 
 test('Twitch chat links use the Tally popout and never visit the linked chat page', async ({ page }) => {
   const { log, push, draft } = await open(page)

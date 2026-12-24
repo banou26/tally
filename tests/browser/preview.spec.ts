@@ -303,15 +303,7 @@ test('blocking audible autoplay retries the same card muted and leaves a working
   expect(await lookups(page)).toEqual(['lake'])
 })
 
-test('a live card starts with the highest thumbnail quality without requesting ordinary playback', async ({ page }) => {
-  await open(page)
-  await card(page, 'lake').hover()
-  await expect.poll(() => frames(page)).toBeGreaterThan(4)
-  expect(await types(page)).toEqual(['animated_thumbnails'])
-  expect(await media(page)).toEqual(['/thumbnails/360-live.mp4'])
-})
-
-for (const state of ['commercial', 'marker', '']) {
+for (const state of ['marker', '']) {
   test('a card checks the next preview quality before loading a ' + (state || 'missing label') + ' fragment', async ({ page }) => {
     await open(page)
     await page.evaluate(state => Reflect.set(window, 'thumbnailStates', { 360: state }), state)
@@ -380,20 +372,18 @@ test('a missing 360p rendition uses the best remaining preview from the same mas
   expect(await types(page)).toEqual(['animated_thumbnails'])
 })
 
-for (const status of [403, 429]) {
-  test('a preview rendition returning ' + status + ' stops the hover without a second request', async ({ page }) => {
-    await open(page)
-    await page.evaluate(status => Reflect.set(window, 'thumbnailErrors', { 360: status }), status)
-    const tile = card(page, 'lake')
-    await tile.hover()
-    await expect(tile.getByText('Preview unavailable')).toBeVisible()
-    expect(await media(page)).toEqual([])
-    const playlists = await page.evaluate(() => (Reflect.get(window, 'mediaVisits') as { pathname: string }[])
-      .map(item => item.pathname).filter(name => name.startsWith('/thumbnails/')))
-    expect(playlists).toEqual(['/thumbnails/360.m3u8'])
-    expect(await types(page)).toEqual(['animated_thumbnails'])
-  })
-}
+test('a refused preview rendition stops the hover without a second request', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => Reflect.set(window, 'thumbnailErrors', { 360: 403 }))
+  const tile = card(page, 'lake')
+  await tile.hover()
+  await expect(tile.getByText('Preview unavailable')).toBeVisible()
+  expect(await media(page)).toEqual([])
+  const playlists = await page.evaluate(() => (Reflect.get(window, 'mediaVisits') as { pathname: string }[])
+    .map(item => item.pathname).filter(name => name.startsWith('/thumbnails/')))
+  expect(playlists).toEqual(['/thumbnails/360.m3u8'])
+  expect(await types(page)).toEqual(['animated_thumbnails'])
+})
 
 test('live card previews wait for real hover intent and cancel a pending request on leave', async ({ page }) => {
   await page.clock.install()

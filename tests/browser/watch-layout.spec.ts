@@ -401,7 +401,6 @@ test('settings, keyboard shortcuts and a movable desktop mini player share the c
   await page.locator('.player').press('i')
   const dock = page.getByRole('complementary', { name: 'Mini player' })
   const before = (await dock.boundingBox())!
-  await expect(button(page, 'Swap sides')).toHaveCount(0)
   await button(page, 'Move mini player').press('Shift+ArrowLeft')
   expect((await dock.boundingBox())!.x).toBeLessThan(before.x)
   await button(page, 'Return to channel').click()

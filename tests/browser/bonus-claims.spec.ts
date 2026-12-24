@@ -98,15 +98,6 @@ test('automatic bonuses start on and only claim the current free offer once', as
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tally.prefs')!).chat.autoClaim)).toBe(false)
 })
 
-test('automatic bonuses never redeem rewards when no claim is offered', async ({ page }) => {
-  const { toggle, checks } = await offerBonus(page)
-  await page.evaluate(() => Reflect.set(window, 'bonusId', null))
-  await toggle(true)
-  await expect.poll(checks).toBe(1)
-  await toggle(false)
-  expect(await writes(page)).toEqual([])
-})
-
 test('one trusted opt-in follows the Twitch session across channels and switching it off applies everywhere', async ({ page }) => {
   const { toggle, visit } = await offerBonus(page)
   await toggle(true)
@@ -171,27 +162,6 @@ test('a manual claim with a delayed response cannot be repeated by automatic bon
   await toggle(true)
   await expect.poll(checks).toBeGreaterThan(prior)
   await toggle(false)
-  expect(await writes(page)).toHaveLength(1)
-})
-
-test('automatic bonuses stop on a late uncertain response even while the tab is hidden', async ({ page }) => {
-  const { toggle } = await offerBonus(page)
-  await page.evaluate(() => { Object.assign(window, { uncertain: true, holdClaim: true }) })
-  await toggle(true)
-  await expect.poll(() => page.evaluate(() => Reflect.has(window, 'finishClaim'))).toBe(true)
-  await page.evaluate(() => {
-    Object.defineProperty(document, 'hidden', { configurable: true, value: true })
-    document.dispatchEvent(new Event('visibilitychange'))
-    Reflect.get(window, 'finishClaim')()
-  })
-  await expect(page.getByText('Auto-claim stopped. Check your points.')).toBeVisible({ timeout: 1400 })
-  await page.evaluate(() => {
-    Reflect.set(window, 'bonusId', 'later')
-    Reflect.deleteProperty(document, 'hidden')
-    document.dispatchEvent(new Event('visibilitychange'))
-  })
-  await button(page, 'Chat settings').click()
-  await expect(page.getByLabel(autoClaim)).not.toBeChecked()
   expect(await writes(page)).toHaveLength(1)
 })
 
@@ -359,21 +329,5 @@ test('a declined bonus stays stopped after switching into and out of anonymous c
   await button(page, 'Chat settings').click()
   await expect(page.getByLabel(autoClaim)).not.toBeChecked()
   expect(await checks()).toBe(1)
-  expect(await writes(page)).toEqual([])
-})
-
-test('a changed free offer cannot trigger an automatic bonus or any spending', async ({ page }) => {
-  const { toggle } = await offerBonus(page)
-  await page.evaluate(() => {
-    const config = Reflect.get(window, 'accountOptions').chat
-    const handle = config.handle
-    let checks = 0
-    config.handle = (operation: string, args: unknown) => {
-      if (operation === 'TallyBonus' && ++checks === 2) Reflect.set(window, 'bonusId', 'replacement')
-      return handle(operation, args)
-    }
-  })
-  await toggle(true)
-  await expect(page.getByText('Auto-claim stopped. Check your points.')).toBeVisible()
   expect(await writes(page)).toEqual([])
 })

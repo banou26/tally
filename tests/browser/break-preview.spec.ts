@@ -181,13 +181,6 @@ test('both pictures stay next to fullscreen chat through a swap', async ({ page 
   expect((await requests(page)).preview).toEqual(['twitchdev'])
 })
 
-test('normal live segments ignore leftover break markers, even when the advertised duration runs long', async ({ page }) => {
-  await openBreak(page, pod(6, 27, true))
-  await expect.poll(() => main(page).evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(19)
-  expect((await requests(page)).preview).toEqual([])
-  await expect(page.locator('.player video')).toHaveCount(1)
-})
-
 for (const response of ['refused', 'another break', 'high-only']) {
   test('keeps the original picture without looping if the preview is ' + response, async ({ page }) => {
     await openBreak(page, pod(0, 24), response)

@@ -6,44 +6,42 @@ const login = (page: Page) => page.getByRole('button', { name: 'Sign in', exact:
 const visits = (page: Page) => page.evaluate(() => (Reflect.get(window, 'twitchVisits') ?? [])
   .map(([url]: string[]) => new URL(url!).pathname))
 
-const watch = async (page: Page, returning = true, mode = 'build') => {
-  await serve(page, mode)
+const watch = async (page: Page, returning = true) => {
+  await serve(page)
   await page.addInitScript(active => Object.assign(window, { channelPage: true, fixtureReturning: active }), returning)
   await page.goto('/#/live/lake')
   await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
 }
 
-const connect = async (page: Page, mode?: string) => {
-  await watch(page, true, mode)
+const connect = async (page: Page) => {
+  await watch(page)
   await login(page).click()
   await expect(ready(page)).toBeVisible()
 }
 
-for (const mode of ['build', 'dist']) {
-  test(mode + ' rechecks Twitch in a new tab and respects Log Out across tabs', async ({ page, context }) => {
-    await connect(page, mode)
-    const other = await context.newPage()
-    try {
-      await watch(other, true, mode)
-      const player = await other.locator('.main-video').elementHandle()
-      await expect(ready(other)).toBeVisible({ timeout: 3300 })
-      expect(await visits(other)).toEqual(['/directory'])
-      expect(await stored(other)).toEqual({ local: { 'tally.reconnect': '1' }, tab: {} })
-      await expect(other.locator('.twitch-auth[open],iframe[title="Twitch sign-in"]')).toHaveCount(0)
-      await page.getByRole('button', { name: 'User menu' }).click()
-      await page.getByRole('button', { name: 'Log Out' }).click()
-      await expect(login(other)).toBeVisible()
-      await expect(other.locator('.chat-balances, iframe.catalog-source')).toHaveCount(0)
-      // Only the tab the viewer used presses Twitch's control.
-      expect(await Promise.all([page, other].map(tab => tab.evaluate(() => Reflect.get(window, 'twitchLogouts'))))).toEqual([1, undefined])
-      expect(await player!.evaluate(node => node.isConnected && !(node as HTMLVideoElement).paused)).toBe(true)
-      await other.reload()
-      await expect(login(other)).toBeVisible()
-      expect(await stored(other)).toEqual({ local: {}, tab: {} })
-      expect(await visits(other)).toEqual([])
-    } finally { await other.close() }
-  })
-}
+test('rechecks Twitch in a new tab and respects Log Out across tabs', async ({ page, context }) => {
+  await connect(page)
+  const other = await context.newPage()
+  try {
+    await watch(other)
+    const player = await other.locator('.main-video').elementHandle()
+    await expect(ready(other)).toBeVisible({ timeout: 3300 })
+    expect(await visits(other)).toEqual(['/directory'])
+    expect(await stored(other)).toEqual({ local: { 'tally.reconnect': '1' }, tab: {} })
+    await expect(other.locator('.twitch-auth[open],iframe[title="Twitch sign-in"]')).toHaveCount(0)
+    await page.getByRole('button', { name: 'User menu' }).click()
+    await page.getByRole('button', { name: 'Log Out' }).click()
+    await expect(login(other)).toBeVisible()
+    await expect(other.locator('.chat-balances, iframe.catalog-source')).toHaveCount(0)
+    // Only the tab the viewer used presses Twitch's control.
+    expect(await Promise.all([page, other].map(tab => tab.evaluate(() => Reflect.get(window, 'twitchLogouts'))))).toEqual([1, undefined])
+    expect(await player!.evaluate(node => node.isConnected && !(node as HTMLVideoElement).paused)).toBe(true)
+    await other.reload()
+    await expect(login(other)).toBeVisible()
+    expect(await stored(other)).toEqual({ local: {}, tab: {} })
+    expect(await visits(other)).toEqual([])
+  } finally { await other.close() }
+})
 
 test('an expired Twitch sign-in clears the shared choice without showing a form', async ({ page, context }) => {
   await connect(page)

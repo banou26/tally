@@ -36,7 +36,7 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
           render()
         }, 300)
       }
-      const toggle = button(container.firstChild, { 'data-a-target': verb + '-button' }, verb, () => {
+      button(container.firstChild, { 'data-a-target': verb + '-button' }, verb, () => {
         if (options.confirmUnfollow === 'existing') return
         if (!followed || !options.confirmUnfollow) return change()
         const legacy = options.confirmUnfollow === 'legacy'
@@ -57,7 +57,6 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
         doc.body.append(dialog)
         button(dialog, { 'data-a-target': 'modal-unfollow-button' }, 'Yes, unfollow', () => record('unfollow other'))
       }
-      if (options.ambiguous) toggle.after(toggle.cloneNode(true))
     }
     render(!!options.hydrating)
     if (options.hydrating) doc.defaultView.setTimeout(() => render(), 400)
@@ -122,14 +121,12 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
     const channelID = config.channelID ?? '1'
     const me = { id: config.viewerID ?? '42', login: 'viewer', displayName: 'Viewer', chatColor: '#008000',
       bitsBalance: Number(options.bits ?? 2600), ...meBase() }
-    const channel = { id: channelID, self: { communityPoints: { balance: Number(options.points ?? 4100),
+    const channel = { id: channelID, self: { communityPoints: { balance: 4100,
       availableClaim: window.bonusId ? { id: window.bonusId } : null } },
       communityPointsSettings: { isEnabled: true } }
     const self = { isModerator: !!config.mod, isVIP: false, chatRestrictedReasons: config.restrictions ?? [],
       chatModeratorStrikeStatus: config.warning ? { warningDetails: { id: 'warning1', reason: 'No spoilers' } } : null }
-    if (options.graphqlFollow !== false) {
-      self.follower = Object.hasOwn(account, login) ? { followedAt: '2025-01-01T00:00:00Z' } : null
-    }
+    self.follower = Object.hasOwn(account, login) ? { followedAt: '2025-01-01T00:00:00Z' } : null
     const gqlSubs = window.fixtureGraphqlSubscriptions
     if (Array.isArray(gqlSubs)) self.subscriptionBenefit = gqlSubs.includes(login) ? { id: 'sub-' + login } : null
     const user = { id: channelID, login, self, channel, chatSettings: { rules: config.rules ?? [], ...config.chatSettings } }

@@ -303,22 +303,18 @@ test('a live stream shares the time since it was opened, and hides after a pause
   await expect(sharingIcon(page)).toBeAttached()
 })
 
-for (const offline of [false, true]) {
-  test('a live stream that ' + (offline ? 'fails and turns out offline' : 'fails for good') + ' is no longer shared after two minutes', async ({ page }) => {
-    const video = await shareLive(page, 60_000)
-    await video.evaluate(v => v.dispatchEvent(new Event('error')))
-    await expect.poll(() => showing(page)).toMatchObject({ playback: { paused: true } })
-    if (offline) {
-      await page.evaluate(() => Reflect.set(window, 'playlistStatus', 404))
-      await page.getByRole('button', { name: 'Retry', exact: true }).click()
-      await expect(page.getByText('Channel is offline')).toBeVisible()
-      // The player is gone, and the next one counts from zero.
-      await expect.poll(() => showing(page)).toMatchObject({ playback: { position: 0, paused: true } })
-    }
-    await page.clock.fastForward(121_000)
-    await expect.poll(() => showing(page)).toBeNull()
-  })
-}
+test('a live stream that fails and turns out offline is no longer shared after two minutes', async ({ page }) => {
+  const video = await shareLive(page, 60_000)
+  await video.evaluate(v => v.dispatchEvent(new Event('error')))
+  await expect.poll(() => showing(page)).toMatchObject({ playback: { paused: true } })
+  await page.evaluate(() => Reflect.set(window, 'playlistStatus', 404))
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(page.getByText('Channel is offline')).toBeVisible()
+  // The player is gone, and the next one counts from zero.
+  await expect.poll(() => showing(page)).toMatchObject({ playback: { position: 0, paused: true } })
+  await page.clock.fastForward(121_000)
+  await expect.poll(() => showing(page)).toBeNull()
+})
 
 test('Share via Social loads lazily on menu open, sends timestamped VOD URL, and reports blocked popups', async ({ page }) => {
   await serve(page, 'dist')

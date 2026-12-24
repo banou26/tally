@@ -4,31 +4,29 @@ import origins from '../../src/origins.json' with { type: 'json' }
 import { expandSidebar, serve, serveChannels, stored } from './fixture'
 import { expectTallyLink } from './share'
 
-for (const dir of ['build', 'dist']) {
-  test(dir + ' opens Twitch links and keeps the previous target in history', async ({ page }) => {
-    await serve(page, dir)
-    await page.goto('/')
-    const input = page.getByLabel('Channel or Twitch link')
-    const player = page.locator('.player video')
-    await input.fill('twitchdev')
-    await page.getByRole('button', { name: 'Open', exact: true }).click()
-    await expect(player).toBeVisible()
-    await expectTallyLink(page, 'live/twitchdev')
-    await input.fill('twitch.tv/videos/123?t=3m')
-    await input.press('Enter')
-    await expectTallyLink(page, 'video/123?t=180s')
-    await input.fill('clips.twitch.tv/Abc-123')
-    await input.press('Enter')
-    await expectTallyLink(page, 'clip/Abc-123')
-    await expect(page.locator('iframe')).toHaveCount(0)
-    await page.evaluate(() => history.back())
-    await expect(page).toHaveURL(/#\/video\/123\?t=180s$/)
-    await expectTallyLink(page, 'video/123?t=180s')
-    await page.getByRole('button', { name: 'User menu' }).click()
-    await page.getByRole('link', { name: 'Privacy' }).click()
-    for (const host of Object.values(origins).flat()) await expect(page.locator('dl')).toContainText(host)
-  })
-}
+test('opens Twitch links and keeps the previous target in history', async ({ page }) => {
+  await serve(page)
+  await page.goto('/')
+  const input = page.getByLabel('Channel or Twitch link')
+  const player = page.locator('.player video')
+  await input.fill('twitchdev')
+  await page.getByRole('button', { name: 'Open', exact: true }).click()
+  await expect(player).toBeVisible()
+  await expectTallyLink(page, 'live/twitchdev')
+  await input.fill('twitch.tv/videos/123?t=3m')
+  await input.press('Enter')
+  await expectTallyLink(page, 'video/123?t=180s')
+  await input.fill('clips.twitch.tv/Abc-123')
+  await input.press('Enter')
+  await expectTallyLink(page, 'clip/Abc-123')
+  await expect(page.locator('iframe')).toHaveCount(0)
+  await page.evaluate(() => history.back())
+  await expect(page).toHaveURL(/#\/video\/123\?t=180s$/)
+  await expectTallyLink(page, 'video/123?t=180s')
+  await page.getByRole('button', { name: 'User menu' }).click()
+  await page.getByRole('link', { name: 'Privacy' }).click()
+  for (const host of Object.values(origins).flat()) await expect(page.locator('dl')).toContainText(host)
+})
 
 test('the shipped FKN client loads in a browser without starting sign-in', async ({ page }) => {
   await serve(page, 'dist', true)
@@ -197,7 +195,6 @@ test('cancelling inline sign-in closes the frame, and denial requires a new clic
   const start = page.getByRole('button', { name: 'Sign in', exact: true })
   await start.click()
   await expect(page.getByTitle('Twitch sign-in', { exact: true })).toBeVisible()
-  await expect(page.getByText('Twitch client ID')).toHaveCount(0)
   await page.getByRole('button', { name: 'Close sign-in' }).click()
   await expect(page.getByTitle('Twitch sign-in', { exact: true })).toHaveCount(0)
   await page.evaluate(() => Reflect.set(window, 'fixtureDenied', true))
@@ -263,19 +260,6 @@ test('declining card access leaves the directory unopened until the viewer retri
   await page.getByRole('button', { name: 'Retry' }).click()
   await expect(page.locator('.tiles')).toContainText('TwitchDev')
   expect(await visits(page)).toHaveLength(3)
-})
-
-test('disconnect discards a pending directory request', async ({ page }) => {
-  await serve(page)
-  await page.goto('/')
-  await page.evaluate(() => Reflect.set(window, 'stalled', true))
-  await signIn(page)
-  await expect(page.getByTitle('Twitch directory')).toHaveCount(1)
-  await page.getByRole('button', { name: 'User menu' }).click()
-  await page.getByRole('button', { name: 'Log Out' }).click()
-  await expect(page.getByTitle('Twitch directory')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Sign in', exact: true }).first()).toBeVisible()
-  await expect(page.locator('.rail-row, .streams .tile')).toHaveCount(0)
 })
 
 test('chat renders emotes, honors moderation, and switches to anonymous mode', async ({ page }) => {

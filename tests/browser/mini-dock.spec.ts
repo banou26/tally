@@ -38,7 +38,6 @@ test('the floating player keeps the title, time, volume and playback on one deco
   expect(await rect(picture)).toMatchObject({ width: 400, height: 225 })
   await expect(mini.locator('.dock-title')).not.toBeEmpty()
   await expect(mini.locator('.dock-byline')).not.toBeEmpty()
-  await expect(button(page, 'Swap sides')).toHaveCount(0)
   const title = await rect(mini.locator('.dock-text'))
   const frame = await rect(mini)
   const grip = await rect(button(page, 'Move mini player'))

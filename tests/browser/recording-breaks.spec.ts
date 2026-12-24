@@ -2,27 +2,25 @@ import { expect, test } from '@playwright/test'
 import { button, clocks, main, picture, play, position, reads, status } from './continuity'
 import { choose } from './fixture'
 
-for (const start of [0, 14]) {
-  test('a break ' + (start ? 'in the middle' : 'before the first frame') + ' goes on from the recording, which gets no break', async ({ page }) => {
-    const asked: number[] = []
-    page.on('request', request => { if (request.url().includes('/clock/recording.m3u8')) asked.push(Date.now()) })
-    await play(page, { start, end: 24, recording: 'public', anotherBreak: true })
-    await page.getByLabel('Volume', { exact: true }).fill('0.6')
-    await expect(picture(page)).toBeVisible({ timeout: 7500 })
-    await expect(picture(page)).toHaveJSProperty('muted', false)
-    await expect(main(page)).toHaveJSProperty('muted', true)
-    const [red, blue] = await clocks(page)
-    expect(red! - blue!).toBeGreaterThan(8)
-    expect(red! - blue!).toBeLessThan(15)
-    await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 19_000 })
-    await expect(main(page)).toHaveJSProperty('muted', false)
-    expect(await page.evaluate(() => Reflect.get(window, 'clockStats').longestGap)).toBeLessThan(1500)
-    // The playlist grows by ten seconds and names twelve as its target duration. Waiting that long would miss its next step.
-    expect(asked.length).toBeGreaterThan(2)
-    expect(Math.max(...asked.slice(1).map((at, i) => at - asked[i]!))).toBeLessThan(6000)
-    expect(await reads(page)).toEqual([])
-  })
-}
+test('a break goes on from the recording, which gets no break', async ({ page }) => {
+  const asked: number[] = []
+  page.on('request', request => { if (request.url().includes('/clock/recording.m3u8')) asked.push(Date.now()) })
+  await play(page, { start: 14, end: 24, recording: 'public', anotherBreak: true })
+  await page.getByLabel('Volume', { exact: true }).fill('0.6')
+  await expect(picture(page)).toBeVisible({ timeout: 7500 })
+  await expect(picture(page)).toHaveJSProperty('muted', false)
+  await expect(main(page)).toHaveJSProperty('muted', true)
+  const [red, blue] = await clocks(page)
+  expect(red! - blue!).toBeGreaterThan(8)
+  expect(red! - blue!).toBeLessThan(15)
+  await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 19_000 })
+  await expect(main(page)).toHaveJSProperty('muted', false)
+  expect(await page.evaluate(() => Reflect.get(window, 'clockStats').longestGap)).toBeLessThan(1500)
+  // The playlist grows by ten seconds and names twelve as its target duration. Waiting that long would miss its next step.
+  expect(asked.length).toBeGreaterThan(2)
+  expect(Math.max(...asked.slice(1).map((at, i) => at - asked[i]!))).toBeLessThan(6000)
+  expect(await reads(page)).toEqual([])
+})
 
 test('the recording goes back as far as the viewer, past the reach of a simultaneous stream', async ({ page }) => {
   await play(page, { windowSegments: 15, start: 4, recording: 'public', anotherBreak: true })

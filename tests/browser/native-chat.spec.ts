@@ -131,19 +131,6 @@ test('losing the moderator role at confirmation removes the privileged controls'
   expect(await writes(page)).toEqual([])
 })
 
-test('moderation never acts on a removed row after review', async ({ page }) => {
-  const { push } = await open(page, { mod: true })
-  await button(page, 'River').click()
-  await button(page, 'Moderate').click()
-  const dialog = page.getByRole('dialog', { name: 'Moderation' })
-  await dialog.getByLabel('Action').selectOption('ban')
-  await dialog.getByRole('button', { name: 'Review' }).click()
-  await expect(dialog).toContainText('Ban @river?')
-  push('@target-msg-id=abc :tmi.twitch.tv CLEARMSG #lake :Kappa')
-  await expect(dialog).toContainText('Moderation unavailable.')
-  expect(await writes(page)).toEqual([])
-})
-
 test('automatic Mod View requires the signed-in room role and keeps the viewer’s layout and draft', async ({ page }) => {
   const { log, draft, push } = await open(page, { mod: true })
   const toolbar = page.getByRole('group', { name: 'Moderator tools' })

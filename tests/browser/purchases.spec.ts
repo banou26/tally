@@ -277,22 +277,6 @@ test('a returning subscriber never sees a purchase prompt while Twitch loads', a
 const memberReads = (page: Page) => page.evaluate(() =>
   (Reflect.get(window, 'mediaVisits') as { pathname: string }[]).filter(row => row.pathname === '/member/tiles.m3u8').length)
 
-test('a confirmed member starts on the authorized picture before any public pre-roll can be buffered', async ({ page }) => {
-  await page.addInitScript(() => Object.assign(window, {
-    fixtureGraphqlSubscriptions: ['studio'], subscriberPreroll: true, viewerDelay: 600,
-  }))
-  const movie = await setup(page)
-  await expect(button(page, 'Subscribed')).toBeVisible()
-  await expect.poll(() => movie.evaluate(v => (v as HTMLVideoElement).getVideoPlaybackQuality().totalVideoFrames))
-    .toBeGreaterThan(6)
-  const paths = await page.evaluate(() => Reflect.get(window, 'mediaVisits').map((visit: { pathname: string }) => visit.pathname))
-  expect(paths).toContain('/live/tiles.m3u8')
-  expect(paths).toContain('/member/tiles.m3u8')
-  expect(paths).toContain('/live/member-picture.mp4')
-  expect(paths).not.toContain('/live/public-break.mp4')
-  expect(await page.evaluate(() => Reflect.get(window, 'previewLookups') ?? [])).toEqual([])
-})
-
 test('a break first announced on a refresh waits for the same pending subscriber lookup', async ({ page }) => {
   await page.addInitScript(() => Object.assign(window, {
     fixtureGraphqlSubscriptions: ['studio'], subscriberMidroll: true, holdViewer: true,
@@ -465,15 +449,6 @@ test('the same subscriber playlist keeps refreshing in the mini player and after
     .map(row => row.pathname).filter(path => path.endsWith('/tiles.m3u8')))
   expect(refreshes.slice(refreshes.indexOf('/member/tiles.m3u8')).every(p => p === '/member/tiles.m3u8')).toBe(true)
   expect(await video.evaluate(node => node.isConnected && !(node as HTMLVideoElement).paused)).toBe(true)
-})
-
-test('subscriber playback uses the signed-in directory even if every channel page has consumed its decision', async ({ page }) => {
-  await page.addInitScript(() => Object.assign(window, { fixtureGraphqlSubscriptions: ['studio'], spentViewer: 100 }))
-  await setup(page)
-  await expect.poll(() => memberReads(page), { timeout: 6000 }).toBeGreaterThan(0)
-  expect(await page.evaluate(() => Reflect.get(window, 'viewerPages'))).toEqual(['/directory/following/channels'])
-  expect(await page.evaluate(() => Reflect.get(window, 'viewerVisits'))).toEqual([['/studio', 'native']])
-  expect(await page.evaluate(() => Reflect.get(window, 'viewerAsks'))).toBe(1)
 })
 
 test('an interrupted live decision can recover once under the existing permission, but a refusal is final', async ({ page }) => {

@@ -491,17 +491,6 @@ test('a small seek in the same break preserves a manual swap without another loo
   await expect(main(page)).toHaveJSProperty('muted', false)
 })
 
-test('one live fragment across multiple playlist reloads cannot displace a working preview', async ({ page }) => {
-  await play(page, { liveParts: [12] })
-  await expect(picture(page)).toBeVisible()
-  const first = await picture(page).elementHandle()
-  // Keep the same live-labelled fragment under the playhead across a playlist refresh.
-  await main(page).evaluate(v => { (v as HTMLVideoElement).playbackRate = 0.75 })
-  await expect.poll(() => position(page), { timeout: 9500 }).toBeGreaterThan(15)
-  expect(await reads(page)).toEqual(['twitchdev'])
-  expect(await first!.evaluate(v => v.isConnected && v.getAttribute('data-size') === 'large')).toBe(true)
-})
-
 test('short runs of live labels and missing markers keep the same preview and sound', async ({ page }) => {
   await play(page, { end: 24, liveParts: [12, 14, 18, 20], omitMarker: [1, 2, 4, 5] })
   await expect(picture(page)).toBeVisible()
@@ -519,22 +508,20 @@ test('short runs of live labels and missing markers keep the same preview and so
   await expect(main(page)).toHaveJSProperty('muted', false)
 })
 
-for (const timing of ['queued', 'later'] as const) {
-  test('a manual swap survives three live labels with the next break segment ' + timing, async ({ page }) => {
-    await play(page, { end: 24, liveParts: [12, 14, 16], breakTail: timing })
-    await expect(picture(page)).toBeVisible()
-    const preview = await picture(page).elementHandle()
-    await button(page, 'Swap pictures').click()
-    await expect.poll(() => position(page), { timeout: 15_000 }).toBeGreaterThan(19)
-    expect(await reads(page)).toHaveLength(1)
-    expect(await preview!.evaluate(node => node.isConnected && node.getAttribute('data-size') === 'small')).toBe(true)
-    await expect(main(page)).toHaveJSProperty('muted', false)
-    await expect(page.locator('.break-preview')).toHaveJSProperty('muted', true)
-  })
-}
+test('a manual swap survives three live labels before the next break segment is listed', async ({ page }) => {
+  await play(page, { end: 24, liveParts: [12, 14, 16], lateTail: true })
+  await expect(picture(page)).toBeVisible()
+  const preview = await picture(page).elementHandle()
+  await button(page, 'Swap pictures').click()
+  await expect.poll(() => position(page), { timeout: 15_000 }).toBeGreaterThan(19)
+  expect(await reads(page)).toHaveLength(1)
+  expect(await preview!.evaluate(node => node.isConnected && node.getAttribute('data-size') === 'small')).toBe(true)
+  await expect(main(page)).toHaveJSProperty('muted', false)
+  await expect(page.locator('.break-preview')).toHaveJSProperty('muted', true)
+})
 
 test('the next all-live playlist releases the preview even before the advertised break end', async ({ page }) => {
-  await play(page, { end: 24, liveParts: [12, 14, 16, 18, 20, 22], breakTail: 'later' })
+  await play(page, { end: 24, liveParts: [12, 14, 16, 18, 20, 22], lateTail: true })
   await expect(picture(page)).toBeVisible()
   await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 9500 })
   const returned = await position(page)

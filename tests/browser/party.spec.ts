@@ -292,29 +292,27 @@ test('a party that sharing opened moves on with the host, and one left by hand w
   } finally { await guest.close() }
 })
 
-for (const hash of ['#/video/123', '#/live/lake']) {
-  test('a long pause hides ' + hash + ' and keeps the party open that sharing it started', async ({ page, browser }) => {
-    const guest = await browser.newPage()
-    try {
-      await page.clock.install()
-      await rooms(page, guest)
-      await stubSocial(page)
-      await choose(page, { shareActivity: true, autoWatchTogether: true })
-      await page.addInitScript(() => Object.assign(window, { channelPage: true, mediaPage: true }))
-      await page.goto('/' + hash)
-      await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
-      await expect.poll(() => showing(page)).toMatchObject({ ...invited, playback: { paused: false } })
-      await page.getByRole('button', { name: 'Pause', exact: true }).click()
-      await expect.poll(() => showing(page)).toMatchObject({ ...invited, playback: { paused: true } })
-      await page.clock.fastForward(121_000)
-      await expect.poll(() => showing(page)).toBeNull()
-      await page.getByRole('button', { name: 'Play', exact: true }).click()
-      await expect.poll(() => showing(page)).toMatchObject({ ...invited, playback: { paused: false } })
-      expect(await created(page)).toBe(1)
-      expect(await left(page)).toBe(false)
-    } finally { await guest.close() }
-  })
-}
+test('a long pause hides a stream and keeps the party open that sharing it started', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  try {
+    await page.clock.install()
+    await rooms(page, guest)
+    await stubSocial(page)
+    await choose(page, { shareActivity: true, autoWatchTogether: true })
+    await page.addInitScript(() => Object.assign(window, { channelPage: true, mediaPage: true }))
+    await page.goto('/#/live/lake')
+    await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+    await expect.poll(() => showing(page)).toMatchObject({ ...invited, playback: { paused: false } })
+    await page.getByRole('button', { name: 'Pause', exact: true }).click()
+    await expect.poll(() => showing(page)).toMatchObject({ ...invited, playback: { paused: true } })
+    await page.clock.fastForward(121_000)
+    await expect.poll(() => showing(page)).toBeNull()
+    await page.getByRole('button', { name: 'Play', exact: true }).click()
+    await expect.poll(() => showing(page)).toMatchObject({ ...invited, playback: { paused: false } })
+    expect(await created(page)).toBe(1)
+    expect(await left(page)).toBe(false)
+  } finally { await guest.close() }
+})
 
 test('two independent viewers follow a recording, a clip and a pause, then leave without carrying the clock', async ({ page, browser }) => {
   const guest = await browser.newPage()

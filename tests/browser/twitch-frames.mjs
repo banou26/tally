@@ -140,7 +140,6 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
       }
       if (extPanel) {
         if (!extGrant || !iframe.isConnected || !/^\/[a-z0-9_]{1,25}\/about$/i.test(new URL(current).pathname)) throw Error('Wrong extension scope')
-        if (window.extCase === 'missing') return 'missing'
         doc.body.innerHTML = '<div class="extension-panel"><a href="/ext/' + channel.extId + '">Extension</a><iframe ' + (widgetShown ? 'srcdoc="Sound list"' : '') + '></iframe></div>'
         return 'ready'
       }
@@ -226,8 +225,6 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         if (!connected || !window.viewerGrant || pathname !== '/directory/following/channels' ||
           new URL(url).origin !== 'https://www.twitch.tv' || iframe.allow !== "autoplay 'none'") throw Error('Wrong viewer page')
         current = url
-        window.viewerPages ??= []
-        window.viewerPages.push(pathname)
         mountAccount(doc, pathname, window.fixtureFollows ?? {}, () => {})
         return
       }
@@ -272,11 +269,6 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         window.accountVisits.push(pathname)
         if (window.holdAccount) await new Promise(resolve => { window.resumeAccount = resolve })
         if (!iframe.isConnected) throw Error('Detached')
-        if (window.accountExpired) {
-          current = 'https://www.twitch.tv/login'
-          doc.body.innerHTML = login
-          return
-        }
         if (pathname.startsWith('/subs/')) {
           window.lastSubFrameStyle = { height: iframe.style.height, transform: iframe.style.transform }
           const subscribed = window.fixtureSubscriptions?.includes(pathname.split('/').at(-1))
@@ -334,10 +326,6 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
           return
         }
         current = url
-        if (window.purchaseCase === 'fallback') {
-          doc.body.innerHTML = loggedIn + '<main>Twitch checkout fallback</main>'
-          return
-        }
         doc.body.innerHTML = loggedIn + '<main>' + (dest.pathname === '/bits'
           ? '<div data-a-target="bits-buy-card"><h2>Buy Bits</h2><button data-a-target="bits-purchase-button-500">500 Bits</button></div>'
           : dest.searchParams.get('gift') === 'true'

@@ -118,7 +118,6 @@ export const checkFollowing = async (page, open, mode) => {
   await expect(app.locator('main a.category')).toHaveCount(2)
   await choose('Channels')
   await expect(app.locator('main .person')).toHaveCount(2)
-  await expect(app.locator('.quick-follows a')).toHaveCount(0)
   await expect(app.locator('.person[href="#/channel/studio"]')).toBeVisible()
   await choose('Overview')
   await expect(app.locator('main .featured')).toContainText('Studio')
@@ -141,12 +140,12 @@ export const checkFollowing = async (page, open, mode) => {
     await allow('www.twitch.tv', 'Log out of Twitch')
     if (fresh) {
       await expect(fresh.getByText('Sign in to see followed channels')).toBeVisible({ timeout: 15_000 })
-      await expect(fresh.locator('iframe.catalog-source, .quick-follows, .profile-menu img')).toHaveCount(0)
+      await expect(fresh.locator('iframe.catalog-source, .profile-menu img')).toHaveCount(0)
       console.log('A fresh Tally tab rechecked Twitch automatically and honored Log Out in the first tab')
     }
   } finally { await fresh?.close() }
   await expect(app.getByText('Sign in to see followed channels')).toBeVisible({ timeout: 15_000 })
-  await expect(app.locator('iframe.catalog-source, .quick-follows, .profile-menu img')).toHaveCount(0)
+  await expect(app.locator('iframe.catalog-source, .profile-menu img')).toHaveCount(0)
   const following = '/directory/following'
   const checks = mode === 'second-tab' ? ['/directory', '/login', '/directory']
     : mode === 'recheck' ? ['/directory', '/login', '/directory', '/directory'] : ['/directory']

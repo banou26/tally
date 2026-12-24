@@ -74,7 +74,6 @@ test('the mini player can still move and resize beside My clips', async ({ page 
   await expect(options(page)).toBeVisible()
   const mini = page.getByRole('complementary', { name: 'Mini player' })
   const initial = (await mini.boundingBox())!
-  await expect(button(page, 'Swap sides')).toHaveCount(0)
   const grip = (await button(page, 'Move mini player').boundingBox())!
   await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
   await page.mouse.down()

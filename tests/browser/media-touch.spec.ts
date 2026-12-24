@@ -53,7 +53,6 @@ test('keyboard shortcuts seek with J/L, jump 0-9 on VODs only, and toggle captio
 test('Media Session exposes metadata on public Twitch targets and clears it for direct links', async ({ page }) => {
   await serve(page, 'dist')
   await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
-  await page.evaluate(() => Reflect.set(window, 'channelPage', true))
   await page.goto('/#/live/twitchdev')
   const video = page.locator('.player video')
   await expect(video).toHaveJSProperty('paused', false)

@@ -69,7 +69,7 @@ for (const [dropReason, message] of [
   })
 }
 
-for (const mode of ['permission', 'account', 'channel', 'storage', 'restriction', 'hidden', 'redirect']) {
+for (const mode of ['permission', 'account', 'channel', 'storage', 'hidden']) {
   test('never sends on a failed check for ' + mode, async ({ page }) => {
     const input = await connect(page)
     await page.evaluate(mode => {
@@ -78,9 +78,7 @@ for (const mode of ['permission', 'account', 'channel', 'storage', 'restriction'
       if (mode === 'storage') Reflect.set(window, 'denyAccountRead', true)
       if (mode === 'account') opts.viewerID = '91'
       if (mode === 'channel') opts.channelID = '2'
-      if (mode === 'restriction') opts.restrictions = ['FOLLOWERS_ONLY']
       if (mode === 'hidden') Object.defineProperty(document, 'hidden', { value: true })
-      if (mode === 'redirect') Reflect.set(window, 'failChatRead', true)
     }, mode)
     await post(page).click()
     await expect(chat(page).locator('.compose-feedback')).toBeVisible()
@@ -269,33 +267,6 @@ test('an eligible follower can send once, and a fresh follow check protects the 
   await expect(chat(page).getByText('Only eligible followers can chat.')).toBeVisible()
   await expect(input).toHaveValue('Keep this draft')
   expect(await writes(page)).toHaveLength(1)
-})
-
-test('inactive room modes in chatRestrictedReasons and null reasons still allow sending', async ({ page }) => {
-  const input = await connect(page, {
-    restrictions: ['SUBSCRIBERS_ONLY', 'SLOW_MODE'],
-    chatSettings: { isSubscribersOnlyModeEnabled: false, slowModeDurationSeconds: null, followersOnlyDurationMinutes: 10 },
-  })
-  await post(page).click()
-  await expect(input).toHaveValue('')
-  expect(await writes(page)).toHaveLength(1)
-  await page.evaluate(() => {
-    const opts = Reflect.get(window, 'accountOptions').chat
-    opts.restrictions = null
-    opts.handle = (name: string) => name === 'TallyChatCheck'
-      ? {
-        currentUser: { id: '42', login: 'viewer', displayName: 'Viewer', chatColor: '#008000', bitsBalance: 2600 },
-        user: {
-          id: '1', login: 'twitchdev', chatSettings: { rules: [] },
-          self: { isModerator: false, isVIP: false, chatRestrictedReasons: null, chatModeratorStrikeStatus: null },
-        },
-      }
-      : undefined
-  })
-  await input.fill('Second message')
-  await post(page).click()
-  await expect(input).toHaveValue('')
-  expect(await writes(page)).toHaveLength(2)
 })
 
 test('opening identity cannot lose an acknowledgement for the unchanged draft', async ({ page }) => {

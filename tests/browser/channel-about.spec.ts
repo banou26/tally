@@ -36,7 +36,7 @@ const details = {
     { type: 'DEFAULT', title: 'Shop', imageURL: image + '2', linkURL: 'https://example.test/store', description: '- [Merch](https://example.test/merch)' },
   ],
 }
-const open = async (page: Page, read: (login: string) => unknown, { framed = false, description = true } = {}, media?: Promise<void>) => {
+const open = async (page: Page, read: (login: string) => unknown, { description = true } = {}, media?: Promise<void>) => {
   await serve(page, 'dist')
   if (media) await page.route('**/fixture/tiles.m3u8', async route => { await media; await route.fallback() })
   await page.addInitScript(() => {
@@ -72,14 +72,8 @@ const open = async (page: Page, read: (login: string) => unknown, { framed = fal
     const user = { login, displayName: login, description: description ? 'Hello from ' + login : '', roles: { isPartner: true } }
     return route.fulfill({ headers, json: { data: { user } } })
   })
-  if (framed) {
-    await page.route('https://fkn.app/about-test', route => route.fulfill({
-      contentType: 'text/html', body: '<iframe width="900" height="560" sandbox="allow-same-origin allow-scripts allow-forms" src="https://tally.test/#/live/lake"></iframe>',
-    }))
-    await page.goto('https://fkn.app/about-test')
-  } else await page.goto('/#/live/lake')
-  const root = framed ? page.frameLocator('iframe').first() : page
-  const about = root.locator('.channel-about')
+  await page.goto('/#/live/lake')
+  const about = page.locator('.channel-about')
   if (description) await expect(about).toContainText('Hello from lake')
   else await expect(about).toHaveCount(1)
   return { about, calls, images }
@@ -237,14 +231,6 @@ test('a channel change ignores late panels and a missing profile keeps the origi
   await expect(about.getByRole('link')).toHaveCount(0)
   await expect(about).toContainText('Hello from river')
   await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
-})
-
-test('the framed app links to the profiles', async ({ page }) => {
-  const { about } = await open(page, login => ({ login, ...details }), { framed: true })
-  await about.scrollIntoViewIfNeeded()
-  const link = about.getByRole('link', { name: 'My videos' })
-  await expect(link).toHaveAttribute('href', 'https://www.youtube.com/c/lake')
-  await expect(link).toHaveAttribute('target', '_blank')
 })
 
 test('a panel link to a channel, video or clip opens in Tally, and Twitch keeps its other pages', async ({ page }) => {

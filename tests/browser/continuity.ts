@@ -11,7 +11,7 @@ export const reads = (page: Page) => page.evaluate(() => Reflect.get(window, 'pr
 export const status = (page: Page) => page.locator('[data-break-state]').first()
 
 type Scenario = {
-  start?: number, end?: number, again?: [number, number], breakTail?: 'queued' | 'later', skew?: number, failure?: number, missingClock?: boolean, anotherBreak?: boolean,
+  start?: number, end?: number, again?: [number, number], lateTail?: boolean, skew?: number, failure?: number, missingClock?: boolean, anotherBreak?: boolean,
   rejectFirst?: boolean, pending?: boolean, windowSegments?: 13 | 15, lateClock?: boolean, refresh?: 'normal' | 'late',
   omitMarker?: number[], firstEnd?: number, liveParts?: number[], resumePrimary?: Promise<void>, nextLive?: Promise<void>, shiftLiveTarget?: boolean,
   recording?: 'public' | 'refused' | 'limited' | 'finished' | 'interrupted' | 'silent',
@@ -19,7 +19,7 @@ type Scenario = {
 
 export const play = async (page: Page, {
   start = 0, end = 26, again, skew = 0, failure, missingClock, anotherBreak, rejectFirst, pending, windowSegments, lateClock,
-  omitMarker, firstEnd, liveParts, resumePrimary, nextLive, shiftLiveTarget, breakTail, refresh, recording,
+  omitMarker, firstEnd, liveParts, resumePrimary, nextLive, shiftLiveTarget, lateTail, refresh, recording,
 }: Scenario = {}) => {
   await serve(page)
   await page.route(/\/assets\/platform-[\w-]+\.js$/, r => r.fulfill({
@@ -129,9 +129,8 @@ export const play = async (page: Page, {
       const clock = other && missingClock ? '' : '#EXT-X-TWITCH-ELAPSED-SECS:' + first * 2 + '.000\n#EXT-X-PROGRAM-DATE-TIME:' +
         at(first * 2 + (other ? skew : 0)) + '\n'
       let top = windowSegments ? header!.replace('TARGETDURATION:2', 'TARGETDURATION:6') : header!
-      // With the normal six-second lead, the fragment at 18s is published just as playback reaches 14s.
-      if (breakTail === 'queued') top += '#EXT-X-SERVER-CONTROL:HOLD-BACK=8\n'
-      if (breakTail === 'later' && !other && first === 2) {
+      // The list with the break segment at 18s comes only after playback has gone into the live one at 14s.
+      if (lateTail && !other && first === 2) {
         await page.waitForFunction(() => (document.querySelector<HTMLVideoElement>('.main-video')?.currentTime ?? 0) > 14.4,
           undefined, { timeout: 3500 })
       }
