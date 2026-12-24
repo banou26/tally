@@ -64,8 +64,8 @@ export const checkCatalog = (files: ReadonlyMap<string, Uint8Array>, options: { 
   }))
   if ('message' in contents) throw Error(contents.message)
   const { name: title, icons } = json('app.webmanifest')
-  if (typeof title !== 'string' || nameRefusalOf(title) || !Array.isArray(icons) || !icons.some(icon =>
-    icon?.purpose === 'any' && icon.type === 'image/svg+xml' && files.has(icon.src) && contentTypeOf(icon.src) === icon.type,
+  if (typeof title !== 'string' || nameRefusalOf(title) || !Array.isArray(icons) || !icons.length || !icons.every(icon =>
+    icon?.purpose === 'any' && files.has(icon.src) && contentTypeOf(icon.src) === icon.type,
   )) throw Error('Missing app name or packaged icon')
 
   const { background, cover, screenshots, problems } = listingOf(fkn, contents)

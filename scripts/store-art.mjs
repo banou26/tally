@@ -104,19 +104,19 @@ try {
   await home.close()
   const icon = image(logo)
   const canvas = await browser.newPage({ viewport: { width: 2560, height: 1440 } })
+  const convert = async (src, type) => Buffer.from(await canvas.evaluate(async ([src, type]) => {
+    const img = new Image()
+    img.src = src
+    await img.decode()
+    const output = document.createElement('canvas')
+    output.width = img.width
+    output.height = img.height
+    output.getContext('2d').drawImage(img, 0, 0)
+    return output.toDataURL(type, 0.93).split(',')[1]
+  }, [src, type]), 'base64')
   const save = async (file, page) => {
     const png = await page.screenshot({ animations: 'disabled' })
-    const base64 = await canvas.evaluate(async data => {
-      const img = new Image()
-      img.src = 'data:image/png;base64,' + data
-      await img.decode()
-      const output = document.createElement('canvas')
-      output.width = img.width
-      output.height = img.height
-      output.getContext('2d').drawImage(img, 0, 0)
-      return output.toDataURL('image/webp', 0.93).split(',')[1]
-    }, png.toString('base64'))
-    writeFileSync(join(tmp, file + '.webp'), Buffer.from(base64, 'base64'))
+    writeFileSync(join(tmp, file + '.webp'), await convert('data:image/png;base64,' + png.toString('base64'), 'image/webp'))
   }
 
   await canvas.setContent(styles + `<img src="${scene}">`)
@@ -183,6 +183,7 @@ try {
   }
   mkdirSync('store', { recursive: true })
   writeFileSync('src/favicon.svg', logo)
+  writeFileSync('public/favicon.ico', await convert(icon, 'image/png'))
   for (const name of ['background', 'cover', 'watch', 'phone', 'activity']) {
     writeFileSync('store/' + name + '.webp', readFileSync(join(tmp, name + '.webp')))
   }

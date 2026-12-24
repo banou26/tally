@@ -40,9 +40,15 @@ await import('./${entry}')
   if (!icon) throw Error('Missing app icon')
   const web = {
     name: 'Tally', short_name: 'Tally', background_color: '#0e0e10', theme_color: '#18181b',
-    icons: [{ src: icon, type: 'image/svg+xml', sizes: 'any', purpose: 'any' }],
+    // FKN Desktop draws no SVG.
+    icons: [
+      { src: icon, type: 'image/svg+xml', sizes: 'any', purpose: 'any' },
+      { src: 'icon.png', type: 'image/png', sizes: '512x512', purpose: 'any' },
+    ],
   }
   writeFileSync('dist/app.webmanifest', JSON.stringify(web, null, 2) + '\n')
+  // The website answers with the same picture at the address where FKN and browsers look first.
+  copyFileSync('public/favicon.ico', 'dist/icon.png')
   copyFileSync('public/inter-license.txt', 'dist/inter-license.txt')
   copyFileSync('public/fft-license.txt', 'dist/fft-license.txt')
   copyFileSync('README.md', 'dist/README.md')
@@ -68,7 +74,7 @@ for (const file of files) {
     continue
   }
   if (!/\.(?:css|js|html|json|svg|woff2)$/.test(file) &&
-    file !== 'inter-license.txt' && file !== 'fft-license.txt' && file !== 'app.webmanifest' &&
+    file !== 'inter-license.txt' && file !== 'fft-license.txt' && file !== 'app.webmanifest' && file !== 'icon.png' &&
     file !== 'README.md' && file !== 'LICENSE' && !images.includes(file)) {
     throw Error('Unexpected package file ' + file)
   }
