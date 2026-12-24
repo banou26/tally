@@ -186,6 +186,9 @@
   top: calc(var(--picture-center, 50%) + 30px);
   left: calc(var(--space-left, 0px) + var(--screen-width, 100%) / 2);
 }
+/* A picture that stands still this long waits for more than the next few seconds of video. */
+.player .late { animation: late 0s 5s backwards }
+@keyframes late { from { visibility: hidden } }
 .player .buffering { position: relative; width: 36px; height: 36px; border-radius: 50%; border: 3px solid #ffffff36; border-top-color: var(--accent); pointer-events: none }
 @media (prefers-reduced-motion: no-preference) {
   .player .buffering { animation: buffer-spin .85s linear infinite }

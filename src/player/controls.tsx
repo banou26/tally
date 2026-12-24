@@ -469,7 +469,10 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
   const quiet = !restore && !userActive && !options && !musicOpen && !tool && preview === undefined &&
     (!paused || matchMedia('(hover: hover)').matches)
   return <>
-    {waiting && <span class="buffering" role="status" aria-label="Buffering" />}
+    {waiting && <>
+      <span class="buffering" role="status" aria-label="Buffering" />
+      <span class="speed-boost-pill late" role="status">Reconnecting</span>
+    </>}
     {volumeHint.hint}
     {sleepNotice && <span class="sleep-notice" role="status">Sleep timer paused playback</span>}
     {bezel && <span key={bezel.id} class="player-bezel" aria-hidden="true">

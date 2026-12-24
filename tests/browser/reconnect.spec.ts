@@ -38,12 +38,21 @@ const reconnecting = (page: Page) => page.getByRole('status').filter({ hasText: 
 test('a live stream goes on after a few seconds without a connection', async ({ page }) => {
   const { moveOn } = await live(page)
   await connection(page, false)
-  await page.waitForTimeout(4500)
+  // Its reserve ends with the first playlist, at 12 seconds.
+  await video(page).evaluate((v: HTMLVideoElement) => { v.currentTime = 11.5 })
+  // The jump itself can show the ring for a moment.
+  await expect.poll(() => video(page).evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(11.8)
+  await expect(page.locator('.player .buffering')).toBeVisible()
+  // The ring alone says enough at first.
+  await expect(reconnecting(page)).toHaveCount(0)
+  await page.evaluate(() => document.getAnimations().find(a => (a as CSSAnimation).animationName === 'late')!.finish())
+  await expect(reconnecting(page)).toBeVisible()
+  await page.waitForTimeout(2500)
   await expect(message(page)).toHaveCount(0)
   moveOn()
   await connection(page, true)
-  // The first playlist ends at 12 seconds.
   await expect.poll(() => video(page).evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 12_000 }).toBeGreaterThan(12.2)
+  await expect(reconnecting(page)).toHaveCount(0)
   expect(await lookups(page)).toEqual(['twitchdev'])
 })
 
