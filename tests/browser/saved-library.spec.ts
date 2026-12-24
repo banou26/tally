@@ -13,7 +13,7 @@ test('a live channel without a title does not get the one of an earlier stream',
   await open(page, '/#/live/studio', { 'history/live/studio': { at: 5, value: {
     title: 'Three days ago', thumbnail: '', name: 'Studio', channel: 'studio', game: 'Sailing',
   } } })
-  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+  await expect.poll(async () => (await kept(page))['history/live/studio'].at).toBeGreaterThan(5)
   await page.evaluate(() => { location.hash = '#/library/history' })
   await expect(page.locator('main .media-card .tile')).toHaveAttribute('href', '#/live/studio')
   for (const place of ['main .media-card', '.watch.mini']) await expect(page.locator(place)).not.toContainText(/Three days ago|Sailing/)

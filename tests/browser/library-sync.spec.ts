@@ -263,15 +263,72 @@ test('a page that was put aside adds to what other tabs saved meanwhile', async 
   expect((await copies(page))['']).toMatchObject(night)
 })
 
-test('a tab that has not heard of the sign-in stores its changes beside the library of the account', async ({ page }) => {
+test('a tab that has not heard of the sign-in stores its last change beside the library of the account, and nothing else', async ({ page }) => {
   await visited(page, { '': { ...lake, ...night } })
   await cloud().attach(page, 'disconnected', '/#/library/later')
   await expect(titles(page)).toHaveText(['Night sky', 'Winter lake'])
   const viewer = { ...made, ...lake, ...night }
   await elsewhere(page, { viewer }, false)
   await button(page, 'Remove bookmark').first().click()
+  await expect(page.getByText('No bookmarks yet')).toBeVisible()
+  expect(await copies(page)).toEqual({ viewer, '': { 'later/video/11': { at: expect.any(Number) } } })
+})
+
+for (const next of ['other', 'viewer']) {
+  test('a guest’s tab that played while their library joined an account brings none of it back ' + (next === 'other' ? 'to the next one' : 'after a deletion'), async ({ page }) => {
+    const store = cloud()
+    if (next === 'other') store.set(file(night), next)
+    await visited(page, { '': lake })
+    await page.addInitScript(() => Reflect.set(window, 'mediaPage', true))
+    await store.attach(page, 'disconnected', '/#/video/123')
+    const time = () => video(page).evaluate((v: HTMLVideoElement) => v.currentTime)
+    await expect.poll(time).toBeGreaterThan(1)
+    const left = await hide(page)
+    await expect.poll(time).toBeGreaterThan(left! + 1)
+    // On waking the tab notes its place first, and hears of the other tabs only then.
+    await page.evaluate(async ([account, copies]) => {
+      await Reflect.get(window, 'cloudViewer')({ connected: true, account })
+      localStorage.setItem('tally.library', copies)
+    }, [next, JSON.stringify({ [next]: store.data(next) ?? {} })] as const)
+    await hide(page, false)
+    await expect.poll(() => Object.keys(store.data(next) ?? {})).toContain('history/video/123')
+    expect(JSON.stringify([store.data(next), await copies(page)])).not.toContain('Winter lake')
+  })
+}
+
+test('a guest’s tab that slept through a sign-in and the sign-out clears what the account left in this browser', async ({ page }) => {
+  await visited(page, { '': lake })
+  const change = await cloud().attach(page, 'disconnected', '/#/library/later')
   await expect(titles(page)).toHaveText(['Winter lake'])
-  expect(await copies(page)).toEqual({ viewer, '': { ...lake, 'later/video/11': { at: expect.any(Number) } } })
+  await elsewhere(page, { viewer: { ...made, ...lake, ...night } }, false)
+  await change({ connected: false })
+  await expect(page.getByText('No bookmarks yet')).toBeVisible()
+  expect(await copies(page)).toEqual({ '': { 'file/made': { at: expect.any(Number) } } })
+})
+
+test('what somebody else left in this browser goes when the viewer looks at Tally again', async ({ page }) => {
+  await cloud(lake).attach(page, 'connected', '/#/library/later')
+  await expect(titles(page)).toHaveText(['Winter lake'])
+  await elsewhere(page, { other: { ...made, ...night } }, false)
+  await back(page)
+  await expect.poll(() => copies(page)).toEqual({ viewer: { ...made, ...lake } })
+})
+
+test('after the data of this site is cleared an open tab brings nothing of a guest’s library back', async ({ page }) => {
+  await visited(page, { '': { ...lake, ...recording(11, 'Night sky', 'history') } })
+  await page.addInitScript(() => Reflect.set(window, 'mediaPage', true))
+  await cloud().attach(page, 'disconnected', '/#/library/later')
+  await expect(titles(page)).toHaveText(['Winter lake'])
+  await page.evaluate(() => {
+    localStorage.clear()
+    window.dispatchEvent(new StorageEvent('storage'))
+  })
+  await expect(page.getByText('No bookmarks yet')).toBeVisible()
+  await show(page, '#/video/123')
+  await button(page, 'More channel options').click()
+  await button(page, 'Save for later').click()
+  await expect.poll(() => copies(page)).toHaveProperty(['', 'later/video/123'])
+  expect(JSON.stringify(await copies(page))).not.toMatch(/Winter lake|Night sky/)
 })
 
 test('what a guest’s tab stored beside the library of the account joins it at the next visit', async ({ page }) => {
@@ -292,6 +349,43 @@ test('a tab that found an empty account takes in the library that another tab st
   store.set(file(lake))
   await elsewhere(page, { viewer: store.data() })
   await expect(titles(page)).toHaveText(['Winter lake'])
+})
+
+test('without a connection a tab that found an empty account adds to the library that another tab started since', async ({ page }) => {
+  const store = cloud()
+  await page.addInitScript(() => Reflect.set(window, 'mediaPage', true))
+  await store.attach(page, 'connected', '/#/library/later')
+  await expect.poll(() => copies(page)).toEqual({ viewer: {} })
+  const connection = (up: boolean) => page.evaluate(up => {
+    const { fs } = Reflect.get(window, 'fixtureSettings')
+    fs.answer ??= fs.readFileSealed
+    fs.readFileSealed = up ? fs.answer : async () => { throw Error('No connection') }
+  }, up)
+  await connection(false)
+  const started = { 'file/made': { at: Date.now(), value: true }, ...lake }
+  store.set(JSON.stringify({ version: 1, items: started }))
+  // The second bookmark is only in this browser, and the tab that saved it is closed before the connection is back.
+  await elsewhere(page, { viewer: { ...started, ...night } })
+  await expect(titles(page)).toHaveText(['Night sky', 'Winter lake'])
+  await show(page, '#/video/123')
+  await button(page, 'More channel options').click()
+  await button(page, 'Save for later').click()
+  await connection(true)
+  await back(page)
+  await expect.poll(store.data).toMatchObject({ ...started, ...night, 'later/video/123': {} })
+})
+
+test('an account that takes no more still shows its library beside what a guest had saved', async ({ page }) => {
+  const store = cloud(lake)
+  await visited(page, { '': night })
+  const change = await store.attach(page, 'disconnected', '/#/library/later')
+  await expect(titles(page)).toHaveText(['Night sky'])
+  await page.evaluate(() => {
+    Reflect.get(window, 'fixtureSettings').fs.promises.writeFile = async () => { throw Error('Storage quota exceeded') }
+  })
+  await change({ connected: true })
+  await expect(titles(page)).toHaveText(['Night sky', 'Winter lake'])
+  expect(store.data()).toEqual({ ...made, ...lake })
 })
 
 test('a library deleted in FKN does not come back from another tab, and the next bookmark starts a new one', async ({ page }) => {
@@ -444,14 +538,32 @@ test('the place in a recording is sent when the tab is hidden, not while it play
   expect(store.data()['history/video/123'].value.seconds).toBe(Math.floor(time!))
 })
 
+/** Here a minute is over quickly. */
+const shortMinutes = (page: Page) => page.addInitScript(() => {
+  const every = window.setInterval
+  window.setInterval = ((run: () => void, wait?: number) => every(run, wait === 60_000 ? 200 : wait)) as typeof window.setInterval
+})
+
+test('a tab in the background leaves it to the other tab to send what that one changed', async ({ page }) => {
+  const store = cloud(lake)
+  await shortMinutes(page)
+  await store.attach(page, 'connected', '/#/library/later')
+  await expect(titles(page)).toHaveText(['Winter lake'])
+  await hide(page)
+  await elsewhere(page, { viewer: { ...made, ...lake, ...night } })
+  await expect(titles(page)).toHaveText(['Night sky', 'Winter lake'])
+  const reads = store.reads()
+  await page.waitForTimeout(1000)
+  expect(store.reads()).toBe(reads)
+  // The other tab can have closed too early.
+  await hide(page, false)
+  await expect.poll(store.data).toEqual({ ...made, ...lake, ...night })
+})
+
 test('a recording that plays in a hidden tab sends its place once a minute', async ({ page }) => {
   const store = cloud()
-  await page.addInitScript(() => {
-    Reflect.set(window, 'mediaPage', true)
-    // Here a minute is over quickly.
-    const every = window.setInterval
-    window.setInterval = ((run: () => void, wait?: number) => every(run, wait === 60_000 ? 200 : wait)) as typeof window.setInterval
-  })
+  await shortMinutes(page)
+  await page.addInitScript(() => Reflect.set(window, 'mediaPage', true))
   await store.attach(page, 'connected', '/#/video/123')
   await expect(video(page)).toHaveJSProperty('paused', false)
   await hide(page)

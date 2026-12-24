@@ -25,25 +25,36 @@ export const syncLibrary = () => {
   let synced: string | undefined
   // When the account's library was made, null if it has none. Undefined until this tab has looked.
   let filed: number | null | undefined
+  // When this tab last found none.
+  let none = 0
   let ours = true
-  /** Changes that come from elsewhere are not sent back. */
+  const dirty = () => JSON.stringify(collection.kept()) !== synced
+  /** Changes that come from elsewhere are not sent back. The tab that made them does that. */
   const take = (change: () => void) => {
     const before = ours
+    const unsent = dirty()
     ours = false
     change()
     ours = before
+    if (!unsent) synced = JSON.stringify(collection.kept())
   }
   /** Take in what other tabs have stored, or go over to the library that they have now. */
   const receive = () => {
     const copy = load()[account]
     if (!copy) return
     const known = collection.kept()[made]?.at ?? (account ? filed : null)
-    if (known === undefined || known === (copy[made]?.at ?? null)) take(() => collection.join(copy))
+    const theirs = copy[made]?.at ?? null
+    // One that was made after this tab found none is new.
+    if (known === undefined || known === theirs || account && known === null && theirs! > none) take(() => collection.join(copy))
     // Only the account can tell a new library from one that was deleted.
     else if (account) void link.refresh()
     else take(() => collection.replace(copy))
   }
   const store = (others = load()) => {
+    // Only an account's copy is left, and it has what this guest's tab had. Just the last change is new.
+    if (!account && !others[''] && Object.keys(others).length) {
+      take(() => collection.only(Object.fromEntries(Object.entries(collection.kept()).filter(([name, item]) => items[name] !== item))))
+    }
     // The browser can have put this tab aside while another one stored something.
     receive()
     items = collection.kept()
@@ -72,19 +83,25 @@ export const syncLibrary = () => {
     merge: remote => {
       const mine = collection.kept()[made]?.at
       filed = remote?.[made]?.at ?? null
+      if (!remote) none = Date.now()
       if (mine && mine !== filed) take(() => collection.replace({}))
-      const next = joinKept(collection.kept(), remote ?? {})
+      // Shown at once, also when the account takes no more.
+      if (remote) take(() => collection.join(remote))
+      const next = collection.kept()
       return remote || !Object.keys(next).length ? next : joinKept(next, { [made]: { at: Date.now(), value: true } })
     },
     saved: next => {
       take(() => collection.join(next))
       synced = JSON.stringify(next)
-      store()
+      // What somebody else left in this browser goes. A guest's changes wait for the next claim.
+      const { '': guest } = load()
+      store(guest ? { '': guest } : {})
     },
-    dirty: () => JSON.stringify(collection.kept()) !== synced,
+    dirty,
     reset: () => { synced = filed = undefined },
     nobody: () => {
-      if (!account) return receive()
+      // A guest's tab can have slept through a sign-in and the sign-out, and clears up after them too.
+      if (!account && !Object.keys(load()).some(Boolean)) return receive()
       account = ''
       // Without a value it does not go along to an account.
       take(() => collection.replace({ [made]: { at: Date.now() } }))
@@ -99,6 +116,10 @@ export const syncLibrary = () => {
     const place = (name: string) => name.startsWith('history/') && before[name]?.value && items[name]?.value
     if (ours && Object.keys({ ...before, ...items }).some(name => before[name] !== items[name] && !place(name))) link.changed()
   })
-  window.addEventListener('storage', event => { if (event.key === key) receive() })
+  window.addEventListener('storage', event => {
+    // The viewer has cleared the data of this site. An account still has its library.
+    if (event.key === null && !account) take(() => collection.replace({}))
+    else if (event.key === key) receive()
+  })
   return link.refresh
 }
