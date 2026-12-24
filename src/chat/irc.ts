@@ -1,3 +1,5 @@
+import { nextTry } from '../delay'
+
 /** Native emote spans use text.slice(start, end), including after emoji. */
 export type TwitchEmote = { id: string, start: number, end: number }
 /** The exact GIF URL and its caption span from Twitch's IRC gifs tag. */
@@ -287,10 +289,10 @@ export const joinChat = (
     onEvent({ type: 'status', status: 'unavailable' })
   }
 
-  // After three tries the viewer can press for the next one. It comes by itself all the same, once a minute at the least.
+  // After three tries the viewer can press for the next one. It comes by itself all the same.
   const reconnect = () => {
     disconnect()
-    timer = setTimeout(connect, Math.min(60_000, 1_000 * 2 ** retries))
+    timer = setTimeout(connect, nextTry(retries))
     onEvent({ type: 'status', status: retries++ < 3 ? 'reconnecting' : 'unavailable' })
   }
 
@@ -405,7 +407,6 @@ export const joinChat = (
     },
     /** The network or the viewer is back. Try now, and ask a connection that looks open whether it still is. */
     hurry: () => {
-      retries = Math.min(retries, 3)
       if (joined ? lastInput === undefined : socket || !timer) return
       clearTimeout(timer)
       if (joined) probe()

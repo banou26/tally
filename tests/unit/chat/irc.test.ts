@@ -1,6 +1,6 @@
 import type { ChatEvent } from '../../../src/chat/irc'
 
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { earlierMessage, joinChat } from '../../../src/chat/irc'
 
@@ -55,7 +55,15 @@ it('uses authenticated GIF positions from Twitch tags, with Unicode offsets and 
   expect(read('')?.text).toBe(raw)
 })
 
-afterEach(() => vi.useRealTimers())
+const tab = { hidden: false }
+beforeEach(() => {
+  tab.hidden = false
+  vi.stubGlobal('document', tab)
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
 
 it('keeps guests read only, answers pings before joining and leaves just once', () => {
   const { socket, client, events, receive, sent, join, sockets } = setup()
@@ -263,12 +271,16 @@ it('does not reintroduce removed text when the deletion arrives first or the mes
   client.leave()
 })
 
-it('reconnects once per drop, ignores stale sockets and waits longer each time, up to a minute', () => {
+it.each([
+  ['a few seconds', false, [1_000, 2_000, 4_000, 8_000, 8_000, 8_000]],
+  ['a minute in a hidden tab', true, [1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000]],
+] as const)('reconnects once per drop, ignores stale sockets and waits longer each time, up to %s', (_, hidden, waits) => {
+  tab.hidden = hidden
   const { client, receive, events, sockets, join } = setup()
   join()
   receive(':tmi.twitch.tv RECONNECT', '@id=late :old!old PRIVMSG #studio :stale')
   expect(events.at(-1)).toEqual({ type: 'status', status: 'reconnecting' })
-  for (const delay of [1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000]) {
+  for (const delay of waits) {
     expect(events.at(-1)).toEqual({ type: 'status', status: delay < 8_000 ? 'reconnecting' : 'unavailable' })
     const count = sockets.length
     vi.advanceTimersByTime(delay - 1)
@@ -287,12 +299,14 @@ it('does not wait for the next try when the network or the viewer returns', () =
   expect(sockets).toHaveLength(1)
   join()
   receive(':tmi.twitch.tv RECONNECT')
+  tab.hidden = true
   for (const delay of [1_000, 2_000, 4_000, 8_000, 16_000]) {
     vi.advanceTimersByTime(delay)
     sockets.at(-1)!.socket.close()
   }
   expect(sockets).toHaveLength(6)
   const before = events.length
+  tab.hidden = false
   client.hurry()
   expect(sockets).toHaveLength(7)
   // One more failure is no news for the viewer, who can still write. The next wait is a short one.
@@ -300,20 +314,13 @@ it('does not wait for the next try when the network or the viewer returns', () =
   expect(events.slice(before)).toEqual([{ type: 'status', status: 'unavailable' }])
   vi.advanceTimersByTime(8_000)
   expect(sockets).toHaveLength(8)
-  // A return during a try shortens the wait after it.
-  sockets[7]!.socket.close()
-  vi.advanceTimersByTime(16_000)
-  client.hurry()
-  sockets[8]!.socket.close()
-  vi.advanceTimersByTime(8_000)
-  expect(sockets).toHaveLength(10)
-  sockets[9]!.receive('@msg-id=msg_channel_suspended :tmi.twitch.tv NOTICE #studio :Unavailable')
+  sockets[7]!.receive('@msg-id=msg_channel_suspended :tmi.twitch.tv NOTICE #studio :Unavailable')
   client.hurry()
   vi.advanceTimersByTime(60_000)
-  expect(sockets).toHaveLength(10)
+  expect(sockets).toHaveLength(8)
   client.leave()
   client.hurry()
-  expect(sockets).toHaveLength(10)
+  expect(sockets).toHaveLength(8)
 })
 
 it('asks a connection that looks open whether it still is when the network or the viewer returns', () => {

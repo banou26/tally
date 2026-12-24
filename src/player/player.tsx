@@ -7,7 +7,7 @@ import { Play, Radio, Video } from 'lucide-preact'
 import type { Target } from '../routes'
 import type { Session } from '../auth'
 import { viewerRecording } from '../account-requests'
-import { delay, onReturn } from '../delay'
+import { delay, nextTry, onReturn } from '../delay'
 import { route } from '../routes'
 import { seekWindow } from '../replay'
 import { syncPlayback } from '../party'
@@ -250,7 +250,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
     setPhase('resolving')
     const again = () => { controller.abort(); retry(media) }
     onReturn(again, controller.signal)
-    void delay(Math.min(document.hidden ? 60_000 : 8_000, 1000 * 2 ** tries.current++), controller.signal).then(again, () => {})
+    void delay(nextTry(tries.current++), controller.signal).then(again, () => {})
   }
 
   const shown = useRef<HTMLVideoElement | undefined>(undefined)
