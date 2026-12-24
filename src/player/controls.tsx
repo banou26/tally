@@ -7,6 +7,7 @@ import { usePlayer } from '@banou/media-player'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ArrowRightLeft, Bookmark, Captions, ChevronDown, ChevronLeft, ChevronRight, CornerUpLeft, FastForward, ListVideo, Maximize, MessageSquare, Minimize, Minimize2, Music, Pause, PictureInPicture2, Play, Radio, RectangleHorizontal, RotateCcw, Scissors, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
 import { openFromButton } from '../sheet'
+import { TEXT_FIELDS } from '../ui'
 import { clock, followsLive, recordingOrigin, replayTargets, seekWindow } from '../replay'
 import { SLEEP_PRESETS, formatSleepRemaining, sleepLabel } from './sleep-timer'
 import type { VodStoryboard } from './storyboard'
@@ -320,13 +321,15 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
       if (lower === 'i' && mini.current && !e.defaultPrevented && !e.isComposing && !e.repeat &&
         !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !document.fullscreenElement &&
         (target.closest?.('.player-settings') || target.closest?.('.watch.mini')) &&
-        !target.closest?.('select, textarea, [contenteditable=true], input:not([type=checkbox],[type=range])')) {
+        !target.closest?.(TEXT_FIELDS)) {
         e.preventDefault()
         mini.current()
         return
       }
+      // After a click the link, button or slider keeps the focus. It takes Space, Enter and the arrows for itself, never a letter or a digit.
+      const busy = TEXT_FIELDS + ',[role=log],dialog,.chat' + (/^[a-z0-9]$/.test(lower) ? '' : ',button,a,input')
       if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
-        target.closest?.('button,input,select,textarea,a,[contenteditable=true],[role=log],dialog,.chat') ||
+        target.closest?.(busy) ||
         document.querySelector('dialog[open], .player-settings, .music-panel, .chat-panel, .emote-picker, .flyout')) return
       if (e.repeat && ['k', ' ', 'f', 'i', 'm', 'c', 's', 'b'].includes(lower)) return
       // Directory scrolling stays with the page unless the viewer focuses the mini player.

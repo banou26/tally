@@ -6,7 +6,7 @@ import type { Category } from './catalog'
 import type { View } from './directory'
 import { categoryLink, searchLink } from './directory'
 import { chatDestination, openChatWindow, route, targetOf } from './routes'
-import { Avatar, Logo, Menu } from './ui'
+import { Avatar, Logo, Menu, TEXT_FIELDS } from './ui'
 
 import type { AppPanel } from './settings'
 import { openFromButton } from './sheet'
@@ -91,7 +91,7 @@ const SearchBox = ({ known, games, open, view, searchTick }: Pick<Props, 'known'
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented || document.querySelector('dialog[open]') ||
-        (e.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable="true"]')) return
+        (e.target as HTMLElement)?.closest?.(TEXT_FIELDS)) return
       if (!field.current?.getClientRects().length && !trigger.current?.getClientRects().length) return
       e.preventDefault()
       setFocus(true)

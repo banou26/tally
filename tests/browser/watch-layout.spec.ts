@@ -394,8 +394,6 @@ test('settings, keyboard shortcuts and a movable desktop mini player share the c
   await page.keyboard.press('Escape')
   await expect(settings).toBeFocused()
   await page.keyboard.press('t')
-  await expect(page.locator('.watch.theater')).toHaveCount(0)
-  await page.locator('.player').press('t')
   await expect(page.locator('.watch.theater')).toBeVisible()
   await page.keyboard.press('Escape')
   await page.locator('.player').press('i')

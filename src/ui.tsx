@@ -27,6 +27,9 @@ export const Verified = () => <svg class="verified" viewBox="0 0 20 20" width="1
   <path fill="none" stroke="var(--panel)" stroke-width="2.5" d="m5.3 10 3.1 3.2 6.3-6.3" />
 </svg>
 
+/** What takes letters and digits for itself. A slider or a checkbox does not. */
+export const TEXT_FIELDS = 'input:not([type=range],[type=checkbox],[type=radio]),textarea,select,[contenteditable=true]'
+
 /** Escape restores the trigger. Moving outside closes the menu without moving focus back. */
 export const Menu = ({ name, icon, children, align = 'right', className = '', groupName, disabled, onOpen }: {
   name: string, icon: ComponentChildren, children: ComponentChildren, align?: 'left' | 'right', className?: string,

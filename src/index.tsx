@@ -19,6 +19,7 @@ import { useStreamTogether } from './stream-together'
 import { initialRoute, useRecordingProgress } from './watch-history'
 import { openWebsiteEntry, OriginalLink, WebsiteChoices } from './website-links'
 import { useVisibleViewport } from './viewport'
+import { TEXT_FIELDS } from './ui'
 import { clock, type SeekWindow } from './replay'
 import type { StreamControls } from './player/engine'
 import type { VodStoryboard } from './player/storyboard'
@@ -570,11 +571,11 @@ const App = () => {
     const key = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || document.activeElement?.closest('dialog') ||
         document.querySelector('dialog[open], .player-settings, .music-panel, .chat-panel, .emote-picker, .flyout') ||
-        (event.target as Element)?.closest?.('input,textarea,select,[contenteditable="true"]')) return
+        (event.target as Element)?.closest?.(TEXT_FIELDS)) return
       if (event.key === 'Escape') {
         if (!document.fullscreenElement) setPrefs(old => old.theater ? { ...old, theater: false } : old)
       } else if (event.code === 'KeyT' && !event.shiftKey && !event.repeat && !document.fullscreenElement &&
-        (event.altKey || !(event.target as Element)?.closest?.('button,a,.chat'))) {
+        (event.altKey || !(event.target as Element)?.closest?.('.chat'))) {
         event.preventDefault()
         setPrefs(old => ({ ...old, theater: !old.theater }))
       }

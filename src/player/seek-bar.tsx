@@ -221,8 +221,10 @@ export const SeekBar = ({ video, stream, recording, mini, blocked, storyboard, s
       onBlur={() => setKeyboard(false)}
       onKeyDown={event => {
         if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-        if (event.key === 'Escape' && drag.current) finish()
-        if (drag.current) return
+        if (drag.current) {
+          if (event.key === 'Escape') { event.preventDefault(); finish() }
+          return
+        }
         if (event.key.startsWith('Arrow') || ['Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) setKeyboard(true)
         if (event.key === 'ArrowUp' && images.available) {
           event.preventDefault()
