@@ -86,6 +86,7 @@ test('a failed schedule can be retried and an empty week keeps the date controls
   await expect(schedule.getByText('Morning show')).toBeVisible()
   await schedule.getByRole('button', { name: 'Previous week' }).click()
   await expect(schedule.getByText('No broadcasts scheduled this week.')).toBeVisible()
+  await expect(schedule.getByRole('link', { name: 'Add to calendar' })).toHaveCount(0)
   await expect(schedule.getByText('Morning show')).toHaveCount(0)
   await schedule.getByRole('button', { name: 'Today' }).click()
   await expect(schedule.getByText('Morning show')).toBeVisible()

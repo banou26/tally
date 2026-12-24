@@ -4,6 +4,9 @@ import type { Session } from '../auth'
 import { followedLive, oldAfter, type AccountRail } from '../following'
 import { chatAccount, ChatError, type ChatSnapshot, type ChatViewer, type SaveChat } from './account'
 
+/** When Twitch was last asked who is live. Every channel opens a page of its own, and all share this clock. */
+const asked = new WeakMap<Session, number>()
+
 /** Bind all reads and writes to one channel, account and anonymous-mode choice. */
 export const useChatAccount = (session: Session | undefined, login: string, room: string, snapshot: ChatSnapshot | undefined, save: SaveChat,
   onFollowed?: (rail: AccountRail) => void) => {
@@ -17,13 +20,12 @@ export const useChatAccount = (session: Session | undefined, login: string, room
     if (!session) return
     const cancel = new AbortController()
     const request = accountRequests(session, cancel.signal)
-    let asked = 0
     // Twitch's page is open for the request, so it can also say who is live by now.
     const run: AccountRequests = async task => {
       const result = await request(task)
       const viewer = current.current?.id
-      if (viewer && followed.current && Date.now() - asked > oldAfter) {
-        asked = Date.now()
+      if (viewer && followed.current && Date.now() - (asked.get(session) ?? 0) > oldAfter) {
+        asked.set(session, Date.now())
         void request((frame, signal) => followedLive(frame, signal, viewer)).then(rail => followed.current?.(rail), () => {})
       }
       return result

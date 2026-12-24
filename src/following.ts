@@ -36,8 +36,8 @@ export type FollowingPage = {
   videos: FollowedVideo[]
   recommended?: Channel[]
   account: AccountRail
-  /** Nobody who is live is missing from the Live tab. */
-  whole?: boolean
+  /** Some of it did not load. */
+  failed?: boolean
   next?: number
 }
 
@@ -76,16 +76,19 @@ const channelCard = async (card: Card, sidebar = false): Promise<Channel | undef
 
 /** Reuse only the marked following rows in the page the viewer has already permitted. */
 export const accountRail = async (frame: Frame, signal: AbortSignal): Promise<AccountRail> => {
-  const [src, { rows, count }, stories] = await Promise.all([
+  const [src, { rows, failed, next }, stories] = await Promise.all([
     attribute(frame, '[data-a-target="user-menu-toggle"] img', 'src'),
     batch(frame.locator(side), signal, card => channelCard(card, true), 0, 12),
     storyHint(frame).catch(() => undefined),
   ])
   signal.throwIfAborted()
   // Twitch lists live channels first. Once an offline one follows, nobody live is missing.
-  const whole = rows.length === count && rows.some(row => !row.live)
+  const whole = !failed && !next && rows.some(row => !row.live)
   return { avatar: avatar(src), follows: rows.length ? rows : undefined, whole, stories }
 }
+
+/** What the Live tab says about the channels that the viewer follows. */
+export const liveTab = ({ channels, failed, next }: FollowingPage): AccountRail => ({ follows: channels, whole: !failed && !next })
 
 /** Ask a page that is already open for the viewer who of the channels they follow is live. */
 export const followedLive = async (frame: Frame, signal: AbortSignal, viewer: string): Promise<AccountRail> => {
@@ -143,9 +146,9 @@ const recording = async (card: Card): Promise<FollowedVideo | undefined> => {
 
 // Twitch mounts more followed channels when its last row enters view. Every
 // Show more opens a fresh document, so reach the requested offset there too.
-const revealFollows = async (viewport: HTMLIFrameElement, cards: Card, count: number, offset: number, signal: AbortSignal) => {
+const revealFollows = async (viewport: HTMLIFrameElement, cards: Card, count: number, offset: number, limit: number, signal: AbortSignal) => {
   const width = viewport.clientWidth
-  const end = offset + 24
+  const end = offset + limit
   let idle = 0
   for (let i = 0; count <= end && idle < 16 && i < 32; i++) {
     signal.throwIfAborted()
@@ -165,7 +168,7 @@ const revealFollows = async (viewport: HTMLIFrameElement, cards: Card, count: nu
 
 /** Read the active tab only. An overview can also contain unrelated recommendations. */
 export const followingPage = (session: Session, tab: FollowingTab, signal: AbortSignal, offset = 0,
-  first?: (page: FollowingPage) => void, onSidebar?: (rail: AccountRail) => void) =>
+  first?: (page: FollowingPage) => void, onSidebar?: (rail: AccountRail) => void, limit = tab === 'overview' ? 48 : 24) =>
   directoryPage<FollowingPage>(session, { kind: 'following', tab }, signal, async (frame, active, attempt, viewport) => {
     const page: FollowingPage = { channels: [], games: [], videos: [], account: {} }
     const overview = tab === 'overview'
@@ -182,7 +185,7 @@ export const followingPage = (session: Session, tab: FollowingTab, signal: Abort
         : 'main [data-a-target="find-out-more-button"], main [data-test-selector="no-results"]'
       const empty = await frame.locator(emptySelector).count()
       if (!empty && (attempt < 12 || !await frame.locator('main').count())) return
-      page.whole = !!empty
+      page.failed = !empty
     }
     // These sections come from the same already authorized page. Publish the
     // first usable group without waiting for recommendations or the sidebar.
@@ -194,11 +197,13 @@ export const followingPage = (session: Session, tab: FollowingTab, signal: Abort
     }
     const readMain = async () => {
       if (count && (overview || tab === 'live')) {
-        const result = await streams(cards, active, offset, overview ? 48 : 24, rows => show({ channels: unique(rows, row => row.login) }))
+        // Twitch can mount the rest of a full page only when its last row enters view.
+        if (limit === Infinity && count >= 24) await revealFollows(viewport, cards, count, offset, limit, active)
+        const result = await streams(cards, active, offset, limit, rows => show({ channels: unique(rows, row => row.login) }))
         page.channels = unique(result.rows, row => row.login)
         if (!overview) {
           page.next = result.next
-          page.whole = result.rows.length === result.count
+          page.failed = result.failed
         }
         if (overview && page.channels.length) show({ channels: page.channels })
       } else if (tab === 'games') {
@@ -216,7 +221,7 @@ export const followingPage = (session: Session, tab: FollowingTab, signal: Abort
             initial = (await batch(cards, active, read, 0, start)).rows
             if (initial.length) showRows(initial)
           }
-          await revealFollows(viewport, cards, count, offset, active)
+          await revealFollows(viewport, cards, count, offset, limit, active)
         }
         const result = await batch(cards, active, read, start, offset + 24 - start, showRows)
         page.channels = unique([...initial, ...result.rows], row => row.login)
@@ -262,6 +267,7 @@ export const followingPage = (session: Session, tab: FollowingTab, signal: Abort
 /** A later page may overlap if Twitch reorders the directory between requests. */
 export const appendFollowing = (before: FollowingPage, next: FollowingPage): FollowingPage => ({
   ...next,
+  failed: before.failed || next.failed,
   channels: unique([...before.channels, ...next.channels], row => row.login),
   games: unique([...before.games, ...next.games], row => row.slug),
   videos: unique([...before.videos, ...next.videos], videoKey),

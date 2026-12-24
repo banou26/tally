@@ -228,6 +228,32 @@ test('automatic bonuses recheck during playback and leave no timer when switched
   expect(await writes(page)).toHaveLength(1)
 })
 
+test('automatic bonuses ask again, less and less often, while Twitch does not answer, and stop at a no', async ({ page }) => {
+  await page.clock.install()
+  const { toggle, checks } = await offerBonus(page)
+  await page.evaluate(() => {
+    const config = Reflect.get(window, 'accountOptions').chat
+    const handle = config.handle
+    config.handle = (name: string, args: unknown) => name === 'TallyBonus' && Reflect.get(window, 'noAnswer') ? null : handle(name, args)
+    Object.assign(window, { noAnswer: true })
+  })
+  await toggle(true)
+  await expect.poll(checks).toBe(1)
+  for (const [seconds, count] of [[31, 1], [31, 2], [62, 2], [62, 3]] as const) {
+    await page.clock.fastForward(seconds * 1000)
+    await expect.poll(checks).toBe(count)
+  }
+  const video = page.locator('video.main-video')
+  await video.evaluate((node: HTMLVideoElement) => node.pause())
+  await page.evaluate(() => { Object.assign(window, { noAnswer: false, denyEvaluation: true }) })
+  // Twitch's page has closed by then, and the next one asks for leave again.
+  await page.clock.fastForward(46_000)
+  await expect(page.getByText('Auto-claim stopped. Check your points.')).toHaveCount(0)
+  await video.evaluate((node: HTMLVideoElement) => node.play())
+  await expect(page.getByText('Auto-claim stopped. Check your points.')).toBeVisible()
+  expect(await writes(page)).toEqual([])
+})
+
 test('turning off automatic bonuses cancels a pending permission', async ({ page }) => {
   const { toggle } = await offerBonus(page)
   await page.evaluate(() => Reflect.set(window, 'holdChatWrite', true))

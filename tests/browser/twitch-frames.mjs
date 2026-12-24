@@ -57,6 +57,7 @@ const locator = (scope, selector, mayRead) => {
       if (key === 'src' && window.holdRailAvatar && node.matches('[data-a-target="user-menu-toggle"] img')) {
         await new Promise(resolve => { window.releaseRailAvatar = resolve })
       }
+      if (key === 'href' && window.brokenCard && value === window.brokenCard) throw Error('Timed out')
       if (key === 'href' && window.holdCard && value === window.holdCard &&
         node.matches('[data-a-target="preview-card-image-link"]')) {
         await new Promise(resolve => { window.releaseCard = resolve })

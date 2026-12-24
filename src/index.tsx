@@ -262,7 +262,10 @@ const App = () => {
     measure()
     return () => observer.disconnect()
   }, [playerKey, compact, full, prefs.theater, showChat, !!archive])
-  const directory = useDirectory(view?.kind === 'clips' ? undefined : view, session, disconnect, restoring, panel === 'Notifications')
+  // The mini player keeps the same decoder. Its playback subscription must
+  // outlive the toolbar, including while another channel profile is open.
+  const playingChannel = pageTarget?.kind === 'live' ? pageTarget.id : undefined
+  const directory = useDirectory(view?.kind === 'clips' ? undefined : view, session, disconnect, restoring, panel === 'Notifications', playingChannel)
   const revoke = () => {
     directory.revoke()
     setArchiveLabel(undefined)
@@ -346,9 +349,6 @@ const App = () => {
   const livePage = live || !!rewind || !!(replay && selected?.kind === 'live' && !offline)
   const vodChat = selected?.kind === 'video' && !archive
   const owner = compact || direct ? undefined : channel && (!archive || rewind) ? channel : details.login
-  // The mini player keeps the same decoder. Its playback subscription must
-  // outlive the toolbar, including while another channel profile is open.
-  const playingChannel = pageTarget?.kind === 'live' ? pageTarget.id : undefined
   const coStream = useActiveCoStream(playingChannel, details.startedAt, current?.coStream)
   const actions = useChannelActions({
     session, login: playingChannel ?? owner, known: directory.isFollowing(playingChannel ?? owner), connecting: chatSignIn.disabled,

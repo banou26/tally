@@ -166,11 +166,13 @@ export class ChatError extends Error {
   }
 }
 
+/** A no to one of FKN's questions. */
+export const declined = (error: unknown) => error instanceof Error &&
+  (error.name === 'PermissionDeniedError' || 'status' in error && error.status === 403)
+
 /** Avoid displaying upstream errors, documents, account information or a submitted message. */
 export const chatError = (error: unknown, fallback = 'Chat unavailable. Try again.') =>
-  error instanceof ChatError ? error.message :
-    error instanceof Error && (error.name === 'PermissionDeniedError' || 'status' in error && error.status === 403)
-      ? 'Permission declined.' : fallback
+  error instanceof ChatError ? error.message : declined(error) ? 'Permission declined.' : fallback
 
 /** Recheck both identities after permissions, then make exactly one request for a still-current action. */
 export const chatAccount = (run: AccountRequests, login: string, current: () => ChatViewer | undefined,
