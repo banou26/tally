@@ -248,11 +248,12 @@ test('a channel’s recordings open where the viewer left them, on its card, in 
   await expect(card(page).locator('.latest a').first()).toHaveAttribute('href', left)
   await page.getByRole('button', { name: 'Recent broadcasts' }).click()
   await expect(page.locator('.library .tile[href="' + left + '"]')).toHaveCount(1)
-  await page.getByRole('combobox', { name: 'Channel or Twitch link' }).fill('yesterd')
-  await page.getByRole('option', { name: /Yesterday/ }).click()
-  await expect(page).toHaveURL(/#\/video\/902\?t=3000s$/)
   await page.goto('/#/channel/studio')
   await expect(page.locator('main .media-card .tile[href="' + left + '"]').first()).toBeVisible()
+  await page.getByRole('combobox', { name: 'Channel or Twitch link' }).fill('yesterd')
+  // From here on it plays, and its place moves.
+  await page.getByRole('option', { name: /Yesterday/ }).click()
+  await expect(page).toHaveURL(/#\/video\/902\?t=3000s$/)
   await page.evaluate(() => {
     Reflect.set(window, 'playlistStatus', 404)
     location.hash = '#/live/nightowl'

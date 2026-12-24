@@ -268,8 +268,11 @@ test('a tab that has not heard of the sign-in stores its last change beside the 
   await cloud().attach(page, 'disconnected', '/#/library/later')
   await expect(titles(page)).toHaveText(['Night sky', 'Winter lake'])
   const viewer = { ...made, ...lake, ...night }
-  await elsewhere(page, { viewer }, false)
-  await button(page, 'Remove bookmark').first().click()
+  // In one step, for the same reason.
+  await button(page, 'Remove bookmark').first().evaluate((control: HTMLElement, copies) => {
+    localStorage.setItem('tally.library', copies)
+    control.click()
+  }, JSON.stringify({ viewer }))
   await expect(page.getByText('No bookmarks yet')).toBeVisible()
   expect(await copies(page)).toEqual({ viewer, '': { 'later/video/11': { at: expect.any(Number) } } })
 })
