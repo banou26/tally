@@ -526,9 +526,10 @@ const media = async (address, init) => {
     if (pathname !== '/api/channel/hls/' + channel + '.m3u8' || searchParams.get('token') !== 'sample&=+' + channel ||
       searchParams.get('sig') !== 'signed-test') throw Error('Wrong selected channel')
     if (window.playlistStatus) return new Response(null, { status: window.playlistStatus })
+    // Far less than they need, so that a slow machine does not lower the quality by itself.
     if (window.liveQualities) return new Response([
-      '#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=98000,RESOLUTION=192x108', 'https://region.playlist.ttvnw.net/live/tiles.m3u8',
-      '#EXT-X-STREAM-INF:BANDWIDTH=210000,RESOLUTION=384x216', 'https://region.playlist.ttvnw.net/live/second.m3u8',
+      '#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=9800,RESOLUTION=192x108', 'https://region.playlist.ttvnw.net/live/tiles.m3u8',
+      '#EXT-X-STREAM-INF:BANDWIDTH=21000,RESOLUTION=384x216', 'https://region.playlist.ttvnw.net/live/second.m3u8',
     ].join('\n'))
     return new Response('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=98000,RESOLUTION=192x108\nhttps://region.playlist.ttvnw.net/live/tiles.m3u8\n')
   }
