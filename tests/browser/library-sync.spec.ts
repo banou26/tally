@@ -472,11 +472,14 @@ for (const awake of [true, false]) {
 }
 
 test('after a switch to a locked account the copy that another tab keeps of it shows', async ({ page }) => {
-  const store = cloud(lake)
-  const change = await store.attach(page, 'connected', '/#/library/later')
+  await cloud(lake).attach(page, 'connected', '/#/library/later')
   await expect(titles(page)).toHaveText(['Winter lake'])
-  await elsewhere(page, { other: { 'file/made': { at: 5, value: true }, ...night } }, false)
-  await change({ account: 'other', locked: true })
+  // In one step, or a look at the first account that has not ended yet clears the copy away.
+  await page.evaluate(async copies => {
+    await Reflect.get(window, 'cloudViewer')({ account: 'other', locked: true })
+    localStorage.setItem('tally.library', copies)
+    Reflect.get(window, 'accountChanged')({ switched: true })
+  }, JSON.stringify({ other: { 'file/made': { at: 5, value: true }, ...night } }))
   await expect(titles(page)).toHaveText(['Night sky'])
 })
 
