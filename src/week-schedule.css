@@ -72,7 +72,7 @@
   .week-scroll { --gutter: 62px; max-height: none }
   .week-grid { min-width: 0 }
   .week-controls { margin-top: 13px }
-  .week-controls strong { flex-basis: 100%; margin: 6px 0 0; font-size: 14px }
+  .week-controls strong { order: 1; flex-basis: 100%; margin: 6px 0 0; font-size: 14px }
   .week-scale { font-size: 12px; line-height: 36px }
   .week-scale .week-track b { display: block; padding-left: 10px; font-weight: 550 }
   .week-scale .week-track > span { display: none }
