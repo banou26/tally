@@ -9,9 +9,10 @@ const stream = async (page: Page, slow = false) => {
   await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
   let start = 0
   let end = false
+  let still = 0
   await page.route('**/fixture/tiles.m3u8', route => {
     start ||= Date.now()
-    const first = Math.round((Date.now() - start) / 1000)
+    const first = Math.round(((still || Date.now()) - start) / 1000)
     return route.fulfill({ body: header!.replace('SEQUENCE:0', 'SEQUENCE:' + first) +
       parts.slice(first, first + 15).join('') + (end ? '#EXT-X-ENDLIST\n' : '') })
   })
@@ -35,7 +36,15 @@ const stream = async (page: Page, slow = false) => {
     await page.evaluate(() => Reflect.set(window, 'broadcastEnded', true))
     end = true
   }
-  return { video, finish, held: () => held, release: release.resolve }
+  /** The list stands still, or goes on where it stood. */
+  const hold = (on: boolean) => {
+    if (on) still = Date.now()
+    else {
+      start += Date.now() - still
+      still = 0
+    }
+  }
+  return { video, finish, hold, held: () => held, release: release.resolve }
 }
 
 test('a short buffer underrun recovers near live without skipping or changing the saved playback speed', async ({ page }) => {
@@ -71,7 +80,7 @@ test('a short buffer underrun recovers near live without skipping or changing th
 })
 
 test('catch-up yields to a pause, a rewind, Go live and the end of the broadcast', async ({ page }) => {
-  const { video, finish } = await stream(page)
+  const { video, finish, hold } = await stream(page)
   const rate = () => video.evaluate((v: HTMLVideoElement) => v.playbackRate)
   await video.evaluate((v: HTMLVideoElement) => { v.currentTime -= 2 })
   await expect.poll(rate).toBeCloseTo(1.05, 4)
@@ -79,12 +88,15 @@ test('catch-up yields to a pause, a rewind, Go live and the end of the broadcast
   await expect.poll(rate).toBe(1)
   await video.evaluate((v: HTMLVideoElement) => v.play())
   await expect.poll(rate).toBeCloseTo(1.05, 4)
+  // A list that goes on would soon leave the place behind, and the player with it.
+  hold(true)
   await page.getByRole('button', { name: 'Rewind up to 10 seconds' }).click()
   await expect.poll(rate).toBe(1)
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.seeking && v.readyState >= 3)).toBe(true)
   expect(await rate()).toBe(1)
   await page.getByRole('button', { name: 'Go live', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Live', exact: true })).toBeVisible()
+  hold(false)
   await video.evaluate((v: HTMLVideoElement) => { v.currentTime -= 2 })
   await expect.poll(rate).toBeCloseTo(1.05, 4)
   await finish()

@@ -238,6 +238,8 @@ test('a tab that wakes up after the sign-out leaves what the guest saved since',
   try {
     const wake = await store.attach(asleep, 'connected', '/#/library/later')
     await expect(titles(asleep)).toHaveText(['Winter lake'])
+    // That was this browser's copy. Its look at the account has to be over too: whose it is, the settings and the library.
+    await expect.poll(() => asleep.evaluate(() => Reflect.get(window, 'cloudReplies'))).toBeGreaterThanOrEqual(3)
     await change({ connected: false })
     await expect(page.getByText('No bookmarks yet')).toBeVisible()
     // The page has been away, and hears nothing of what the browser holds now.
