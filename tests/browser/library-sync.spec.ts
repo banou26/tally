@@ -561,9 +561,12 @@ test('a tab in the background leaves it to the other tab to send what that one c
   await hide(page)
   await elsewhere(page, { viewer: { ...made, ...lake, ...night } })
   await expect(titles(page)).toHaveText(['Night sky', 'Winter lake'])
-  const reads = store.reads()
-  await page.waitForTimeout(1000)
-  expect(store.reads()).toBe(reads)
+  // A look that began before the tab was hidden can still be under way. After it there is none.
+  await expect.poll(async () => {
+    const reads = store.reads()
+    await page.waitForTimeout(1000)
+    return store.reads() - reads
+  }).toBe(0)
   // The other tab can have closed too early.
   await hide(page, false)
   await expect.poll(store.data).toEqual({ ...made, ...lake, ...night })

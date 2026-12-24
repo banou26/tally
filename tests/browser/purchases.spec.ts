@@ -44,8 +44,10 @@ const setup = async (page: Page, login = 'studio', options: { returning?: boolea
   })
 
   await page.goto('/#/live/' + login)
-  await expect(page.locator('.player video')).toHaveJSProperty('paused', false, { timeout: options.startTimeout })
-  return (await page.locator('.player video').elementHandle())!
+  // A break has a second one, for the stream behind it.
+  const video = page.locator('.player .main-video')
+  await expect(video).toHaveJSProperty('paused', false, { timeout: options.startTimeout })
+  return (await video.elementHandle())!
 }
 
 test('shows Subscribe and Gift a Sub on Partner and Affiliate channels and hides both on non-monetized channels', async ({ page }) => {

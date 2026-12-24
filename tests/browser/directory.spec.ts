@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
-import { expandSidebar, serve } from './fixture'
+import { choose, expandSidebar, serve } from './fixture'
 
 const cdn = 'https://static-cdn.jtvnw.net/'
 const game = (name: string, slug: string, tag: string, viewersCount = 400) => ({
@@ -71,6 +71,8 @@ const directory = async (page: Page, initial = '/', partial = false, failFirst =
 
 test('desktop shelves expand and carry channel details into watch, theater and the correct category', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
+  // The big picture on Home would look its stream up too, after 0.6 seconds.
+  await choose(page, { previews: { autoplay: false } })
   const { sizes, calls } = await directory(page)
   const shelf = page.locator('.channel-section').first()
   await expect(shelf.locator('.tile')).toHaveCount(4)
