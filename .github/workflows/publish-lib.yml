@@ -5,7 +5,7 @@
 # repository PLUS a workflow filename (banou26/tally + publish-lib.yml), so renaming this file or
 # changing repository casing breaks publishing and has to be re-registered on npmjs.org by hand.
 #
-# Only a version bump above 0.0.0 publishes. Every release is signed in place against Tally's app
+# Only a version bump publishes. Every release is signed in place against Tally's app
 # key list with FKN_RELEASE_KEY and verified the way a device verifies it.
 name: Publish
 
@@ -22,11 +22,45 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  decide:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      name: ${{ steps.decide.outputs.name }}
+      version: ${{ steps.decide.outputs.version }}
+      doc: ${{ steps.decide.outputs.doc }}
+      changed: ${{ steps.decide.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - name: Decide whether the version moved
+        id: decide
+        run: |
+          NAME=$(node -p "require('./package.json').name")
+          VERSION=$(node -p "require('./package.json').version")
+          DOC=$(node -p "encodeURIComponent(require('./package.json').name)")
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "doc=$DOC" >> "$GITHUB_OUTPUT"
+          if OUT=$(node scripts/npm-version-gate.ts "$NAME" "$VERSION" 2> "$RUNNER_TEMP/gate.err"); then
+            echo "::notice::$(cat "$RUNNER_TEMP/gate.err")"
+            echo "$OUT" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::$(cat "$RUNNER_TEMP/gate.err")"
+            exit 1
+          fi
+  # Every other push has been checked on its pull request.
   verify:
+    needs: decide
+    if: needs.decide.outputs.changed == 'true'
     uses: $/.github/workflows/ci.yml
   publish:
-    needs: verify
-    if: github.ref == 'refs/heads/main'
+    needs: [decide, verify]
     runs-on: ubuntu-24.04
     environment: release
     timeout-minutes: 60
@@ -64,37 +98,13 @@ jobs:
           fi
           echo "::notice::repository.url matches $GITHUB_REPOSITORY"
 
-      - name: Decide whether the version moved
-        id: decide
-        run: |
-          NAME=$(node -p "require('./package.json').name")
-          VERSION=$(node -p "require('./package.json').version")
-          DOC=$(node -p "encodeURIComponent(require('./package.json').name)")
-          echo "name=$NAME" >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "doc=$DOC" >> "$GITHUB_OUTPUT"
-          if [ "$VERSION" = "0.0.0" ]; then
-            echo "::notice::$NAME is at placeholder version 0.0.0; skipping publish"
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if OUT=$(node scripts/npm-version-gate.ts "$NAME" "$VERSION" 2> "$RUNNER_TEMP/gate.err"); then
-            echo "::notice::$(cat "$RUNNER_TEMP/gate.err")"
-            echo "$OUT" >> "$GITHUB_OUTPUT"
-          else
-            echo "::error::$(cat "$RUNNER_TEMP/gate.err")"
-            exit 1
-          fi
-
       - name: Build npm package
-        if: steps.decide.outputs.changed == 'true'
         run: npm run build:npm
 
       - name: Validate built manifest
         id: validate
-        if: steps.decide.outputs.changed == 'true'
         env:
-          VERSION: ${{ steps.decide.outputs.version }}
+          VERSION: ${{ needs.decide.outputs.version }}
         run: |
           BUILT=$(node -p "require('./dist/package.json').version")
           if [ "$BUILT" != "$VERSION" ]; then
@@ -112,7 +122,6 @@ jobs:
           echo "::notice::publishing dist/ as $(node -p "require('./dist/package.json').name") $BUILT ($APP_ID)"
 
       - name: Fetch Tally's key list
-        if: steps.decide.outputs.changed == 'true'
         env:
           APP_ID: ${{ steps.validate.outputs.app_id }}
         run: |
@@ -121,7 +130,6 @@ jobs:
             jq -e --arg id "$APP_ID" '.list | select(.app == $id and .name == "Tally" and (.members | length) > 0)' > "$RUNNER_TEMP/fkn-keys.json"
 
       - name: Sign the package in place
-        if: steps.decide.outputs.changed == 'true'
         env:
           FKN_RELEASE_KEY: ${{ secrets.FKN_RELEASE_KEY }}
         run: |
@@ -134,10 +142,9 @@ jobs:
 
       - name: Publish
         id: publish
-        if: steps.decide.outputs.changed == 'true'
         env:
-          NAME: ${{ steps.decide.outputs.name }}
-          VERSION: ${{ steps.decide.outputs.version }}
+          NAME: ${{ needs.decide.outputs.name }}
+          VERSION: ${{ needs.decide.outputs.version }}
         run: |
           set +e
           npm publish ./dist --access public --provenance --ignore-scripts 2>&1 | tee "$RUNNER_TEMP/publish.log"
@@ -151,11 +158,11 @@ jobs:
           exit "$CODE"
 
       - name: Confirm the registry serves it
-        if: steps.decide.outputs.changed == 'true' && steps.publish.outputs.held != 'true'
+        if: steps.publish.outputs.held != 'true'
         env:
-          NAME: ${{ steps.decide.outputs.name }}
-          VERSION: ${{ steps.decide.outputs.version }}
-          DOC: ${{ steps.decide.outputs.doc }}
+          NAME: ${{ needs.decide.outputs.name }}
+          VERSION: ${{ needs.decide.outputs.version }}
+          DOC: ${{ needs.decide.outputs.doc }}
         run: |
           for attempt in $(seq 1 120); do
             CODE=$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/$DOC/$VERSION")
@@ -170,9 +177,9 @@ jobs:
           exit 1
 
       - name: Confirm devices verify it
-        if: steps.decide.outputs.changed == 'true' && steps.publish.outputs.held != 'true'
+        if: steps.publish.outputs.held != 'true'
         env:
-          VERSION: ${{ steps.decide.outputs.version }}
+          VERSION: ${{ needs.decide.outputs.version }}
         run: |
           for attempt in $(seq 1 40); do
             set +e

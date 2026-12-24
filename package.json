@@ -24,7 +24,8 @@
     "build:npm": "vp build --mode package && node scripts/package.mjs",
     "store-art": "node scripts/store-art.mjs",
     "test:browser": "playwright test",
-    "gate": "npm run type-check && npm run lint && npm test && npm run build && npm run build:npm && npm pack ./dist --dry-run && npm run test:browser"
+    "check": "npm run type-check && npm run lint && npm test && npm run build && npm run build:npm && npm pack ./dist --dry-run",
+    "gate": "npm run check && npm run test:browser"
   },
   "dependencies": {
     "@0no-co/graphql.web": "^1.3.4",
