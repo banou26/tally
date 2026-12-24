@@ -39,7 +39,7 @@ export const SavedMoments = ({ items, jump, edit, board }: Props) => <div class=
     return <div key={mark.id} class="marker-line">
       <button type="button" class="marker-action" disabled={!resolved} onClick={() => resolved && jump(resolved)}>
         <MomentPicture point={mark} board={board} />
-        <span><b>{mark.label}</b><small>{[time, name || channel, title].filter(Boolean).join(' · ')}</small></span>
+        <span><b>{mark.label}</b><small>{[time, name || channel, !edit && title].filter(part => part && part !== mark.label).join(' · ')}</small></span>
         {resolved ? <CirclePlay size={18} /> : <small>Expired</small>}
       </button>
       {edit && resolved?.end != null && <button type="button" class="icon-button" aria-label={'Edit range for ' + mark.label}

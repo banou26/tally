@@ -85,6 +85,19 @@ describe('Personal destinations', () => {
       settings: { compact: true }, saved: [], history: [], dismissed: [], reminders: [] })
   })
 
+  test('a reminder that is due goes once its stream plays', () => {
+    const state = createCollection()
+    const [due, next] = [Date.now() - 60_000, Date.now() + 60_000]
+    for (const [login, starts] of [['lake', due], ['lake', next], ['fern', due]] as const) {
+      state.toggleReminder({ key: login + '/' + starts, login, name: login, title: 'Painting', starts })
+    }
+    const keys = () => state.read().reminders.map(item => item.key).sort()
+    state.remember(recording)
+    expect(keys()).toHaveLength(3)
+    state.remember(live)
+    expect(keys()).toEqual(['fern/' + due, 'lake/' + next])
+  })
+
   test('only true broadcast times can move a saved selection to a different player', () => {
     const source = Symbol()
     const mark: SavedMoment = { entry: live, label: 'Evening', time: 20, end: 25, source, id: 'live/lake/1' }

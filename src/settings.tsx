@@ -57,10 +57,7 @@ const Notifications = ({ channels, close, connected }: Pick<Props, 'channels' | 
   const live = channels.filter(row => row.live)
   return <>
     {reminders.map(item => <div class="schedule-item" key={item.key}>
-      <CalendarDays size={18} /><a href={item.starts <= Date.now() ? channelHref(item.login) : '#/channel/' + item.login + '/schedule'} onClick={() => {
-        if (item.starts <= Date.now()) collection.toggleReminder(item)
-        close()
-      }}>{item.title}
+      <CalendarDays size={18} /><a href={item.starts <= Date.now() ? channelHref(item.login) : '#/channel/' + item.login + '/schedule'} onClick={close}>{item.title}
         <small>{item.name} · {new Date(item.starts).toLocaleString()}</small></a>
       <button type="button" onClick={() => collection.toggleReminder(item)}>Remove</button>
     </div>)}

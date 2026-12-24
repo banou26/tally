@@ -19,7 +19,7 @@ test('a live channel without a title does not get the one of an earlier stream',
   for (const place of ['main .media-card', '.watch.mini']) await expect(page.locator(place)).not.toContainText(/Three days ago|Sailing/)
 })
 
-test('a reminder goes when it has led to its stream', async ({ page }) => {
+test('a reminder goes once its stream plays', async ({ page }) => {
   const [due, next] = [Date.now() - 60_000, Date.now() + 3_600_000]
   const reminder = (starts: number, title: string) => ({ ['reminder/lake/' + starts]: { at: 5, value: { name: 'Lake', title } } })
   await open(page, '/#/library', { ...reminder(due, 'Painting'), ...reminder(next, 'Drawing') })
@@ -29,8 +29,8 @@ test('a reminder goes when it has led to its stream', async ({ page }) => {
     await page.getByRole('dialog', { name: 'Notifications' }).getByRole('link', { name: title }).click()
     await expect(page).toHaveURL(path)
   }
+  await expect.poll(async () => (await kept(page))['reminder/lake/' + due]).toEqual({ at: expect.any(Number) })
   expect(await kept(page)).toMatchObject({ ['reminder/lake/' + next]: { value: { title: 'Drawing' } } })
-  expect((await kept(page))['reminder/lake/' + due]).toEqual({ at: expect.any(Number) })
 })
 
 test('a followed category that Twitch no longer has can still be unfollowed', async ({ page }) => {
@@ -42,9 +42,9 @@ test('a followed category that Twitch no longer has can still be unfollowed', as
 })
 
 test('moments from two recordings of a channel can be told apart', async ({ page }) => {
-  const moment = (id: number, title: string) => ({ ['moment/video/' + id + '/' + id]: { at: id, value: {
-    label: 'A bird', time: 40, end: 43, entry: { title, thumbnail: '', name: 'Studio', channel: 'studio' },
+  const moment = (id: number, label: string, title: string) => ({ ['moment/video/' + id + '/' + id]: { at: id, value: {
+    label, time: 40, end: 43, entry: { title, thumbnail: '', name: 'Studio', channel: 'studio' },
   } } })
-  await open(page, '/#/library/moments', { ...moment(321, 'Morning Sketch'), ...moment(322, 'Evening Sketch') })
-  await expect(page.locator('.marker-action small')).toHaveText(['0:40 to 0:43 · Studio · Evening Sketch', '0:40 to 0:43 · Studio · Morning Sketch'])
+  await open(page, '/#/library/moments', { ...moment(321, 'A bird', 'Morning Sketch'), ...moment(322, '0:40 to 0:43', 'Evening Sketch') })
+  await expect(page.locator('.marker-action small')).toHaveText(['Studio · Evening Sketch', '0:40 to 0:43 · Studio · Morning Sketch'])
 })

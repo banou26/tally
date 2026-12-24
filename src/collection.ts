@@ -198,6 +198,8 @@ export const createCollection = () => {
       if (resumed && state.keepHistory) remove('dismissed/' + id)
       const { target, progress } = entry
       put('history/' + id, { ...packEntry(entry), progress, seconds: target.kind === 'video' ? target.seconds : undefined }, entry, !state.keepHistory)
+      // A reminder has done its work once its stream plays. That can be later than planned.
+      for (const { key, login, starts } of state.reminders) if (id === 'live/' + login && starts <= Date.now()) remove('reminder/' + key)
     },
     clearHistory() { adopt(joinKept(kept, { 'cleared/history': { at: stamp() } })) },
     removeHistory(key: string) { remove('history/' + key) },
