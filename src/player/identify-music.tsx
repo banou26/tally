@@ -126,8 +126,6 @@ export const IdentifyMusic = ({ open, close, trigger, output, video, automatic }
   const [phase, setPhase] = useState<'listening' | 'searching'>()
   const [manual, setResult] = useState<Result>()
   const result = automatic.result ?? manual
-  const [copiedUrl, setCopiedUrl] = useState<string>()
-  const [fallbackUrl, setFallbackUrl] = useState<string>()
 
   const stop = () => {
     active.current?.abort()
@@ -138,8 +136,6 @@ export const IdentifyMusic = ({ open, close, trigger, output, video, automatic }
   useEffect(() => {
     stop()
     setResult(undefined)
-    setCopiedUrl(undefined)
-    setFallbackUrl(undefined)
   }, [video])
 
   useEffect(() => () => stop(), [])
@@ -204,8 +200,6 @@ export const IdentifyMusic = ({ open, close, trigger, output, video, automatic }
     }
     target.addEventListener('volumechange', onVolume, { signal: controller.signal })
     setResult(undefined)
-    setCopiedUrl(undefined)
-    setFallbackUrl(undefined)
     setPhase('listening')
     const answer = await identifyPlayback(target, {
       provider,
@@ -219,17 +213,6 @@ export const IdentifyMusic = ({ open, close, trigger, output, video, automatic }
     setResult(answer)
   }
 
-  const copyLink = async (url: string) => {
-    try {
-      await navigator.clipboard.writeText(url)
-      setCopiedUrl(url)
-      setFallbackUrl(undefined)
-    } catch {
-      setFallbackUrl(url)
-    }
-  }
-
-  const framed = window.top !== window
   const summary = result?.outcomes && result.matches
     ? report('all', result.outcomes, result.matches)
     : result?.status === 'match'
@@ -266,8 +249,6 @@ export const IdentifyMusic = ({ open, close, trigger, output, video, automatic }
       <input type="checkbox" aria-describedby="music-disclosure auto-disclosure" checked={!!automatic.service || automatic.installing}
         disabled={!!phase || automatic.installing} onChange={event => {
         setResult(undefined)
-        setCopiedUrl(undefined)
-        setFallbackUrl(undefined)
         void automatic.change?.(event.currentTarget.checked ? provider : undefined)
       }} />
       Auto-identify songs
@@ -295,14 +276,9 @@ export const IdentifyMusic = ({ open, close, trigger, output, video, automatic }
             </div>
           </div>
           <div class="music-links">
-            {links.map(entry => !entry.url ? <span key={entry.key}>{entry.label}</span>
-              : !framed ? <a key={entry.key} href={entry.url} target="_blank" rel="noopener noreferrer">{entry.label}</a>
-                : fallbackUrl === entry.url
-                  ? <input key={entry.key} readOnly value={entry.url} aria-label={entry.label + ' link'}
-                    onFocus={event => event.currentTarget.select()} />
-                  : <button key={entry.key} type="button" onClick={() => void copyLink(entry.url!)}>
-                    {copiedUrl === entry.url ? 'Link copied' : 'Copy ' + entry.label + ' link'}
-                  </button>)}
+            {links.map(entry => entry.url
+              ? <a key={entry.key} href={entry.url} target="_blank" rel="noopener noreferrer">{entry.label}</a>
+              : <span key={entry.key}>{entry.label}</span>)}
           </div>
         </section>
       })}

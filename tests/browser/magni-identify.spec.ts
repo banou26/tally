@@ -351,7 +351,7 @@ test('a late recognition result cannot reach a different channel', async ({ page
   await expect(page.getByText('Night Drive')).toHaveCount(0)
 })
 
-test('framed Tally renders Copy link buttons instead of opening external links', async ({ page }) => {
+test('framed Tally links to the recognized song', async ({ page }) => {
   await serve(page)
   await page.route('https://host.test/', route => route.fulfill({
     contentType: 'text/html',
@@ -395,6 +395,5 @@ test('framed Tally renders Copy link buttons instead of opening external links',
   await panel.getByLabel('Recognition service').selectOption('shazam')
   await panel.getByRole('button', { name: 'Listen', exact: true }).click()
   await expect(panel.getByText('Framed Song')).toBeVisible({ timeout: 14_000 })
-  await expect(panel.getByRole('link', { name: 'Shazam' })).toHaveCount(0)
-  await expect(panel.getByRole('button', { name: 'Copy Shazam link', exact: true })).toBeVisible()
+  await expect(panel.getByRole('link', { name: 'Shazam' })).toHaveAttribute('href', 'https://www.shazam.com/track/88')
 })

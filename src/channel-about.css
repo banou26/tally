@@ -18,7 +18,6 @@
 }
 .channel-about a:hover { color: var(--accent) }
 .channel-about :is(a, button) svg { flex: none }
-.channel-about input { max-width: 100% }
 .about-marker { height: 1px }
 .channel-about[aria-hidden=true] .about-marker { margin-top: 85px }
 /* When an empty profile resolves, keep the same space at the page end. Otherwise scroll clamping

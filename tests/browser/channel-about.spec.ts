@@ -239,13 +239,26 @@ test('a channel change ignores late panels and a missing profile keeps the origi
   await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
 })
 
-test('the framed app offers a selectable profile URL when popups and clipboard are unavailable', async ({ page }) => {
-  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+test('the framed app links to the profiles', async ({ page }) => {
   const { about } = await open(page, login => ({ login, ...details }), { framed: true })
   await about.scrollIntoViewIfNeeded()
-  await about.getByRole('button', { name: 'Copy My videos link' }).click()
-  await expect(about.getByLabel('Share link')).toHaveValue('https://www.youtube.com/c/lake')
-  await expect(about.locator('a[target="_blank"]')).toHaveCount(0)
+  const link = about.getByRole('link', { name: 'My videos' })
+  await expect(link).toHaveAttribute('href', 'https://www.youtube.com/c/lake')
+  await expect(link).toHaveAttribute('target', '_blank')
+})
+
+test('a panel link to a channel, video or clip opens in Tally, and Twitch keeps its other pages', async ({ page }) => {
+  const { about } = await open(page, login => ({ login, followers: { totalCount: 1 }, panels: [{
+    type: 'DEFAULT', title: 'A friend', imageURL: image, linkURL: 'http://twitch.tv/River?tt_medium=panel',
+    description: '[Best clip](https://www.twitch.tv/river/clip/Demo) [Last show](https://www.twitch.tv/videos/400?t=1h) ' +
+      '[Subscribe](https://www.twitch.tv/subs/river)',
+  }] }))
+  await about.scrollIntoViewIfNeeded()
+  await expect(about.getByRole('link', { name: 'Best clip' })).toHaveAttribute('href', '#/clip/Demo')
+  await expect(about.getByRole('link', { name: 'Last show' })).toHaveAttribute('href', '#/video/400?t=3600s')
+  await expect(about.getByRole('link', { name: 'Subscribe' })).toHaveAttribute('href', 'https://www.twitch.tv/subs/river')
+  await about.getByRole('link', { name: 'A friend' }).click()
+  await expect(about).toContainText('Hello from river')
   expect(page.context().pages()).toHaveLength(1)
 })
 

@@ -5,7 +5,8 @@ import { channelAbout, parsePanelMarkdown, type DefaultAboutPanel, type Extensio
 import type { Session } from './auth'
 import { compactCount } from './catalog'
 import { openExtensionPanel } from './extension-panel'
-import { CopyLink, Verified } from './ui'
+import { route, targetOf } from './routes'
+import { Verified } from './ui'
 import './channel-about.css'
 
 const Brand = ({ site }: { site: ProfileLink['site'] }) => <svg width="18" height="18" viewBox="0 0 20 20"
@@ -18,20 +19,15 @@ const Brand = ({ site }: { site: ProfileLink['site'] }) => <svg width="18" heigh
     : <Link2 size={20} />}
 </svg>
 
-const ExternalLink = ({ href, label, title, children }: {
-  href: string, label: string, title?: string, children?: ComponentChildren,
-}) => {
-  // The installed app runs in a frame without popups. CopyLink also handles unavailable clipboard access.
-  if (window.top !== window) return <>{children}<CopyLink href={href} label={'Copy ' + label + ' link'} /></>
-  return <a href={href} target="_blank" rel="noopener noreferrer nofollow ugc" referrerPolicy="no-referrer" title={title}>
-    {children ?? label}
-  </a>
+// A channel, video or clip opens in Tally, any other address in a new tab.
+const AboutLink = ({ href, title, children }: { href: string, title?: string, children: ComponentChildren }) => {
+  const target = targetOf(href)
+  if (target) return <a href={route(target)} title={title}>{children}</a>
+  return <a href={href} target="_blank" rel="noopener noreferrer nofollow ugc" referrerPolicy="no-referrer" title={title}>{children}</a>
 }
 
 const Profile = ({ link, children }: { link: ProfileLink, children?: ComponentChildren }) =>
-  <ExternalLink href={link.href} label={link.label} title={link.site}>
-    {children || <><Brand site={link.site} />{link.label}</>}
-  </ExternalLink>
+  <AboutLink href={link.href} title={link.site}>{children || <><Brand site={link.site} />{link.label}</>}</AboutLink>
 
 const InlineNodes = ({ nodes }: { nodes: MarkdownInline[] }) => <>{nodes.map((node, index) => {
   if (node.type === 'text') return node.value
@@ -39,7 +35,7 @@ const InlineNodes = ({ nodes }: { nodes: MarkdownInline[] }) => <>{nodes.map((no
   if (node.type === 'strong') return <strong key={index}><InlineNodes nodes={node.children} /></strong>
   if (node.type === 'em') return <em key={index}><InlineNodes nodes={node.children} /></em>
   if (node.type === 'del') return <del key={index}><InlineNodes nodes={node.children} /></del>
-  return <ExternalLink key={index} href={node.href} label={node.label}>{node.label}</ExternalLink>
+  return <AboutLink key={index} href={node.href}>{node.label}</AboutLink>
 })}</>
 
 const Body = ({ text }: { text: string }) => {
@@ -63,7 +59,7 @@ const CreatorPanel = ({ panel }: { panel: DefaultAboutPanel }) => {
   const art = image && !failed ? <img loading="lazy" referrerPolicy="no-referrer" src={image} alt={alt ?? link?.label ?? ''}
     onError={() => setFailed(true)} /> : null
   return <div class="creator-panel">
-    {title && (link && !art ? <h3><ExternalLink href={link.href} label={link.label}>{title}</ExternalLink></h3> : <h3>{title}</h3>)}
+    {title && (link && !art ? <h3><AboutLink href={link.href}>{title}</AboutLink></h3> : <h3>{title}</h3>)}
     {link && art ? <Profile link={link}>{art}</Profile> : link && !title ? <Profile link={link} /> : art}
     {body && <Body text={body} />}
   </div>
@@ -130,7 +126,7 @@ const ExtensionPanelCard = ({ login, panel, session }: { login: string, panel: E
             onError={() => setIconFailed(true)} />
           : <Puzzle size={20} aria-hidden="true" />)}
         <div>
-          <h3>{active ? <ExternalLink href={panel.twitchHref} label={panel.name}>{panel.name}</ExternalLink> : panel.name}</h3>
+          <h3>{active ? <AboutLink href={panel.twitchHref}>{panel.name}</AboutLink> : panel.name}</h3>
           {!active && panel.author && <span class="extension-panel-author">{panel.author}</span>}
         </div>
       </div>
@@ -147,7 +143,7 @@ const ExtensionPanelCard = ({ login, panel, session }: { login: string, panel: E
         <button type="button" class="primary" onClick={() => setState('loading')}>
           {state === 'denied' || state === 'unavailable' ? 'Retry' : 'Load widget'}
         </button>
-        <ExternalLink href={panel.twitchHref} label="Open on Twitch" />
+        <AboutLink href={panel.twitchHref}>Open on Twitch</AboutLink>
       </div>
     </>}
   </div>

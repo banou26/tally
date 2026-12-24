@@ -636,23 +636,10 @@
   gap: 6px;
   margin-top: 4px;
 }
-.music-links a, .music-links button, .music-links span {
+.music-links > * {
   font-size: 12px;
   color: #bf94ff;
   text-underline-offset: 2px;
-}
-.music-links button {
-  padding: 2px 6px;
-  min-height: 26px;
-  background: #ffffff12;
-  color: #fff;
-}
-.music-links input {
-  width: 100%;
-  font-size: 12px;
-  padding: 3px 6px;
-  color: #fff;
-  background: #26262c;
 }
 @container (max-width: 660px) {
   .player .music-panel {
