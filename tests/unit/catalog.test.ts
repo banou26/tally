@@ -43,8 +43,11 @@ test('the package needs a local icon, its screenshots and a private manifest', (
     expect(() => checkCatalog(incomplete)).toThrow()
   }
   const invalid = files()
-  invalid.set('app.webmanifest', Buffer.from(JSON.stringify({ name: 'Tally', icons: [{ ...icon, purpose: 'maskable' }] })))
-  expect(() => checkCatalog(invalid)).toThrow(/icon/i)
+  const png = { ...icon, src: 'icon.png', type: 'image/png' }
+  for (const icons of [[], [{ ...icon, purpose: 'maskable' }], [icon, png]]) {
+    invalid.set('app.webmanifest', Buffer.from(JSON.stringify({ name: 'Tally', icons })))
+    expect(() => checkCatalog(invalid)).toThrow(/icon/i)
+  }
   invalid.set('package.json', Buffer.from(JSON.stringify({ ...app, private: false })))
   expect(() => checkCatalog(invalid)).toThrow(/private/i)
 })

@@ -54,9 +54,11 @@ test('the packaged app icon, banner and cover use the header logo', async ({ pag
   await page.goto('/')
   const { icons } = JSON.parse(readFileSync('dist/app.webmanifest', 'utf8'))
   const { fkn } = JSON.parse(readFileSync('dist/package.json', 'utf8'))
+  expect(icons[1]).toMatchObject({ type: 'image/png', sizes: '512x512' })
+  expect(readFileSync('build/favicon.ico').equals(readFileSync('dist/' + icons[1].src))).toBe(true)
   const logo = await page.getByRole('link', { name: 'Tally home' }).locator('svg').evaluate(iconFromHeader)
   expect(readFileSync('dist/' + icons[0].src, 'utf8')).toBe(logo)
-  const results = await page.evaluate(async ({ icon, banner, cover }) => {
+  const results = await page.evaluate(async ({ icon, png, banner, cover }) => {
     const read = async (src: string, size: number, x = 0, y = 0) => {
       const image = new Image()
       image.src = src
@@ -68,7 +70,7 @@ test('the packaged app icon, banner and cover use the header logo', async ({ pag
       else ctx.drawImage(image, 0, 0, size, size)
       return ctx.getImageData(0, 0, size, size).data
     }
-    const compare = async (path: string, size: number, x: number, y: number) => {
+    const compare = async (path: string, size: number, x = 0, y = 0) => {
       const expected = await read('/' + icon, size)
       const actual = await read('/' + path, size, x, y)
       let compared = 0
@@ -82,10 +84,12 @@ test('the packaged app icon, banner and cover use the header logo', async ({ pag
       return matched / compared
     }
     return {
+      png: await compare(png, 512),
       banner: await compare(banner, 222, 1169, 302),
       cover: await compare(cover, 226, 337, 689),
     }
-  }, { icon: icons[0].src, banner: fkn.background, cover: fkn.cover })
+  }, { icon: icons[0].src, png: icons[1].src, banner: fkn.background, cover: fkn.cover })
+  expect(results.png).toBe(1)
   expect(results.banner).toBeGreaterThan(0.9)
   expect(results.cover).toBeGreaterThan(0.9)
 })
