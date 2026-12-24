@@ -572,6 +572,7 @@ test('reads avatar, follow and subscription status when the viewer card fails to
 })
 
 test('keeps avatar and subscription status in anonymous chat when the viewer card fails to render', async ({ page }) => {
+  await page.clock.install()
   const avatarUrl = 'https://static-cdn.jtvnw.net/jtv_user_pictures/me-70x70.png'
   await choose(page, { chat: { anonymous: true } })
   await page.addInitScript(url => {
@@ -584,7 +585,8 @@ test('keeps avatar and subscription status in anonymous chat when the viewer car
   }, avatarUrl)
   await setup(page, 'studio', { stubImages: true })
   await expect(button(page, 'User menu').locator('img')).toHaveAttribute('src', avatarUrl)
-  await expect(button(page, 'Subscribed')).toBeVisible({ timeout: 9500 })
+  await page.clock.runFor(7500)
+  await expect(button(page, 'Subscribed')).toBeVisible()
   await expect(button(page, 'Retry follow status')).toBeVisible()
   await expect(button(page, 'Follow')).toHaveCount(0)
 })

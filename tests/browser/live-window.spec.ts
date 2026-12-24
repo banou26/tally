@@ -11,6 +11,7 @@ const playlist = (first: number, ended = false) =>
 
 for (const moving of [true, false]) {
   test('an exhausted live playlist refreshes once and ' + (moving ? 'resumes on new media' : 'offers Retry without looping old video'), async ({ page }) => {
+    await page.clock.install()
     await serve(page, 'dist')
     const errors: string[] = []
     page.on('pageerror', error => errors.push(error.name))
@@ -32,7 +33,12 @@ for (const moving of [true, false]) {
     const chat = await page.getByRole('log').elementHandle()
     const loaded = () => video.evaluate((v: HTMLVideoElement) => v.readyState >= 2 && !v.paused && v.currentTime > 0)
     await expect.poll(loaded).toBe(true)
-    await expect.poll(lookups, { timeout: 13_000, intervals: [300] }).toEqual(['twitchdev', 'twitchdev'])
+    // The list ends at 12 seconds. It is read once a second, and has to stand still for a while.
+    await video.evaluate((v: HTMLVideoElement) => { v.currentTime = 11.6 })
+    await expect.poll(async () => {
+      await page.clock.runFor(1000)
+      return lookups()
+    }, { timeout: 13_000, intervals: [50] }).toEqual(['twitchdev', 'twitchdev'])
     if (!moving) {
       const retry = page.getByRole('button', { name: 'Retry', exact: true })
       await expect(retry).toBeVisible()
@@ -53,21 +59,30 @@ for (const moving of [true, false]) {
 }
 
 test('switching away from a frozen channel cancels its pending automatic recovery', async ({ page }) => {
+  await page.clock.install()
   await serveChannels(page)
   await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
   await page.goto('/#/live/twitchdev')
   await expect(page.locator('.edge')).toBeVisible()
   await page.evaluate(() => Reflect.set(window, 'waitingChannel', 'twitchdev'))
   const lookups = () => page.evaluate(() => Reflect.get(window, 'playbackLookups'))
-  await expect.poll(lookups, { timeout: 13_000 }).toEqual(['twitchdev', 'twitchdev'])
+  const video = page.locator('.player video')
+  // hls.js picks its own place once the first data is in.
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState >= 2 && !v.paused && v.currentTime > 0)).toBe(true)
+  await video.evaluate((v: HTMLVideoElement) => { v.currentTime = 23.6 })
+  await expect.poll(async () => {
+    await page.clock.runFor(1000)
+    return lookups()
+  }, { timeout: 13_000, intervals: [50] }).toEqual(['twitchdev', 'twitchdev'])
   await page.locator('.rail-row[href="/bobross"]').click()
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'lookupCancelled'))).toBe(true)
   await expect(page.locator('.edge')).toBeVisible()
-  await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
+  await expect(video).toHaveJSProperty('paused', false)
   expect(await lookups()).toEqual(['twitchdev', 'twitchdev', 'bobross'])
 })
 
 test('a paused live stream can hold its frame through many identical playlist refreshes', async ({ page }) => {
+  await page.clock.install()
   await serve(page)
   await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
   let reads = 0
@@ -80,7 +95,10 @@ test('a paused live stream can hold its frame through many identical playlist re
   await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(2)
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
   const before = await player.evaluate((v: HTMLVideoElement) => v.currentTime)
-  await expect.poll(() => reads, { timeout: 14_000 }).toBeGreaterThan(8)
+  await expect.poll(async () => {
+    await page.clock.runFor(1000)
+    return reads
+  }, { timeout: 14_000, intervals: [50] }).toBeGreaterThan(8)
   expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['twitchdev'])
   await expect(player).toHaveJSProperty('paused', true)
   expect(await player.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(before, 1)

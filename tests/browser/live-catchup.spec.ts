@@ -61,7 +61,8 @@ test('a short buffer underrun recovers near live without skipping or changing th
     }), { intervals: [80], timeout: 6500 }).toBe(true)
     await page.waitForTimeout(450)
     const stopped = await time()
-    await page.waitForTimeout(900)
+    // Every tenth of a second here takes two more below, at 1.05 times the speed.
+    await page.waitForTimeout(500)
     expect(await time()).toBeCloseTo(stopped, 2)
     await expect(video).toHaveJSProperty('paused', false)
     await expect(video).toHaveJSProperty('playbackRate', 1)

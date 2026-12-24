@@ -566,6 +566,7 @@ for (const [width, height] of [[1280, 780], [740, 390], [390, 844], [320, 580]] 
   test('fullscreen overlay keeps messages and customization inside their own surfaces at ' + width + 'x' + height, async ({ page }) => {
     await page.setViewportSize({ width, height })
     await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.clock.install()
     const { push } = await open(page, { mod: true })
     test.skip(!await page.evaluate(() => document.fullscreenEnabled), 'Fullscreen API unavailable')
     await button(page, 'Over-screen chat messages').click()
@@ -604,9 +605,9 @@ for (const [width, height] of [[1280, 780], [740, 390], [390, 844], [320, 580]] 
     await panel.getByRole('button', { name: 'Bottom' }).click()
     await expect(panel.getByRole('button', { name: 'Bottom' })).toHaveAttribute('aria-pressed', 'true')
     await expect(panel.getByRole('button', { name: 'Stop preview' })).toBeInViewport({ ratio: 1 })
-    // Verify the next sample at the chosen position. This also lets the
-    // browser's own temporary Exit fullscreen prompt clear the close button.
-    await expect(sample).toHaveAttribute('data-effect', 'burst', { timeout: 8500 })
+    // Verify the next sample at the chosen position.
+    await page.clock.fastForward(5300)
+    await expect(sample).toHaveAttribute('data-effect', 'burst')
     await expect(sample).toBeVisible()
     await expect(panel.locator('.over-screen')).toHaveAttribute('data-position', 'bottom')
     await panel.getByRole('button', { name: 'Close' }).click()

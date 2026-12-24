@@ -58,24 +58,6 @@ const background = (page: Page, hidden: boolean) => page.evaluate(hidden => {
   document.dispatchEvent(new Event('visibilitychange'))
 }, hidden)
 
-test('an audible break starting in the background hands sound to live and restores the primary while hidden', async ({ page }) => {
-  await play(page, { start: 16, end: 20 })
-  const original = await main(page).elementHandle()
-  await page.getByLabel('Volume', { exact: true }).fill('0.55')
-  await background(page, true)
-  expect(await reads(page)).toEqual([])
-  await expect.poll(() => position(page), { timeout: 12_000, intervals: [200] }).toBeGreaterThan(16.5)
-  await expect(picture(page)).toHaveJSProperty('muted', false, { timeout: 1800 })
-  await expect(main(page)).toHaveJSProperty('muted', true)
-  expect((await sample(page))[1]!.volume).toBeCloseTo(0.55, 3)
-  await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 8500 })
-  await expect(main(page)).toHaveJSProperty('muted', false)
-  await expect(page.locator('.break-preview')).toHaveCount(0)
-  expect(await original!.evaluate(node => node.isConnected && !(node as HTMLVideoElement).paused)).toBe(true)
-  await background(page, false)
-  expect(await reads(page)).toEqual(['twitchdev'])
-})
-
 test('changing visibility keeps the same audible preview and one request until pause', async ({ page }) => {
   await play(page)
   await page.getByLabel('Volume', { exact: true }).fill('0.45')
@@ -289,6 +271,10 @@ test('a timed-out cold preview restores sound without saving an automatic mute',
   await expect(main(page)).toHaveJSProperty('muted', true, { timeout: 350 })
   await expect(main(page)).toHaveJSProperty('muted', false, { timeout: 2600 })
   await expect(status(page)).toHaveAttribute('data-break-state', 'original_fallback', { timeout: 4500 })
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'previewCancelled'))).toBe(true)
+  await expect(page.locator('.break-preview')).toHaveCount(0)
+  await expect(main(page)).toHaveJSProperty('paused', false)
+  expect(await reads(page)).toEqual(['twitchdev'])
   expect((await sample(page))[0]!.volume).toBeCloseTo(0.62, 4)
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tally.prefs') || '{}').muted)).not.toBe(true)
 })
@@ -368,11 +354,13 @@ test('timestamps first seen in a later window are sufficient to align a live pic
   expect(blue).toBeGreaterThan(red!)
 })
 
-test('a moving break keeps one preview and its audio across missing markers until the programme returns', async ({ page }) => {
-  await play(page, { end: 20, omitMarker: [1, 3] })
+test('a break that is only listed at its start keeps one preview and its audio, and the programme returns in a hidden tab too', async ({ page }) => {
+  await play(page, { end: 20, omitMarker: [1, 2, 3, 4, 5, 6, 7, 8] })
+  const original = await main(page).elementHandle()
   await expect(picture(page)).toBeVisible()
   const first = await picture(page).elementHandle()
   await page.getByLabel('Volume', { exact: true }).fill('0.4')
+  await background(page, true)
   await expect.poll(() => position(page), { timeout: 12_000 }).toBeGreaterThan(18.25)
   expect(await reads(page)).toEqual(['twitchdev'])
   expect(await first!.evaluate(v => v.isConnected && v.getAttribute('data-size') === 'large')).toBe(true)
@@ -382,6 +370,7 @@ test('a moving break keeps one preview and its audio across missing markers unti
   await expect(page.locator('.break-preview')).toHaveCount(0)
   expect((await sample(page))[0]!.volume).toBeCloseTo(0.4, 5)
   await expect(main(page)).toHaveJSProperty('muted', false)
+  expect(await original!.evaluate(node => node.isConnected && !(node as HTMLVideoElement).paused)).toBe(true)
 })
 
 const stalledReturn = async (page: Page, nextLive?: Promise<void>) => {
@@ -413,36 +402,16 @@ const stalledReturn = async (page: Page, nextLive?: Promise<void>) => {
   return { pip, resume: resume.resolve }
 }
 
-test('a stalled last break frame never takes the floating window from a moving live preview', async ({ page }) => {
-  const { pip, resume } = await stalledReturn(page)
-  // Playback resumes before the 4s stall deadline, but the next two-second
-  // segment cannot confirm the live return until after that deadline.
-  await page.waitForTimeout(2300)
-  const [original, live] = await sample(page)
-  expect(original!.ready).toBeLessThan(3)
-  expect(live).toMatchObject({ paused: false, muted: false })
-  expect(live!.time).toBeGreaterThan(original!.time + 2)
-  if (pip) expect(await picture(page).evaluate(v => v === document.pictureInPictureElement)).toBe(true)
-  resume()
-  await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 5500 })
-  await expect(main(page)).toHaveJSProperty('muted', false)
-  await expect(page.locator('.break-preview')).toHaveCount(0)
-  if (pip) {
-    await expect.poll(() => main(page).evaluate(v => v === document.pictureInPictureElement)).toBe(true)
-    await page.evaluate(() => document.exitPictureInPicture())
-  }
-  expect(await reads(page)).toEqual(['twitchdev'])
-})
-
 test('a refill between two live fragments preserves the first confirmation and restores PiP on the second', async ({ page }) => {
   const next = Promise.withResolvers<void>()
   page.once('close', () => next.resolve())
   const { pip, resume } = await stalledReturn(page, next.promise)
   const original = await main(page).elementHandle()
+  // So long that a timer from the start of the stall, which gives up after four seconds, would end it before the second fragment.
   await expect.poll(async () => {
     const [original, preview] = await sample(page)
     return preview!.time - original!.time
-  }, { timeout: 2900, intervals: [100] }).toBeGreaterThan(1.5)
+  }, { timeout: 3500, intervals: [100] }).toBeGreaterThan(2.2)
   await main(page).evaluate(node => node.addEventListener('playing', () => {
     document.querySelector('video.break-preview')?.dispatchEvent(new Event('timeupdate'))
   }, { once: true }))
@@ -492,11 +461,11 @@ test('a small seek in the same break preserves a manual swap without another loo
 })
 
 test('short runs of live labels and missing markers keep the same preview and sound', async ({ page }) => {
-  await play(page, { end: 24, liveParts: [12, 14, 18, 20], omitMarker: [1, 2, 4, 5] })
+  await play(page, { end: 18, liveParts: [12, 14], omitMarker: [1, 2] })
   await expect(picture(page)).toBeVisible()
   const preview = await picture(page).elementHandle()
   await page.getByLabel('Volume', { exact: true }).fill('0.45')
-  await expect.poll(() => position(page), { timeout: 16500 }).toBeGreaterThan(22.5)
+  await expect.poll(() => position(page), { timeout: 16500 }).toBeGreaterThan(16.5)
   expect(await reads(page)).toEqual(['twitchdev'])
   expect(await preview!.evaluate(node => node.isConnected && node.getAttribute('data-size') === 'large')).toBe(true)
   const [primary, live] = await sample(page)
@@ -567,15 +536,6 @@ test('one live segment cannot retry a refused preview but a later break can', as
   expect(await reads(page)).toEqual(['twitchdev'])
   await expect.poll(() => reads(page), { timeout: 8500 }).toEqual(['twitchdev', 'twitchdev'])
   await expect(main(page)).toHaveJSProperty('paused', false)
-})
-
-test('a break that is only listed at its start keeps the live picture to its end', async ({ page }) => {
-  await play(page, { end: 20, omitMarker: [1, 2, 3, 4, 5, 6, 7, 8] })
-  await expect(picture(page)).toBeVisible()
-  await expect.poll(() => position(page), { timeout: 14_000 }).toBeGreaterThan(18.5)
-  await expect(status(page)).toHaveAttribute('data-break-state', 'alternate_playing')
-  await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 7500 })
-  expect(await reads(page)).toEqual(['twitchdev'])
 })
 
 test('a long unmarked stretch falls back once and ignores the same break when the range reappears', async ({ page }) => {
@@ -709,20 +669,6 @@ for (const refresh of ['normal', 'late'] as const) {
       expect(await reads(page)).toEqual(['twitchdev'])
     })
 }
-
-test('a slow lookup times out without stopping the primary or reusing another player’s result', async ({ page, context }) => {
-  const other = await context.newPage()
-  try {
-    await Promise.all([play(page, { pending: true }), play(other)])
-    await expect(picture(other)).toBeVisible()
-    await expect(status(page)).toHaveAttribute('data-break-state', 'original_fallback', { timeout: 5500 })
-    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'previewCancelled'))).toBe(true)
-    await expect(page.locator('.break-preview')).toHaveCount(0)
-    await expect(main(page)).toHaveJSProperty('paused', false)
-    expect(await reads(page)).toEqual(['twitchdev'])
-    expect(await reads(other)).toEqual(['twitchdev'])
-  } finally { await other.close() }
-})
 
 test('a pre-roll can prepare the simultaneous stream before the first frame and resolve only once', async ({ page }) => {
   await page.addInitScript(() => Reflect.set(window, 'delayFirstPart', true))

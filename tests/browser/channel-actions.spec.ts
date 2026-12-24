@@ -175,11 +175,13 @@ test('a late read after disconnect never restores a heart, balance or sidebar en
 })
 
 test('a mismatched viewer card cannot change the current follow', async ({ page }) => {
+  await page.clock.install()
   await open(page, 'lake', {})
   await expect(button(page, 'Follow')).toBeEnabled()
   await page.evaluate(() => Reflect.set(window, 'accountOptions', { wrongCard: true }))
   await button(page, 'Follow').click()
-  await expect(page.getByText('Change not confirmed.')).toBeVisible({ timeout: 9000 })
+  await page.clock.runFor(7500)
+  await expect(page.getByText('Change not confirmed.')).toBeVisible()
   expect(await log(page)).toEqual([])
   await expect(button(page, 'Follow')).toBeEnabled()
 })
@@ -199,22 +201,26 @@ for (const confirmUnfollow of [true, 'legacy']) {
 
 for (const confirmUnfollow of ['duplicate', 'existing']) {
   test('unfollow rejects ' + confirmUnfollow + ' confirmations', async ({ page }) => {
+    await page.clock.install()
     await page.addInitScript(value => Reflect.set(window, 'accountOptions', { confirmUnfollow: value }), confirmUnfollow)
     await open(page)
     await button(page, 'Unfollow').click()
     await page.getByRole('dialog').getByRole('button', { name: 'Unfollow', exact: true }).click()
-    await expect(page.getByText('Change not confirmed.')).toBeVisible({ timeout: 9000 })
+    await page.clock.runFor(6000)
+    await expect(page.getByText('Change not confirmed.')).toBeVisible()
     expect(await log(page)).toEqual([])
     await expect(button(page, 'Unfollow')).toBeEnabled()
   })
 }
 
 test('a stopped interaction never appears successful, and repeat presses do not repeat an outstanding click', async ({ page }) => {
+  await page.clock.install()
   await page.addInitScript(() => Reflect.set(window, 'accountOptions', { ignoreChange: true }))
   await open(page, 'lake', {})
   await expect(button(page, 'Follow')).toBeEnabled()
   await button(page, 'Follow').evaluate((control: HTMLButtonElement) => { control.click(); control.click() })
-  await expect(page.getByText('Change not confirmed.')).toBeVisible({ timeout: 9500 })
+  await page.clock.runFor(6500)
+  await expect(page.getByText('Change not confirmed.')).toBeVisible()
   await expect(button(page, 'Follow')).toBeEnabled()
   await expect(button(page, 'Unfollow')).toHaveCount(0)
   expect(await log(page)).toEqual(['follow lake'])
