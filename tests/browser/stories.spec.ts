@@ -119,7 +119,7 @@ for (const mode of ['legacy', 'transition']) {
 }
 
 for (const [mode, message] of [['empty', 'No stories right now.'], ['signed-out', 'Sign in to see stories.'], ['denied', 'Permission declined.'],
-  ['wrong', 'Stories unavailable.'], ['ambiguous', 'Stories unavailable.'], ['blocked', 'Stories unavailable.']] as const) {
+  ['unread', 'Permission declined.'], ['wrong', 'Stories unavailable.'], ['ambiguous', 'Stories unavailable.'], ['blocked', 'Stories unavailable.']] as const) {
   test('the ' + mode + ' state cannot expose the underlying page or start a story', async ({ page }) => {
     await setup(page, mode)
     await entry(page).click()

@@ -37,10 +37,9 @@ const makeSession = (url: string, matches: string[], steps = 1) => {
     currentUrl: async () => url,
     url: () => url,
     locator: (selector: string) => {
-      const hit = matches.some(token => selector.split(',').some(part => {
-        const prefix = part.match(/\[data-a-target\^="([^"]+)"\]/)?.[1]
-        return prefix ? token.startsWith(prefix) : part.includes(token)
-      }))
+      // FKN counts a question by a piece of a label as reading the page, and this page never asks for that.
+      expect(selector).not.toMatch(/[\^*$]=/)
+      const hit = matches.some(token => selector.includes(token))
       return {
         count: async () => hit && step >= steps ? 1 : 0,
         first: () => ({ isVisible: async () => hit && step >= steps }),
