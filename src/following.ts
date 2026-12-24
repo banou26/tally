@@ -3,14 +3,19 @@ import type { Session } from './auth'
 import type { Channel, FollowingTab, Recording } from './twitch'
 import type { Category } from './catalog'
 import type { Card } from './card-fields'
-import { eligible } from './catalog'
+import { accountRequest } from './account-requests'
+import { eligible, followedQuery, parseFollowed } from './catalog'
 import { attribute, avatar, batch, channelLabel, gameSlug, hasVerifiedBadge, image, isFatalFrameError, preview, readOptions, recordingStats, target, text } from './card-fields'
 import { durationSeconds } from './media'
 import { delay } from './delay'
 import { directoryPage, streams } from './twitch'
 import { storyHint, type StoryHint } from './stories'
 
-export type AccountRail = { avatar?: string, follows?: Channel[], stories?: StoryHint }
+/** After this long, who is live is worth another look. */
+export const oldAfter = 150_000
+
+/** `whole` means that every followed channel left out of `follows` is offline. */
+export type AccountRail = { avatar?: string, follows?: Channel[], whole?: boolean, stories?: StoryHint }
 export type FollowedVideo = Recording & {
   target: { kind: 'video', id: string, seconds: number }
   channel?: string
@@ -31,6 +36,8 @@ export type FollowingPage = {
   videos: FollowedVideo[]
   recommended?: Channel[]
   account: AccountRail
+  /** Nobody who is live is missing from the Live tab. */
+  whole?: boolean
   next?: number
 }
 
@@ -69,13 +76,22 @@ const channelCard = async (card: Card, sidebar = false): Promise<Channel | undef
 
 /** Reuse only the marked following rows in the page the viewer has already permitted. */
 export const accountRail = async (frame: Frame, signal: AbortSignal): Promise<AccountRail> => {
-  const [src, { rows }, stories] = await Promise.all([
+  const [src, { rows, count }, stories] = await Promise.all([
     attribute(frame, '[data-a-target="user-menu-toggle"] img', 'src'),
     batch(frame.locator(side), signal, card => channelCard(card, true), 0, 12),
     storyHint(frame).catch(() => undefined),
   ])
   signal.throwIfAborted()
-  return { avatar: avatar(src), follows: rows.length ? rows : undefined, stories }
+  // Twitch lists live channels first. Once an offline one follows, nobody live is missing.
+  const whole = rows.length === count && rows.some(row => !row.live)
+  return { avatar: avatar(src), follows: rows.length ? rows : undefined, whole, stories }
+}
+
+/** Ask a page that is already open for the viewer who of the channels they follow is live. */
+export const followedLive = async (frame: Frame, signal: AbortSignal, viewer: string): Promise<AccountRail> => {
+  const list = parseFollowed(await accountRequest(frame, signal, followedQuery, {}), viewer)
+  if (!list) throw Error('Followed channels unavailable.')
+  return list
 }
 
 const category = async (card: Card): Promise<Category | undefined> => {
@@ -166,6 +182,7 @@ export const followingPage = (session: Session, tab: FollowingTab, signal: Abort
         : 'main [data-a-target="find-out-more-button"], main [data-test-selector="no-results"]'
       const empty = await frame.locator(emptySelector).count()
       if (!empty && (attempt < 12 || !await frame.locator('main').count())) return
+      page.whole = !!empty
     }
     // These sections come from the same already authorized page. Publish the
     // first usable group without waiting for recommendations or the sidebar.
@@ -179,7 +196,10 @@ export const followingPage = (session: Session, tab: FollowingTab, signal: Abort
       if (count && (overview || tab === 'live')) {
         const result = await streams(cards, active, offset, overview ? 48 : 24, rows => show({ channels: unique(rows, row => row.login) }))
         page.channels = unique(result.rows, row => row.login)
-        if (!overview) page.next = result.next
+        if (!overview) {
+          page.next = result.next
+          page.whole = result.rows.length === result.count
+        }
         if (overview && page.channels.length) show({ channels: page.channels })
       } else if (tab === 'games') {
         const result = await batch(cards, active, category, offset, 24, rows => show({ games: unique(rows, row => row.slug) }))

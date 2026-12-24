@@ -5,7 +5,7 @@ import type { Catalog, MediaDetails, Selection } from './catalog'
 import type { Target } from './routes'
 import type { Channel, Listing, FollowingTab } from './twitch'
 import { channels, followingTabs } from './twitch'
-import { accountRail, appendFollowing, followingPage, type AccountRail, type FollowingPage } from './following'
+import { accountRail, appendFollowing, followingPage, oldAfter, type AccountRail, type FollowingPage } from './following'
 
 /** Navigation outside the media player. A private media link can never be a search route. */
 export type View = { kind: 'home' | 'browse' } | { kind: 'live', small?: boolean } | { kind: 'following', tab: FollowingTab } |
@@ -58,6 +58,17 @@ export const enrich = (rows: Channel[], extra: Channel[]) => {
   })
 }
 
+/** The newest answer decides who is live. Unless it is whole, it says nothing about the channels it leaves out. */
+export const newest = ({ follows, whole }: AccountRail, before: Channel[] = []) => {
+  if (!follows) return before
+  const listed = new Set(follows.map(row => row.login))
+  return [
+    ...enrich(follows, before).map((row, i) => follows[i]!.live ? { ...row, viewers: follows[i]!.viewers } : follows[i]!),
+    ...before.filter(row => !listed.has(row.login)).map(row => whole && row.live ?
+      { login: row.login, name: row.name, avatar: row.avatar, verified: row.verified, live: false, viewers: '', title: '', game: '', thumbnail: '' } : row),
+  ]
+}
+
 const empty: Catalog = { channels: [], games: [] }
 const freshFor = 30_000
 type Page = {
@@ -66,6 +77,8 @@ type Page = {
 }
 type AccountLists = {
   owner: Session, avatar?: string, live?: Channel[], following?: Channel[], members?: Channel[], stories?: AccountRail['stories'],
+  /** Once everybody who is live was known, the next one to appear has just started. */
+  whole?: boolean, started?: string[],
 }
 
 // Home, Browse and Live use the very same anonymous catalog. Share a pending
@@ -95,7 +108,7 @@ const useHomeCatalog = (visible: boolean) => {
 }
 
 /** A session owns its cards. Never expose the last viewer's rows while another view is loading. */
-export const useDirectory = (view: View | undefined, session: Session | undefined, expire: () => void, restoring = false) => {
+export const useDirectory = (view: View | undefined, session: Session | undefined, expire: () => void, restoring = false, alerts = false) => {
   const homeView = view?.kind === 'home' || view?.kind === 'browse' || (view?.kind === 'live' && !view.small)
   const readHome = useHomeCatalog(homeView)
   const [home, setHome] = useState<Catalog>()
@@ -118,6 +131,49 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
     Date.now() - cached.at < freshFor ? cached.page : undefined
   const present = visible?.key === key ? visible : retained
   const lists = account?.owner === session ? account : undefined
+  // When the list of followed channels was last complete. After a no Tally does not ask again by itself.
+  const checked = useRef(0)
+  // Hydrate account avatar, stories and sidebar follows without requiring a channel follow state.
+  const hydrateAccount = (reading: AccountRail, patch?: Partial<AccountLists>) => {
+    if (!session || session.signal.aborted) return
+    if (reading.whole) checked.current = Date.now()
+    setAccount(previous => {
+      const old = previous?.owner === session ? previous : undefined
+      const before = old?.following
+      const following = reading.follows ? newest(reading, before) : before
+      const started = following?.filter(row => row.live && (old?.started?.includes(row.login) ||
+        old?.whole && !before?.some(item => item.live && item.login === row.login))).map(row => row.login)
+      return { ...old, owner: session, avatar: reading.avatar ?? old?.avatar, following, started,
+        whole: old?.whole || reading.whole, stories: 'stories' in reading ? reading.stories : old?.stories, ...patch }
+    })
+  }
+  /** Look who is live now. This opens a page of Twitch, so it needs a viewer who comes back or asks, never a timer. */
+  const check = () => {
+    if (!session || document.hidden || Date.now() - checked.current < oldAfter) return
+    checked.current = Date.now()
+    void followingPage(session, 'live', session.signal, 0, undefined, hydrateAccount).then(
+      page => hydrateAccount({ follows: page.channels, whole: page.whole }),
+      error => {
+        if (error?.status === 401) expire()
+        if (error?.status === 403) checked.current = Infinity
+      })
+  }
+  useEffect(() => {
+    if (!session) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const back = () => {
+      clearTimeout(timer)
+      // Chat looks by itself while a stream plays, in the page it has open.
+      if (!document.hidden) timer = setTimeout(check, view ? 0 : 10_000)
+    }
+    document.addEventListener('visibilitychange', back)
+    return () => { document.removeEventListener('visibilitychange', back); clearTimeout(timer) }
+  }, [session, !view])
+  useEffect(() => {
+    if (!alerts) return
+    check()
+    return () => setAccount(old => old && { ...old, started: undefined })
+  }, [alerts])
 
   useLayoutEffect(() => {
     expandAbort.current?.abort()
@@ -127,6 +183,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
 
   useLayoutEffect(() => {
     recent.current.clear()
+    checked.current = 0
     setAccount(undefined)
     setPage(undefined)
   }, [session])
@@ -157,13 +214,9 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
       }
       setPage(next)
     }
-    const remember = (rail: AccountRail, patch: Partial<AccountLists>) => {
-      if (!session || cancelled()) return
-      setAccount(old => ({ ...(old?.owner === session ? old : undefined), owner: session,
-        ...('stories' in rail && { stories: rail.stories }),
-        ...(rail.avatar && { avatar: rail.avatar }), ...(rail.follows && { following: rail.follows }), ...patch }))
+    const remember = (rail: AccountRail, patch?: Partial<AccountLists>) => {
+      if (!cancelled()) hydrateAccount(rail, patch)
     }
-    const onRail = (rail: AccountRail) => remember(rail, {})
     if (prior) show({ following: prior, loadingMore: true })
     else setPage(retained)
 
@@ -176,14 +229,12 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
       if (view.kind === 'following') {
         if (!session) return
         const next = await followingPage(session, view.tab, signal, prior?.next,
-          following => show({ following, partial: true }), onRail)
+          following => show({ following, partial: true }), remember)
         if (cancelled()) return
         const data = prior ? appendFollowing(prior, next) : next
-        const patch: Partial<AccountLists> = {}
-        if (view.tab === 'live') patch.following = data.channels
-        if (view.tab === 'channels') patch.members = data.channels
-        if (view.tab === 'overview' && !data.account.follows) patch.following = data.channels
-        remember(data.account, patch)
+        if (view.tab === 'live') remember({ follows: data.channels, whole: data.whole })
+        if (view.tab === 'channels') remember({}, { members: data.channels })
+        if (view.tab === 'overview' && !data.account.follows) remember({ follows: data.channels })
         show({ following: data })
         return
       }
@@ -203,8 +254,8 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
         // The public Home query contains no account data. Start it alongside
         // the private list, keeping search behind the chosen account read.
         const homeRead = listing.kind === 'live' ? publicPage().catch(() => undefined) : undefined
-        const { channels: found, account: rail } = await channels(session, listing, signal, accountRail,
-          channels => show({ data: { ...empty, channels }, partial: true }), onRail).catch(async error => {
+        const { channels: found, account: rail }: { channels: Channel[], account: AccountRail } = await channels(session, listing, signal, accountRail,
+          channels => show({ data: { ...empty, channels }, partial: true }), remember).catch(async error => {
           // A refusal or an ended session is an answer. A page that did not load is not.
           if (error?.status || !(await homeRead)?.channels.length) throw error
           return { channels: [], account: {} }
@@ -212,7 +263,9 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
         // Twitch's own page can come without a single channel, too. The public ones are better than none.
         const rows = found.length ? found : (await homeRead)?.channels ?? []
         if (cancelled()) return
-        remember(rail, listing.kind === 'live' ? { live: rows } : {})
+        if (listing.kind === 'live') remember({}, { live: rows })
+        // Twitch's sidebar starts with twelve channels.
+        if (rail.follows && !rail.whole) check()
         // The public lists still have to add games and streams to a search.
         show({ data: { ...empty, channels: rows }, partial: listing.kind === 'search' })
         try {
@@ -222,7 +275,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
           if (selection.kind === 'home') setHome(extra)
           const merged = enrich(rows, [...extra.channels, ...extra.liveMatches ?? []])
           show({ data: { ...extra, channels: merged } })
-          if (listing.kind === 'live') remember(rail, { live: merged })
+          if (listing.kind === 'live') remember({}, { live: merged })
         } catch { /* The attached list remains usable if public metadata is unavailable. */ }
       } else {
         const data = await publicPage()
@@ -237,6 +290,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
       if (!session && (view.kind === 'home' || view.kind === 'live' || view.kind === 'browse')) setHome(undefined)
       if (error?.status === 403) {
         recent.current.clear()
+        checked.current = Infinity
         setAccount(undefined)
       }
       show({ failed: true, denied: error?.status === 403, following: error?.status === 403 ? undefined : prior })
@@ -271,43 +325,17 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
   const rail = session ? { live: lists?.live, following: lists?.following, members: lists?.members } : { live: home?.channels }
   const following = present?.following
   const members = [...lists?.following ?? [], ...lists?.members ?? []]
-  // Hydrate account avatar, stories and sidebar follows without requiring a channel follow state.
-  const hydrateAccount = (reading: AccountRail) => {
-    if (!session || session.signal.aborted) return
-    setAccount(previous => {
-      const old = previous?.owner === session ? previous : undefined
-      const previousRows = old?.following ?? []
-      const latest = reading.follows
-      const shown = new Set(latest?.map(item => item.login))
-      const following = latest
-        ? [...enrich(latest, previousRows), ...previousRows.filter(item => !shown.has(item.login))]
-        : old?.following
-      return {
-        ...old,
-        owner: session,
-        avatar: reading.avatar ?? old?.avatar,
-        following,
-        stories: 'stories' in reading ? reading.stories : old?.stories,
-      }
-    })
-  }
   // A channel-specific result supersedes a partial or stale directory, in both directions.
-  const reconcile = (row: Channel, followed: boolean, reading?: AccountRail) => {
+  const reconcile = (row: Channel, followed: boolean) => {
     if (!session || session.signal.aborted) return
     recent.current.clear()
     setAccount(previous => {
       const old = previous?.owner === session ? previous : undefined
       const without = (rows: Channel[]) => rows.filter(item => item.login !== row.login)
-      // The sidebar samples only the first twelve. Retain entries loaded through Show more.
-      const previousRows = old?.following ?? []
-      const latest = reading?.follows
-      const shown = new Set(latest?.map(item => item.login))
-      const source = latest ? [...enrich(latest, previousRows), ...previousRows.filter(item => !shown.has(item.login))] : previousRows
+      const source = old?.following ?? []
       const following = !followed ? without(source) : source.some(item => item.login === row.login) ?
         source.map(item => item.login === row.login ? enrich([item], [row])[0]! : item) : [row, ...source]
-      return { ...old, owner: session, avatar: reading?.avatar ?? old?.avatar, following,
-        stories: reading ? reading.stories : old?.stories,
-        members: followed ? old?.members : without(old?.members ?? []) }
+      return { ...old, owner: session, following, members: followed ? old?.members : without(old?.members ?? []) }
     })
   }
   const expandKind = view?.kind === 'browse' ? 'browse' : view?.kind === 'game' ? 'game' : undefined
@@ -343,7 +371,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
   return {
     data, rail, following, avatar: lists?.avatar, reconcile, hydrateAccount, languages, setLanguages,
     collaborations: home?.collaborations,
-    stories: lists?.stories,
+    stories: lists?.stories, started: alerts ? undefined : lists?.started,
     clearStoryHint: () => setAccount(old => old?.stories ? { ...old, stories: undefined } : old),
     revoke: () => {
       directoryAbort.current?.abort()

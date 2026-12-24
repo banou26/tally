@@ -191,6 +191,7 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         return [{ allow: window.accountConsent }]
       }
       if (asks.length !== 1 || asks[0].category !== 'storage' || !asks[0].reason) throw Error('Unexpected grant')
+      window.directoryAsks = (window.directoryAsks ?? 0) + 1
       return [{ allow: !window.denyDirectory }]
     },
     goto: async (url, options) => {

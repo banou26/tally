@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { compactCount, mergeCatalog, parseCatalog, parseClipDetails, parseVideoDetails, viewerCount } from '../../src/catalog'
+import { compactCount, mergeCatalog, parseCatalog, parseClipDetails, parseFollowed, parseVideoDetails, viewerCount } from '../../src/catalog'
 
 it('orders audience values from public data, sidebar counts and Twitch card labels numerically', () => {
   expect(['12 viewers', '1.8K', '1,137 viewers', '2.4M viewers', '1 230', 'Live', '', '1,5 k'].map(viewerCount))
@@ -191,4 +191,19 @@ it('marks Partner and Affiliate broadcasters subscribable without conflating Aff
   expect(parseVideoDetails({
     video: { id: '501', title: 'Art', owner: { login: 'creator', roles: { isAffiliate: true } } },
   })).toMatchObject({ verified: false, subscribable: true })
+})
+
+it('the viewer’s own list names who is live, says whether it is complete, and is nobody else’s', () => {
+  const node = (login: string, patch = {}) => ({ node: { login, displayName: login, stream: { ...stream, viewersCount: 950, ...patch } } })
+  const list = (edges: unknown[], id = '42') => parseFollowed({ currentUser: { id, followedLiveUsers: { edges } } } as never, '42')
+  const read = list([node('studio'), node('late', { isMature: true, title: '18+ Late show' }), node('cards', { game: { slug: 'poker' } }),
+    node('again', { type: 'rerun' }), { node: null }])
+  expect(read?.follows.map(row => row.login)).toEqual(['studio', 'late'])
+  expect(read?.follows[0]).toMatchObject({ live: true, viewers: '950 viewers' })
+  expect(read?.whole).toBe(true)
+  expect(list([])).toEqual({ follows: [], whole: true })
+  expect(list(Array.from({ length: 100 }, (_, i) => node('lake' + i)))?.whole).toBe(false)
+  expect(list([node('studio')], '7')).toBeUndefined()
+  expect(parseFollowed({ currentUser: { id: '42', followedLiveUsers: null } }, '42')).toBeUndefined()
+  expect(parseFollowed({ currentUser: null }, '42')).toBeUndefined()
 })

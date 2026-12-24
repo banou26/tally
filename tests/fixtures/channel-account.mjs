@@ -140,6 +140,15 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
         return { data: { currentUser: { id: me.id }, user: { id: channelID,
           channel: { ...channel, self: { communityPoints: { availableClaim: null } } },
         } } }
+      case 'TallyFollowedLive': {
+        // Who of the followed channels is live, with their viewers.
+        const { fixtureLive } = window
+        if (!fixtureLive) throw Error('No list')
+        return { data: { currentUser: { id: me.id, followedLiveUsers: { edges: Object.entries(fixtureLive).map(([login, viewersCount]) => ({ node: {
+          login, displayName: login[0].toUpperCase() + login.slice(1), roles: { isPartner: false, isAffiliate: true },
+          stream: { type: 'live', title: login + ' paints', viewersCount, game: { displayName: 'Art', slug: 'art' } },
+        } })) } } } }
+      }
       case 'TallyPlaybackBenefit':
         return { data: { currentUser: { id: me.id }, user: { login, self: { subscriptionBenefit: self.subscriptionBenefit } } } }
       case 'TallyChat':

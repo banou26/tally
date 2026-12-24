@@ -144,9 +144,9 @@ export const CreatorPage = ({ tab, login, profile, broadcast, offline, session, 
   const actions = useChannelActions({
     session, login, known: directory.isFollowing(login), connecting, chat: false,
     expire, revoke, hydrate: directory.hydrateAccount, subscribable: creator?.subscribable,
-    record: (state, rail) => directory.reconcile(creator ?? {
+    record: state => directory.reconcile(creator ?? {
       ...identity, thumbnail: '', live: false, title: '', game: '', viewers: '',
-    }, state.following, rail),
+    }, state.following),
   })
   const home = tab === 'home'
   const live = !offline && creator?.live
@@ -176,7 +176,7 @@ export const CreatorPage = ({ tab, login, profile, broadcast, offline, session, 
     {(home || tab === 'videos') && <CreatorShelf key={tab} {...identity} {...media} kind="videos" full={!home} onLatest={setLatest} />}
     {(home || tab === 'clips') && <CreatorShelf {...identity} {...media} kind="clips" full={!home} />}
     {home && <Schedule {...identity} />}
-    {tab === 'schedule' && <WeekSchedule login={login} name={identity.name} live={broadcast} title={profile?.title} />}
+    {tab === 'schedule' && <WeekSchedule id={profile?.id} login={login} name={identity.name} live={broadcast} title={profile?.title} />}
     {tab === 'about' && <ChannelAbout {...identity} description={creator?.description} session={session} />}
   </main>
 }

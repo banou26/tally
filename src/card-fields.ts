@@ -175,5 +175,5 @@ export const batch = async <T>(
     // own array, without making the page redraw after every card.
     if (first && i === 0 && i + 6 < end && rows.length) first(rows.slice())
   }
-  return { rows, next: end < count ? end : undefined }
+  return { rows, count, next: end < count ? end : undefined }
 }

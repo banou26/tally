@@ -1,7 +1,7 @@
 import { expect, it } from 'vite-plus/test'
 import type { Frame } from '@fkn/lib'
 import { parseCatalog, type Category } from '../../src/catalog'
-import { enrich, viewOf } from '../../src/directory'
+import { enrich, newest, viewOf } from '../../src/directory'
 import { matchesLanguage, ordered, smallRoom } from '../../src/discovery-filters'
 import { relatedCategories, roomInGroup } from '../../src/genres'
 import { readCards, type Channel } from '../../src/twitch'
@@ -60,6 +60,21 @@ it('public recording lookups cannot inherit a private directory login or the vie
   expect(attached.channels.map(row => row.login)).toEqual(['private'])
   expect(attached.publicMatches?.map(row => row.login)).toEqual(['public'])
   expect(parseCatalog({ user: { login: 'studio' } }).publicMatches).toBeUndefined()
+})
+
+it('takes who is live from the newest answer, and doubts nobody whom an incomplete one leaves out', () => {
+  const offline = (login: string): Channel => ({ ...room(login, '', ''), live: false, game: '' })
+  const before = [{ ...room('studio', '800'), avatar: 'studio.png' }, room('lake', '90'), offline('pond')]
+  const rows = (follows: Channel[] | undefined, whole?: boolean) => newest({ follows, whole }, before)
+    .map(row => [row.login, row.live, row.viewers, row.title])
+  // A sidebar row has no title, and Twitch can leave out the count.
+  expect(rows([room('pond', '12', ''), room('studio', '', '')])).toEqual([['pond', true, '12', ''], ['studio', true, '', 'Sunset'], ['lake', true, '90', 'Sunset']])
+  expect(rows([room('pond', '12')], true)).toEqual([['pond', true, '12', 'Sunset'], ['studio', false, '', ''], ['lake', false, '', '']])
+  expect(rows([offline('studio')])).toEqual([['studio', false, '', ''], ['lake', true, '90', 'Sunset'], ['pond', false, '', '']])
+  expect(rows([], true).some(([, live]) => live)).toBe(false)
+  expect(newest({ follows: [], whole: true }, before)[0]).toMatchObject({ avatar: 'studio.png', game: '', thumbnail: '' })
+  expect(newest({}, before)).toBe(before)
+  expect(newest({ follows: before })).toEqual(before)
 })
 
 it('keeps live search markers from the connected page even without public channel metadata', async () => {

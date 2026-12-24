@@ -16,7 +16,8 @@ type Props = {
   searchTick: number
   show: (page: AppPanel) => void
   library: boolean
-  followed: Channel[]
+  /** Somebody the viewer follows went live since they last looked. */
+  started: boolean
   view?: View
   connected: boolean
   loading: boolean
@@ -161,10 +162,10 @@ export const PhoneNav = ({ view, library, watch, watching }: {
 
 /** Stable top-level navigation shared by watch, discovery and saved items. */
 export const Header = ({ view, known, games, connected, loading, avatar, logOut, leaving, openStories, openBits, open, children,
-  light, toggleTheme, keepPlaying, togglePlaying, searchTick, show, library, followed }: Props) => {
+  light, toggleTheme, keepPlaying, togglePlaying, searchTick, show, library, started }: Props) => {
   const browse = view && ['browse', 'live', 'game'].includes(view.kind)
   const { reminders } = useCollection()
-  const [seen, setSeen] = useState('')
+  const [seen, setSeen] = useState<string[]>([])
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const refresh = () => setNow(Date.now())
@@ -173,9 +174,8 @@ export const Header = ({ view, known, games, connected, loading, avatar, logOut,
     document.addEventListener('visibilitychange', refresh)
     return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', refresh) }
   }, [reminders, now])
-  const notifications = [...followed.filter(row => row.live).map(row => row.login),
-    ...reminders.filter(row => row.starts <= now).map(row => row.key)].sort().join(',')
-  const showNotifications = () => { setSeen(notifications); show('Notifications') }
+  const due = reminders.filter(row => row.starts <= now).map(row => row.key)
+  const showNotifications = () => { setSeen(due); show('Notifications') }
   return <header class="topbar">
     <div class="navigation"><Logo />
       {connected && <a class="nav-link following-link" aria-label="Following" aria-current={view?.kind === 'following' ? 'page' : undefined}
@@ -187,7 +187,7 @@ export const Header = ({ view, known, games, connected, loading, avatar, logOut,
     <nav aria-label="Your account">
       {children}
       <button type="button" class="icon-button notices" title="Notifications" aria-label="My notifications"
-        data-unread={notifications && seen !== notifications || undefined} aria-haspopup="dialog" onClick={openFromButton(showNotifications)}><Bell size={19} /></button>
+        data-unread={started || due.some(key => !seen.includes(key)) || undefined} aria-haspopup="dialog" onClick={openFromButton(showNotifications)}><Bell size={19} /></button>
       <button type="button" class="icon-button settings-trigger" title="Settings" aria-label="Settings" aria-haspopup="dialog" onClick={openFromButton(() => show('Playback'))}>
         <Settings size={19} />
       </button>
