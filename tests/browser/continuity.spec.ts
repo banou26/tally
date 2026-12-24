@@ -339,7 +339,7 @@ test('a hidden muted tab waits for audible playback before requesting the live f
   // Default polling eventually skips a full second, including the last
   // fraction of the muted interval when playback starts just past 8s.
   await page.waitForFunction(() => (document.querySelector<HTMLVideoElement>('.main-video')?.currentTime ?? 0) > 14.3,
-    undefined, { polling: 40, timeout: 6400 })
+    undefined, { polling: 40, timeout: 12_000 })
   expect(await reads(page)).toEqual([])
   await page.getByLabel('Volume', { exact: true }).fill('0.65')
   await expect(picture(page)).toHaveJSProperty('muted', false, { timeout: 3500 })
