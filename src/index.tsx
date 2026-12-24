@@ -306,11 +306,11 @@ const App = () => {
   const offlineImage = extra?.offlineImage || match?.offlineImage
   const broadcast = channel ? current?.watchStream : undefined
   const replay = broadcast?.recording
-  const game = broadcast?.game?.name || extra?.game || info?.game || match?.game
+  const game = extra?.game || info?.game || match?.game
   const details = pageTarget?.kind === 'live' ?
     { ...match, ...info, ...extra, name: extra?.name || info?.name || match?.name || pageTarget.id,
       title: extra?.title || info?.title || match?.title, game,
-      gameSlug: broadcast?.game?.slug || extra?.gameSlug || (match?.game === game && match?.gameSlug) ||
+      gameSlug: extra?.gameSlug || (match?.game === game && match?.gameSlug) ||
         directory.games.find(item => item.name === game)?.slug,
       avatar: extra?.avatar || info?.avatar || match?.avatar, viewers: broadcast?.viewers || info?.viewers || match?.viewers,
       startedAt: broadcast?.startedAt || info?.startedAt || match?.startedAt,

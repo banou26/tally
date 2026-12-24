@@ -6,17 +6,16 @@ const host = (id: string, displayName: string) => ({
   id, displayName, login: displayName.toLowerCase(),
   profileImageURL: 'https://static-cdn.jtvnw.net/jtv_user_pictures/' + displayName + '.png',
   stream: {
-    type: 'live', isMature: false, title: 'Painting together', game: { slug: 'art', displayName: 'Art' },
+    type: 'live', title: 'Painting together', game: { slug: 'art', displayName: 'Art' },
     createdAt: '2026-12-21T00:00:00Z', viewersCount: 100, collaborationViewersCount: 180,
   },
 })
 
-const watch = async (page: Page, mature = false) => {
+const watch = async (page: Page) => {
   await serve(page, 'dist')
   await page.addInitScript(() => Object.assign(window, { catalogPage: true, channelPage: true, liveQualities: true }))
   const painter = host('11', 'Painter')
   const studio = host('12', 'Studio')
-  studio.stream.isMature = mature
   const others = host('13', 'Other')
   const source = { sharing: true, together: true, available: true, reads: 0 }
   await page.route('https://static-cdn.jtvnw.net/**', r => r.fulfill({
@@ -115,9 +114,9 @@ test('a partner’s name opens a channel card under the picture, but not over it
   await expect(page).toHaveURL(/#\/live\/painter$/)
 })
 
-test('a direct mature channel can show its collaborators and a Shared Chat ending does not end the video session', async ({ page }) => {
+test('a Shared Chat that ends does not end the video session', async ({ page }) => {
   await page.clock.install()
-  const source = await watch(page, true)
+  const source = await watch(page)
   const chat = page.getByRole('button', { name: 'Shared Chat', exact: true })
   const change = page.getByRole('button', { name: 'Switch channels', exact: true })
   await expect(chat).toBeVisible()

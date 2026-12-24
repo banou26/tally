@@ -125,7 +125,7 @@ export const useWatchRoom = ({ target, currentChannel, entry, details, session, 
     channel: login ? <RoomChannel key={login} {...identity} login={login} /> : <p class="sheet-empty">Channel unavailable</p>,
   }
   const members = together?.members ?? (coStream && [coStream.main, ...coStream.guests])
-  const views = members?.filter(member => (member.link || member.login === login) && !hidden.includes(member.login))
+  const views = members?.filter(member => !hidden.includes(member.login))
     .map(member => channels.find(room => room.live && room.login === member.login) ?? member)
   const expires = together?.expires ?? coStream?.expires
   const tools: WatchTools | undefined = target && !compact ? {

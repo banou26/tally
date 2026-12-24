@@ -41,6 +41,7 @@ export const LiveBadges = ({ row, hideCounts }: { row: Channel, hideCounts: bool
     {!!row.viewers && !hideCounts && <span class="audience-count" title={row.viewers}>
       <Eye size={14} aria-hidden="true" />{compactCount(row.viewers)}
     </span>}
+    {row.mature && <span class="mature-label">Mature</span>}
   </span>
 
 const isSaved = (saved: LibraryEntry[], entry: LibraryEntry) => saved.some(item => entryKey(item.target) === entryKey(entry.target))

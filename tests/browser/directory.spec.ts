@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expandSidebar, serve } from './fixture'
 
 const cdn = 'https://static-cdn.jtvnw.net/'
@@ -14,14 +14,15 @@ const person = (i: number) => ({
 })
 const stream = (i: number) => ({
   broadcaster: person(i), title: 'Lake study ' + i, game: topics[i % topics.length], type: 'live',
-  viewersCount: 1234 + i, freeformTags: [{ name: 'Sketch' + i }], createdAt: '2026-10-23T00:00:00Z',
+  viewersCount: 1234 + i, freeformTags: [{ name: 'Sketch' + i }], createdAt: '2026-10-23T00:00:00Z', isMature: i === 2 || i === 7,
 })
 const edges = (n: number) => Array.from({ length: n }, (_, i) => ({ node: stream(i) }))
 
-const directory = async (page: Page, initial = '/', partial = false, failFirst = 0, mature = false) => {
+const directory = async (page: Page, initial = '/', partial = false, failFirst = 0) => {
   await serve(page, 'dist')
   const calls: string[] = []
   const sizes: number[] = []
+  let changed = {}
   await page.addInitScript(() => {
     Reflect.set(window, 'catalogPage', true)
     Reflect.set(window, 'channelPage', true)
@@ -50,7 +51,7 @@ const directory = async (page: Page, initial = '/', partial = false, failFirst =
       : operation === 'TallySearch' ? { searchUsers: { edges: [{ node: { ...person(7), stream: stream(7) } }] },
         searchCategories: { edges: [{ node: topics[0] }] }, searchStreams: { edges: [] }, tagged: { edges: [] } }
       : operation === 'TallyChannel' ? {
-        user: { ...person(selected), stream: { ...stream(selected), isMature: mature } },
+        user: { ...person(selected), stream: { ...stream(selected), ...changed } },
         streams: variables.rail ? { edges: edges(6) } : undefined,
         users: variables.rail ? [{ ...person(7), stream: stream(7) }] : undefined,
       }
@@ -59,7 +60,13 @@ const directory = async (page: Page, initial = '/', partial = false, failFirst =
     return route.fulfill({ json: { data, errors: partial ? [{ message: 'Streams unavailable.' }] : undefined }, headers })
   })
   await page.goto(initial)
-  return { calls, sizes }
+  return { calls, sizes,
+    /** What Twitch says of the channel on the page from now on, when Tally asks again. */
+    change: (stream: object) => {
+      changed = stream
+      return page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    },
+  }
 }
 
 test('desktop shelves expand and carry channel details into watch, theater and the correct category', async ({ page }) => {
@@ -201,8 +208,63 @@ test('loading categories reserve the new artwork aspect while the filters remain
   } finally { release() }
 })
 
-test('a directly opened live channel links to its category even when excluded from public shelves', async ({ page }) => {
-  const { calls } = await directory(page, '/#/live/studio6', false, 0, true)
+const label = (scope: Locator) => scope.getByText('Mature', { exact: true })
+
+test('a channel that Twitch marks as mature shows in the lists and in search with a label, and its page has the title at once', async ({ page }) => {
+  const { change } = await directory(page, '/#/directory/all')
+  const cards = page.locator('main .stream-card')
+  const card = (login: string) => cards.filter({ has: page.locator('[data-channel=' + login + ']') })
+  await expect(cards).toHaveCount(12)
+  await expect(label(card('studio2'))).toBeVisible()
+  await expect(label(cards)).toHaveCount(2)
+  await page.evaluate(() => { location.hash = '#/search?term=studio' })
+  await expect(label(card('studio7'))).toBeVisible()
+  await card('studio7').locator('.media-title').click()
+  const info = page.locator('.channel-info.toolbar')
+  await expect(info).toContainText('Lake study 7')
+  await expect(label(info)).toBeVisible()
+  // Twitch's own page is only read for a title that the listing leaves out.
+  expect(await page.evaluate(() => Reflect.get(window, 'mediaVisits').some(({ hostname }: { hostname: string }) => hostname === 'www.twitch.tv'))).toBe(false)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(label(info)).toBeVisible()
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.keyboard.press('Alt+t')
+  await page.getByRole('button', { name: 'Channel details' }).click()
+  await expect(label(page.locator('.stream-overlay'))).toBeVisible()
+  await page.keyboard.press('Escape')
+  await change({ isMature: false, title: 'Just talking now' })
+  await expect(info).toContainText('Just talking now')
+  await expect(label(info)).toHaveCount(0)
+})
+
+test('the Mature label is also on the card over a name, in the sidebar’s preview and on the channel’s own page', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await directory(page, '/#/directory/all')
+  await page.locator('main .stream-card [data-channel=studio2]').hover()
+  await expect(page.getByRole('dialog', { name: 'Studio2' })).toContainText('League of Legends · Mature')
+  await page.locator('.rail-row[href="#/live/studio2"]').hover()
+  await expect(page.locator('.rail-preview')).toContainText('League of Legends · Mature')
+  await page.evaluate(() => { location.hash = '#/channel/studio2' })
+  await expect(page.locator('.creator-identity small')).toContainText('Mature')
+})
+
+test('the Mature label is whole and beside the bookmark button on the smallest cards', async ({ page }) => {
+  await directory(page, '/#/directory/all')
+  const card = page.locator('main .stream-card').filter({ has: page.locator('[data-channel=studio2]') })
+  await expect(label(card)).toBeVisible()
+  const hidden = () => card.evaluate(card => {
+    const [label, save, picture] = ['.live-badges > :last-child', '.media-save', '.media-art'].map(part => card.querySelector(part)!.getBoundingClientRect())
+    return label!.right > save!.left && label!.top < save!.bottom || label!.right > picture!.right || label!.bottom > picture!.bottom
+  })
+  for (const [list, width] of [[false, 440], [true, 744], [true, 320]] as const) {
+    await page.setViewportSize({ width, height: 800 })
+    if (list) await page.getByRole('button', { name: 'List view' }).click()
+    expect(await hidden(), (list ? 'list ' : 'grid ') + width).toBe(false)
+  }
+})
+
+test('a directly opened live channel links to its category even when no shelf shows it', async ({ page }) => {
+  const { calls } = await directory(page, '/#/live/studio6')
   const category = page.locator('.channel-info.toolbar .game-link')
   await expect(category).toHaveText('Art')
   await expect(category).toHaveAttribute('href', '#/directory/game/art')
@@ -212,8 +274,8 @@ test('a directly opened live channel links to its category even when excluded fr
   expect(calls).toContain('TallyCategory')
 })
 
-test('a direct watch keeps the viewer count and uptime even without a public card', async ({ page }) => {
-  await directory(page, '/#/live/studio6', false, 0, true)
+test('a channel opened by its address has its viewer count and uptime, also on a narrow phone', async ({ page }) => {
+  await directory(page, '/#/live/studio6')
   const toolbar = page.locator('.channel-info.toolbar')
   await expect(toolbar.locator('.game-link')).toHaveText('Art')
   await expect(toolbar.locator('.viewers')).toHaveText('1.2K', { timeout: 1800 })

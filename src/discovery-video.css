@@ -18,11 +18,11 @@
   background: var(--well);
 }
 .media-art .preview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover }
-.live-badges, .live-badges .live-label, .audience-count, .media-card .video-length {
+.live-badges, .live-badges > span, .media-card .video-length {
   display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums;
 }
-.live-badges { position: absolute; top: 10px; left: 10px; pointer-events: none }
-.live-badges .live-label, .audience-count, .media-card .video-length {
+.live-badges { position: absolute; inset: 10px 42px auto 10px; flex-wrap: wrap; row-gap: 3px; pointer-events: none }
+.live-badges > span, .media-card .video-length {
   color: #fff; background: #101014c9; padding: 4px 6px; font-size: 11px; font-weight: 560;
   line-height: 1.2; letter-spacing: 0; white-space: nowrap; border-radius: 5px;
 }
@@ -126,7 +126,7 @@
   .as-list .media-art { width: 37% }
   .as-list .media-card { gap: 11px; padding: 12px 0 }
   .as-list .media-title { font-size: 14px }
-  .as-list .live-badges { inset: 5px; flex-direction: column; justify-content: space-between; align-items: flex-start }
+  .as-list .live-badges { inset: 5px; flex-flow: column; gap: 2px; justify-content: space-between; align-items: flex-start }
   .as-list .live-badges > span { padding: 2px 4px; font-size: 10px }
   .as-list .media-save { top: 4px; right: 4px }
   .resume-card .media-art { width: 33% }

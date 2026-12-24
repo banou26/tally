@@ -55,7 +55,7 @@ const Card = ({ anchor, profile, recordings, playing }: Shown & { playing?: Targ
   const other = (target: Target) => target.kind !== playing?.kind || target.id !== playing.id
   const watch = live && other({ kind: 'live', id: login }) ? channelHref(login) : undefined
   const latest = [
-    ...watch ? [{ href: watch, title: profile.title, thumbnail: profile.thumbnail, game: profile.game, duration: 'LIVE' }] : [],
+    ...watch ? [{ href: watch, title: profile.title, thumbnail: profile.thumbnail, game: [profile.game, profile.mature && 'Mature'].filter(Boolean).join(' · '), duration: 'LIVE' }] : [],
     ...recordings.filter(item => other(item.target)).map(item => ({ ...item, href: route(atLastPlace(item, state).target) })),
   ].slice(0, 3)
   return <div ref={card} popover="manual" role="dialog" aria-label={name} class="channel-card">

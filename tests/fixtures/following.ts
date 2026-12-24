@@ -35,14 +35,14 @@ export const side = `<nav><a data-test-selector="followed-channel" href="/studio
     <div class="side-nav-card__metadata"><p>Art</p></div></div>
   <div data-a-target="side-nav-live-status"><span>1.8K</span></div></a>
   <a data-test-selector="recommended-channel" href="/other"><p>Other</p></a></nav>`
-export const cover = live('studio', 'Plein air', 'Studio', true)
+export const cover = live('studio', '18+ Plein air', 'Studio', true)
 export const pages = {
   '/directory/all': live('openart', 'Drawing outdoors', 'OpenArt', true),
   '/directory/following': '<div><header><div><h3 data-a-target="live-channels-header">Live channels</h3></div></header>' + cover +
     '</div><div><header>Recommended channels</header><div class="tw-transition-group"><div class="tw-tower">' +
     live('other', 'A recommendation', 'Other') + '</div></div></div>' + video(100, '50', undefined, true) + video(101, ''),
   '/directory/following/live': cover,
-  '/directory/following/videos': video(100, '50', undefined, true) + video(101, '') + video(102, 'bad') + video(103, '100'),
+  '/directory/following/videos': video(100, '50', undefined, true) + video(101, '') + video(102, 'bad') + video(103, '100', '18+ Cloud study 103'),
   '/directory/following/games': category('art', 'Art') + category('music', 'Music'),
   '/directory/following/channels': portrait('studio', true) + portrait('bluehour'),
 }

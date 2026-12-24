@@ -14,13 +14,13 @@
 .stream-audience .broadcaster-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .stream-audience .live-dot { margin-left: auto; flex: none }
 .stream-audience .flyout > strong { display: block; padding: 18px 8px 4px }
-.stream-partners, .stream-partners > :is(a, span) {
+.stream-partners, .stream-partners > a {
   display: inline-flex; align-items: center; gap: 5px; min-width: 0;
 }
 .stream-partners { color: var(--muted); max-width: 100%; font-size: 14px }
 .stream-overlay .stream-partners { color: inherit }
-.stream-partners > :is(a, span) { color: var(--text); font-weight: 600 }
-.stream-partners > :is(a, span) > span:last-child, .together-menu .flyout > * > span:last-child {
+.stream-partners > a { color: var(--text); font-weight: 600 }
+.stream-partners > a > span:last-child, .together-menu .flyout > * > span:last-child {
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
 .together-menu > button.icon-button {

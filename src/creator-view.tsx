@@ -151,7 +151,7 @@ export const CreatorPage = ({ tab, login, profile, broadcast, offline, session, 
   const home = tab === 'home'
   const live = !offline && creator?.live
   const banner = live ? previewURL(login, 1280) : creator?.banner || creator?.offlineImage
-  const details = [creator?.game, live && (settings.hideCounts ? 'Live' : creator.viewers && compactCount(creator.viewers) + ' watching now')]
+  const details = [creator?.game, creator?.mature && 'Mature', live && (settings.hideCounts ? 'Live' : creator.viewers && compactCount(creator.viewers) + ' watching now')]
   return <main class="directory creator-page">
     {offline && home ? <OfflineHero login={login} name={identity.name} banner={creator?.banner}
       fallback={creator?.offlineImage} latest={latest}
@@ -176,7 +176,7 @@ export const CreatorPage = ({ tab, login, profile, broadcast, offline, session, 
     {(home || tab === 'videos') && <CreatorShelf key={tab} {...identity} {...media} kind="videos" full={!home} onLatest={setLatest} />}
     {(home || tab === 'clips') && <CreatorShelf {...identity} {...media} kind="clips" full={!home} />}
     {home && <Schedule {...identity} />}
-    {tab === 'schedule' && <WeekSchedule id={profile?.id} login={login} name={identity.name} live={broadcast} title={profile?.title} />}
+    {tab === 'schedule' && <WeekSchedule id={profile?.id} login={login} name={identity.name} live={broadcast} title={profile?.title} game={profile?.game} />}
     {tab === 'about' && <ChannelAbout {...identity} description={creator?.description} session={session} />}
   </main>
 }

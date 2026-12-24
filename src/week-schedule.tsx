@@ -18,10 +18,10 @@ const dateInput = (day: number) => {
   return new Date(day - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 }
 
-type Props = { id?: string, login: string, name: string, live?: Catalog['watchStream'], title?: string }
+type Props = { id?: string, login: string, name: string, live?: Catalog['watchStream'], title?: string, game?: string }
 
 /** Weekly channel guide. A scheduled slot does not itself prove the channel is live. */
-export const WeekSchedule = ({ id, login, name, live, title }: Props) => {
+export const WeekSchedule = ({ id, login, name, live, title, game }: Props) => {
   const [now, setNow] = useState(Date.now)
   const [selected, setSelected] = useState<number>()
   const [attempt, setAttempt] = useState(0)
@@ -109,7 +109,7 @@ export const WeekSchedule = ({ id, login, name, live, title }: Props) => {
                     const style = { '--left': left * 100 + '%', '--width': width * 100 + '%', '--lane': lane }
                     if (active && row.ends) {
                       const progress = Math.floor(100 * (now - row.starts) / (row.ends - row.starts))
-                      const details = [live?.game?.name || row.category,
+                      const details = [game || row.category,
                         !settings.hideCounts && live?.viewers && compactCount(live.viewers) + ' watching',
                         started <= now && clock((now - started) / 1000)].filter(Boolean).join(' · ')
                       return <a class="week-card week-live" key={row.key} href={channelHref(login)} style={style} title={row.title + ' · ' + times}>

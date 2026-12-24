@@ -170,8 +170,7 @@ export const ChannelInfo = ({ target, details, label, live, coStream, together, 
           </Heading>
           {partners && !!partners.length && <span class="stream-partners">with {partners.slice(0, 2).map(member => {
             const content = <><Avatar src={member.avatar} name={member.name} size={21} /><span>{member.name}</span></>
-            return member.link ? <a key={member.login} href={channelHref(member.login)} data-channel={overlay ? undefined : member.login}>{content}</a>
-              : <span key={member.login}>{content}</span>
+            return <a key={member.login} href={channelHref(member.login)} data-channel={overlay ? undefined : member.login}>{content}</a>
           })}{partners.length > 2 && <small>+{partners.length - 2}</small>}</span>}
           {!overlay && (live && login ? <>
             {!settings.hideCounts && <StreamAudience login={login} viewers={info ?? ''} game={details.game} title={details.title}
@@ -183,6 +182,7 @@ export const ChannelInfo = ({ target, details, label, live, coStream, together, 
         <div class="stream-tags">
           {live && login && together && !overlay && <TogetherMenu members={together.members} login={login} />}
           <GameLink row={{ game: details.game ?? '', gameSlug: details.gameSlug }} />
+          {details.mature && <span class="mature-label">Mature</span>}
           {overlay ? live && !settings.hideCounts && info && <span>{info} {info === '1' ? 'viewer' : 'viewers'}</span> : <>
             <Tags tags={details.tags} />
             {target && target.kind !== 'live' && <>

@@ -20,7 +20,7 @@ export type Catalog = {
   profile?: Channel
   offline?: boolean
   /** Watch-only facts never add a broadcast to a public shelf. */
-  watchStream?: { viewers: string, startedAt: string, game?: { name: string, slug: string }, recording?: LiveRecording }
+  watchStream?: { viewers: string, startedAt: string, recording?: LiveRecording }
   coStream?: CoStream
   collaborations?: BroadcastRef[]
   moreStreams?: boolean
@@ -175,8 +175,7 @@ const category = (item?: Game): Category[] => {
 }
 const channel = (user?: Broadcaster, video = user?.stream): Channel[] => {
   const login = string(user?.login).toLowerCase()
-  if (targetOf(login)?.kind !== 'live' || !/^[a-z0-9_]{1,25}$/.test(login) || video?.isMature ||
-    /\b18\s*\+/.test(video?.title ?? '') || !eligible(video?.game)) return []
+  if (targetOf(login)?.kind !== 'live' || !/^[a-z0-9_]{1,25}$/.test(login) || !eligible(video?.game)) return []
   const live = video != null && video.type === 'live'
   const language = string(video?.language).toUpperCase().replace('-', '_')
   const tint = string(user?.primaryColorHex)
@@ -192,6 +191,7 @@ const channel = (user?: Broadcaster, video = user?.stream): Channel[] => {
     gameSlug: string(video?.game?.slug), tags: [...new Set(tags)].slice(0, 10),
     startedAt: string(video?.createdAt, 38), description: string(user?.description, 500),
     verified: user?.roles?.isPartner === true, color: /^[a-f\d]{6}$/i.test(tint) ? '#' + tint : undefined,
+    mature: video?.isMature === true,
     ...(user?.id && /^[1-9]\d{0,19}$/.test(user.id) ? { id: user.id } : {}),
     ...(user?.roles ? { subscribable: user.roles.isPartner === true || user.roles.isAffiliate === true } : {}),
     ...(offlineImage ? { offlineImage } : {}),
@@ -260,9 +260,6 @@ export const parseCatalog = (data: Directory): Catalog => {
   const channels = [...byLogin.values()]
   const collaborations = collaboration(data.user)
   const selected = data.user?.stream
-  const game = selected?.type === 'live' && eligible(selected.game) ? selected.game : undefined
-  const name = string(game?.displayName) || string(game?.name)
-  const slug = string(game?.slug)
   for (const row of data.streams?.edges ?? []) {
     const broadcaster = row?.node?.broadcaster
     if (broadcaster?.login && broadcaster.login !== data.user?.login && byLogin.has(broadcaster.login)) {
@@ -284,7 +281,6 @@ export const parseCatalog = (data: Directory): Catalog => {
     watchStream: selected?.type === 'live' ? {
       viewers: count(selected.viewersCount), startedAt: string(selected.createdAt, 38),
       recording: liveRecording(data.user),
-      game: name && slug && !/[/?#]/.test(slug) ? { name, slug } : undefined,
     } : undefined,
     coStream: readCoStream(data.user, eligible),
     collaborations: collaborations.length ? collaborations : undefined,
@@ -604,7 +600,6 @@ export const parseVideoDetails = (data: {
   const video = data.video
   if (!video || !eligible(video.game)) return
   const title = string(video.title, 200)
-  if (/\b18\s*\+/.test(title)) return
   return {
     ...ownerDetails(video.owner),
     title: title || undefined,
@@ -649,7 +644,6 @@ export const parseClipDetails = (data: {
   const clip = data.clip
   if (!clip || !eligible(clip.game)) return
   const title = string(clip.title, 200)
-  if (/\b18\s*\+/.test(title)) return
   const curator = string(clip.curator?.displayName, 60) || string(clip.curator?.login, 60)
   return {
     ...ownerDetails(clip.broadcaster),

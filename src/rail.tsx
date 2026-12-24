@@ -221,7 +221,7 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
     const active = selected(item)
     const members = groupNow && groupNow.members.some(member => member.login === item.login)
       ? groupNow.members : groups.get(item.login)?.members
-    const partner = members?.find(member => member.login !== item.login && member.link)
+    const partner = members?.find(member => member.login !== item.login)
     const detail = [name, partner && 'with ' + partner.name, item.game, item.live && (!settings.hideCounts && item.viewers || 'Live')].filter(Boolean).join(' · ')
     const show = (link: HTMLAnchorElement, hover = false) => {
       if (expanded && !hover) return
@@ -345,7 +345,7 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
         <div><strong>{preview.name || preview.login}</strong>
           {preview.live && <span class="live-dot">{!settings.hideCounts && preview.viewers || 'Live'}</span>}</div>
         {preview.title && <p>{preview.title}</p>}
-        {preview.game && <small>{preview.game}</small>}
+        {preview.game && <small>{[preview.game, preview.mature && 'Mature'].filter(Boolean).join(' · ')}</small>}
       </div>
     </div>}
   </nav>

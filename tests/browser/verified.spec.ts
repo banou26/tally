@@ -10,7 +10,7 @@ test('the partner badge belongs to the channel even when the broadcast is omitte
     const { variables } = request.request().postDataJSON()
     const user = {
       login: variables.login, displayName: variables.login.toUpperCase(), roles: { isPartner: variables.login === 'studio' },
-      stream: { type: 'live', isMature: true, title: 'Excluded broadcast', game: { slug: 'art' } },
+      stream: { type: 'live', title: 'Excluded broadcast', game: { slug: 'slots' } },
     }
     return request.fulfill({ headers, json: { data: { user, users: [user] } } })
   })
@@ -45,25 +45,27 @@ const listing = async (page: Page, stream: object | (() => object | null)) => {
 const pageReads = (page: Page) => page.evaluate(() =>
   Reflect.get(window, 'mediaVisits').filter((visit: { hostname: string }) => visit.hostname === 'www.twitch.tv').length)
 
-/** Twitch's watch page for a live channel. Its listing leaves the title of an age-marked stream out. */
+/** Twitch's watch page for a live channel. Tally's listing leaves the title of a stream in a hidden category out. */
 const watchPage = (title: string) => '<script type="application/ld+json">' + JSON.stringify({ '@graph': [
   { '@type': 'ProfilePage', mainEntity: { '@type': 'Person', name: 'Studio', url: 'https://www.twitch.tv/studio',
     image: 'https://static-cdn.jtvnw.net/jtv_user_pictures/page.png' } },
   { '@type': 'VideoObject', url: 'https://www.twitch.tv/studio', description: title, publication: { '@type': 'BroadcastEvent', isLiveBroadcast: true } },
 ] }) + '</script>'
-const mature = { type: 'live', isMature: true, title: 'Excluded broadcast', viewersCount: 18 }
-const openMature = async (page: Page) => {
+const unlisted = { type: 'live', title: 'Excluded broadcast', viewersCount: 18, createdAt: '2026-10-23T00:00:00Z', game: { slug: 'slots' } }
+const openUnlisted = async (page: Page) => {
   await serve(page)
   await page.addInitScript(markup => { Object.assign(window, { catalogPage: true, channelPage: true, published: { markup }, pageDelay: 700 }) }, watchPage('Night painting at the lake'))
-  await listing(page, mature)
+  await listing(page, unlisted)
   await page.goto('/studio')
   const info = page.locator('.channel-info.toolbar')
   await expect(info).toContainText('Night painting at the lake', { timeout: 3500 })
+  await expect(info.locator('.viewers')).toHaveText('18')
+  await expect(info.locator('time')).toHaveAttribute('datetime', '2026-10-23T00:00:00Z')
   return info
 }
 
 test('a channel whose listing leaves its title out gets it from Twitch\u2019s page', async ({ page }) => {
-  const info = await openMature(page)
+  const info = await openUnlisted(page)
   await expect(info.locator('.avatar img').first()).toHaveAttribute('src', /page\.png$/)
   await expect(page.getByText('Excluded broadcast')).toHaveCount(0)
   expect(await pageReads(page)).toBe(1)
@@ -75,7 +77,7 @@ test('a channel whose listing leaves its title out gets it from Twitch\u2019s pa
 })
 
 test('a channel opened again shows the title of its new stream, not the one it had before', async ({ page }) => {
-  const info = await openMature(page)
+  const info = await openUnlisted(page)
   await page.getByRole('link', { name: 'Tally home' }).click()
   await expect(page.locator('video.main-video')).toHaveCount(0)
   await page.evaluate(markup => Reflect.set(window, 'published', { markup }), watchPage('Morning sketches'))
