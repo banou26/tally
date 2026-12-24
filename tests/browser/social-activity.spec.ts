@@ -136,9 +136,9 @@ const states = [
   { discord: 'connected', text: 'Connected', action: 'Discord settings', opens: 'integrations' },
   { discord: 'paused', text: 'Paused', action: 'Discord settings', opens: 'integrations' },
   { discord: 'disconnected', text: 'Not connected', action: 'Connect', opens: 'integrations/discord' },
-  { discord: 'expired', text: 'Discord sign-in expired', action: 'Reconnect', opens: 'integrations/discord' },
+  { discord: 'expired', text: 'Sign-in expired', action: 'Reconnect', opens: 'integrations/discord' },
 ]
-test('both places show where Discord stands and open the page that changes it', async ({ page }) => {
+test('Settings and the party panel show where friends and Discord stand and open the page that changes it', async ({ page }) => {
   await serve(page, 'dist')
   await stubSocial(page)
   await choose(page, { shareActivity: true })
@@ -163,6 +163,17 @@ test('both places show where Discord stands and open the page that changes it', 
       await dialog.getByRole('button', { name: action, exact: true }).click()
       expect((await calls(page)).at(-1)).toEqual({ type: 'setup', payload: opens })
     }
+    // A Social that does not tell whether friends see it gets no guess.
+    const friends = dialog.getByRole('group', { name: 'Friends on Social' })
+    await expect(friends).toHaveCount(0)
+    for (const [shownToFriends, text, action] of [[false, 'Off', 'Turn on'], [true, 'On', 'Change']] as const) {
+      await tellSocial(page, { shownToFriends })
+      await expect(friends.getByRole('status')).toHaveText(text)
+      await friends.getByRole('button', { name: action, exact: true }).click()
+      expect((await calls(page)).at(-1)).toEqual({ type: 'setup', payload: 'apps' })
+    }
+    await expect(dialog.getByRole('group', { name: 'Discord' })).toBeVisible()
+    await tellSocial(page, { shownToFriends: undefined })
     await dialog.getByRole('button', { name: 'Close', exact: true }).click()
   }
 })

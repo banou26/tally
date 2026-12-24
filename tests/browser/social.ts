@@ -63,7 +63,7 @@ export const allow = async (page: Page) => {
   await closeSocial(page)
 }
 
-export const shareSwitch = (page: Page) => page.getByRole('switch', { name: 'Share live activity on Discord' })
+export const shareSwitch = (page: Page) => page.getByRole('switch', { name: 'Share live activity', exact: true })
 export const partySwitch = (page: Page) =>
   page.getByRole('switch', { name: 'Start watch parties and share invites in your live activity' })
 export const sharingIcon = (page: Page) => page.locator('.player [aria-label="Sharing activity"]')

@@ -48,11 +48,13 @@ dialog.app-sheet[data-below-header]::backdrop { background: transparent }
 .option-switch .switch::before { width: 13px; height: 13px; background: var(--text) }
 .option-switch[aria-checked=true] .switch { background: var(--primary); border-color: var(--primary) }
 .option-switch[aria-checked=true] .switch::before { transform: translateX(15px); background: var(--on-primary) }
-.activity-choices > .option-switch:not(:first-child) { padding-inline-start: 30px }
+.activity-choices > :is(.option-switch:not(:first-child), .activity-state[role=group]) { padding-inline-start: 30px }
 .activity-state {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 14px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px;
   min-height: 34px; padding: 0 11px 5px; font-size: 13px; color: var(--muted);
 }
+.activity-state > strong { font-weight: 540; color: var(--text) }
+.activity-state > button:not(:first-child) { margin-inline-start: auto }
 .activity-state[data-expired] { color: #ffbc85 }
 :root[data-theme="light"] .activity-state[data-expired] { color: #95511b }
 .text-button { padding: 6px 0; border: none; background: none; font-size: 13px; font-weight: 600; color: var(--accent) }
