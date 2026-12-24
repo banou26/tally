@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { button, open } from './chat-fixture'
 import { saved, serve } from './fixture'
-import { live, pages, side } from '../fixtures/following'
+import { live, pages, portrait, side } from '../fixtures/following'
 
 /** Followed channels with their viewers, 0 for one that is offline. */
 type Followed = Record<string, number>
@@ -15,7 +15,7 @@ const twitch = (rows: Followed) => {
     .replace('1.8K', viewers ? String(viewers) : 'Offline')).join('')
   return {
     fixtureRail: rail, accountRail: rail, fixtureLive: Object.fromEntries(on), fixtureFollows: Object.fromEntries(all.map(([login]) => [login, 'off'])),
-    fixturePages: { ...pages, [livePage]: on.map(([login, viewers]) =>
+    fixturePages: { ...pages, '/directory/following/channels': all.map(([login]) => portrait(login)).join(''), [livePage]: on.map(([login, viewers]) =>
       live(login, login + ' paints', login).replace('1.8K', String(viewers))).join('') || '<p data-test-selector="no-results">Nobody</p>' },
   }
 }
@@ -42,6 +42,15 @@ const looks = async (page: Page) => (await opened(page)).filter(path => path ===
 const asks = (page: Page): Promise<number> => page.evaluate(() => Reflect.get(window, 'directoryAsks') ?? 0)
 const asked = (page: Page, operation: string): Promise<number> => page.evaluate(operation => (Reflect.get(window, 'chatOperations') ?? [])
   .filter(({ name }: { name: string }) => name === operation).length, operation)
+/** Something makes Tally ask the account once more, and Tally has all of its answers. A clock that runs from an answer starts only then. */
+const answered = async (page: Page, operation: string, ask: () => Promise<void>) => {
+  const before = await asked(page, operation)
+  await ask()
+  await expect.poll(() => asked(page, operation)).toBe(before + 1)
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'chatAnswers') === Reflect.get(window, 'chatOperations').length)).toBe(true)
+}
+/** Half a minute passes at a stream, and Tally looks for a bonus. */
+const watch = (page: Page) => answered(page, 'TallyBonus', () => page.clock.fastForward(31_000))
 const leave = (page: Page, back = true) => page.evaluate(back => {
   for (const hidden of back ? [true, false] : [true]) {
     Object.defineProperty(document, 'hidden', { value: hidden, configurable: true })
@@ -77,10 +86,7 @@ test('while a stream plays the sidebar and the bell keep up, in the Twitch page 
   await page.keyboard.press('Escape')
   await expect(bell(page)).not.toHaveAttribute('data-unread')
   await later(page, twitch({ pond: 700 }))
-  for (const checks of [2, 3, 4, 5]) {
-    await page.clock.fastForward(31_000)
-    await expect.poll(() => asked(page, 'TallyBonus')).toBe(checks)
-  }
+  for (let i = 0; i < 4; i++) await watch(page)
   expect(await asked(page, 'TallyFollowedLive')).toBe(1)
   await page.clock.fastForward(31_000)
   await expect(row(page, 'pond')).toHaveAccessibleName(/700/)
@@ -104,12 +110,9 @@ test('back at a playing stream chat’s page answers, and every channel shares t
   await leave(page)
   await expect(row(page, 'pond')).toHaveAttribute('data-live')
   expect(await names(page)).toEqual(['studio*', 'lake*', 'pond*', 'reed'])
-  for (const login of ['studio', 'lake', 'studio']) {
-    await visit(page, '#/live/' + login)
-    await expect(page.getByTitle('Bits balance')).toBeVisible()
-    const checks = await asked(page, 'TallyBonus')
-    await page.clock.fastForward(31_000)
-    await expect.poll(() => asked(page, 'TallyBonus')).toBeGreaterThan(checks)
+  for (const login of ['pond', 'lake', 'pond']) {
+    await answered(page, 'TallyChat', () => visit(page, '#/live/' + login))
+    await watch(page)
   }
   expect(await asked(page, 'TallyFollowedLive')).toBe(1)
   expect(await looks(page)).toBe(0)

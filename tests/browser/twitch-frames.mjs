@@ -133,8 +133,10 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         window.chatOperations ??= []
         window.chatOperations.push({ name, variables, write, cookies })
         const client = doc.querySelector('nav button').__reactFiber$fixture.memoizedProps.value.client
-        const result = await client[write ? 'mutate' : 'query']({ [write ? 'mutation' : 'query']: document, variables, fetchPolicy: 'no-cache' })
-        return result.data
+        try {
+          const result = await client[write ? 'mutate' : 'query']({ [write ? 'mutation' : 'query']: document, variables, fetchPolicy: 'no-cache' })
+          return result.data
+        } finally { window.chatAnswers = (window.chatAnswers ?? 0) + 1 }
       }
       if (extPanel) {
         if (!extGrant || !iframe.isConnected || !/^\/[a-z0-9_]{1,25}\/about$/i.test(new URL(current).pathname)) throw Error('Wrong extension scope')
