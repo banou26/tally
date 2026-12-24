@@ -2,10 +2,18 @@ name: Verify Tally
 on:
   pull_request:
   workflow_call:
+  # Repeats and deliberate breaks can run here too instead of on somebody's own machine:
+  # gh workflow run ci.yml --ref <branch> -f command='npx playwright test mini --repeat-each=40 --shard=$PART/8 --workers=4'
+  workflow_dispatch:
+    inputs:
+      command:
+        description: Runs on eight machines instead of the check. $PART is 1 to 8.
+        required: true
 permissions:
   contents: read
 jobs:
   check:
+    if: ${{ !inputs.command }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -20,11 +28,11 @@ jobs:
       - run: npm run check
   pages:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: ${{ inputs.command && 60 || 15 }}
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,8 +42,12 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --only-shell chromium
       - run: npm run build && npm run build:npm
       # Ubuntu keeps Chromium from making its sandbox.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: npx playwright test --shard=${{ matrix.part }}/4 --workers=4 --reporter=list
+      - run: ${{ inputs.command || 'npx playwright test --shard=$PART/8 --workers=4 --reporter=list' }}
+        env:
+          PART: ${{ matrix.part }}
+          # How many tests each machine gets. The slow ones stand together, so even numbers would take twice as long on one as on another.
+          PWTEST_SHARD_WEIGHTS: '150:143:58:133:116:139:75:167'
