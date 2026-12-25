@@ -5,6 +5,7 @@ import type { Target } from './routes'
 import origins from './origins.json'
 import { previewURL } from './catalog'
 import { useAccount } from './account'
+import type { Session } from './auth'
 import { Broadcasts } from './browse'
 import { OfflineHero, useOfflineBroadcasts } from './offline'
 import { Header, PhoneNav } from './header'
@@ -29,6 +30,7 @@ import { ChannelAbout } from './channel-about'
 import { StoryViewer } from './story-viewer'
 import { PurchaseDialog } from './purchase-dialog'
 import { DownloadDialog, LiveRangeDialog } from './download-dialog'
+import { TwitchClipDialog } from './twitch-clip-dialog'
 import type { CdnArchive } from './player/cdn-archive'
 import { recordingRoot } from './player/twitch'
 import type { PurchaseIntent } from './purchase'
@@ -77,7 +79,7 @@ const Privacy = () => <main class="privacy">
   <p>Tally keeps your Library: your bookmarks and saved clips, what you played and your place in recordings, which recordings you removed from Continue watching, moments you saved in recordings, reminders, pinned and hidden channels and the categories you follow in Tally. For each item it keeps the public title, channel, picture and category, the name and times you gave a moment, when you changed it, and, after you remove it, that it was removed. The newest 100 recordings and 50 live channels and clips stay in History, and newer ones replace them. Without an FKN account the Library is in this browser only, until you remove it or clear this site’s data. When you connect an FKN account, it moves there, encrypted in your browser before it is sent, and every device with Tally and that account shows it. FKN sees the size of the file and when it changes, not what is in it. A copy stays in this browser, and Tally removes it when it sees that you signed out of FKN. You can remove each item, clear your history, or turn off Save watch history, after which new plays stay in the open tab. What you removed from Continue watching stays removed after you clear your history. Deleting Tally’s data in FKN or your FKN account deletes the Library there.</p>
   <p>When you watch a recording, the current browser history entry also keeps your position in seconds for a refresh. Moments saved on a live stream, pictures of moments, tracked chat names and activity stay in this tab and clear on reload.</p>
   <p>This browser remembers whether to check Twitch when you open Tally. Log Out clears that choice and the lists that came from your Twitch account across Tally tabs. Your Library stays. After a sign-in with your browser’s or FKN Desktop’s own Twitch session, it also logs you out of Twitch there. After a sign-in through FKN, it removes Twitch’s cookies from FKN, which signs other fkn.app apps out of Twitch too. That does not tell Twitch and leaves twitch.tv in your browser as it was.</p>
-  <p>My clips reads titles, thumbnails and clip links from your Creator Dashboard. Choosing a download uses Twitch’s own control for the selected format. Download links stay in the dashboard.</p>
+  <p>My clips reads titles, thumbnails and clip links from your Creator Dashboard. Choosing a download uses Twitch’s own control for the selected format. Download links stay in the dashboard. When you make a Twitch clip, Tally asks Twitch for the last seconds of the stream with your account. Twitch publishes the part and the title you choose, under your name.</p>
   <p>Tally requests public playback data, playlists and video segments through FKN. With your permission, Tally checks live playback options on subscribed channels and uses your signed-in Twitch account for recordings that require access. When Twitch declines a recording playback token, Tally may read public archive playlists and video segments from Twitch’s CloudFront hosts through FKN. If Twitch keeps a recording on a server that is not listed above, Tally loads it from there. Playback links stay out of the address bar and room messages.</p>
   <p>Chat reads public messages over a guest connection. With your permission, Tally uses your Twitch session in the account directory for earlier messages, chat identity, emotes, room permissions, balances and rewards. Twitch receives the messages, actions, votes, predictions and redemptions you confirm. Tally checks for and claims free Channel Points bonuses by default during visible live playback. Turn off Auto-claim in Chat settings to stop. Chat history, drafts and muted names stay in this tab until you leave the room. Claim history stays in this Twitch session.</p>
   <p>When you open Tally inside magni.fkn.app, choosing Share 8 seconds sends a short audio clip from the current player to Magni for one song search. Identify music starts with All services selected. When you choose Listen, Magni sends an 8-second fingerprint to Shazam and audio clips to Google and AudD. You can select a single service first.</p>
@@ -222,6 +224,8 @@ const App = () => {
   const [purchase, setPurchase] = useState<{ owner: typeof session, intent: PurchaseIntent }>()
   const [download, setDownload] = useState<{ target: Target, archive?: CdnArchive, title?: string, initialRange?: SeekWindow }>()
   const [clipRange, setClipRange] = useState<{ initialRange?: SeekWindow }>()
+  const [twitchClip, setTwitchClip] = useState<{ session: Session, login: string, title: string, moment: SeekWindow }>()
+  const clipping = twitchClip?.session === session ? twitchClip : undefined
   const openStories = () => setStories(session)
   const openPurchase = (intent: PurchaseIntent) => {
     if (session) setPurchase({ owner: session, intent })
@@ -663,7 +667,12 @@ const App = () => {
         ? () => Number.isFinite(playerVideo.currentTime) ? Math.floor(playerVideo.currentTime) : 0 : undefined}
       close={() => setDownload(undefined)} />}
     {clipRange && playerVideo && playingStream?.live && <LiveRangeDialog video={playerVideo} stream={playingStream}
-      title={entry?.title} initialRange={clipRange.initialRange} close={() => setClipRange(undefined)} {...extras.range} />}
+      title={entry?.title} initialRange={clipRange.initialRange} close={() => setClipRange(undefined)} {...extras.range}
+      signIn={session ? undefined : chatSignIn} makeClip={moment => {
+        setClipRange(undefined)
+        if (session && entry) setTwitchClip({ session, login: entry.target.id, title: entry.title, moment })
+      }} />}
+    {clipping && <TwitchClipDialog {...clipping} audio={audio} main={playerVideo} close={() => setTwitchClip(undefined)} />}
     <DirectoryPreviews enabled={canPreview} options={previews} update={updatePreviews} audio={audio} main={playerVideo}>
     <div class="layout">
       {hash !== '#/privacy' && <Rail loading={directory.loadingLists} connected={!!session} current={target} currentProfile={extra}

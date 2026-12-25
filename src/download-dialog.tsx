@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact'
-import { Download, Scissors } from 'lucide-preact'
+import { Clapperboard, Download, Scissors } from 'lucide-preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { liveStreamArchiveSeed } from './catalog'
 import { publicRecordingsPage } from './library'
@@ -13,7 +13,7 @@ import type { StreamControls } from './player/engine'
 import type { VodStoryboard } from './player/storyboard'
 import { bufferedWindow, rangeAt, rangeBytes, rangeDraft, readRange, recordingBounds, type RangeDraft } from './player/range'
 import { RangeEditor, SelectionActions, useRangePreview, type RangeActions } from './player/range-editor'
-import { clock } from './replay'
+import { clock, type SeekWindow } from './replay'
 import { Sheet } from './sheet'
 import type { Target } from './routes'
 import './download-dialog.css'
@@ -43,7 +43,7 @@ type RangeProps = RangeActions & {
   close: () => void
 }
 
-const RangePanel = ({ heading, label, title, close, busy, children }: {
+export const RangePanel = ({ heading, label, title, close, busy, children }: {
   heading: string, label: string, title?: string, close: () => void, busy?: boolean, children: ComponentChildren,
 }) => <Sheet title={heading} label={label} close={close} busy={busy} wide>
   <div class="download-panel">
@@ -53,9 +53,13 @@ const RangePanel = ({ heading, label, title, close, busy, children }: {
 </Sheet>
 
 /** Trim a private moment from this player's live buffer. A live timestamp never identifies a download. */
-export const LiveRangeDialog = ({ video, stream, title, close, initialRange, saveSelection }: RangeProps & {
+export const LiveRangeDialog = ({ video, stream, title, close, initialRange, saveSelection, signIn, makeClip }: RangeProps & {
   video: HTMLVideoElement
   stream: StreamControls
+  /** Only for a viewer without a Twitch account here. */
+  signIn?: { disabled: boolean, onClick: () => void }
+  /** Takes a part of the broadcast, in seconds since it began. */
+  makeClip: (moment: SeekWindow) => void
 }) => {
   const [bounds, setBounds] = useState(() => bufferedWindow(video, stream))
   const [draft, setDraft] = useState<RangeDraft | undefined>(() => initialRange && rangeDraft(initialRange))
@@ -88,6 +92,12 @@ export const LiveRangeDialog = ({ video, stream, title, close, initialRange, sav
       {cut && <div class="download-summary"><strong><Scissors size={17} />{clock(cut.end - cut.start)}</strong></div>}
       <SelectionActions cut={cut} preview={preview && { ...preview, play: () => cut && accept(cut.start, cut.end, preview.play) }}
         saveSelection={saveSelection && ((name, start, end) => accept(start, end, () => { close(); saveSelection(name, start, end) }))} />
+      {stream.elapsed && <div class="download-actions">
+        <button type="button" disabled={!cut} {...signIn ?? { onClick: () => cut && accept(cut.start, cut.end, () => {
+          const began = video.currentTime - (stream.elapsed?.now ?? NaN)
+          makeClip({ start: cut.start - began, end: cut.end - began })
+        }) }}><Clapperboard size={16} />{signIn ? 'Sign in to make a Twitch clip' : 'Make a Twitch clip'}</button>
+      </div>}
     </> : <p role="status">No rewind available yet.</p>}
   </RangePanel>
 }

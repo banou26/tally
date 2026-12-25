@@ -155,7 +155,7 @@ export const accountRequest = async <T>(frame: Frame, signal: AbortSignal, query
 }
 
 /** Reuse one non-playing directory for a burst of explicit account actions. Drop it when idle or on cancellation. */
-export const accountRequests = (session: Session, cancel: AbortSignal, purpose: 'chat' | 'recording' | 'live' = 'chat') => {
+export const accountRequests = (session: Session, cancel: AbortSignal, purpose: 'chat' | 'recording' | 'live' | 'clip' = 'chat') => {
   const active = AbortSignal.any([session.signal, cancel])
   let pending: Promise<Frame> | undefined
   let idle: ReturnType<typeof setTimeout> | undefined
@@ -178,6 +178,7 @@ export const accountRequests = (session: Session, cancel: AbortSignal, purpose: 
       live: 'Use your Twitch subscription for live playback on this channel',
       recording: 'Check whether your Twitch account can play this recording',
       chat: 'Use your Twitch account for the chat controls you choose',
+      clip: 'Make the Twitch clips you choose',
     }[purpose])
     await frame.goto(desktopTwitch('https://www.twitch.tv' + accountPath), { waitUntil: 'commit', timeout: 12_000 })
     for (let i = 0; i < 40; i++) {

@@ -58,6 +58,8 @@ Choose **Open stories** in the sidebar or user menu to open the connected viewer
 
 Choose **My clips** from the user menu to see clips you created or clips of your channel. Tally requests access to the Creator Dashboard only for these lists. **Download** checks the selected clip’s available formats. Choosing a format uses Twitch’s own download link in the browser. Cancel or press **Escape** to close the options.
 
+On a live stream, press the scissors, choose a moment and then **Make a Twitch clip**. Tally gets the stretch around it from Twitch, and you set the start, the end and a title. The clip appears on Twitch under your name, and you get its link to send.
+
 On a channel, the filled heart means you already follow it. Tally checks that specific channel even when it is missing from the first page of your list. If the check fails, **Retry** checks again. **More channel options** also lets you refresh the status. The signed-in sidebar starts collapsed while watching.
 
 - Choose **Follow** to follow a channel. Pressing the filled heart asks you to confirm before unfollowing.

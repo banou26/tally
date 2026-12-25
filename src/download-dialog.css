@@ -19,6 +19,9 @@
   font-variant-numeric: tabular-nums;
 }
 .download-field input { text-align: center; font-size: 15px }
+.clip-title input { text-align: start; font-size: 14px }
+/* The editor draws what this one plays. Browsers stop decoding a video that is not on the page. */
+.clip-piece { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none }
 .download-quality { display: flex; align-items: center; justify-content: space-between; gap: 10px }
 .download-quality select { width: auto; max-width: 75%; padding-block: 8px; font-size: 13px; text-overflow: ellipsis }
 .range-editor { min-width: 0; font-variant-numeric: tabular-nums }
@@ -31,7 +34,7 @@
 .range-zoom, .range-presets, .download-time-row { display: flex; align-items: center; justify-content: space-between; gap: 6px }
 .range-zoom { flex-wrap: wrap; padding-bottom: 6px; min-height: 32px; font-size: 12px; color: var(--muted) }
 .range-zoom > span { margin-right: auto }
-.range-zoom button, .download-time-row button, .selection-actions button, .download-actions button, .download-summary strong {
+.range-zoom button, .download-time-row button, .selection-actions > *, .download-actions button, .download-summary strong {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -122,8 +125,8 @@
 :root[data-theme="light"] .download-error { color: #b42318 }
 .download-status { display: grid; gap: 10px; font-size: 13px; overflow-wrap: anywhere }
 .download-actions, .selection-actions { display: flex; justify-content: flex-end; align-items: center; gap: 10px }
-.download-actions button, .selection-actions button { min-height: 36px; border-radius: 8px }
-.selection-actions button { flex: 1; padding: 7px 8px }
+.download-actions button, .selection-actions > * { min-height: 36px; border-radius: 8px }
+.selection-actions > * { flex: 1; padding: 7px 8px }
 .download-actions:has(:only-child) button { width: 100% }
 .selection-actions + .download-actions button { background: transparent; color: var(--accent); min-height: 28px; padding: 4px }
 @media (max-width: 575px) {
@@ -137,8 +140,8 @@
   .download-time-row { gap: 2px }
   .download-time-row button { padding-inline: 4px }
   .download-field input { padding: 7px 4px }
-  .selection-actions button { font-size: 12px; padding-inline: 4px }
-  .selection-actions button:first-child:not(:last-child) { flex: .75 }
+  .selection-actions > * { font-size: 12px; padding-inline: 4px }
+  .selection-actions > :first-child:not(:last-child) { flex: .75 }
 }
 @media (max-height: 720px) {
   .app-sheet:has(.range-picture) .sheet-heading { min-height: 44px; padding-block: 4px }

@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact'
 import { Bookmark, ChevronDown, ChevronUp, Minus, Play, Plus, Square, ZoomIn, ZoomOut } from 'lucide-preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { clock, type SeekWindow } from '../replay'
@@ -12,6 +13,8 @@ type EditorProps = {
   change: (value: RangeDraft) => void
   cut?: SeekWindow
   live?: boolean
+  /** The longest selection that counts, in seconds. */
+  most?: number
   disabled?: boolean
   playhead?: () => number
   storyboard?: VodStoryboard
@@ -99,7 +102,7 @@ const Filmstrip = ({ storyboard, video, span, cut, time: playhead }:
 }
 
 /** One selection for the handles, typed times, playhead shortcuts and presets. Never start a file transfer here. */
-export const RangeEditor = ({ bounds, draft, change, cut, live, disabled, playhead, storyboard, video, preview }: EditorProps) => {
+export const RangeEditor = ({ bounds, draft, change, cut, live, most = Infinity, disabled, playhead, storyboard, video, preview }: EditorProps) => {
   const [full, setFull] = useState(!!live)
   const [drag, setDrag] = useState<SeekWindow>()
   const zoom = cut ? zoomRange(bounds, cut, live ? 10 : undefined) : bounds
@@ -161,8 +164,8 @@ export const RangeEditor = ({ bounds, draft, change, cut, live, disabled, playhe
         onClick={() => change(rangeDraft(resizeRange(bounds, handles.start, seconds)))}>
         {seconds >= 60 ? seconds / 60 + ' min' : seconds + ' s'}
       </button>)}
-      <button type="button" disabled={disabled} aria-pressed={cut?.start === bounds.start && cut.end === bounds.end}
-        onClick={() => change(rangeDraft(bounds))}>{live ? 'Full buffer' : 'Full video'}</button>
+      {duration <= most && <button type="button" disabled={disabled} aria-pressed={cut?.start === bounds.start && cut.end === bounds.end}
+        onClick={() => change(rangeDraft(bounds))}>{live ? 'Full buffer' : 'Full video'}</button>}
     </div>
   </div>
 }
@@ -174,8 +177,10 @@ export type RangeActions = {
 }
 
 /** Offer actions only when the calling page can resolve this exact media timeline. */
-export const SelectionActions = ({ cut, preview, saveSelection }: RangeActions & Pick<EditorProps, 'cut' | 'preview'>) =>
-  preview || saveSelection ? <div class="selection-actions">
+export const SelectionActions = ({ cut, preview, saveSelection, children }: RangeActions & Pick<EditorProps, 'cut' | 'preview'> & {
+  children?: ComponentChildren
+}) =>
+  preview || saveSelection || children ? <div class="selection-actions">
     {preview && <button type="button" disabled={!cut} onClick={preview.play}>
       {preview.playing ? <><Square size={15} fill="currentColor" />Stop preview</> : <><Play size={16} fill="currentColor" />Preview</>}
     </button>}
@@ -183,4 +188,5 @@ export const SelectionActions = ({ cut, preview, saveSelection }: RangeActions &
       onClick={() => cut && saveSelection(clock(cut.start) + ' to ' + clock(cut.end), cut.start, cut.end)}>
       <Bookmark size={16} />Save selection
     </button>}
+    {children}
   </div> : null
