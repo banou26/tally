@@ -54,7 +54,8 @@ test('changing low latency adjusts the live target without replacing the stream 
   await expect.poll(time).toBeGreaterThan(10)
   await advanced(page)
   await expect(low(page)).not.toBeChecked()
-  expect(await livePoint()).toBeLessThan(17)
+  // This channel's list never grows, so its live point moves on with the date. The picture began at the first one.
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.played.length ? v.played.start(0) : Infinity)).toBeLessThan(17)
   expect(await lookups(page)).toEqual(['twitchdev', 'bobross'])
 })
 
