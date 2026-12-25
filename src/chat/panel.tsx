@@ -42,7 +42,7 @@ import { joinChat, type ChatModes } from './irc'
 import { prependHistory, updateRows, type Moderation } from './history'
 import { guestHistory } from './recent'
 import { loadEmotes } from './emotes'
-import { matchesSearch, messageGroups, threadMessages, toggleUserInList } from './filters'
+import { addressedTo, matchesSearch, messageGroups, threadMessages, toggleUserInList } from './filters'
 import { classify, isBlocked, isTracked } from './preferences'
 import { Message, messageActionsKeyDown, RecentChatters, useRowStripes, ViewerCard, type ChatBadges } from './messages'
 import { ActivityFeed, addActivity, reconcileActivity, type ActivityItem } from './activity'
@@ -72,7 +72,7 @@ type Options = {
 type ChatFlag =
   | 'anonymous' | 'left' | 'pauseHover' | 'reverse' | 'stripes' | 'readable' | 'theater'
   | 'groupConsecutive' | 'hideBadges' | 'hideEmotes' | 'roleStyle'
-  | 'first' | 'pinned' | 'sound' | 'restore'
+  | 'first' | 'pinned' | 'sound' | 'mentionSound' | 'restore'
   | 'hideBots' | 'hideCommands' | 'hideActions' | 'hideShared'
 
 const settingsGroups: ReadonlyArray<{ heading: string, items: ReadonlyArray<[ChatFlag, string]> }> = [
@@ -98,6 +98,7 @@ const settingsGroups: ReadonlyArray<{ heading: string, items: ReadonlyArray<[Cha
       ['first', 'Highlight first messages'],
       ['pinned', 'Pin latest highlight'],
       ['sound', 'Sound on highlights'],
+      ['mentionSound', 'Sound on mentions and replies'],
       ['restore', 'Show removed messages'],
     ],
   },
@@ -112,9 +113,12 @@ const settingsGroups: ReadonlyArray<{ heading: string, items: ReadonlyArray<[Cha
   },
 ]
 
+let lastNote: AudioNode | undefined
 const chime = (context: AudioContext) => {
+  // Browsers hold notes back until the viewer's first press, and then play them all at once.
+  lastNote?.disconnect()
   const note = context.createOscillator()
-  const gain = context.createGain()
+  const gain = lastNote = context.createGain()
   note.connect(gain).connect(context.destination)
   gain.gain.setValueAtTime(0.06, context.currentTime)
   gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.18)
@@ -141,6 +145,8 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const [thread, setThread] = useState<{ id: string, trigger: HTMLButtonElement }>()
   const searchButton = useRef<HTMLButtonElement>(null)
   const audio = useRef<AudioContext | undefined>(undefined)
+  const chimed = useRef(-Infinity)
+  const [missed, setMissed] = useState(0)
   const [accepted, setAccepted] = useState<string>()
   const [replyId, setReplyId] = useState<string>()
   const [muted, setMuted] = useState<string[]>([])
@@ -176,6 +182,9 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const [emoteRevision, setEmoteRevision] = useState(0)
   const auth = prefs.anonymous ? undefined : session
   const { account, viewer: self, recent: earlier, ensure, update } = useChatAccount(auth, login, room, snapshot, saveChat, onFollowed)
+  const me = useRef(self)
+  me.current = self
+  const mine = (row: Row) => !silent.current?.has(row.login) && addressedTo(row, me.current)
   const eligible = self?.mod && room === self.channelID
   const modView = eligible && (viewChoice ?? prefs.autoModView)
   const showActivity = modView ? modActivity : watchActivity
@@ -213,15 +222,28 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
     }
   }, [panel, account, !!self])
 
+  const audible = prefs.sound || prefs.mentionSound
   useEffect(() => {
-    if (!prefs.sound) return
+    if (!audible) return
     const context = new AudioContext()
     audio.current = context
     return () => {
       audio.current = undefined
       void context.close()
     }
-  }, [prefs.sound])
+  }, [audible])
+
+  useLayoutEffect(() => {
+    if (!missed) return
+    document.title = '(' + missed + ') ' + document.title
+    // Only a hidden tab counts, so its next change is the viewer's return.
+    const back = () => setMissed(0)
+    document.addEventListener('visibilitychange', back)
+    return () => {
+      document.removeEventListener('visibilitychange', back)
+      document.title = document.title.replace(/^\(\d+\) /, '')
+    }
+  }, [missed])
 
   useLayoutEffect(() => {
     moderation.current = []
@@ -243,7 +265,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
       const shared = allowed.filter(row => row.shared)
       sharedHistory.current = new Set(shared.map(row => row.id))
       if (shared.length) setActivity(old => reconcileActivity(old, shared))
-      setRows(old => prependHistory(old, allowed, changes))
+      setRows(old => prependHistory(old, allowed, changes, mine))
     }
     insertEarlier(earlier ?? [])
     if (!auth && prefs.guestHistory) void guestHistory(login, controller.signal).then(insertEarlier, () => {})
@@ -264,11 +286,20 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
       const current = latest.current
       if (event.type === 'clear' || event.type === 'delete') recordModeration(event)
       if (event.type === 'message') {
-        if (mutedRef.current.includes(event.message.login) || isBlocked(event.message, current)) return
-        const kind = classify(event.message, current)
-        // A blocked person's rows are kept, since the viewer's role, which can show them, is read later. They never make a sound.
-        if (!quiet.current && kind !== 'hidden' && !silent.current?.has(event.message.login) && (kind === 'highlight' || isTracked(event.message.login, current)) && current.sound && audio.current) {
-          chime(audio.current)
+        const { message } = event
+        if (mutedRef.current.includes(message.login) || isBlocked(message, current)) return
+        const kind = classify(message, current)
+        // A blocked person's rows go in too, since the viewer's role, which can show them, is read later. They never make a sound.
+        if (kind !== 'hidden' && !silent.current?.has(message.login)) {
+          const mention = mine(message)
+          if (mention && document.hidden && import.meta.env.MODE !== 'package') setMissed(count => count + 1)
+          const now = performance.now()
+          // A highlight is silent while chat waits for the picture. Whoever talks to the viewer does so now.
+          if (audio.current && (current.sound && !quiet.current && (kind === 'highlight' || isTracked(message.login, current)) ||
+            current.mentionSound && mention && now - chimed.current > 5000)) {
+            chime(audio.current)
+            chimed.current = now
+          }
         }
       }
       if (event.type !== 'message' || event.message.bits || event.message.notice || event.message.reward) {
@@ -277,7 +308,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
       } else if (event.message.shared) {
         setActivity(old => reconcileActivity(old, [event.message]))
       }
-      setRows(old => updateRows(old, event, current.restore))
+      setRows(old => updateRows(old, event, current.restore, mine))
     })
     const stop = new AbortController()
     onReturn(chat.hurry, stop.signal)
@@ -298,6 +329,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
 
   const allowed = (row: Row) => !hidden.has(row.login) && classify(row, prefs) !== 'hidden'
   const visible = timing.shown.filter(allowed)
+  const loaded = visible.filter(row => !row.kept)
   const all = timing.behind ? rows.filter(allowed) : visible
   const stamp = timing.frame?.stamp
   const pending = !timing.delayed || stamp == null ? 0 :
@@ -361,10 +393,10 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const openThread = useCallback((id: string, trigger: HTMLButtonElement) => {
     setThread(previous => previous?.trigger === trigger ? undefined : { id, trigger })
   }, [])
-  const pinned = prefs.pinned && visible.findLast(row => !row.earlier && !row.removed && classify(row, prefs) === 'highlight')
+  const pinned = prefs.pinned && loaded.findLast(row => !row.earlier && !row.removed && classify(row, prefs) === 'highlight')
   const parents = visible.some(row => row.replyTo) ? new Map(visible.map(row => [row.id, row])) : undefined
   const filtered = searchQuery.trim()
-    ? visible.filter(row => !row.removed && matchesSearch(row, searchQuery, self, row.replyTo ? parents?.get(row.replyTo) : undefined)) : visible
+    ? visible.filter(row => !row.removed && matchesSearch(row, searchQuery, self, row.replyTo ? parents?.get(row.replyTo) : undefined)) : loaded
   const ordered = prefs.reverse ? filtered.toReversed() : filtered
   const reading = !watch || watch.tab === 'chat' && !watch.hidden
   const boundary = useUnreadBreak(timing.shown, visible, held || searchOpen || !reading)
@@ -498,11 +530,11 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
           <button onClick={() => showPanel('vips', panel.trigger)}>VIPs</button>
         </div>}
         {(panel.kind === 'moderators' || panel.kind === 'vips' || (panel.kind === 'people' && self)) &&
-          <People account={account} viewer={self} login={login} muted={hidden} rows={visible}
+          <People account={account} viewer={self} login={login} muted={hidden} rows={loaded}
             role={panel.kind === 'people' ? undefined : panel.kind}
             recent={() => showPanel('chatters', panel.trigger)}
             select={name => setPanel({ kind: 'viewer', login: name, trigger: panel.trigger, listing: true })} />}
-        {panel.kind === 'chatters' && <RecentChatters rows={visible} readable={prefs.readable} badges={badges}
+        {panel.kind === 'chatters' && <RecentChatters rows={loaded} readable={prefs.readable} badges={badges}
           inspect={login => setPanel({ kind: 'viewer', login, trigger: panel.trigger })} />}
         {viewer && <ViewerCard row={viewer} readable={prefs.readable} badges={badges}
           history={visible.filter(row => !row.removed && row.login === viewer.login)}

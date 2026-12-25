@@ -9,8 +9,8 @@ export const writes = (page: Page) => page.evaluate(() => Reflect.get(window, 'c
   .filter((item: { write: boolean }) => item.write))
 
 /** Open a signed-in fictional room with a local IRC feed and two visible chatters. */
-export const open = async (page: Page, options: { mod?: boolean, cheer?: boolean, slow?: number, restrictions?: string[] } = {}) => {
-  await serve(page, 'dist')
+export const open = async (page: Page, options: { mod?: boolean, cheer?: boolean, slow?: number, restrictions?: string[], blocked?: string[] } = {}, dir = 'dist') => {
+  await serve(page, dir)
   await slowEnd(page)
   await page.addInitScript(options => {
     Object.assign(window, {
@@ -19,11 +19,15 @@ export const open = async (page: Page, options: { mod?: boolean, cheer?: boolean
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => Reflect.set(window, 'copied', text) } })
   }, options)
   let push: (line: string) => void
+  let close: () => Promise<void>
+  let joined = 0
   await page.routeWebSocket(/irc-ws\.chat\.twitch\.tv/, socket => {
     push = line => socket.send(line + '\r\n')
+    close = () => socket.close()
     socket.onMessage(command => {
       if (String(command).startsWith('NICK')) push(':tmi.twitch.tv 001 guest :ready')
       if (String(command).startsWith('JOIN')) {
+        joined++
         const channel = String(command).split('#')[1]?.trim() ?? 'lake'
         push('@room-id=' + (channel === 'studio' ? '2' : '1') + ';slow=' + (options.slow ?? 0) + ' :tmi.twitch.tv ROOMSTATE #' + channel)
       }
@@ -37,5 +41,11 @@ export const open = async (page: Page, options: { mod?: boolean, cheer?: boolean
   push!('@id=abc;user-id=11;display-name=River;emotes=25:0-4 :river!r PRIVMSG #lake :Kappa ||secret||')
   push!('@id=mine;user-id=42;display-name=Viewer :viewer!v PRIVMSG #lake :My message')
   await expect(log.locator('.chat-text')).toHaveCount(2)
-  return { draft, log, push: (line: string) => push(line) }
+  /** Lose the connection, and wait until Tally is in the room again. */
+  const drop = async () => {
+    const before = joined
+    await close()
+    await expect.poll(() => joined).toBe(before + 1)
+  }
+  return { draft, log, push: (line: string) => push(line), drop }
 }

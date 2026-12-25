@@ -17,6 +17,7 @@ export const defaults = {
   first: false,
   restore: false,
   sound: false,
+  mentionSound: false,
   pinned: false,
   highlight: '',
   blocked: '',

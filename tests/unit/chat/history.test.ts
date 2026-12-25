@@ -47,6 +47,30 @@ test('only the last 300 rows stay in a busy room', () => {
   expect(rows[0]?.id).toBe('20')
 })
 
+test('messages for the viewer are kept after they left a busy room, the last 50 of them', () => {
+  const mine = (item: Row) => !item.removed && item.text === 'For you'
+  const say = (rows: Row[], from: number, count: number, text: string, viewer = mine) => Array.from({ length: count }, (_, i) => String(from + i))
+    .reduce((old, id) => updateRows(old, { type: 'message', message: { ...row(id), text } }, false, viewer), rows)
+  const kept = (rows: Row[]) => rows.filter(item => item.kept).map(item => item.id)
+  let rows = say([], 0, 3, 'For you')
+  rows = say(rows, 100, 299, 'For all')
+  expect(kept(rows)).toEqual(['0', '1'])
+  expect(rows).toHaveLength(302)
+  // Only a new row is drawn, so the kept ones have to stay the same objects.
+  expect(say(rows, 399, 1, 'For all')[0]).toBe(rows[0])
+  rows = updateRows(rows, { type: 'delete', id: '1' }, false)
+  expect(rows.filter(mine).map(item => item.id)).toEqual(['0', '2'])
+  // A new snapshot goes before the live rows. While the account is read again, nobody is known for a moment.
+  rows = prependHistory(rows, [{ ...row('early'), text: 'For you' }, row('early too')], [], mine)
+  rows = say(rows, 400, 1, 'For all')
+  rows = say(rows, 401, 1, 'For all', () => false)
+  expect(rows.filter(mine).map(item => item.id)).toEqual(['early', '0', '2'])
+  rows = say(rows, 500, 60, 'For you')
+  rows = say(rows, 600, 300, 'For all')
+  expect(kept(rows)).toEqual(Array.from({ length: 50 }, (_, i) => String(510 + i)))
+  expect(rows).toHaveLength(350)
+})
+
 test('clearing one viewer uses login for untagged rows and preserves other viewers with a matching name', () => {
   const rows = [row('1'), { ...row('2'), login: '1', userId: '' }, { ...row('3'), login: '1' }, row('4')]
   const clear = { type: 'clear', userId: '1', login: '1' } as const

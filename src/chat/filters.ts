@@ -125,7 +125,8 @@ type Recipient = { id: string, login: string }
 /** Only a whole recipient filter needs a signed-in identity. */
 export const searchesMentions = (query: string) => /(?:^|\s)to:me(?:$|\s)/i.test(query)
 
-const addressedTo = (row: Row, viewer?: Recipient, parent?: Row) => {
+/** Whether someone else mentions the viewer or replies to them. */
+export const addressedTo = (row: Row, viewer?: Recipient, parent?: Row) => {
   if (!viewer || row.removed || row.userId === viewer.id || row.login === viewer.login) return false
   if (row.replyTo && (row.replyUserId ?? (!parent?.removed && parent?.userId)) === viewer.id) return true
   if (!row.text.includes('@')) return false

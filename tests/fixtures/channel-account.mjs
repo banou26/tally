@@ -160,7 +160,7 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
               { setID: 'subscriber', version: '6', title: '6-Month Subscriber', imageURL: 'https://static-cdn.jtvnw.net/badges/v1/sub-6-month/2' },
             ] },
           { id: 'def', sender: { id: '12', login: 'cloud', displayName: 'CloudNine' }, senderChatColor: '#007b00',
-            content: { text: 'Earlier chatter' }, senderBadges: [
+            content: { text: options.recent === true ? 'Earlier chatter' : options.recent }, senderBadges: [
               { setID: 'bad', version: '1', title: 'Untrusted', imageURL: 'https://evil.example/badges/v1/bad/1' },
             ] },
           { id: 'now', sender: { id: '17', login: 'wave', displayName: 'Wave' }, senderChatColor: '#1e90ff', content: { text: 'Last wave' } },

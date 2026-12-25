@@ -1,7 +1,7 @@
 import type { ChatEvent, ChatMessage } from './irc'
 
-/** A removed row can retain text only while the viewer has explicitly enabled it. */
-export type Row = ChatMessage & { removed?: boolean, earlier?: boolean }
+/** A removed row can retain text only while the viewer has explicitly enabled it. A kept row has left the chat, but a search still finds it. */
+export type Row = ChatMessage & { removed?: boolean, earlier?: boolean, kept?: boolean }
 
 export type Moderation = Extract<ChatEvent, { type: 'delete' | 'clear' }>
 
@@ -26,8 +26,14 @@ export const rowStripes = (rows: readonly Row[], previous?: ReadonlyMap<string, 
 /** Either copy of a message can identify another room. Keep that fact even when the other has richer content. */
 export const withOrigin = (row: Row, other?: Row): Row => other?.shared && !row.shared ? { ...row, shared: true } : row
 
+/** The last 300 rows are the chat. Of those before them, the last 50 that are for the viewer are kept. */
+const bounded = (rows: Row[], mine?: (row: Row) => boolean): Row[] => [
+  ...rows.slice(0, -300).filter(row => row.kept || mine?.(row)).slice(-50).map(row => row.kept ? row : { ...row, kept: true }),
+  ...rows.slice(-300),
+]
+
 /** Put the earlier snapshot before live traffic without reviving messages removed during the read. */
-export const prependHistory = (rows: Row[], earlier: ChatMessage[], changes: Moderation[]) => {
+export const prependHistory = (rows: Row[], earlier: ChatMessage[], changes: Moderation[], mine?: (row: Row) => boolean) => {
   const existing = new Map(rows.map(row => [row.id, row]))
   const snapshot = new Map<string, Row>()
   for (const row of earlier) {
@@ -40,19 +46,19 @@ export const prependHistory = (rows: Row[], earlier: ChatMessage[], changes: Mod
   for (const row of live) snapshot.delete(row.id)
   let history: Row[] = [...snapshot.values()].map(row => ({ ...row, earlier: true }))
   for (const change of changes) history = updateRows(history, change, false)
-  return history.filter(row => !row.removed).concat(live).slice(-300)
+  return bounded(history.filter(row => !row.removed).concat(live), mine)
 }
 
 const remove = (row: Row, restore: boolean): Row => restore ? { ...row, removed: true, gifs: undefined }
   : { ...row, removed: true, text: '', emotes: [], gifs: undefined }
 
 /** Keep one bounded room in memory. Clear events apply either to one account or to everybody. */
-export const updateRows = (rows: Row[], event: ChatEvent, restore: boolean) => {
+export const updateRows = (rows: Row[], event: ChatEvent, restore: boolean, mine?: (row: Row) => boolean) => {
   if (event.type === 'message') {
     const { message } = event
     const index = rows.findIndex(row => row.id === message.id)
     const previous = rows[index]
-    if (!previous) return [...rows.slice(-299), message]
+    if (!previous) return bounded([...rows, message], mine)
     if (previous.removed) return rows
     const next = previous.earlier ? withOrigin(message, previous) : withOrigin(previous, message)
     return next === previous ? rows : rows.with(index, next)
