@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import { mountAccount } from '../fixtures/channel-account.mjs'
 import { allow } from './sheet.mjs'
+import { signIn, viewerPage } from './viewer.mjs'
 
 // Exercise the extension and real permission sheets. Every account operation stays in the fixture.
 export const checkChat = async page => {
@@ -27,11 +28,11 @@ export const checkChat = async page => {
     if (url.origin === 'https://www.twitch.tv') {
       accountPages.push(url.pathname)
       if (route.request().method() !== 'GET' || !route.request().isNavigationRequest()) return route.abort()
-      if (url.pathname === '/directory') return route.fulfill({ contentType: 'text/html',
-        body: '<!doctype html><button data-a-target="user-menu-toggle"><img width="30" height="30" alt="Account"></button>' })
+      if (url.pathname === '/directory') return viewerPage(context, route,
+        '<!doctype html><button data-a-target="user-menu-toggle"><img width="30" height="30" alt="Account"></button>')
       if (url.pathname === '/popout/fixturechat/viewercard/fixturechat' || url.pathname === '/directory/following/channels') {
-        return route.fulfill({ contentType: 'text/html',
-          body: `<!doctype html><body><script>(${mountAccount.toString()})(document, location.pathname, {fixturechat:'off'}, () => {})</script>` })
+        return viewerPage(context, route,
+          `<!doctype html><body><script>(${mountAccount.toString()})(document, location.pathname, {fixturechat:'off'}, () => {})</script>`)
       }
     }
     if (url.origin !== 'https://localhost') return route.abort()
@@ -45,6 +46,7 @@ export const checkChat = async page => {
     const file = resolve('build', url.pathname.slice(1) || 'index.html')
     return file.startsWith(resolve('build') + sep) ? route.fulfill({ path: file }) : route.abort()
   })
+  await signIn(context)
   await page.goto('https://localhost/#/live/fixturechat')
   await page.getByRole('button', { name: 'Sign in to chat', exact: true }).click()
   await allow(page, 'www.twitch.tv', 'Show your follow and channel notification settings')

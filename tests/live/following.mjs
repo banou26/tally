@@ -1,40 +1,37 @@
-import { expect } from '@playwright/test'
+import { expect as within } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { cdn, image, side, pages } from '../fixtures/following.ts'
 import { allow } from './sheet.mjs'
+import { guest, signedIn, signIn } from './viewer.mjs'
+
+// On two cores one view of Following takes up to seven seconds.
+const expect = within.configure({ timeout: 20_000 })
 
 // Only the disposable browser launched by playback.mjs runs this. The app and FKN client are real.
 // All Twitch documents and assets come from local fixtures, including the connected account.
 export const checkFollowing = async (page, open, mode) => {
   const context = page.context()
   const paths = []
-  let connected = mode === 'following'
   let logouts = 0
-  const guest = '<!doctype html><button data-a-target="passport-login-button">Local sign-in fixture</button>'
   const avatar = '<button data-a-target="user-menu-toggle" onclick="this.nextElementSibling.hidden = false">' +
     '<img width="30" height="30" src="' + image('me') + '"></button>' +
-    '<a data-a-target="dropdown-logout" href="/fixture/logout" hidden>Log Out</a>'
+    '<button data-a-target="dropdown-logout" onclick="fetch(`/fixture/logout`).then(() => location.reload())" hidden>Log Out</button>'
+  if (mode === 'following') await signIn(context)
   await context.route('https://www.twitch.tv/**', async route => {
     const path = new URL(route.request().url()).pathname
-    if (mode === 'second-tab' && path === '/fixture/complete') {
-      return route.fulfill({
-        contentType: 'text/html',
-        headers: { 'Set-Cookie': 'tally-fixture=present; Domain=twitch.tv; Path=/; Secure; HttpOnly; SameSite=Lax' },
-        body: '<!doctype html><p>Signed in on a second page</p>',
-      })
+    if (path === '/fixture/complete') {
+      await signIn(context)
+      return route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Signed in on a second page</p>' })
     }
-    // Routing intercepts before Chromium attaches cookies. Only the extension can copy
-    // the second page's marker into the local app's partition in this disposable profile.
-    if (mode === 'second-tab' && path === '/directory') {
-      const jar = await context.cookies('https://www.twitch.tv/')
-      connected = jar.some(cookie => cookie.name === 'tally-fixture' && cookie.partitionKey === 'https://localhost')
-    }
-    if (connected && path === '/fixture/logout') {
-      connected = false
+    if (path === '/fixture/logout') {
       logouts++
-      if (mode === 'second-tab') await context.clearCookies({ name: 'tally-fixture' })
-      return route.fulfill({ contentType: 'text/html', body: guest })
+      return route.fulfill({ status: 204 })
     }
+    const connected = await signedIn(context)
+    // Twitch's page drops the sign-in of an ended session and loads again. It has no way to drop the copy.
+    if (connected && logouts) return route.fulfill({
+      contentType: 'text/html', body: '<!doctype html><script>setTimeout(() => location.reload(), 500)</script>',
+    })
     if (!connected && (path === '/login' || path === '/directory')) {
       paths.push(path)
       return route.fulfill({
@@ -59,12 +56,12 @@ export const checkFollowing = async (page, open, mode) => {
   if (mode === 'second-tab') {
     const form = app.frameLocator('iframe[title="Twitch sign-in"]')
     const complete = form.getByText('Complete on a second page')
-    await expect(complete).toBeVisible({ timeout: 12_000 })
+    await expect(complete).toBeVisible()
     const [other] = await Promise.all([context.waitForEvent('page', { timeout: 8000 }), complete.click()])
     try {
       await expect(other.getByText('Signed in on a second page')).toBeVisible()
       await page.bringToFront()
-      await expect(app.getByTitle('Twitch sign-in', { exact: true })).toHaveCount(0, { timeout: 15_000 })
+      await expect(app.getByTitle('Twitch sign-in', { exact: true })).toHaveCount(0)
       await expect(app.getByRole('link', { name: 'Following', exact: true })).toBeVisible()
       await expect(app.getByTitle('Check Twitch session')).toHaveCount(0)
       expect(other.isClosed()).toBe(false)
@@ -72,12 +69,12 @@ export const checkFollowing = async (page, open, mode) => {
     } finally { await other.close() }
   } else if (mode === 'recheck') {
     const form = app.frameLocator('iframe[title="Twitch sign-in"]')
-    await expect(form.getByText('Local sign-in fixture')).toBeVisible({ timeout: 12_000 })
+    await expect(form.getByText('Local sign-in fixture')).toBeVisible()
     const refresh = app.getByRole('button', { name: 'Check sign-in' })
     await refresh.click()
     await expect(app.getByText(/still signed out/)).toBeVisible()
     await expect(form.getByText('Local sign-in fixture')).toBeVisible()
-    connected = true
+    await signIn(context)
     await refresh.click()
     await expect(app.getByTitle('Twitch sign-in')).toHaveCount(0)
     await expect(app.getByTitle('Check Twitch session')).toHaveCount(0)
@@ -86,7 +83,7 @@ export const checkFollowing = async (page, open, mode) => {
 
   const tabs = app.getByRole('navigation', { name: 'Following views' })
   const choose = label => tabs.getByRole('link', { name: label, exact: true }).click()
-  await expect(app.locator('main .stream-card')).toHaveCount(1, { timeout: 15_000 })
+  await expect(app.locator('main .stream-card')).toHaveCount(1)
   await expect(app.locator('.profile-menu img')).toHaveAttribute('src', image('me'))
   await choose('Videos')
   await expect(app.locator('.following-video')).toHaveCount(4)
@@ -116,7 +113,7 @@ export const checkFollowing = async (page, open, mode) => {
     if (fresh) {
       fresh.setDefaultTimeout(10_000)
       const other = await open(fresh, 'following/live')
-      await expect(other.locator('main .stream-card')).toHaveCount(1, { timeout: 15_000 })
+      await expect(other.locator('main .stream-card')).toHaveCount(1)
       await expect(other.locator('.profile-menu img')).toHaveAttribute('src', image('me'))
       await expect(other.locator('iframe[title="Twitch sign-in"]')).toHaveCount(0)
       await page.bringToFront()
@@ -126,12 +123,12 @@ export const checkFollowing = async (page, open, mode) => {
     // Tally presses the page's own control only after the extension's interaction sheet is accepted.
     await allow(page, 'www.twitch.tv', 'Log out of Twitch')
     if (fresh) {
-      await expect(fresh.getByText('Sign in to see followed channels')).toBeVisible({ timeout: 15_000 })
+      await expect(fresh.getByText('Sign in to see followed channels')).toBeVisible()
       await expect(fresh.locator('iframe.catalog-source, .profile-menu img')).toHaveCount(0)
       console.log('A fresh Tally tab rechecked Twitch automatically and honored Log Out in the first tab')
     }
   } finally { await fresh?.close() }
-  await expect(app.getByText('Sign in to see followed channels')).toBeVisible({ timeout: 15_000 })
+  await expect(app.getByText('Sign in to see followed channels')).toBeVisible()
   await expect(app.locator('iframe.catalog-source, .profile-menu img')).toHaveCount(0)
   const following = '/directory/following'
   const checks = mode === 'second-tab' ? ['/directory', '/login', '/directory']
@@ -141,7 +138,7 @@ export const checkFollowing = async (page, open, mode) => {
   expect(logouts).toBe(1)
   // The session ended at the fixture, so a new sign-in reaches its form instead of reconnecting.
   await app.getByRole('button', { name: 'Sign in', exact: true }).click()
-  await expect(app.frameLocator('iframe[title="Twitch sign-in"]').getByText(/sign-in fixture|second page/)).toBeVisible({ timeout: 12_000 })
+  await expect(app.frameLocator('iframe[title="Twitch sign-in"]').getByText(/sign-in fixture|second page/)).toBeVisible()
   await app.getByRole('button', { name: 'Close sign-in', exact: true }).click()
   console.log('Native FKN read the five local Following views, logged out through the page control and returned to the form')
 }

@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import { text } from 'node:stream/consumers'
 import { allow, asks } from './sheet.mjs'
+import { signIn, viewerPage } from './viewer.mjs'
 
 const media = 'https://d1ndex63qxojbr.cloudfront.net/fixture.mp4?response-content-disposition=' +
   encodeURIComponent('attachment; filename="20261224_RiverAtDawn_source.mp4"')
@@ -46,13 +47,9 @@ export const checkCreatorClips = async page => {
       return file.startsWith(resolve('build') + sep) && existsSync(file) ? route.fulfill({ path: file }) : route.abort()
     }
     if (!request.isNavigationRequest()) return route.abort()
-    if (url.origin === 'https://www.twitch.tv' && url.pathname === '/directory') return route.fulfill({
-      contentType: 'text/html',
-      body: '<!doctype html><button data-a-target="user-menu-toggle"><img alt="Account" width="30" height="30"></button>',
-    })
-    if (url.href === 'https://dashboard.twitch.tv/content/clips/created') {
-      return route.fulfill({ contentType: 'text/html', body: dashboard })
-    }
+    if (url.origin === 'https://www.twitch.tv' && url.pathname === '/directory') return viewerPage(context, route,
+      '<!doctype html><button data-a-target="user-menu-toggle"><img alt="Account" width="30" height="30"></button>')
+    if (url.href === 'https://dashboard.twitch.tv/content/clips/created') return viewerPage(context, route, dashboard)
     if (url.href !== media) return route.abort()
     requests++
     return route.fulfill({
@@ -65,6 +62,7 @@ export const checkCreatorClips = async page => {
   const options = button('Download options for River at dawn')
   const landscape = button('Download Landscape')
   try {
+    await signIn(context)
     await page.goto('https://localhost/#/clips/created')
     await button('Sign in').click()
     await grant(page, 'Show clips you manage', options)

@@ -4,6 +4,7 @@ import { resolve, sep } from 'node:path'
 import { mountAccount } from '../fixtures/channel-account.mjs'
 import { mountStoryView } from '../fixtures/story-view.mjs'
 import { allow } from './sheet.mjs'
+import { signIn, viewerPage } from './viewer.mjs'
 
 const grant = (page, reason) => allow(page, 'www.twitch.tv', reason)
 
@@ -29,20 +30,16 @@ export const checkActions = async (page, stories = false) => {
     const url = new URL(route.request().url())
     if (url.protocol === 'chrome-extension:') return route.continue()
     if (url.origin === 'https://www.twitch.tv') {
-      if (url.pathname === '/directory') return route.fulfill({
-        contentType: 'text/html',
-        body: '<!doctype html><nav><a href="/directory">Browse</a><button data-a-target="user-menu-toggle"><img alt="Account" width="30" height="30"></button></nav>',
-      })
-      if (stories && url.pathname === '/directory/following') return route.fulfill({
-        contentType: 'text/html',
-        body: '<!doctype html><body><script>(' + mountStoryView.toString() +
-          ')(document, "carousel", () => history.pushState(null, "", "/fixturelake/stories"))</script>',
-      })
+      if (url.pathname === '/directory') return viewerPage(context, route,
+        '<!doctype html><nav><a href="/directory">Browse</a><button data-a-target="user-menu-toggle"><img alt="Account" width="30" height="30"></button></nav>')
+      if (stories && url.pathname === '/directory/following') return viewerPage(context, route,
+        '<!doctype html><body><script>(' + mountStoryView.toString() +
+          ')(document, "carousel", () => history.pushState(null, "", "/fixturelake/stories"))</script>')
       if (url.pathname !== grid && url.pathname !== card) return route.abort()
       const body = '<!doctype html><meta charset="utf-8"><body><script>(' + mountAccount.toString() +
         ')(document, location.pathname, ' + JSON.stringify(account) +
         ', change => console.log("Changed fixture: " + change), { confirmUnfollow: true, recent: true })</script>'
-      return route.fulfill({ contentType: 'text/html', body })
+      return viewerPage(context, route, body)
     }
     if (url.origin !== 'https://localhost') return route.abort()
     if (url.pathname === '/assets/' + platform) return route.fulfill({
@@ -55,6 +52,7 @@ export const checkActions = async (page, stories = false) => {
     const file = resolve('build', url.pathname.slice(1) || 'index.html')
     return file.startsWith(resolve('build') + sep) ? route.fulfill({ path: file }) : route.abort()
   })
+  await signIn(context)
   const button = name => page.getByRole('button', { name, exact: true })
   await page.goto('https://localhost/#/live/fixturelake')
   await button('Sign in').click()
