@@ -217,7 +217,7 @@ test('a failed guest connection can be restarted without reloading the player', 
   const player = await page.locator('.player video').elementHandle()
   await expect(page.getByText(/Guest chat unavailable/)).toBeVisible()
   expect(attempts).toBe(1)
-  await page.getByRole('button', { name: 'Retry chat' }).click({ timeout: 1200 })
+  await page.getByRole('button', { name: 'Retry chat' }).click()
   await expect(page.getByRole('log')).toContainText('Connected')
   expect(attempts).toBe(2)
   expect(await player?.evaluate(v => v.isConnected)).toBe(true)

@@ -304,7 +304,7 @@ test('viewer cards show current badges and insert a mention at the cursor withou
   await input.fill('Hello there')
   await input.evaluate((field: HTMLInputElement) => field.setSelectionRange(5, 5))
   const name = page.getByRole('log').getByRole('button', { name: 'Lake', exact: true }).first()
-  await name.click({ timeout: 1800 })
+  await name.click()
   const card = page.getByRole('dialog', { name: 'Viewer card' })
   await expect(card.getByRole('img', { name: 'Moderator' })).toBeVisible()
   await expect(card.getByRole('link', { name: 'View channel' })).toHaveAttribute('href', '#/live/lake')

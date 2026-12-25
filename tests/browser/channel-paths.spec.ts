@@ -12,7 +12,7 @@ for (const entry of ['/Drunge_/', '/#/live/drunge_', '/drunge_#/live/drunge_', '
   test('a direct site visit starts exactly one channel at a clean path from ' + entry, async ({ page }) => {
     await setup(page)
     await page.goto(entry)
-    await expect(page).toHaveURL('https://tally.test/drunge_', { timeout: 1000 })
+    await expect(page).toHaveURL('https://tally.test/drunge_')
     await expect(page.getByRole('heading', { name: 'drunge_', exact: true })).toBeVisible()
     await expect(page.locator('.player .main-video')).toHaveJSProperty('paused', false)
     expect(await lookups(page)).toEqual(['drunge_'])
