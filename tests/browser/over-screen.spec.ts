@@ -5,6 +5,16 @@ import { choose } from './fixture'
 const overlay = (page: Page) => page.locator('.player > .over-screen')
 const messages = (page: Page) => overlay(page).locator('.screen-message')
 const settings = (page: Page) => page.getByRole('dialog', { name: 'Over-screen messages', exact: true })
+/** Messages and controls stay until the test moves the clock, however long a slow machine takes to look at them.
+ * The picture has to run before, since it could not start any more. */
+const stopClock = async (page: Page) => {
+  await expect.poll(() => page.locator('.main-video').evaluate((video: HTMLVideoElement) =>
+    !video.paused && !video.seeking && video.readyState >= 3)).toBe(true)
+  // With a date that stands still the clock stops right there. Otherwise it could only jump ahead.
+  const now = await page.evaluate(() => Date.now())
+  await page.clock.setFixedTime(now)
+  await page.clock.pauseAt(now)
+}
 const configure = async (page: Page) => {
   await page.locator('video.main-video').hover()
   await button(page, 'Player settings').click()
@@ -320,6 +330,7 @@ test('the message area is a percentage of the picture, anchored above subtitles 
 })
 
 test('customization has an independent sample preview, persists choices and resets without storing messages', async ({ page }) => {
+  await page.clock.install()
   const { push } = await open(page)
   await configure(page)
   const dialog = settings(page)
@@ -345,6 +356,7 @@ test('customization has an independent sample preview, persists choices and rese
   await dialog.getByRole('button', { name: 'Right' }).click()
   await dialog.getByRole('button', { name: 'Close' }).click()
   await expect(button(page, 'Player settings')).toBeFocused()
+  await stopClock(page)
   push('@id=wave;user-id=10;badges=vip/1 :fern!f PRIVMSG #lake :hello world')
   const first = messages(page).first()
   await expect(first).toHaveText('hello world')
@@ -360,7 +372,9 @@ test('customization has an independent sample preview, persists choices and rese
     textAnimation: 'shake', emojiAnimation: 'shatter', questionAnimation: 'none', displayTimeMode: 'manual',
     displayTimeSec: 2, verticalPosition: 'bottom', horizontalAlign: 'right',
   })
-  await expect(messages(page)).toHaveCount(0, { timeout: 3000 })
+  await page.clock.runFor(2000)
+  await expect(messages(page)).toHaveCount(0)
+  await page.clock.resume()
   await page.reload()
   await expect(button(page, 'Over-screen chat messages')).toHaveAttribute('aria-pressed', 'true')
   await button(page, 'Chat settings').click()
@@ -574,6 +588,8 @@ for (const [width, height] of [[1280, 780], [740, 390], [390, 844], [320, 580]] 
     await button(page, 'Fullscreen').click()
     await button(page, 'Show fullscreen chat').click()
     await expect(page.locator('.player .chat')).toBeVisible()
+    await stopClock(page)
+    await page.locator('.main-video').hover()
     for (let n = 0; n < 24; n++) push('@id=m' + n + ';user-id=10 :sky!s PRIVMSG #lake :Message ' + n)
     await expect(page.getByRole('log')).toContainText('Message 23')
     const layout = () => overlay(page).evaluate(node => {
@@ -588,7 +604,7 @@ for (const [width, height] of [[1280, 780], [740, 390], [390, 844], [320, 580]] 
         tabs: box('[role=tablist]').right <= box('.chat-head-tools').left + 1,
       }
     })
-    expect(await layout()).toEqual({ readable: true, clear: true, tabs: true })
+    await expect.poll(layout).toEqual({ readable: true, clear: true, tabs: true })
     await configure(page)
     await button(page, 'Preview messages').click()
     const sample = settings(page).locator('.screen-message').first()
@@ -606,7 +622,7 @@ for (const [width, height] of [[1280, 780], [740, 390], [390, 844], [320, 580]] 
     await expect(panel.getByRole('button', { name: 'Bottom' })).toHaveAttribute('aria-pressed', 'true')
     await expect(panel.getByRole('button', { name: 'Stop preview' })).toBeInViewport({ ratio: 1 })
     // Verify the next sample at the chosen position.
-    await page.clock.fastForward(5300)
+    await page.clock.runFor(5400)
     await expect(sample).toHaveAttribute('data-effect', 'burst')
     await expect(sample).toBeVisible()
     await expect(panel.locator('.over-screen')).toHaveAttribute('data-position', 'bottom')
