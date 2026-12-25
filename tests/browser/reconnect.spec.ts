@@ -37,8 +37,9 @@ const reconnecting = (page: Page) => page.getByRole('status').filter({ hasText: 
 
 test('a live stream goes on after a few seconds without a connection', async ({ page }) => {
   const { moveOn } = await live(page)
-  await connection(page, false)
   // Its reserve ends with the first playlist, at 12 seconds.
+  await expect.poll(() => video(page).evaluate((v: HTMLVideoElement) => v.buffered.end(v.buffered.length - 1))).toBeGreaterThan(11.9)
+  await connection(page, false)
   await video(page).evaluate((v: HTMLVideoElement) => { v.currentTime = 11.5 })
   // The jump itself can show the ring for a moment.
   await expect.poll(() => video(page).evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(11.8)
