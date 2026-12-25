@@ -44,7 +44,8 @@ const directory = async (page: Page, initial = '/', partial = false, failFirst =
     expect(request.headers().authorization).toBeUndefined()
     const operation = /query (\w+)/.exec(query)?.[1] ?? ''
     expect(operation).toMatch(/^Tally/)
-    calls.push(operation)
+    // Chat asks for its events by itself, a moment after it shows. That is no read of the directory.
+    if (operation !== 'TallyRoomEvents') calls.push(operation)
     for (const match of query.matchAll(/first:\s*(\d+)/g)) sizes.push(Number(match[1]))
     const selected = Number(/^studio(\d+)$/.exec(variables.login ?? '')?.[1] ?? 0)
     const data = operation === 'TallyCategory' ? { game: { ...topics.find(g => g.slug === variables.slug), streams: { edges: edges(3) } } }
@@ -594,6 +595,8 @@ test('a signed-in direct channel uses its own profile outside the loaded lists',
 
 test('the collapsed rail identifies a channel on focus and hover without another media request', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 1024, height: 650 })
+  // A pointer that rests on a channel plays its preview, after 0.4 seconds.
+  await choose(page, { previews: { enabled: false } })
   const { calls } = await directory(page, '/#/live/studio0')
   const rail = page.getByRole('navigation', { name: 'Channels' })
   const row = rail.locator('a[href="#/live/studio2"]')
@@ -676,6 +679,8 @@ test('search supports local keyboard suggestions, public results and a direct ch
 
 test('search offers loaded categories and brings keyboard choices into view without sending keystrokes', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 330 })
+  // The big picture on Home would look its stream up, after 0.6 seconds.
+  await choose(page, { previews: { autoplay: false } })
   const { calls } = await directory(page)
   await expect(page.locator('.category').first()).toBeVisible()
   const input = page.getByRole('combobox', { name: 'Channel or Twitch link' })
