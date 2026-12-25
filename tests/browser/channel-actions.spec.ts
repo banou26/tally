@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { serve, stored } from './fixture'
+import { openWaiting, serve, stored } from './fixture'
 
 const open = async (page: Page, login = 'lake', subscriptions: Record<string, string> = { lake: 'off' }) => {
   await serve(page, 'dist')
@@ -251,15 +251,14 @@ test('a reconnecting account does not flash an unfollowed state before it is che
     Reflect.set(window, 'fixtureFollows', { lake: 'off' })
     Reflect.set(window, 'channelPage', true)
   })
-  await page.goto('/#/live/lake')
-  await expect(button(page, 'Cancel')).toBeVisible()
-  // Tally waits for the extension until two seconds after the page started, so answer without delay.
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'checkedExtension')), { intervals: [10] }).toBe(true)
-  await expect(button(page, 'Follow')).toHaveCount(0, { timeout: 700 })
+  await openWaiting(page, '/#/live/lake')
+  await expect(page.getByRole('status', { name: 'Checking follow status' })).toBeVisible()
+  await expect(button(page, 'Follow')).toHaveCount(0)
   await page.evaluate(() => {
     Reflect.set(window, 'extensionMissing', false)
     Reflect.get(window, 'extensionEvents').dispatchEvent(new CustomEvent('statuschange', { detail: { enabled: true } }))
   })
+  await page.clock.resume()
   await expect(bell(page)).toHaveAccessibleName('Notifications: Off')
   expect(await log(page)).toEqual([])
 })

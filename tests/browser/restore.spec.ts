@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { serve } from './fixture'
+import { openWaiting, serve } from './fixture'
 
 const open = async (page: Page) => {
   await serve(page, 'dist')
@@ -10,21 +10,22 @@ const open = async (page: Page) => {
     Reflect.set(window, 'extensionMissing', true)
     Reflect.set(window, 'channelPage', true)
   })
-  await page.goto('/#/live/twitchdev')
-  // Tally waits for the extension until two seconds after the page started, so answer without delay.
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'checkedExtension')), { intervals: [10] }).toBe(true)
+  await openWaiting(page, '/#/live/twitchdev')
 }
 
-const expose = (page: Page) => page.evaluate(() => {
-  Reflect.set(window, 'extensionMissing', false)
-  Reflect.get(window, 'extensionEvents').dispatchEvent(new CustomEvent('statuschange', { detail: { enabled: true } }))
-})
+const expose = async (page: Page) => {
+  await page.evaluate(() => {
+    Reflect.set(window, 'extensionMissing', false)
+    Reflect.get(window, 'extensionEvents').dispatchEvent(new CustomEvent('statuschange', { detail: { enabled: true } }))
+  })
+  await page.clock.resume()
+}
 
 test('a delayed extension restores the connected tab without setup or interrupting live playback', async ({ page }) => {
   await open(page)
   const video = await page.locator('.player video').elementHandle()
   await expose(page)
-  await expect(page.getByRole('link', { name: 'Following', exact: true })).toBeVisible({ timeout: 3200 })
+  await expect(page.getByRole('link', { name: 'Following', exact: true })).toBeVisible()
   expect(await page.evaluate(() => Reflect.get(window, 'twitchVisits'))).toEqual([['https://www.twitch.tv/directory?no-mobile-redirect=true', 'native']])
   await expect(page.getByTitle('Twitch sign-in')).toHaveCount(0)
   expect(await video?.evaluate(v => v.isConnected)).toBe(true)
@@ -33,7 +34,7 @@ test('a delayed extension restores the connected tab without setup or interrupti
 
 test('cancelling the extension wait prevents a late account connection', async ({ page }) => {
   await open(page)
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click({ timeout: 1000 })
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expose(page)
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
   expect(await page.evaluate(() => Reflect.get(window, 'twitchVisits'))).toBeUndefined()
@@ -42,6 +43,7 @@ test('cancelling the extension wait prevents a late account connection', async (
 
 test('a missing extension quietly returns to the guest view', async ({ page }) => {
   await open(page)
+  await page.clock.resume()
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
   expect(await page.evaluate(() => Reflect.get(window, 'twitchVisits'))).toBeUndefined()
   await expect(page.locator('iframe')).toHaveCount(0)

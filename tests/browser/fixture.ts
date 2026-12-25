@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import { existsSync, readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { resolve } from 'node:path'
@@ -81,6 +81,16 @@ export const lateStart = (page: Page, seconds = 2.5) => page.addInitScript(secon
     return fetch(...request)
   }
 }, seconds)
+
+/** Open a page that still waits for the extension. Tally does so until two seconds after the page started. Its clock stands still here,
+ * so a slow start uses up nothing of them. It goes on with `page.clock.resume()`. */
+export const openWaiting = async (page: Page, address: string) => {
+  await page.clock.pauseAt(new Date())
+  await page.goto(address)
+  await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible()
+  await page.clock.runFor(1000)
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'checkedExtension'))).toBe(true)
+}
 
 /** The live picture of the fixture ends six seconds after its start, and Tally then rightly says that the stream has stopped.
  * With its last seconds in slow motion it outlasts a slow machine. */

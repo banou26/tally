@@ -162,13 +162,12 @@ test('the cloud form opens without a directory preload or periodic copies of Twi
 
 test('a fresh page waits for the extension first, and a page open for two seconds opens the cloud form at once', async ({ page }) => {
   await serve(page)
-  await page.clock.install()
+  // With the page clock stopped from the start, only a wait that needs no timer can complete, and a slow start uses up nothing of it.
+  await page.clock.pauseAt(new Date())
   await page.addInitScript(() => Reflect.set(window, 'extensionMissing', true))
   await page.goto('/')
   const start = page.getByRole('button', { name: 'Sign in', exact: true })
   const form = page.frameLocator('iframe[title="Twitch sign-in"]').getByText('Continue')
-  // With the page clock stopped, only a wait that needs no timer can complete.
-  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 100)
   await start.click()
   await page.waitForTimeout(700)
   expect(await page.evaluate(() => Reflect.has(window, 'twitchVisits'))).toBe(false)
