@@ -82,6 +82,15 @@ export const lateStart = (page: Page, seconds = 2.5) => page.addInitScript(secon
   }
 }, seconds)
 
+/** The live picture of the fixture ends six seconds after its start, and Tally then rightly says that the stream has stopped.
+ * With its last seconds in slow motion it outlasts a slow machine. */
+export const slowEnd = async (page: Page) => {
+  await page.addInitScript(() => document.addEventListener('timeupdate', event => {
+    const video = event.target as HTMLVideoElement
+    if (video.currentTime > 21.5) video.playbackRate = .0625
+  }, true))
+}
+
 /** The viewer's own choices, as an earlier visit stored them. A frame the app adds later runs this as well, and must not bring them back. */
 export const choose = async (page: Page, choices: object) => {
   await page.addInitScript(choices => {

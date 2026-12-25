@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test'
-import { serve } from './fixture'
+import { serve, slowEnd } from './fixture'
 
 /** Select a single button by its full accessible name. */
 export const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -11,6 +11,7 @@ export const writes = (page: Page) => page.evaluate(() => Reflect.get(window, 'c
 /** Open a signed-in fictional room with a local IRC feed and two visible chatters. */
 export const open = async (page: Page, options: { mod?: boolean, cheer?: boolean, slow?: number, restrictions?: string[] } = {}) => {
   await serve(page, 'dist')
+  await slowEnd(page)
   await page.addInitScript(options => {
     Object.assign(window, {
       fixtureReturning: true, fixtureFollows: { lake: 'off' }, channelPage: true, accountOptions: { chat: options },

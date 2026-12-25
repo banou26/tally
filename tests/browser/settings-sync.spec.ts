@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { storage } from './cloud'
-import { choose } from './fixture'
+import { choose, slowEnd } from './fixture'
 import { calls, shareSwitch, sharingIcon, showing, stubSocial } from './social'
 
 const file = (settings: object) => JSON.stringify({ version: 1, settings })
@@ -224,6 +224,7 @@ test('a synced music service follows the current player and turning it off reach
   const second = await browser.newPage()
   try {
     for (const device of [page, second]) {
+      await slowEnd(device)
       await device.addInitScript(() => {
         Object.assign(window, {
           channelPage: true,
@@ -235,7 +236,7 @@ test('a synced music service follows the current player and turning it off reach
       })
       await store.attach(device)
       await device.evaluate(() => { location.hash = '#/live/twitchdev' })
-      await expect(device.locator('.now-playing')).toHaveText('Auto', { timeout: 2500 })
+      await expect(device.locator('.now-playing')).toHaveText('Auto')
       await device.locator('.main-video').hover()
       await device.getByRole('button', { name: 'Identify music' }).click()
       await expect(device.getByLabel('Recognition service')).toHaveValue('shazam')
