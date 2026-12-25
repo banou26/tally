@@ -83,6 +83,8 @@ test('a large MP4 starts on partial data and supports forward and backward seeks
   await page.addInitScript(() => Reflect.set(window, 'largeFile', true))
   await page.goto('/#/video/123')
   await start(page)
+  // Only an iPhone has to give up playing on a television for this.
+  await expect(page.locator('.player video')).toHaveJSProperty('disableRemotePlayback', false)
   const reads = (await requests(page)).filter(item => item.pathname.endsWith('seek.mp4'))
   expect(reads.length).toBeGreaterThan(1)
   expect(reads.length).toBeLessThan(7)

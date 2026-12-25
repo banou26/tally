@@ -13,6 +13,12 @@
   overflow: hidden;
   container-type: inline-size;
 }
+/* On a phone held sideways the picture may take all the height. The channel is below it.
+   Safari's bars and tabs leave 292 of an iPhone's 402 points. */
+@media (min-width: 560px) and (max-height: 500px) and (pointer: coarse) {
+  .player { max-height: calc(100dvh - var(--top)) }
+  .watch > aside.chat { min-height: 0 }
+}
 .player:fullscreen { width: 100vw; height: 100dvh; max-height: none }
 .player[hidden] { display: none }
 /* Keep the transport across the whole window. Both pictures and their

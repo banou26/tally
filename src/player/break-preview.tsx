@@ -1,6 +1,7 @@
 import type { VideoHTMLAttributes } from 'preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ArrowRightLeft } from 'lucide-preact'
+import { fullscreenElement } from '@banou/ponyfill/fullscreen'
 import type { StreamControls } from './engine'
 import type { Source } from './source'
 import type { PlayerAudio } from './audio'
@@ -21,6 +22,9 @@ type Props = {
 }
 
 const needsPreview = (main: HTMLVideoElement, stream: StreamControls, audio: PlayerAudio) => {
+  // An iPhone's full screen shows this one video. The other picture would only be heard.
+  // Safari calls picture in picture full screen too, and that window can change to the other picture.
+  if (!document.pictureInPictureElement && fullscreenElement(document, main) === main) return false
   if (!main.ownerDocument.hidden || (document.pictureInPictureElement && main.parentElement?.contains(document.pictureInPictureElement))) return true
   // The primary element is temporarily muted during preparation and while the live feed owns the sound.
   const output = audio.output(main)

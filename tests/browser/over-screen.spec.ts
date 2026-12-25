@@ -193,6 +193,11 @@ test('picture in picture carries the same live player, moderated overlay and dra
     push('@id=back;user-id=8 :artist!s PRIVMSG #lake :Back here')
     await expect(messages(page)).toContainText('Back here')
     expect(await writes(page)).toEqual([])
+    // The stream came back in the window, which has no full screen. The page still has one.
+    await movie.evaluate(node => node.addEventListener('pause', () => Reflect.set(window, 'paused', true)))
+    await movie.dblclick()
+    await expect(button(page, 'Exit fullscreen')).toHaveCount(1)
+    expect(await page.evaluate(() => Reflect.has(window, 'paused'))).toBe(false)
   } finally { if (!pip.isClosed()) await pip.close() }
 })
 

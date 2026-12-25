@@ -1,3 +1,4 @@
+import { MediaSource } from '@banou/ponyfill'
 import type { mediaRequest } from './request'
 import { readBytes } from './request'
 
@@ -50,6 +51,8 @@ export const attachMp4 = async (
   const stop = new AbortController()
   const active = AbortSignal.any([signal, stop.signal])
   const source = new MediaSource()
+  // An iPhone only has a ManagedMediaSource. Without this it never opens, and nothing says so.
+  video.disableRemotePlayback = 'streaming' in source
   const file = new ISOFile<SourceBuffer>(undefined, false)
   const buffers: SourceBuffer[] = []
   const queue: Array<[SourceBuffer, ArrayBuffer]> = []

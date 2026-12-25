@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact'
 import type { Party } from '@banou/watch-together'
 import { Player as SharedPlayer, usePlayer } from '@banou/media-player'
+import { fullscreenEnabled } from '@banou/ponyfill/fullscreen'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Play, Radio, Video } from 'lucide-preact'
 
@@ -672,7 +673,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
     onDblClick: () => {
       clearTimeout(singleClick.current)
       if (boostRef.current?.shouldSuppressClick()) return
-      if (restore || gesture.current !== 'pointer' || !document.fullscreenEnabled) return
+      if (restore || gesture.current !== 'pointer') return
       void player.toggleFullscreen().catch(() => {})
     },
     onClick: clickable || restore ? event => {
@@ -688,7 +689,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
       }
       // Keep the first click of a fullscreen or double-tap seek gesture from pausing.
       clearTimeout(singleClick.current)
-      if (!document.fullscreenEnabled && gesture.current === 'pointer') toggle()
+      if (!fullscreenEnabled(document, video) && gesture.current === 'pointer') toggle()
       else if (!event.detail || gesture.current === 'tap') toggle()
       else if (event.detail === 1) singleClick.current = window.setTimeout(toggle, 240)
     } : undefined,

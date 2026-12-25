@@ -1,0 +1,176 @@
+import { expect, test, type Page } from '@playwright/test'
+import { button, main, picture, play } from './continuity'
+import { choose, serve } from './fixture'
+
+/**
+ * Safari on an iPhone, as WebKit's source and an iPhone 17 (iOS 26.5) have it: no MediaSource but a ManagedMediaSource, and no
+ * full screen but the phone's own player around one video, which nothing else of the page gets into.
+ */
+const iphone = (page: Page, player = true) => page.addInitScript(player => {
+  class ManagedMediaSource extends MediaSource { streaming = true }
+  const managed = new Set<string>()
+  const create = URL.createObjectURL.bind(URL)
+  URL.createObjectURL = source => {
+    const url = create(source)
+    if (source instanceof ManagedMediaSource) managed.add(url)
+    return url
+  }
+  const src = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src')!
+  Object.defineProperty(HTMLMediaElement.prototype, 'src', { ...src, set(this: HTMLMediaElement, url: string) {
+    // It never opens, and there is no error either.
+    if (this.disableRemotePlayback || !managed.has(url)) src.set!.call(this, url)
+  } })
+  Object.assign(window, { ManagedMediaSource })
+  Reflect.deleteProperty(window, 'MediaSource')
+
+  for (const target of [Document.prototype, Element.prototype]) {
+    for (const name of Object.keys(target)) if (/full-?screen/i.test(name)) Reflect.deleteProperty(target, name)
+  }
+  let pauses = 0
+  addEventListener('pause', () => Reflect.set(window, 'pauses', ++pauses), true)
+  if (!player) return
+  let shown: HTMLVideoElement | undefined
+  const show = (video?: HTMLVideoElement) => { shown = video }
+  Object.defineProperties(HTMLVideoElement.prototype, {
+    webkitSupportsFullscreen: { get(this: HTMLVideoElement) { return this.readyState > 0 } },
+    webkitDisplayingFullscreen: { get(this: HTMLVideoElement) { return this === shown || this === document.pictureInPictureElement } },
+    webkitEnterFullscreen: { value(this: HTMLVideoElement) {
+      if (!this.readyState || !navigator.userActivation.isActive) throw new DOMException('Not now', 'InvalidStateError')
+      show(this)
+      this.dispatchEvent(new Event('webkitbeginfullscreen'))
+    } },
+  })
+  Reflect.set(window, 'closePlayer', () => {
+    const video = shown!
+    show()
+    video.dispatchEvent(new Event('webkitendfullscreen'))
+  })
+}, player)
+
+const pauses = (page: Page) => page.evaluate(() => Reflect.get(window, 'pauses') as number ?? 0)
+const closed = (page: Page) => page.evaluate(() => Reflect.get(window, 'closePlayer')())
+const filled = (page: Page) => expect(main(page)).toHaveJSProperty('webkitDisplayingFullscreen', true)
+const seconds = (page: Page) => main(page).evaluate((v: HTMLVideoElement) => v.currentTime)
+const watch = async (page: Page, path: string, flags = {}) => {
+  await serve(page, 'dist')
+  await page.addInitScript(flags => Object.assign(window, { mediaPage: true, channelPage: true }, flags), flags)
+  await page.goto('/#/' + path)
+  await expect.poll(() => main(page).evaluate((v: HTMLVideoElement) => v.getVideoPlaybackQuality().totalVideoFrames)).toBeGreaterThan(4)
+}
+
+test('an iPhone plays a long clip and jumps in it', async ({ page }) => {
+  await iphone(page)
+  await watch(page, 'clip/Demo', { largeFile: true })
+  for (const at of [59, 3]) {
+    await page.getByLabel('Playback position').fill(String(at))
+    await expect.poll(() => seconds(page)).toBeGreaterThan(at)
+    expect(await seconds(page)).toBeLessThan(at + 6)
+  }
+})
+
+test('an iPhone has its own full screen for the video, while chat and the light stay with the page', async ({ page }) => {
+  await iphone(page)
+  await choose(page, { ambient: { enabled: true } })
+  await watch(page, 'live/twitchdev')
+  const light = page.locator('.ambient-layer[data-lit]')
+  await expect(light).toHaveCount(1)
+  await button(page, 'Fullscreen').click()
+  await filled(page)
+  await expect(light).toHaveCount(0)
+  await expect(page.locator('.watch > aside.chat')).toBeVisible()
+  await closed(page)
+  await expect(light).toHaveCount(1)
+  await page.keyboard.press('f')
+  await filled(page)
+  expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['twitchdev'])
+})
+
+test('a double click with a mouse opens the full screen of an iPhone without a pause', async ({ page }) => {
+  await iphone(page)
+  await watch(page, 'live/twitchdev')
+  await main(page).dblclick()
+  await filled(page)
+  expect(await pauses(page)).toBe(0)
+})
+
+test('without any full screen there is no button for it, and a click pauses at once', async ({ page }) => {
+  await iphone(page, false)
+  await watch(page, 'live/twitchdev')
+  await expect(button(page, 'Theater mode')).toBeVisible()
+  await expect(button(page, 'Fullscreen')).toHaveCount(0)
+  await main(page).dblclick()
+  await expect.poll(() => pauses(page)).toBe(1)
+  await expect(main(page)).toHaveJSProperty('paused', false)
+})
+
+test('the full screen of an iPhone keeps the sound of the picture it shows during a break', async ({ page }) => {
+  await iphone(page)
+  await play(page)
+  await expect(picture(page)).toBeVisible()
+  await expect(main(page)).toHaveJSProperty('muted', true)
+  await page.keyboard.press('f')
+  await filled(page)
+  await expect(page.locator('.break-preview')).toHaveCount(0)
+  await expect(main(page)).toHaveJSProperty('muted', false)
+  await closed(page)
+  await expect(picture(page)).toBeVisible()
+})
+
+test('Safari’s picture in picture still gets the live picture when a break starts', async ({ page }) => {
+  await iphone(page)
+  await play(page, { start: 14 })
+  await main(page).evaluate((v: HTMLVideoElement) => v.requestPictureInPicture())
+  await expect(main(page)).toHaveJSProperty('webkitDisplayingFullscreen', true)
+  await expect(picture(page)).toBeVisible({ timeout: 8000 })
+})
+
+/** How wide the picture is without the bars beside it, how much of the page is left below the player, and where the chat is. */
+const layout = (page: Page) => page.evaluate(() => {
+  const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect()
+  const video = document.querySelector<HTMLVideoElement>('.main-video')!
+  const { width, height, right } = video.getBoundingClientRect()
+  return {
+    page: [innerWidth, innerHeight],
+    picture: Math.round(Math.min(width, height * video.videoWidth / video.videoHeight)),
+    below: Math.round(innerHeight - box('.player').bottom),
+    beside: box('.watch > aside.chat').left >= right,
+  }
+})
+
+test.describe('on a phone', () => {
+  test.use({ hasTouch: true })
+  test('the picture is larger sideways than upright, with the chat beside it', async ({ page }) => {
+    await watch(page, 'live/twitchdev')
+    // An iPhone 17, 14, 14 Pro Max and SE: upright, sideways, and what the bars of Safari and the notch leave of that.
+    // The lowest one is an iPhone 17 with a row of tabs.
+    for (const [width, height, picture] of [
+      [402, 874, 402], [874, 402, 506], [756, 352, 456], [750, 292, 423],
+      [390, 844, 390], [844, 390, 476], [750, 340, 450],
+      [430, 932, 430], [932, 430, 564], [808, 360, 508],
+      [375, 667, 375], [667, 375, 387], [667, 330, 387],
+    ] as const) {
+      await page.setViewportSize({ width, height })
+      await expect.poll(() => layout(page)).toMatchObject({ page: [width, height], picture, beside: width > height })
+      expect((await layout(page)).below).toBeGreaterThanOrEqual(0)
+      await expect(button(page, 'Sign in to chat')).toBeInViewport({ ratio: 1 })
+    }
+    // The strip that FKN keeps for itself at the top takes room too.
+    await page.evaluate(() => { document.documentElement.style.cssText = 'margin-top: 80px; --fkn-inset-top: 80px' })
+    expect((await layout(page)).below).toBe(0)
+  })
+
+  test('a tablet, and a phone with the chat below the picture, keep the channel in view', async ({ page }) => {
+    await choose(page, { showChat: false })
+    await watch(page, 'live/twitchdev')
+    for (const [width, height] of [[1180, 700], [533, 320]] as const) {
+      await page.setViewportSize({ width, height })
+      await expect.poll(() => layout(page)).toMatchObject({ page: [width, height], below: 82 })
+    }
+  })
+})
+
+test('a small window on a computer keeps the channel in view', async ({ page }) => {
+  await page.setViewportSize({ width: 756, height: 352 })
+  await watch(page, 'live/twitchdev')
+  expect(await layout(page)).toMatchObject({ picture: 384, below: 82, beside: true })
+})

@@ -5,6 +5,7 @@ import {
   AMBIENT_SAMPLE_WIDTH, AMBIENT_SAMPLE_HEIGHT, AMBIENT_SPREAD_MIN, AMBIENT_SPREAD_MAX,
   ambientBarOpacity, ambientOpacity, supportsCanvasFilter,
 } from '@banou/media-player/ambient'
+import { fullscreenElement } from '@banou/ponyfill/fullscreen'
 import { ambientLayout, ambientRenderer, type AmbientOptions } from './ambient-options'
 import './ambient.css'
 
@@ -72,7 +73,7 @@ export const Ambient = ({ video, options }: { video: HTMLVideoElement, options: 
       const state = {
         enabled: inView && !document.hidden && !video.ended && video.readyState > 0,
         reducedMotion: motion.matches,
-        fullscreen: !!document.fullscreenElement,
+        fullscreen: !!fullscreenElement(document, video),
         docked: !!document.pictureInPictureElement && stage.contains(document.pictureInPictureElement),
       }
       const opacity = ambientOpacity(state)
@@ -112,7 +113,7 @@ export const Ambient = ({ video, options }: { video: HTMLVideoElement, options: 
       window.addEventListener('resize', place, { signal })
       window.addEventListener('scroll', place, { signal, passive: true })
     }
-    for (const event of ['playing', 'pause', 'seeking', 'seeked', 'ended', 'emptied', 'loadeddata']) {
+    for (const event of ['playing', 'pause', 'seeking', 'seeked', 'ended', 'emptied', 'loadeddata', 'webkitbeginfullscreen', 'webkitendfullscreen']) {
       video.addEventListener(event, sync, { signal })
     }
     for (const event of ['enterpictureinpicture', 'leavepictureinpicture']) {

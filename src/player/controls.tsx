@@ -4,6 +4,7 @@ import type { Preferences } from '../chat/preferences'
 import type { Chapter } from '../catalog'
 import { PLAYBACK_RATES } from '../preferences'
 import { usePlayer } from '@banou/media-player'
+import { fullscreenEnabled } from '@banou/ponyfill/fullscreen'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ArrowRightLeft, Bookmark, Captions, ChevronDown, ChevronLeft, ChevronRight, CornerUpLeft, FastForward, ListVideo, Maximize, MessageSquare, Minimize, Minimize2, Music, Pause, PictureInPicture2, Play, Radio, RectangleHorizontal, RotateCcw, Scissors, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
 import { openFromButton } from '../sheet'
@@ -689,7 +690,7 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
           title={fullscreenChat.shown ? 'Hide fullscreen chat' : 'Show fullscreen chat'}
           aria-label={fullscreenChat.shown ? 'Hide fullscreen chat' : 'Show fullscreen chat'}
           onClick={fullscreenChat.toggle}><MessageSquare /></button>}
-        {document.fullscreenEnabled && !restore && <button aria-label={full ? 'Exit fullscreen' : 'Fullscreen'} onClick={fullscreen}>
+        {fullscreenEnabled(document, video) && !restore && <button aria-label={full ? 'Exit fullscreen' : 'Fullscreen'} onClick={fullscreen}>
           {full ? <Minimize /> : <Maximize />}</button>}
       </div>
       <SeekBar video={video} stream={stream} recording={recording} mini={!!restore} blocked={!!(options || musicOpen || tool)}
