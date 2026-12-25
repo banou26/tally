@@ -361,7 +361,10 @@ test('two independent viewers follow a recording, a clip and a pause, then leave
     await expect.poll(async () => (await state(guest)).time).toBeCloseTo(7, 0)
     await page.getByRole('button', { name: 'Play', exact: true }).click()
     await expect.poll(async () => (await state(guest)).time).toBeGreaterThan(7.5)
-    expect(Math.abs((await state(guest)).time - (await state(page)).time)).toBeLessThan(0.7)
+    // The leader's clock goes on between two looks, so look at it before and after the guest's.
+    const [before, { time }, after] = [await state(page), await state(guest), await state(page)]
+    expect(time).toBeGreaterThan(before.time - 0.7)
+    expect(time).toBeLessThan(after.time + 0.7)
     await page.getByLabel('Channel or Twitch link').fill('clips.twitch.tv/Demo')
     await page.getByLabel('Channel or Twitch link').press('Enter')
     await expect(guest).toHaveURL(/#\/clip\/Demo$/)
