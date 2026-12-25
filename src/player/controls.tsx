@@ -474,7 +474,7 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
   return <>
     {waiting && <>
       <span class="buffering" role="status" aria-label="Buffering" />
-      <span class="speed-boost-pill late" role="status">Reconnecting</span>
+      {video.played.length > 0 && <span class="speed-boost-pill late" role="status">Reconnecting</span>}
     </>}
     {volumeHint.hint}
     {sleepNotice && <span class="sleep-notice" role="status">Sleep timer paused playback</span>}

@@ -61,6 +61,19 @@ test('a live stream goes on after a few seconds without a connection', async ({ 
   expect(await lookups(page)).toEqual(['twitchdev'])
 })
 
+test('a first picture that takes long is no lost connection', async ({ page }) => {
+  await serve(page, 'dist')
+  await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
+  const picture = Promise.withResolvers<void>()
+  await page.route('**/fixture/tiles.mp4', async route => { await picture.promise; return route.fallback() })
+  await page.goto('/#/live/twitchdev')
+  await expect(page.getByRole('status', { name: 'Buffering' })).toBeVisible({ timeout: 15_000 })
+  await page.evaluate(() => { for (const a of document.getAnimations()) if ((a as CSSAnimation).animationName === 'late') a.finish() })
+  await expect(reconnecting(page)).toHaveCount(0)
+  picture.resolve()
+  await expect.poll(() => plays(page), { timeout: 15_000 }).toBe(true)
+})
+
 test('a live stream that broke off comes back by itself, with its last picture until then', async ({ page }) => {
   const { moveOn, forget } = await live(page)
   const chat = await page.getByRole('log').elementHandle()
