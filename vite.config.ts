@@ -32,7 +32,8 @@ export default defineConfig(({ mode }) => ({
         const client = new Set<string>()
         const add = (name?: string) => {
           const chunk = files.find(file => file.fileName === name)
-          if (chunk?.type !== 'chunk' || chunk.isEntry || client.has(chunk.fileName)) return
+          // Vite's own list has the libraries.
+          if (chunk?.type !== 'chunk' || chunk.isEntry || chunk.name === 'libraries' || client.has(chunk.fileName)) return
           client.add(chunk.fileName)
           chunk.imports.forEach(add)
         }
@@ -81,9 +82,15 @@ export default defineConfig(({ mode }) => ({
   build: {
     target: 'esnext',
     outDir: mode === 'package' ? 'dist' : 'build',
-    chunkImportMap: false,
+    // The website's start page says which file stands behind each name. After an update, browsers then fetch only the files
+    // that changed, and not every file that imports one of them.
+    chunkImportMap: mode !== 'package',
     rolldownOptions: {
-      output: { entryFileNames: 'index-[hash].js' },
+      output: {
+        entryFileNames: 'index-[hash].js',
+        // The libraries of every page change less often than Tally does.
+        codeSplitting: mode === 'package' || { groups: [{ name: 'libraries', test: /node_modules/, tags: ['$initial'] }] },
+      },
     },
   },
   test: { include: ['tests/unit/**/*.test.ts'] },

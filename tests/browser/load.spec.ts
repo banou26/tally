@@ -14,3 +14,16 @@ test('browsers keep only the files whose names change with their contents', () =
   expect(rules.length).toBeLessThanOrEqual(100)
   expect(existsSync('dist/_headers')).toBe(false)
 })
+
+test('after an update browsers fetch only the files that changed', () => {
+  const page = readFileSync('build/index.html', 'utf8')
+  const { imports } = JSON.parse(page.match(/<script type="importmap">(.+?)<\/script>/)![1]!) as { imports: Record<string, string> }
+  const scripts = Object.values(imports).filter(path => path.endsWith('.js'))
+  // A script that named another one by its file would get a new name whenever that one changes, and so would all that import it.
+  for (const script of scripts) {
+    const code = readFileSync('build' + script, 'utf8')
+    expect(scripts.filter(other => code.includes(other.split('/').at(-1)!)), script).toEqual([])
+  }
+  // The app and the libraries of every page are files of their own, and load side by side.
+  expect(page.match(/<link rel="modulepreload"[^>]* href="\/assets\/libraries-/g)).toHaveLength(1)
+})
