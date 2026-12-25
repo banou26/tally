@@ -68,15 +68,15 @@ const empty: Record<FollowingTab, string> = {
   games: 'No followed categories.', channels: 'No followed channels.', videos: 'No videos from followed channels.',
 }
 
-const LiveShelf = ({ directory, rows, overview, onAlerts, children }: {
-  directory: Props['directory'], rows: Channel[], overview: boolean, onAlerts: (row: Channel) => void,
+const LiveShelf = ({ rows, overview, onAlerts, children }: {
+  rows: Channel[], overview: boolean, onAlerts: (row: Channel) => void,
   children?: ComponentChildren,
 }) => {
   const { pins, hidden, settings } = useCollection()
   const [sort, setSort] = useState<SortOrder>('')
   const [asList, setList] = useState(false)
   const [filter, setFilter] = useState<Genre>()
-  const { languages, setLanguages } = directory
+  const [languages, setLanguages] = useState<string[]>([])
   const available = settings.interests ?? interests
   const genre = available.some(item => item === filter) ? filter : undefined
   const list = ordered(rows.filter(row => !hidden.includes(row.login) && matchesLanguage(row, languages, true)), sort, pins)
@@ -159,7 +159,7 @@ export const Following = (props: Props) => {
     <FollowingTabs tab={tab} />
     {pending && !manage.denied && <Loading label="Loading Following" heading kind={live ? 'streams' : tab === 'channels' ? 'people' : tab} />}
     {following && !manage.denied && <>
-      {live && <LiveShelf directory={directory} rows={rows} overview={overview} onAlerts={manage.onAlerts}>
+      {live && <LiveShelf rows={rows} overview={overview} onAlerts={manage.onAlerts}>
         {overview && settings.resume && !!resume.length ? <Shelf {...shelf} compact title="Continue watching" entries={resume.slice(0, 3)} /> : null}
       </LiveShelf>}
       {overview && stories && openStories && <section class="story-shelf">

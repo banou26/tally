@@ -7,19 +7,20 @@ test('only global preferences survive account storage, including quick filters a
     light: true, volume: .3, audible: .3, playbackRate: 1.5, quality: 720, shareActivity: true, autoWatchTogether: true,
     railOrder: 'viewers', dock: { width: 320, x: .25, y: .5 },
     ambient: { area: 'full-page', enabled: true }, previews: { volume: .5, sound: true },
-    feed: { compact: true, timeline: true, resume: false, interests: ['Games', 'Music'], channelColumns: 2, channelRows: 3 },
+    feed: { compact: true, timeline: true, resume: false, interests: ['Games', 'Music'], channelColumns: 2, channelRows: 3, languages: ['EN', 'JA'] },
     overScreen: { enabled: true, emojiAnimation: 'bounce' },
     chat: { timestamps: false, columnWidth: 352, blocked: 'avoid', fontSize: 16 },
   }
   const value = parsePreferences({
     ...dirty, unknown: 'ignore', pins: ['private'], session: 'private', history: ['private'], reconnect: 'cloud',
     chat: { ...dirty.chat, trackedUsers: 'private', theater: true, unknown: 'private' },
-    feed: { ...dirty.feed, interests: ['Games', 'private', 'Music', 'Games'], pins: ['private'] },
+    feed: { ...dirty.feed, interests: ['Games', 'private', 'Music', 'Games'], languages: ['JA', 'private', 'EN', 'JA'], pins: ['private'] },
   })
   expect(preferenceValues(value)).toEqual(dirty)
   expect(parsePreferences(preferenceValues(value))).toEqual(value)
   expect(preferenceValues(parsePreferences({ feed: { compact: 'true', interests: ['not-a-filter'] } }))).toEqual({})
   expect(preferenceValues(parsePreferences({ feed: { interests: [] } }))).toEqual({ feed: { interests: [] } })
+  for (const languages of [[], ['private'], 'EN', { EN: true }]) expect(preferenceValues(parsePreferences({ feed: { languages } }))).toEqual({})
   expect(preferenceValues(parsePreferences({ feed: { channelColumns: 30, channelRows: -1 } }))).toEqual({})
   expect(preferenceValues(parsePreferences({ shareActivity: 'true', autoWatchTogether: 'true', invite: 'private' }))).toEqual({})
 })

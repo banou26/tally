@@ -14,7 +14,7 @@ const person = (i: number) => ({
 })
 const stream = (i: number) => ({
   broadcaster: person(i), title: 'Lake study ' + i, game: topics[i % topics.length], type: 'live',
-  viewersCount: 1234 + i, freeformTags: [{ name: 'Sketch' + i }], createdAt: '2026-10-23T00:00:00Z', isMature: i === 2 || i === 7,
+  viewersCount: 1234 + i, freeformTags: [{ name: 'Sketch' + i }], createdAt: '2026-10-23T00:00:00Z', isMature: i === 2 || i === 7, language: 'EN',
 })
 const edges = (n: number) => Array.from({ length: n }, (_, i) => ({ node: stream(i) }))
 
@@ -135,7 +135,7 @@ test('a pending Home request reserves the carousel and full shelves without temp
     await expect(rail.locator('.shimmer').first()).toBeVisible()
     await rail.getByRole('button', { name: 'Collapse sidebar' }).click()
     await expect(page.getByRole('button', { name: 'Hide sidebar' })).toBeVisible()
-    await expect(loading.locator('svg')).toHaveCount(2)
+    await expect(page.locator('.loading-carousel svg')).toHaveCount(2)
     await expect(loading.locator('img, video, button, a, iframe, [tabindex]')).toHaveCount(0)
     await expect(slots).toHaveCount(3)
     await expect(slots.first().locator('.loading-cover')).toHaveCount(9)
@@ -445,6 +445,17 @@ for (const initial of ['/', '/#/directory/all']) {
   })
 }
 
+test('with a language chosen, too, a returning viewer sees no public channels before their own', async ({ page }) => {
+  await choose(page, { feed: { languages: ['EN'] } })
+  const { calls, titles } = await returning(page, true)
+  await expect.poll(() => calls).toContain('TallyLiveLanguages')
+  await page.waitForTimeout(300)
+  await expect(page.getByRole('status', { name: 'Loading channels' })).toBeVisible()
+  expect(await titles()).toEqual([])
+  await page.evaluate(() => Reflect.get(window, 'finishSessionCheck')())
+  await expect(page.locator('main .stream-card .media-title').first()).toHaveText('Lake study 1')
+})
+
 test('a viewer Twitch has signed out meanwhile gets the public Home from the read that is already there', async ({ page }) => {
   const { calls, titles } = await returning(page, false)
   expect(await titles()).toEqual([])
@@ -642,9 +653,11 @@ test('search supports local keyboard suggestions, public results and a direct ch
   await field.press('Escape')
   await expect(page.getByRole('listbox')).toHaveCount(0)
   expect(calls).toEqual(['TallyHome'])
-  await field.fill('Water colors')
+  const submit = page.getByRole('button', { name: 'Open', exact: true })
+  await field.fill('studio7')
+  await expect(submit).toHaveAttribute('title', 'Search')
   await field.press('Enter')
-  await expect(page.getByRole('heading', { name: 'Water colors' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'studio7' })).toBeVisible()
   await expect(page.locator('.streams .tile')).toHaveCount(1)
   await page.getByRole('button', { name: 'Categories', exact: true }).click()
   await expect(page.locator('.category')).toHaveCount(1)
@@ -655,6 +668,10 @@ test('search supports local keyboard suggestions, public results and a direct ch
   await expect(page).toHaveURL(/#\/live\/studio7$/)
   await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
   expect(calls).toContain('TallySearch')
+  await field.fill('@studio3')
+  await expect(submit).toHaveAttribute('title', 'Open channel or link')
+  await field.press('Enter')
+  await expect(page).toHaveURL(/#\/live\/studio3$/)
 })
 
 test('search offers loaded categories and brings keyboard choices into view without sending keystrokes', async ({ page }) => {

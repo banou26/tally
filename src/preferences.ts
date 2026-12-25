@@ -4,7 +4,7 @@ import { dockPreference, type DockLayout } from './player/mini-layout'
 import { isProvider, type Selection } from './player/magni-client'
 import { defaults as chatDefaults, type Preferences as ChatPreferences } from './chat/preferences'
 import { overlayDefaults, overlayOptions, type OverlayOptions } from './chat/overlay-options'
-import { feedDefaults, interests, type FeedOptions } from './collection'
+import { feedDefaults, interests, languageCodes, type FeedOptions } from './collection'
 import { plainObject } from './kept'
 
 /** Local key storing non-default viewer preferences in browser storage without identifiers or URLs. */
@@ -108,6 +108,10 @@ const validateFeed = (value: unknown): FeedOptions => {
   if (Array.isArray(chosen)) {
     const filters = interests.filter(name => chosen.includes(name))
     if (filters.length < interests.length && (filters.length || !chosen.length)) next.interests = filters
+  }
+  const { languages } = value
+  if (Array.isArray(languages) && languageCodes.some(code => languages.includes(code))) {
+    next.languages = languageCodes.filter(code => languages.includes(code))
   }
   return next
 }

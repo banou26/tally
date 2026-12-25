@@ -5,7 +5,7 @@ import type { Channel } from './twitch'
 import type { Category } from './catalog'
 import type { View } from './directory'
 import { categoryLink, searchLink } from './directory'
-import { chatDestination, openChatWindow, route, targetOf } from './routes'
+import { chatDestination, openChatWindow, route } from './routes'
 import { Avatar, Logo, Menu, TEXT_FIELDS } from './ui'
 
 import type { AppPanel } from './settings'
@@ -49,6 +49,8 @@ const SearchBox = ({ known, games, open, view, searchTick }: Pick<Props, 'known'
   const term = value.trim()
   const chat = term.includes('/') && chatDestination(term)
   const searchable = !!term && term.length <= 100 && !/[:/?&=]/.test(term)
+  // A name with @ or a link opens at once.
+  const results = searchable && !term.startsWith('@') ? searchLink(term) : undefined
   const query = term.toLowerCase().replace(/^@/, '')
   const rows = searchable ? [...new Map(known.map(row => [row.login, row])).values()]
     .filter(row => row.login.includes(query) || row.name.toLowerCase().includes(query)).slice(0, 6) : []
@@ -65,11 +67,10 @@ const SearchBox = ({ known, games, open, view, searchTick }: Pick<Props, 'known'
     if (back) requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }))
   }
   const select = (index: number) => {
-    const hash = choices[index]
-    if (hash) {
-      if (rows[index]) open(rows[index]!.login)
-      else location.hash = hash
-    } else if (chat) openChatWindow(chat)
+    const hash = choices[index] ?? results
+    if (rows[index]) open(rows[index]!.login)
+    else if (hash) location.hash = hash
+    else if (chat) openChatWindow(chat)
     else if (term) open(term)
     else return field.current?.focus()
     close()
@@ -129,7 +130,7 @@ const SearchBox = ({ known, games, open, view, searchTick }: Pick<Props, 'known'
       {value && <button class="clear-search icon-button" aria-label="Clear search" type="button"
         onMouseDown={e => e.preventDefault()} onClick={() => { setValue(''); field.current?.focus(); setActive(-1) }}><X size={16} /></button>}
     </div>
-    <button class="search-submit" aria-label="Open" title={chat ? 'Open chat' : targetOf(term) ? 'Open channel or link' : 'Search'}
+    <button class="search-submit" aria-label="Open" title={chat ? 'Open chat' : term && !results ? 'Open channel or link' : 'Search'}
       onMouseDown={e => e.preventDefault()}><Search size={20} strokeWidth={2.4} /></button>
     {expanded && <div class="suggestions" role="listbox" id="suggestions" aria-label="Suggestions">
       {choices.map((path, index) => {

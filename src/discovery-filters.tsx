@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ArrowDownWideNarrow, ChevronDown, Globe, LayoutGrid, LayoutList, Search } from 'lucide-preact'
 import { Menu } from './ui'
 import { viewerCount } from './catalog'
+import { languageCodes } from './collection'
 import type { Channel } from './twitch'
 import './language.css'
 
@@ -10,17 +11,16 @@ const names = new Intl.DisplayNames('en', { type: 'language' })
 const label = (code: string) => code === 'OTHER' ? 'Other' : code === 'ASL' ? 'American Sign Language'
   : code === 'ZH_HK' ? 'Cantonese' : code === 'TL' ? 'Tagalog' : names.of(code) ?? code
 const normalize = (text: string) => text.normalize('NFD').replace(/\p{Mark}/gu, '').toLowerCase()
-const codes = 'ASL AR BG ZH_HK CA ZH CS DA NL EN FI FR DE EL HI HU ID IT JA KO MS NO PL PT RO RU SK ES SV TL TH TR UK VI OTHER'.split(' ')
 const choice = (code: string) => {
   const native = code === 'ZH_HK' ? '廣東話' : code.length === 2 ? new Intl.DisplayNames(code, { type: 'language' }).of(code) : ''
   const names = [label(code), native].filter(Boolean).map(name => normalize(name!))
   return { code, names, search: normalize([code, ...names].join(' ')) }
 }
-const choicesByCode = new Map(codes.map(code => [code, choice(code)]))
+const choicesByCode = new Map(languageCodes.map(code => [code, choice(code)]))
 
 const LanguageOptions = ({ value, choose }: { value: string[], choose: (codes: string[]) => void }) => {
   // Put selected languages first on open, then keep the list still under the pointer.
-  const [choices] = useState(() => [...value, ...codes.filter(code => !value.includes(code))].map(code => choicesByCode.get(code)!))
+  const [choices] = useState(() => [...value, ...languageCodes.filter(code => !value.includes(code))].map(code => choicesByCode.get(code)!))
   const input = useRef<HTMLInputElement>(null)
   const [search, setSearch] = useState('')
   useLayoutEffect(() => { input.current?.focus({ preventScroll: true }) }, [])

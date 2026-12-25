@@ -12,7 +12,7 @@ const menu = (page: Page) => page.getByRole('group', { name: 'Filter by language
 const option = (page: Page, name: string) => menu(page).getByRole('checkbox', { name, exact: true })
 const cards = (page: Page) => page.locator('.streams .tile')
 
-const directory = async (page: Page, { signed = false, game = false, fail = false } = {}) => {
+const directory = async (page: Page, { signed = false, game = false, fail = (): boolean => false, wait = async () => {} } = {}) => {
   await serve(page)
   await page.addInitScript(connected => {
     Reflect.set(window, 'catalogPage', true)
@@ -22,7 +22,7 @@ const directory = async (page: Page, { signed = false, game = false, fail = fals
     }
   }, signed)
   const requests: { languages: string[], slug?: string }[] = []
-  await page.route('https://gql.twitch.tv/gql', route => {
+  await page.route('https://gql.twitch.tv/gql', async route => {
     const request = route.request()
     const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
@@ -34,10 +34,11 @@ const directory = async (page: Page, { signed = false, game = false, fail = fals
       expect(query).toContain('languages: $languages')
       expect(query).toContain(slug ? '[String!]!' : '[Language!]!')
       requests.push(variables)
-      if (fail) return route.fulfill({ status: 503, headers })
+      await wait()
+      if (fail()) return route.fulfill({ status: 503, headers })
     }
     // Twitch can return unrelated recommendations alongside a matching stream.
-    const edges = languages ? [stream('coast', 'FR', 432), stream('river', 'JA'), stream('mountain', 'EN')]
+    const edges = languages ? [stream('coast', 'FR', 432), stream('river', 'JA'), stream('mountain', 'EN'), stream('fjord', 'SV')]
       : signed ? [stream('twitchdev', 'EN')] : base
     const streams = { edges }
     const data = slug ? { game: { ...category, streams } } : { streams, games: { edges: [{ node: category }] } }
@@ -45,7 +46,7 @@ const directory = async (page: Page, { signed = false, game = false, fail = fals
   })
   await page.goto(game ? '/#/directory/game/art' : '/#/directory/all')
   if (signed) await expect(page.getByRole('navigation', { name: 'Channels', exact: true })).toHaveAttribute('data-connected', 'true')
-  await expect(cards(page)).toHaveCount(signed ? 1 : base.length)
+  await expect(cards(page)).toHaveCount(signed ? 2 : base.length)
   return requests
 }
 
@@ -87,7 +88,7 @@ test('language uses the broadcast field, composes with tags and sorting and foll
 })
 
 test('a failed language refresh keeps local matches, excludes language tags, and clears with All languages', async ({ page }) => {
-  const requests = await directory(page, { game: true, fail: true })
+  const requests = await directory(page, { game: true, fail: () => true })
   await language(page).click()
   await option(page, 'French').check()
   await expect.poll(() => requests).toEqual([{ slug: 'art', languages: ['FR'] }])
@@ -99,16 +100,96 @@ test('a failed language refresh keeps local matches, excludes language tags, and
   await expect(menu(page)).toHaveCount(0)
 })
 
-test('signed-in language selection requests only public language codes and restores the attached list', async ({ page }) => {
+test('signed-in language selection requests only public language codes, keeps attached cards with that tag and restores the list', async ({ page }) => {
+  const card = (login: string, tag = '') => `<article><a data-a-target="preview-card-image-link" href="/${login}">
+    <img src="https://static-cdn.jtvnw.net/preview.jpg" alt=""><span class="tw-media-card-stat">18 viewers</span></a>
+    <h4 title="${login}">${login}</h4><p data-a-target="preview-card-channel-link">${login}</p>${tag}</article>`
+  await page.addInitScript(all => Reflect.set(window, 'fixturePages', { '/directory/all': all }),
+    card('twitchdev') + card('harbor', '<a class="tw-tag" href="/directory/all/tags/French">French</a>'))
   const requests = await directory(page, { signed: true })
-  await expect(cards(page)).toContainText('Studio')
   await language(page).click()
   await option(page, 'French').check()
+  await expect(cards(page)).toHaveCount(2)
+  await expect(cards(page).first()).toContainText('harbor')
+  await expect(cards(page).last()).toContainText('coast')
+  expect(requests).toEqual([{ languages: ['FR'] }])
+  // Nobody loses a channel they follow.
+  await page.evaluate(() => { location.hash = '#/following/live' })
+  await expect(cards(page)).toContainText('Our show')
+  await expect(language(page)).toHaveText('Any language')
+  await page.goBack()
+  await language(page).click()
+  await option(page, 'All languages').check()
+  await expect(cards(page)).toHaveCount(2)
+  await expect(cards(page).first()).toContainText('twitchdev')
+})
+
+test('the languages are remembered and hold on Home too, and search starts with any language', async ({ page }) => {
+  let answer = Promise.resolve()
+  const requests = await directory(page, { wait: () => answer })
+  await language(page).click()
+  await option(page, 'French').check()
+  await expect(cards(page)).toHaveCount(2)
+  await page.evaluate(() => { location.hash = '#/' })
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Channels in French' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Featured channels' })).toContainText('lake studio')
   await expect(cards(page)).toHaveCount(1)
   await expect(cards(page)).toContainText('coast')
-  expect(requests).toEqual([{ languages: ['FR'] }])
-  await option(page, 'All languages').check()
-  await expect(cards(page)).toContainText('Studio')
+  expect(requests.at(-1)).toEqual({ languages: ['FR'] })
+  // The menu stays open and in its place for the next choice, also while Twitch still has to answer.
+  await language(page).click()
+  const place = () => language(page).evaluate(button => {
+    const { top, right } = button.getBoundingClientRect()
+    return [top, right]
+  })
+  const before = await place()
+  let release = () => {}
+  answer = new Promise(resolve => { release = resolve })
+  await option(page, 'Japanese').check()
+  await expect(page.getByRole('status', { name: 'Loading channels' })).toBeVisible()
+  expect(await place()).toEqual(before)
+  release()
+  await expect(page.getByRole('region', { name: 'Featured channels' })).toBeVisible()
+  expect(await place()).toEqual(before)
+  await expect(page.getByRole('heading', { name: 'Channels in French and Japanese' })).toBeVisible()
+  await option(page, 'French').uncheck()
+  await option(page, 'Japanese').uncheck()
+  await expect(menu(page)).toHaveAttribute('data-above', '')
+  await option(page, 'German').check()
+  await expect(page.getByText('No live channels.')).toBeVisible()
+  // Without the large picture the button is at the top of the page, and the menu under it.
+  await expect(menu(page)).toBeInViewport({ ratio: 1 })
+  await expect(page.getByRole('heading', { name: 'Channels in German' })).toBeVisible()
+  await page.evaluate(() => { location.hash = '#/search?term=studio' })
+  await page.getByRole('button', { name: 'Live', exact: true }).click()
+  await expect(cards(page)).toHaveCount(base.length)
+  await expect(language(page)).toHaveText('Any language')
+})
+
+test('Retry asks for the chosen languages again', async ({ page }) => {
+  let fail = true
+  let answer = Promise.resolve()
+  const requests = await directory(page, { fail: () => fail, wait: () => answer })
+  await language(page).click()
+  await option(page, 'Swedish').check()
+  await page.keyboard.press('Escape')
+  const retry = page.getByRole('button', { name: 'Retry', exact: true })
+  await expect(retry).toBeVisible()
+  let release = () => {}
+  answer = new Promise(resolve => { release = resolve })
+  fail = false
+  await retry.click()
+  await expect(page.getByRole('status', { name: 'Loading channels' })).toBeVisible()
+  release()
+  await expect(cards(page)).toHaveCount(1)
+  await expect(cards(page)).toContainText('fjord')
+  expect(requests).toEqual([{ languages: ['SV'] }, { languages: ['SV'] }])
+  await page.evaluate(() => { location.hash = '#/directory/small' })
+  await expect(page.getByRole('heading', { name: 'Smaller live rooms' })).toBeVisible()
+  await expect(cards(page)).toHaveCount(1)
+  await expect(cards(page)).toContainText('fjord')
+  expect(requests).toHaveLength(3)
 })
 
 test('new selections and clearing abort older reads before they can replace the active results', async ({ page }) => {
@@ -142,6 +223,19 @@ test('new selections and clearing abort older reads before they can replace the 
   await option(page, 'English').check()
   await expect(cards(page)).toHaveCount(1)
   await expect(cards(page)).toContainText('mountain')
+})
+
+test('back to the languages from before, their channels are still there while Twitch is asked again', async ({ page }) => {
+  let answer = Promise.resolve()
+  const requests = await directory(page, { wait: () => answer })
+  await language(page).click()
+  await option(page, 'French').check()
+  await expect(cards(page)).toHaveCount(2)
+  answer = new Promise(() => {})
+  await option(page, 'Swedish').check()
+  await option(page, 'Swedish').uncheck()
+  await expect.poll(() => requests.map(request => request.languages.join())).toEqual(['FR', 'FR,SV', 'FR'])
+  await expect(cards(page).last()).toContainText('coast')
 })
 
 test.describe('phone language filter', () => {

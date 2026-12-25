@@ -257,7 +257,7 @@ test('a party that sharing opened moves on with the host, and one left by hand w
     await guest.goto('https://tally.test/party#' + code)
     await expect(guest).toHaveURL('https://tally.test/#/video/123')
     const choice = page.getByLabel('Channel or Twitch link')
-    await choice.fill('lake')
+    await choice.fill('@lake')
     await choice.press('Enter')
     await expect(guest).toHaveURL('https://tally.test/lake')
     await expect.poll(() => showing(page)).toMatchObject({ title: 'lake', ...invited })

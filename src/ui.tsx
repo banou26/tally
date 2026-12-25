@@ -39,6 +39,27 @@ export const Menu = ({ name, icon, children, align = 'right', className = '', gr
   const root = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
+  const top = useRef(0)
+  // A pinned picture takes up the top of the viewport as well as the header on phones.
+  const place = () => {
+    const menu = panel.current!
+    const rect = button.current!.getBoundingClientRect()
+    top.current = rect.top
+    const header = document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0
+    const stage = root.current!.closest('.toolbar')?.parentElement?.querySelector('.video-wrap')
+    const bottom = stage && getComputedStyle(stage).position === 'sticky' ? stage.getBoundingClientRect().bottom : header
+    const above = rect.top - Math.max(header, bottom) - 10
+    const dock = document.querySelector('.phone-nav')?.getBoundingClientRect().height ?? 0
+    const below = innerHeight - dock - rect.bottom - 10
+    const flip = below < menu.scrollHeight && above > below
+    menu.toggleAttribute('data-above', flip)
+    menu.style.maxHeight = Math.max(0, Math.min(520, innerHeight * .65, flip ? above : below)) + 'px'
+    menu.style.removeProperty('translate')
+    if (menu.closest('.rail-sort')) return
+    const box = menu.getBoundingClientRect()
+    const dx = Math.max(8 - box.left, Math.min(innerWidth - 8 - box.right, 0))
+    if (dx) menu.style.translate = dx + 'px'
+  }
   useLayoutEffect(() => {
     if (!open) return
     const dismiss = (e: Event) => { if (!root.current?.contains(e.target as Node)) setOpen(false) }
@@ -51,25 +72,6 @@ export const Menu = ({ name, icon, children, align = 'right', className = '', gr
     }
     const controller = new AbortController()
     const { signal } = controller
-    // A pinned picture takes up the top of the viewport as well as the header on phones.
-    const place = () => {
-      const menu = panel.current!
-      const rect = button.current!.getBoundingClientRect()
-      const header = document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0
-      const stage = root.current!.closest('.toolbar')?.parentElement?.querySelector('.video-wrap')
-      const bottom = stage && getComputedStyle(stage).position === 'sticky' ? stage.getBoundingClientRect().bottom : header
-      const above = rect.top - Math.max(header, bottom) - 10
-      const dock = document.querySelector('.phone-nav')?.getBoundingClientRect().height ?? 0
-      const below = innerHeight - dock - rect.bottom - 10
-      const flip = below < menu.scrollHeight && above > below
-      menu.toggleAttribute('data-above', flip)
-      menu.style.maxHeight = Math.max(0, Math.min(520, innerHeight * .65, flip ? above : below)) + 'px'
-      menu.style.removeProperty('translate')
-      if (menu.closest('.rail-sort')) return
-      const box = menu.getBoundingClientRect()
-      const dx = Math.max(8 - box.left, Math.min(innerWidth - 8 - box.right, 0))
-      if (dx) menu.style.translate = dx + 'px'
-    }
     place()
     window.addEventListener('resize', place, { signal })
     document.addEventListener('keydown', escape, { signal, capture: true })
@@ -77,6 +79,10 @@ export const Menu = ({ name, icon, children, align = 'right', className = '', gr
     document.addEventListener('focusin', dismiss, { signal })
     return () => controller.abort()
   }, [open])
+  // A choice in the menu can change the page above its button.
+  useLayoutEffect(() => {
+    if (open && button.current!.getBoundingClientRect().top !== top.current) place()
+  })
   return <div class={'menu-anchor ' + className} ref={root}>
     <button type="button" ref={button} class="icon-button" title={name} aria-label={name}
       aria-expanded={open} disabled={disabled} onClick={() => { if (!open) onOpen?.(); setOpen(v => !v) }}>{icon}</button>

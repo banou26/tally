@@ -21,17 +21,17 @@ const Cards = ({ kind, count }: { kind: Kind, count: number }) => {
     </div>)}</>
 }
 
+/** The place of the large picture on Home. */
+export const LoadingCarousel = () => <div class="featured loading-carousel" aria-hidden="true"><ChevronLeft /><ChevronRight /></div>
+
 const Grid = ({ kind }: { kind: 'home' | 'games' | 'streams' }) => {
   const { ref, columns, limit } = useColumns(kind === 'home' ? 'shelf' : kind)
-  if (kind === 'home') return <>
-    <div class="featured loading-carousel"><ChevronLeft /><ChevronRight /></div>
-    <div ref={ref} style={{ '--cols': columns }}>
-      {[0, 1, 2].map(i => <div key={i} class="loading-shelf">
-        <div class="shimmer loading-heading" />
-        <div class="loading-grid"><Cards kind={kind} count={i === 0 ? limit : columns} /></div>
-      </div>)}
-    </div>
-  </>
+  if (kind === 'home') return <div ref={ref} class="loading-shelves" style={{ '--cols': columns }}>
+    {[0, 1, 2].map(i => <div key={i} class="loading-shelf">
+      {i > 0 && <div class="shimmer loading-heading" />}
+      <div class="loading-grid"><Cards kind={kind} count={i === 0 ? limit : columns} /></div>
+    </div>)}
+  </div>
   return <div ref={ref} class={kind === 'games' ? 'games' : 'loading-grid'} style={{ '--games': columns, '--cols': columns }}>
     <Cards kind={kind} count={columns * 2} />
   </div>

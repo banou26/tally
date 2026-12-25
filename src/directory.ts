@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { asking, type Session } from './auth'
 import { availableSearch, catalog, clipDetails, expandCatalog, languageCatalog, mergeCatalog, videoDetails } from './catalog'
 import type { Catalog, MediaDetails, Selection } from './catalog'
+import { useCollection } from './collection'
+import { matchesLanguage } from './discovery-filters'
 import type { Target } from './routes'
 import type { Channel, Listing, FollowingTab } from './twitch'
 import { channels, followingTabs } from './twitch'
@@ -123,8 +125,8 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
   const [page, setPage] = useState<Page>()
   const recent = useRef(new Map<string, { at: number, page: Page }>())
   const [account, setAccount] = useState<AccountLists>()
-  const [languages, setLanguages] = useState<string[]>([])
-  const [shelf, setShelf] = useState<{ key: string, languages: string[], data?: Catalog }>()
+  const { languages } = useCollection().settings
+  const [shelf, setShelf] = useState<{ key: string, data?: Catalog }>()
   const [request, setRequest] = useState<{ more?: number, key?: string }>({})
   const [expanding, setExpanding] = useState<{ key: string, loading?: boolean, failed?: boolean }>()
   const expandAbort = useRef<AbortController | undefined>(undefined)
@@ -323,22 +325,23 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
   const chosen = view?.kind === 'home' || (view?.kind === 'live' && !view.small)
   const open = chosen ? !session && !restoring : view?.kind === 'browse' || view?.kind === 'live'
   const base = present?.data ?? (open ? home : undefined)
-  const filter = (view?.kind === 'game' || (view?.kind === 'live' && !view.small)) && languages.length && !present?.denied ? languages : undefined
-  const selected = filter && shelf?.key === key && shelf?.languages === filter ? shelf : undefined
+  const filter = (chosen || view?.kind === 'game') && languages.length && !present?.denied ? languages : undefined
+  const wanted = filter && key + ':' + filter.join(',')
+  const selected = shelf?.key === wanted ? shelf : undefined
   useEffect(() => {
-    if (!key || !filter) return
+    if (!filter || !wanted) return
     const controller = new AbortController()
     const slug = view?.kind === 'game' ? view.slug : undefined
     const show = (data?: Catalog) => {
-      if (!controller.signal.aborted) setShelf({ key, languages: filter, data })
+      if (!controller.signal.aborted) setShelf({ key: wanted, data })
     }
     void languageCatalog(filter, slug, controller.signal).then(show, () => show())
     return () => controller.abort()
-  }, [filter, key])
+  }, [wanted, request])
 
   // Keep local matches during a refresh. The public service can include recommendations in other languages.
-  const matches = filter && [...new Map([...base?.channels ?? [], ...selected?.data?.channels ?? []]
-    .map(row => [row.login, row])).values()].filter(row => row.language && filter.includes(row.language))
+  const matches = filter && (present || open) ? [...new Map([...base?.channels ?? [], ...selected?.data?.channels ?? []]
+    .map(row => [row.login, row])).values()].filter(row => matchesLanguage(row, filter, !!session)) : undefined
   const data = matches ? { ...base ?? selected?.data ?? empty, channels: matches, moreStreams: selected?.data?.moreStreams } : base
   const pending = matches ? !selected && !matches.length : !!view && !present
   // The first read supplies both the sidebar and local suggestions. Keep known rows on later reads.
@@ -381,7 +384,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
       if (controller.signal.aborted) return
       setExpanding({ key: targetKey })
       if (expandKind === 'game' && activeFilter) {
-        setShelf(old => old?.key === pageKey && old.languages === activeFilter && old.data
+        setShelf(old => old?.key === wanted && old?.data
           ? { ...old, data: mergeCatalog(old.data, next, 'game') } : old)
       } else {
         setPage(old => old?.key === pageKey && old.owner === session
@@ -392,7 +395,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
     })
   }
   return {
-    data, rail, following, avatar: lists?.avatar, reconcile, hydrateAccount, languages, setLanguages,
+    data, rail, following, avatar: lists?.avatar, reconcile, hydrateAccount,
     collaborations: home?.collaborations,
     stories: lists?.stories, started: alerts ? undefined : lists?.started,
     clearStoryHint: () => setAccount(old => old?.stories ? { ...old, stories: undefined } : old),
@@ -402,11 +405,12 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
       setPage(undefined)
     },
     isFollowing: (login?: string) => !!login && members.some(row => row.login === login),
-    pending, loadingLists,
+    // Home would first be short and then grow, under the menu in which the viewer still picks languages.
+    pending, loading: matches ? pending || !selected && view?.kind === 'home' : pending && !data, loadingLists,
     failed: matches ? !!selected && !selected.data && !matches.length : present?.failed, denied: present?.denied,
     partial: present?.partial, loadingMore: present?.loadingMore, more: () => setRequest({ key, more: following?.next }),
     hasMore, expanding: isExpanding, expandError, expand,
-    retry: () => filter ? setLanguages([...filter]) : setRequest({}),
+    retry: () => { setShelf(undefined); setRequest({}) },
     games: [...new Map([...following?.games ?? [], ...data?.games ?? [], ...home?.games ?? []].map(game => [game.slug, game])).values()],
     known: [...members, ...matches ?? [], ...lists?.live ?? [], ...visible?.data?.channels ?? [], ...home?.channels ?? []],
   }

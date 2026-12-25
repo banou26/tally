@@ -118,7 +118,7 @@ for (const mode of ['edit', 'room', 'anonymous', 'sign-out']) {
     if (mode === 'edit') await input.fill('A new draft')
     if (mode === 'room') {
       const location = page.getByLabel('Channel or Twitch link')
-      await location.fill('bobross')
+      await location.fill('@bobross')
       await location.press('Enter')
       await expect(input).toHaveValue('')
     }

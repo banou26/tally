@@ -48,15 +48,21 @@ export type FeedOptions = {
   channelColumns: number
   channelRows: number
   interests: string[] | null
+  /** Home, Live Channels and the categories show only these. Empty means all. */
+  languages: string[]
 }
 
 /** The only valid Following shortcuts. */
 export const interests = ['Games', 'Creative', 'Outdoors', 'Music'] as const
 
+/** Every broadcast language that Twitch knows. */
+export const languageCodes = 'ASL AR BG ZH_HK CA ZH CS DA NL EN FI FR DE EL HI HU ID IT JA KO MS NO PL PT RO RU SK ES SV TL TH TR UK VI OTHER'.split(' ')
+const anyLanguage: string[] = []
+
 /** These choices belong to the settings. What the viewer saves in the Library is a file of its own. */
 export const feedDefaults = (): FeedOptions => ({
   resume: true, timeline: false, hideCounts: false, compact: false, reduce: false, interests: null,
-  channelColumns: 0, channelRows: 0,
+  channelColumns: 0, channelRows: 0, languages: anyLanguage,
 })
 
 type Shelf = {

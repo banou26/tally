@@ -40,9 +40,10 @@ const useBroadcasts = (data?: Catalog) => {
 }
 
 /** Public directory results plus recordings from the Library and this tab. Search never starts media. */
-export const SearchResults = ({ query, data, retrySearch, languages, choose, edit, pending, partial }: {
-  query: string, data?: Catalog, retrySearch: () => void, languages: string[], choose: (next: string[]) => void, edit?: () => void, pending: boolean, partial?: boolean,
+export const SearchResults = ({ query, data, retrySearch, edit, pending, partial }: {
+  query: string, data?: Catalog, retrySearch: () => void, edit?: () => void, pending: boolean, partial?: boolean,
 }) => {
+  const [languages, choose] = useState<string[]>([])
   const [tab, setTab] = useState<typeof tabs[number]>('Top')
   const { settings, pins, hidden, history, saved, resume, dismissed } = useCollection()
   const { entries, pending: loadingVideos, failed, retry } = useBroadcasts(data)

@@ -72,8 +72,8 @@
 .density button[aria-pressed=true] { background: var(--hover); color: var(--text) }
 .channel-section, .category-section { min-width: 0 }
 .directory :is(.channel-section, .category-section) > h2, .directory.discovery > .small { margin: 30px 0 14px }
-.directory.discovery :is(.channel-section, .category-section) > h2 a { color: inherit }
-.directory.discovery :is(.channel-section, .category-section) > h2 a:hover { color: var(--accent) }
+.directory.discovery h2 a { color: inherit }
+.directory.discovery h2 a:hover { color: var(--accent) }
 .featured, .game-heading {
   position: relative; isolation: isolate; overflow: hidden; border-radius: 15px; background: var(--well); color: #fff;
 }
@@ -175,8 +175,8 @@
 .library .tile > span { color: var(--muted); font-size: 14px; line-height: 1.4 }
 .preview { overflow: hidden; position: relative; display: grid; place-items: center; aspect-ratio: 16/9; color: var(--muted); background: var(--well) }
 .preview img { width: 100%; height: 100%; position: absolute; inset: 0; object-fit: cover }
-.directory .loading-carousel { display: flex; align-items: center; justify-content: space-between; margin-bottom: 30px; padding: 0 16px; min-height: clamp(274px, 22.2vw, 389px) }
-.directory .loading-carousel + div { --card: 245px; column-gap: 19px }
+.directory .loading-carousel { display: flex; align-items: center; justify-content: space-between; padding: 0 16px; min-height: clamp(274px, 22.2vw, 389px) }
+.directory .loading-shelves { --card: 245px; column-gap: 19px }
 .directory .loading-shelf .loading-heading { height: 26px; margin-bottom: 14px }
 @media (prefers-reduced-motion: no-preference) {
   .box-art img { transition: transform .17s ease-out }
@@ -187,7 +187,7 @@
   .feature-caption { inset: auto 19px 19px }
   .featured .live-badges { left: 19px }
   .feature-nav { right: 19px; bottom: 19px }
-  .directory .loading-carousel + div { --card: 198px; column-gap: 15px }
+  .directory .loading-shelves { --card: 198px; column-gap: 15px }
 }
 @media (width < 820px) {
   .featured, .directory .loading-carousel { min-height: 252px }
@@ -218,7 +218,7 @@
   .games { --category: 135px; gap: 16px 12px }
   .box-art strong { font-size: 15px; left: 10px; bottom: 10px }
   .directory .games .loading-cover, .box-art { aspect-ratio: 1.27 }
-  .directory .loading-carousel + div { --card: 196px; column-gap: 13px }
+  .directory .loading-shelves { --card: 196px; column-gap: 13px }
   .directory .loading-shelf .loading-heading { font-size: 17px; height: 1.3em }
 }
 @media (width < 355px) {

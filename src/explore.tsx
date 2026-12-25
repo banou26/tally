@@ -9,7 +9,7 @@ import { Categories, Channels, Featured, useSpotlight } from './featured'
 import { Genres, inGroup, relatedCategories, roomInGroup, type Genre } from './genres'
 import { Density, FilterField, Language, matchesLanguage, ordered, roomHeading, smallRoom, Sort, type SortOrder } from './discovery-filters'
 import { SearchResults } from './discovery-search'
-import { Loading } from './loading'
+import { Loading, LoadingCarousel } from './loading'
 
 type Directory = ReturnType<typeof useDirectory>
 type Props = {
@@ -18,21 +18,27 @@ type Props = {
   openSearch?: () => void
 }
 
+const chooseLanguages = (languages: string[]) => collection.configure({ languages })
+
 const Home = ({ directory }: { directory: Directory }) => {
-  const { data, failed, pending } = directory
-  const { hidden } = useCollection()
+  const { data, failed, loading } = directory
+  const { hidden, settings: { languages } } = useCollection()
   const channels = data?.channels.filter(row => !hidden.includes(row.login)) ?? []
   const live = channels.filter(row => row.live)
   const spotlight = useSpotlight(live.length > 1 ? live : [])
   const rows = channels.filter(row => row.login !== spotlight.current?.login)
-  if (pending && !data) return <Loading label="Loading channels" kind="home" />
-  if (failed || !data) return <DirectoryError directory={directory} />
   return <>
-    <Featured {...spotlight} home />
-    {!!rows.length && <Channels rows={rows.slice(0, 12)} shelf heading={<a href="#/directory/all">Live on Twitch</a>} />}
-    {!channels.length && (data.liveUnavailable ? <DirectoryError directory={directory} /> : <p class="no-results">No live channels.</p>)}
-    {!!data.games.length && <Categories games={data.games} shelf />}
-    {rows.length > 12 && <Channels rows={rows.slice(12)} heading={<>More <a href="#/directory/all">live channels</a></>} />}
+    {loading ? <LoadingCarousel /> : <Featured {...spotlight} home />}
+    <div class="directory-controls">
+      <h2 aria-live="polite"><a href="#/directory/all">{roomHeading(languages, 'Live on Twitch')}</a></h2>
+      <Language languages={languages} choose={chooseLanguages} />
+    </div>
+    {loading ? <Loading label="Loading channels" kind="home" /> : <>
+      {channels.length ? <Channels rows={rows.slice(0, 12)} shelf /> :
+        failed || !data || data.liveUnavailable ? <DirectoryError directory={directory} /> : <p class="no-results">No live channels.</p>}
+      {!!data?.games.length && <Categories games={data.games} shelf />}
+      {rows.length > 12 && <Channels rows={rows.slice(12)} heading={<>More <a href="#/directory/all">live channels</a></>} />}
+    </>}
   </>
 }
 
@@ -52,9 +58,9 @@ const Back = () => <a class="back-link" href="#/directory"><ChevronLeft size={15
 
 const SmallRooms = ({ directory, shelf }: { directory: Directory, shelf: boolean }) => {
   const { hidden, settings } = useCollection()
+  const { languages } = settings
   const [result, setResult] = useState<{ key: string, rows?: Channel[] }>()
   const [attempt, retry] = useState(0)
-  const languages = directory.languages
   const available = (row: Channel) => smallRoom(row) && !hidden.includes(row.login) && matchesLanguage(row, languages)
   const rows = (directory.data?.channels ?? []).filter(available)
   const load = !shelf || rows.length < 4
@@ -79,14 +85,14 @@ const SmallRooms = ({ directory, shelf }: { directory: Directory, shelf: boolean
       <Back />
       <div class="directory-heading">
         <div><h1>Smaller live rooms</h1>{!settings.hideCounts && <p>Under 2500 viewers</p>}</div>
-        <Language languages={languages} choose={directory.setLanguages} />
+        <Language languages={languages} choose={chooseLanguages} />
       </div>
     </>}
     {choices.length ? <Channels rows={shelf ? choices.slice(0, 4) : choices} /> :
       !current ? <Loading label="Loading smaller live rooms" kind="streams" /> :
       !current.rows ? <p class="no-results" role="status">Couldn’t load smaller rooms. <button type="button" onClick={() => retry(n => n + 1)}>Retry</button></p> :
       <p class="no-results" role="status">No live matches.
-        {!!languages.length && <button type="button" onClick={() => directory.setLanguages([])}>Any language</button>}
+        {!!languages.length && <button type="button" onClick={() => chooseLanguages([])}>Any language</button>}
       </p>}
   </>
 }
@@ -113,18 +119,17 @@ const Game = ({ game }: { game?: Category }) => {
 
 /** Public categories and the connected viewer's own lists use the same cards and keyboard links. */
 export const Explore = ({ view, directory, openSearch }: Props) => {
-  const { data, failed, pending, languages, setLanguages } = directory
-  const { hidden, pins, categories: followed } = useCollection()
+  const { data, failed, loading } = directory
+  const { hidden, pins, categories: followed, settings: { languages } } = useCollection()
   const [sort, setSort] = useState<SortOrder>('')
   const [term, setTerm] = useState('')
   const [genre, setGenre] = useState<Genre>()
   const [asList, setList] = useState(false)
-  const loading = pending && (!data || !!languages.length)
   if (view.kind === 'home') return <main class="directory discovery">
     <Home directory={directory} />
   </main>
   if (view.kind === 'search') return <main class="directory">
-    <SearchResults query={view.query} data={data} retrySearch={directory.retry} pending={loading} partial={directory.partial} languages={languages} choose={setLanguages} edit={openSearch} />
+    <SearchResults query={view.query} data={data} retrySearch={directory.retry} pending={loading} partial={directory.partial} edit={openSearch} />
     {failed && <DirectoryError directory={directory} />}
   </main>
   if (view.kind === 'live' && view.small) return <main class="directory"><SmallRooms directory={directory} shelf={false} /></main>
@@ -140,9 +145,9 @@ export const Explore = ({ view, directory, openSearch }: Props) => {
     (!genre || roomInGroup(genre, row))), sort, pins)
   const source = browse ? [...new Map([...followed, ...data?.games ?? []].map(row => [row.slug, row])).values()] : data?.games ?? []
   const games = ordered(source.filter(game => match([game.name, ...game.tags].join(' ')) && (!genre || inGroup(genre, game))), sort)
-  const reset = () => { setTerm(''); setGenre(undefined); if (!browse) setLanguages([]) }
+  const reset = () => { setTerm(''); setGenre(undefined); if (!browse) chooseLanguages([]) }
   const fallbackGames = view.kind === 'live' && genre && !languages.length && !rows.length && games.length > 0
-  const language = <Language languages={languages} choose={setLanguages} />
+  const language = <Language languages={languages} choose={chooseLanguages} />
   return <main class="directory">
     {category ? <>
       {loading && !game ? <><Back /><div class="game-heading shimmer" aria-hidden="true" /></> : <Game game={game} />}

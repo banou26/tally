@@ -188,7 +188,7 @@ test('theater startup applies to each new selection and allows a temporary exit'
   const rail = page.getByRole('navigation', { name: 'Channels' })
   const next = async (login: string) => {
     const input = page.getByLabel('Channel or Twitch link')
-    await input.fill(login)
+    await input.fill('@' + login)
     await input.press('Enter')
     await expect(page.getByRole('heading', { name: login, exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()

@@ -9,7 +9,7 @@ test('opens Twitch links and keeps the previous target in history', async ({ pag
   await page.goto('/')
   const input = page.getByLabel('Channel or Twitch link')
   const player = page.locator('.player video')
-  await input.fill('twitchdev')
+  await input.fill('@twitchdev')
   await page.getByRole('button', { name: 'Open', exact: true }).click()
   await expect(player).toBeVisible()
   await expectTallyLink(page, 'live/twitchdev')
