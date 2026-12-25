@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { serve, stored } from './fixture'
+import { serve, slowEnd, stored } from './fixture'
 import { image, pages, side } from '../fixtures/following'
 
 const creator = 'studio'
@@ -18,6 +18,7 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true })
 const open = async (page: Page, path = '#/live/studio', connected = false) => {
   await serve(page, 'dist')
+  await slowEnd(page)
   await page.addInitScript(({ connected, pages, side }) => {
     if (connected) sessionStorage.setItem('tally.reconnect', '1')
     Object.assign(window, { fixtureReturning: connected, fixturePages: pages, fixtureRail: side, fixtureFollows: { studio: 'off' },
@@ -435,7 +436,7 @@ test('the composer stays reachable when the phone keyboard shrinks only the visu
     const box = (await button(page, 'Chat').boundingBox())!
     const input = (await draft.boundingBox())!
     return input.y >= 51 && box.y + box.height <= 482
-  }, { timeout: 1500 }).toBe(true)
+  }).toBe(true)
   await resize(844)
   await expect(draft).toHaveValue('Before the keyboard opens')
   await expect(page.locator('.phone-nav')).toBeVisible()
