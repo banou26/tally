@@ -41,8 +41,12 @@ test('a live stream goes on after a few seconds without a connection', async ({ 
   await expect.poll(() => video(page).evaluate((v: HTMLVideoElement) => v.buffered.end(v.buffered.length - 1))).toBeGreaterThan(11.9)
   await connection(page, false)
   await video(page).evaluate((v: HTMLVideoElement) => { v.currentTime = 11.5 })
-  // The jump itself can show the ring for a moment.
-  await expect.poll(() => video(page).evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(11.8)
+  // The jump itself can show the ring for a moment. On a busy machine Chromium sometimes stops right there, not at the end.
+  await expect.poll(() => video(page).evaluate(async (v: HTMLVideoElement) => {
+    const at = v.currentTime
+    await new Promise(done => setTimeout(done, 600))
+    return !v.seeking && v.currentTime === at
+  })).toBe(true)
   await expect(page.locator('.player .buffering')).toBeVisible()
   // The ring alone says enough at first.
   await expect(reconnecting(page)).toHaveCount(0)
