@@ -106,7 +106,7 @@ button.primary:hover:not(:disabled), a.primary:hover { background: var(--primary
   border-bottom: 1px solid var(--line);
   background: var(--base);
 }
-.topbar > nav, .navigation, .open, .brand, .party, .dialog-heading, .shortcut { display: flex; align-items: center }
+.topbar > nav, .navigation, .open, .brand, .party, .shortcut { display: flex; align-items: center }
 .navigation { height: 100%; gap: 18px; flex: none }
 .brand { color: var(--text); gap: 8px; font-size: 24px; letter-spacing: -.061em; text-decoration: none }
 .brand b { font-weight: 775 }
@@ -237,8 +237,7 @@ aside.chat {
 dialog { background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 10px; padding: 22px; width: min(390px, 94vw) }
 dialog::backdrop { background: #000b }
 dialog form, dialog label { display: grid; gap: 10px }
-.dialog-heading, .shortcut { justify-content: space-between; gap: 8px }
-.dialog-heading h2 { font-size: 18px }
+.shortcut { justify-content: space-between; gap: 8px }
 .shortcut kbd { border-radius: 4px; background: var(--subtle); font: 600 13px Inter, sans-serif; padding: 3px 7px }
 .party-lead { display: flex; flex-wrap: wrap; gap: 8px }
 .party-lead select { flex: 1 1 128px }

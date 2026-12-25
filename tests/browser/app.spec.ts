@@ -403,7 +403,7 @@ test('Watch Together is opt-in, rejects a malformed invite and keeps the current
   await page.getByText('Join party').click()
   await expect(page.getByRole('alert')).toHaveText('Check the invite code.')
   await expect(page.getByRole('switch', { name: 'Share live activity', exact: true })).not.toBeChecked()
-  await page.getByText('Close', { exact: true }).click()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
   await expectTallyLink(page, 'video/123')
   expect(errors).toEqual([])
 })

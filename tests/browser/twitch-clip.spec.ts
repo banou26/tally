@@ -91,6 +91,23 @@ test('a clip is cut from Twitch’s own copy of the chosen moment, and its link 
   await expect(panel).toHaveCount(0)
 })
 
+test('while Twitch makes the clip, only Close closes the panel', async ({ page }) => {
+  const panel = await editor(page)
+  await page.evaluate(() => { Reflect.get(window, 'clipAnswers').TallyMakeClip = new Promise(() => {}) })
+  await panel.getByRole('button', { name: /^Make clip/ }).click()
+  await expect(panel).toContainText('Making the clip…')
+  await page.mouse.click(5, 300)
+  await page.keyboard.press('Escape')
+  // Nor does the browser by itself, as with Back on a phone.
+  await page.evaluate(() => window.addEventListener('keydown', event => event.stopImmediatePropagation(), { capture: true }))
+  await page.keyboard.press('Escape')
+  await expect(panel).toContainText('Making the clip…')
+  // The page's own keys wait for as long as a dialog is open.
+  await expect(panel).toHaveAttribute('open', '')
+  await panel.getByRole('button', { name: 'Close' }).click()
+  await expect(panel).toHaveCount(0)
+})
+
 test('only lengths and titles that Twitch takes can be sent, and once', async ({ page }) => {
   const panel = await editor(page)
   const make = panel.getByRole('button', { name: /^Make clip/ })
@@ -202,7 +219,11 @@ test('a guest is asked to sign in, and keeps the chosen moment', async ({ page }
   await button(page, 'Clip a moment').click()
   const live = page.getByRole('dialog', { name: 'Clip a moment' })
   await live.getByRole('button', { name: 'Sign in to make a Twitch clip' }).click()
-  await expect(page.getByRole('dialog', { name: 'Sign in to Twitch' })).toBeVisible()
+  const form = page.getByRole('dialog', { name: 'Sign in to Twitch' })
+  await expect(form).toBeVisible()
+  // One Escape closes the form alone.
+  await page.keyboard.press('Escape')
+  await expect(form).toBeHidden()
   await expect(live).toBeVisible()
   await expect(clip(page)).toHaveCount(0)
 })

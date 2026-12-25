@@ -18,7 +18,7 @@ for (const trigger of ['playback ending', 'permission withdrawal', 'navigation',
     expect((await calls(page)).filter(call => call.type !== 'end')).toEqual([{ type: 'ask', payload: { activity: true } }])
     await expect(sharingIcon(page)).toHaveCount(0)
     await allow(page)
-    await page.getByText('Close', { exact: true }).click()
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
     await expect(sharingIcon(page)).toBeVisible({ timeout: 1500 })
     expect(await links()).toEqual(['https://clips.twitch.tv/Short'])
     if (trigger === 'playback ending') {

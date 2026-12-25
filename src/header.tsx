@@ -197,11 +197,11 @@ export const Header = ({ view, known, games, connected, loading, avatar, logOut,
         <Avatar name="Twitch" src={avatar} size={32} /> : connected && (loading || leaving) ?
           <span class="shimmer loading-avatar" aria-hidden="true" /> : <UserRound size={20} />}>
         {connected && <>
-          <button type="button" onClick={openStories}><CircleDashed size={18} />Open stories</button>
+          <button type="button" onClick={openFromButton(openStories)}><CircleDashed size={18} />Open stories</button>
           <a href="#/following/channels"><Users size={18} />Followed channels</a>
           <a href="#/following/videos"><Video size={18} />Followed videos</a>
           <a href="#/clips/created"><Clapperboard size={18} />My clips</a>
-          <button type="button" onClick={openBits}><Diamond size={18} />Get Bits</button>
+          <button type="button" onClick={openFromButton(openBits)}><Diamond size={18} />Get Bits</button>
           <hr />
         </>}
         <button type="button" class="fallback-notices" aria-haspopup="dialog" onClick={openFromButton(showNotifications)}><Bell size={18} />My notifications</button>

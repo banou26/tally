@@ -254,7 +254,10 @@ export const useAccount = (clearLists: () => void) => {
 
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && pending.current) finish()
+      if (event.key !== 'Escape' || !pending.current) return
+      // Else the browser goes on to close the panel below the form.
+      event.preventDefault()
+      finish()
     }
     window.addEventListener('keydown', close)
     window.addEventListener('pagehide', finish)

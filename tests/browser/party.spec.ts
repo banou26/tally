@@ -188,7 +188,12 @@ test('sharing opens one opt-in party only after Allow, its link joins it and a w
     await start(guest)
     await expect(guest.getByRole('button', { name: 'Open party', exact: true })).toBeVisible()
     await close(page)
-    await page.getByRole('button', { name: 'Open party', exact: true }).click()
+    const badge = page.getByRole('button', { name: 'Open party', exact: true })
+    // A press in Safari gives a button no focus, and neither does this event.
+    await badge.dispatchEvent('click')
+    await close(page)
+    await expect(badge).toBeFocused()
+    await badge.click()
     await tellSocial(page, { activity: false })
     await expect(sharingIcon(page)).toHaveCount(0)
     await expect(page.getByText('Start a party')).toBeVisible()

@@ -2,7 +2,7 @@ import type { Presence, Want } from '@banou/social'
 import type { OverlayOptions } from './chat/overlay-options'
 import type { Target } from './routes'
 
-import { Check, Copy, MessageCircle, Radio, RefreshCw, UserMinus, UsersRound, X } from 'lucide-preact'
+import { Check, Copy, MessageCircle, Radio, RefreshCw, UserMinus, UsersRound } from 'lucide-preact'
 import type { Party, PartyState } from '@banou/watch-together'
 import { createPortal } from 'preact/compat'
 import { defaultName } from '@banou/social/names'
@@ -14,6 +14,7 @@ import { buildActivity, shareActivity, type ActivityInfo, type Shared, type watc
 import { Avatar } from './ui'
 import { PartyChat } from './party-chat'
 import { clock } from './replay'
+import { openFromButton, Sheet } from './sheet'
 import './party.css'
 import { route, site } from './routes'
 
@@ -40,7 +41,7 @@ export const PartyBadge = ({ watch, sharing }: { watch: Watch, sharing: boolean 
   if (!active && !sharing) return null
   return <button type="button" class="party-badge" aria-label={active ? 'Open party' : 'Manage shared activity'}
     title={sharing ? 'Sharing activity via Social' : 'Watch together'} aria-haspopup="dialog"
-    onClick={() => dialogs.get(party)?.()}>
+    onClick={openFromButton(() => dialogs.get(party)?.())}>
     {sharing && <Radio size={18} role="img" aria-label="Sharing activity" />}
     {active && <><UsersRound size={17} /><span class="party-title">Together ·</span>{state.members.length}</>}
   </button>
@@ -197,7 +198,6 @@ export const Together = ({ target, page, watch, activityInfo, video, invite, act
   messages: OverlayOptions
   allowOverlay: boolean
 }) => {
-  const dialog = useRef<HTMLDialogElement>(null)
   const { party } = watch
   const [state, setState] = useState(party.getState)
   const [error, setError] = useState('')
@@ -310,7 +310,6 @@ export const Together = ({ target, page, watch, activityInfo, video, invite, act
     setChatOpen(false)
     setViewing(true)
     setError('')
-    dialog.current?.showModal()
   }
   useLayoutEffect(() => {
     dialogs.set(party, open)
@@ -328,50 +327,43 @@ export const Together = ({ target, page, watch, activityInfo, video, invite, act
 
   return <>
     <button type="button" class="party" title="Watch together" aria-label="Watch together" aria-haspopup="dialog"
-      aria-expanded={viewing} onClick={open}>
+      aria-expanded={viewing} onClick={openFromButton(open)}>
       <UsersRound size={20} />{state.status === 'active' && <span>{state.members.length}</span>}
     </button>
-    {createPortal(<>
-      {!viewing && arrival && <div role="status" class="party-arrival">{arrival}</div>}
-      <dialog class="party-sheet" ref={dialog} aria-labelledby="party-title"
-        onClose={() => setViewing(false)} onClick={event => { if (event.target === event.currentTarget) dialog.current?.close() }}>
-        <div class="dialog-heading">
-          <h2 id="party-title">Watch together</h2>
-          <button type="button" class="icon-button" aria-label="Close" onClick={() => dialog.current?.close()}>Close<X size={18} /></button>
-        </div>
-        <form onSubmit={event => {
-          event.preventDefault()
-          if (state.status !== 'active' && state.status !== 'joining') join(event.currentTarget)
-        }}>
-          {viewing && target && <Preview key={hash} target={target} info={activityInfo} video={video} />}
-          {viewing && (state.status === 'active' ? <>
-            <Roster key={state.roomId} watch={watch} state={state} presence={presence} announce={announce}
-              toggle={() => setAnnounce(!announce)} error={setError} />
-            <button type="button" onClick={() => {
-              dialog.current?.close()
-              setChatOpen(true)
-            }}><MessageCircle size={17} />Party chat</button>
-            {arrival && <p role="status">{arrival}</p>}
-            <Invite key={state.roomId} party={party} invite={state.invite} />
-          </> : state.status === 'joining' ?
-            <button type="button" onClick={() => void party.leave()}>Cancel connection</button> :
-            <>
-              <button type="button" class="primary" onClick={() => {
-                setError('')
-                void party.create()
-              }}><UsersRound size={17} />Start a party</button>
-              <div class="party-invite">
-                <label>Invite code<input name="invite" autoComplete="off" spellcheck={false} maxLength={384} required /></label>
-                <button>Join party</button>
-              </div>
-              {state.status === 'failed' && <p role="alert">Could not connect. Try again.</p>}
-              {state.status === 'ended' && state.reason !== 'left' && <p role="status">Party ended.</p>}
-            </>)}
-          {viewing && <div class="party-sharing"><ActivityChoices options={activity} change={setActivity} /></div>}
-          {error && <p role="alert">{error}</p>}
-        </form>
-      </dialog>
-    </>, document.body)}
+    {!viewing && arrival && createPortal(<div role="status" class="party-arrival">{arrival}</div>, document.body)}
+    {viewing && <Sheet title="Watch together" close={() => setViewing(false)}>
+      <form class="party-sheet" onSubmit={event => {
+        event.preventDefault()
+        if (state.status !== 'active' && state.status !== 'joining') join(event.currentTarget)
+      }}>
+        {target && <Preview key={hash} target={target} info={activityInfo} video={video} />}
+        {state.status === 'active' ? <>
+          <Roster key={state.roomId} watch={watch} state={state} presence={presence} announce={announce}
+            toggle={() => setAnnounce(!announce)} error={setError} />
+          <button type="button" onClick={() => {
+            setViewing(false)
+            setChatOpen(true)
+          }}><MessageCircle size={17} />Party chat</button>
+          {arrival && <p role="status">{arrival}</p>}
+          <Invite key={state.roomId} party={party} invite={state.invite} />
+        </> : state.status === 'joining' ?
+          <button type="button" onClick={() => void party.leave()}>Cancel connection</button> :
+          <>
+            <button type="button" class="primary" onClick={() => {
+              setError('')
+              void party.create()
+            }}><UsersRound size={17} />Start a party</button>
+            <div class="party-invite">
+              <label>Invite code<input name="invite" autoComplete="off" spellcheck={false} maxLength={384} required /></label>
+              <button>Join party</button>
+            </div>
+            {state.status === 'failed' && <p role="alert">Could not connect. Try again.</p>}
+            {state.status === 'ended' && state.reason !== 'left' && <p role="status">Party ended.</p>}
+          </>}
+        <div class="party-sharing"><ActivityChoices options={activity} change={setActivity} /></div>
+        {error && <p role="alert">{error}</p>}
+      </form>
+    </Sheet>}
     {state.status === 'active' && <PartyChat key={state.roomId} chat={watch.chat} open={chatOpen}
       toggle={setChatOpen} visible={!viewing} video={allowOverlay ? video : undefined}
       settings={messages} name={id => displayName(party, id, presence)} revision={revision} />}

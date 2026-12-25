@@ -227,7 +227,9 @@ const App = () => {
   const [twitchClip, setTwitchClip] = useState<{ session: Session, login: string, title: string, moment: SeekWindow }>()
   const clipping = twitchClip?.session === session ? twitchClip : undefined
   const openStories = () => setStories(session)
-  const openPurchase = (intent: PurchaseIntent) => {
+  const openPurchase = async (intent: PurchaseIntent) => {
+    // A panel that leaves full screen with the player moves, and its page of Twitch would load again.
+    if (document.fullscreenElement) await document.exitFullscreen().catch(() => {})
     if (session) setPurchase({ owner: session, intent })
   }
   useLayoutEffect(() => {

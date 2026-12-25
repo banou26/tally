@@ -1,32 +1,7 @@
-.purchase-dialog[open] {
-  position: fixed;
-  inset: 0;
-  z-index: 24;
-  display: grid;
-  place-items: center;
-  width: 100%;
-  max-width: none;
-  height: 100dvh;
-  max-height: none;
-  margin: 0;
-  padding: calc(var(--fkn-inset-top, 0px) + 12px) 12px 12px;
-  border: none;
-  border-radius: 0;
-  background: #000b;
-  color: var(--text);
-}
-.purchase-panel {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  width: min(740px, 100%);
-  height: min(780px, 100%);
-  min-height: 0;
-  background: var(--panel);
-  border: 1px solid var(--line);
+.panel > .purchase-dialog {
+  width: min(740px, 100% - 24px);
+  height: min(780px, 100% - var(--fkn-inset-top, 0px) - 24px);
   border-radius: 10px;
-  overflow: hidden;
-  box-shadow: 0 12px 40px #0009;
 }
 .purchase-title {
   display: flex;
@@ -66,8 +41,6 @@
   font-weight: 500;
 }
 .purchase-external:hover { background: var(--hover) }
-body:has(.purchase-dialog[open]) { overflow: hidden }
 @media (max-width: 640px) {
-  .purchase-dialog[open] { padding: var(--fkn-inset-top, 0px) 0 0 }
-  .purchase-panel { width: 100%; height: 100%; border: 0; border-radius: 0 }
+  .panel > .purchase-dialog { width: auto; height: auto; border: 0; border-radius: 0 }
 }

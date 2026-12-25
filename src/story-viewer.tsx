@@ -2,6 +2,7 @@ import { CircleDashed, X } from 'lucide-preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Session } from './auth'
 import { bounded, frameTask, refusal } from './auth'
+import { openFromButton, Panel } from './sheet'
 import { openStories, type StoryHint } from './stories'
 import { Avatar } from './ui'
 import './story-viewer.css'
@@ -20,12 +21,10 @@ export const StoryButton = ({ hint, expanded, open }: {
       data-hint={!!hint || undefined} aria-describedby={y != null ? 'story-hint' : undefined} data-unread={hint?.unread || undefined}
       onPointerEnter={e => { if (e.pointerType === 'mouse') describe(e.currentTarget) }}
       onPointerLeave={() => setY(undefined)} onFocus={e => describe(e.currentTarget)} onBlur={() => setY(undefined)}
-      onKeyDown={e => { if (e.key === 'Escape') setY(undefined) }} onClick={event => {
-        // WebKit does not focus a button on a pointer click. Save a reliable return target.
-        event.currentTarget.focus({ preventScroll: true })
+      onKeyDown={e => { if (e.key === 'Escape') setY(undefined) }} onClick={openFromButton(() => {
         setY(undefined)
         open()
-      }}>
+      })}>
       <span class="story-ring">{hint?.image ? <Avatar size={26} name="Stories" src={hint.image} /> : <CircleDashed size={20} />}</span>
       {expanded && <strong>Open stories</strong>}
     </button>
@@ -42,31 +41,10 @@ const messages = {
 /** Reveal only the story viewer. No channel player or account page is offered as an alternative. */
 export const StoryViewer = ({ session, close }: { session: Session, close: () => void }) => {
   const host = useRef<HTMLDivElement>(null)
-  const dialog = useRef<HTMLDialogElement>(null)
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<'loading' | 'open' | 'denied' | keyof typeof messages>('loading')
   const end = useRef(close)
   end.current = close
-
-  useLayoutEffect(() => {
-    const panel = dialog.current!
-    const trigger = document.activeElement?.matches('.rail-stories, .story-shelf button')
-      ? document.activeElement : document.querySelector('.profile-menu > button')
-    const root = document.querySelectorAll<HTMLElement>('#app > .topbar, #app > .layout, #app > .phone-nav')
-    const hide = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); end.current() }
-    }
-    // Keep the extension's permission sheet reachable while the viewer loads.
-    panel.show()
-    root.forEach(node => { node.inert = true })
-    document.addEventListener('keydown', hide)
-    return () => {
-      document.removeEventListener('keydown', hide)
-      root.forEach(node => { node.inert = false })
-      panel.close()
-      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true })
-    }
-  }, [])
 
   useLayoutEffect(() => {
     const controller = new AbortController()
@@ -114,7 +92,7 @@ export const StoryViewer = ({ session, close }: { session: Session, close: () =>
     return cleanup
   }, [session, attempt])
 
-  return <dialog ref={dialog} class="story-viewer" aria-label="Stories" aria-modal="true">
+  return <Panel label="Stories" class="story-viewer" close={close}>
     <div class="story-title">
       <strong>Stories</strong>
       <button type="button" class="icon-button" aria-label="Close stories" onClick={close}><X size={24} /></button>
@@ -126,5 +104,5 @@ export const StoryViewer = ({ session, close }: { session: Session, close: () =>
         <button type="button" onClick={() => setAttempt(n => n + 1)}>Retry</button>
       </>}
     </div>}
-  </dialog>
+  </Panel>
 }
