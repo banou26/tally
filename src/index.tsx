@@ -236,7 +236,6 @@ const App = () => {
     setStories(undefined)
     setPurchase(undefined)
     setDownload(undefined)
-    setClipRange(undefined)
     setPanel(undefined)
   }, [session, hash])
   const [error, setError] = useState('')
@@ -413,6 +412,8 @@ const App = () => {
     if (entry.target.kind === 'video') setDownload({ target: entry.target, title: entry.title, initialRange })
   }
   const playingStream = active && published ? stream : undefined
+  // Its times count in this stream only, whoever is signed in.
+  useLayoutEffect(() => setClipRange(undefined), [hash, playingStream?.live])
   const chatVisible = full ? prefs.fullscreenChat : showChat
   const showRoom = (visible: boolean) => {
     if (full) updateChat({ fullscreenChat: visible })

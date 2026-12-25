@@ -78,6 +78,8 @@ export const LiveRangeDialog = ({ video, stream, title, close, initialRange, sav
     }
   }, [video, stream])
   const { cut, error } = bounds && draft ? readRange(draft, bounds) : {}
+  // The player drops what lies a minute back, which a sign-in can take. Twitch still has it.
+  const { cut: moment } = bounds && draft ? readRange(draft, { ...bounds, start: 0 }) : {}
   const preview = useRangePreview(bounds && draft ? video : undefined, cut)
   const accept = (start: number, end: number, action: () => void) => {
     const current = bufferedWindow(video, stream)
@@ -93,10 +95,10 @@ export const LiveRangeDialog = ({ video, stream, title, close, initialRange, sav
       <SelectionActions cut={cut} preview={preview && { ...preview, play: () => cut && accept(cut.start, cut.end, preview.play) }}
         saveSelection={saveSelection && ((name, start, end) => accept(start, end, () => { close(); saveSelection(name, start, end) }))} />
       {stream.elapsed && <div class="download-actions">
-        <button type="button" disabled={!cut} {...signIn ?? { onClick: () => cut && accept(cut.start, cut.end, () => {
+        <button type="button" disabled={!moment} {...signIn ?? { onClick: () => {
           const began = video.currentTime - (stream.elapsed?.now ?? NaN)
-          makeClip({ start: cut.start - began, end: cut.end - began })
-        }) }}><Clapperboard size={16} />{signIn ? 'Sign in to make a Twitch clip' : 'Make a Twitch clip'}</button>
+          if (moment) makeClip({ start: moment.start - began, end: moment.end - began })
+        } }}><Clapperboard size={16} />{signIn ? 'Sign in to make a Twitch clip' : 'Make a Twitch clip'}</button>
       </div>}
     </> : <p role="status">No rewind available yet.</p>}
   </RangePanel>

@@ -13,6 +13,8 @@ export type ClipPiece = { id: string, url: string, duration: number, start: numb
 
 /** Twitch's no, in words for the viewer. */
 export class ClipRefused extends Error {}
+/** Twitch no longer has the piece, and can cut the same moment again. */
+export class PieceGone extends ClipRefused {}
 
 const waits: Record<number, string> = {
   10: '10 minutes', 30: '30 minutes', 60: '1 hour', 1440: '1 day', 10080: '1 week', 43200: '1 month', 129600: '3 months',
@@ -28,7 +30,6 @@ const reasons: Record<string, string> = {
   TITLE_FAILED: 'Twitch doesn’t allow this title.',
   CATALOG_DETECTED: 'Twitch found protected music here. Choose another moment.',
   CONTENT_CHECK_UNAVAILABLE: 'Twitch can’t check clips right now. Try again in a few minutes.',
-  RAW_MEDIA_NOT_FOUND: 'This moment is no longer available.',
 }
 const refused = (code?: string | null, minutes?: number | null) =>
   new ClipRefused(code === 'FOLLOWING_LENGTH_REQUIREMENT_NOT_MET'
@@ -104,19 +105,27 @@ export const twitchClips = (session: Session, login: string, cancel: AbortSignal
       return piece
     }),
     /** Publish this part of the piece. Resolves to the clip's own name on Twitch. */
-    make: (piece: ClipPiece, title: string, { start, end }: SeekWindow) => run(async (frame, signal) => {
-      await allow(frame, signal)
-      // Twitch can have published the clip although its answer never came.
-      const unsure = () => { throw new ClipRefused('Couldn’t confirm the clip. Look in My clips before you try again.') }
-      const { createClipFromRawMedia: made } = await accountRequest<{ createClipFromRawMedia?: { clip?: { slug?: string } | null, error?: string | null } }>(
-        frame, signal, makeClip, { input: {
-          rawMediaID: piece.id, title, segments: [{ offsetSeconds: start, durationSeconds: end - start }],
-          shouldFeature: false, shouldIncludeCaptions: false,
-        } }, true).catch(unsure)
-      if (made?.error) throw refused(made.error)
-      const slug = made?.clip?.slug
-      return slug && /^[\w-]{1,128}$/.test(slug) ? slug : unsure()
-    }),
+    make: (piece: ClipPiece, title: string, { start, end }: SeekWindow) => {
+      let sent = false
+      return run(async (frame, signal) => {
+        await allow(frame, signal)
+        sent = true
+        const { createClipFromRawMedia: made } = await accountRequest<{ createClipFromRawMedia?: { clip?: { slug?: string } | null, error?: string | null } }>(
+          frame, signal, makeClip, { input: {
+            rawMediaID: piece.id, title, segments: [{ offsetSeconds: start, durationSeconds: end - start }],
+            shouldFeature: false, shouldIncludeCaptions: false,
+          } }, true)
+        if (made?.error === 'RAW_MEDIA_NOT_FOUND') throw new PieceGone(unavailable)
+        if (made?.error) throw refused(made.error)
+        const slug = made?.clip?.slug
+        if (!slug || !/^[\w-]{1,128}$/.test(slug)) throw Error('Missing clip.')
+        return slug
+      }).catch(error => {
+        // Twitch can have published the clip although its answer never came.
+        throw !sent || error instanceof ClipRefused ? error
+          : new ClipRefused('Couldn’t confirm the clip. Look in My clips before you try again.')
+      })
+    },
   }
 }
 

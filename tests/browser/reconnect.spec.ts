@@ -64,6 +64,8 @@ test('a live stream goes on after a few seconds without a connection', async ({ 
 test('a live stream that broke off comes back by itself, with its last picture until then', async ({ page }) => {
   const { moveOn, forget } = await live(page)
   const chat = await page.getByRole('log').elementHandle()
+  await page.getByRole('button', { name: 'Clip a moment', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Clip a moment' })).toBeVisible()
   await forget(true)
   await expect(reconnecting(page)).toBeVisible({ timeout: 9000 })
   await expect(page.locator('.player .handoff-frame')).toBeVisible()
@@ -79,6 +81,8 @@ test('a live stream that broke off comes back by itself, with its last picture u
   await expect(page.locator('.player .handoff-frame, .player .speed-boost-pill, .player .buffering, .player-message')).toHaveCount(1)
   await expect(page.locator('.player .handoff-frame')).toBeHidden()
   expect(await chat?.evaluate(node => node.isConnected)).toBe(true)
+  // A panel for the seconds that are lost does not open again by itself.
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
 test('in the mini player of a phone the last picture stays where the stream was', async ({ page }) => {

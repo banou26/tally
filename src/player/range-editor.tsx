@@ -13,8 +13,6 @@ type EditorProps = {
   change: (value: RangeDraft) => void
   cut?: SeekWindow
   live?: boolean
-  /** The longest selection that counts, in seconds. */
-  most?: number
   disabled?: boolean
   playhead?: () => number
   storyboard?: VodStoryboard
@@ -102,7 +100,7 @@ const Filmstrip = ({ storyboard, video, span, cut, time: playhead }:
 }
 
 /** One selection for the handles, typed times, playhead shortcuts and presets. Never start a file transfer here. */
-export const RangeEditor = ({ bounds, draft, change, cut, live, most = Infinity, disabled, playhead, storyboard, video, preview }: EditorProps) => {
+export const RangeEditor = ({ bounds, draft, change, cut, live, disabled, playhead, storyboard, video, preview }: EditorProps) => {
   const [full, setFull] = useState(!!live)
   const [drag, setDrag] = useState<SeekWindow>()
   const zoom = cut ? zoomRange(bounds, cut, live ? 10 : undefined) : bounds
@@ -164,7 +162,8 @@ export const RangeEditor = ({ bounds, draft, change, cut, live, most = Infinity,
         onClick={() => change(rangeDraft(resizeRange(bounds, handles.start, seconds)))}>
         {seconds >= 60 ? seconds / 60 + ' min' : seconds + ' s'}
       </button>)}
-      {duration <= most && <button type="button" disabled={disabled} aria-pressed={cut?.start === bounds.start && cut.end === bounds.end}
+      {/* The editor of a Twitch clip is live too, but has no player and so no buffer. */}
+      {(video || !live) && <button type="button" disabled={disabled} aria-pressed={cut?.start === bounds.start && cut.end === bounds.end}
         onClick={() => change(rangeDraft(bounds))}>{live ? 'Full buffer' : 'Full video'}</button>}
     </div>
   </div>
