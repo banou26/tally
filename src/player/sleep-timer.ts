@@ -2,6 +2,9 @@ export const SLEEP_PRESETS = [0, 15, 30, 45, 60] as const
 
 export type SleepPreset = (typeof SLEEP_PRESETS)[number]
 
+/** What the viewer chose and when that ends. With 0 minutes it has run out, and nothing has played since. */
+export type Sleep = { minutes: number, end?: number }
+
 /** Human-readable menu label for a sleep timer duration in minutes. */
 export const sleepLabel = (minutes: number) => minutes > 0 ? minutes + ' min' : 'Off'
 

@@ -255,6 +255,7 @@ test('the sleep timer outlives the end of a stream, and what comes back after it
   await quiet(480)
   await comesBack()
   expect(await plays(page)).toBe(false)
+  await expect(page.getByText('Sleep timer paused playback')).toBeVisible()
   await settings()
   await expect(timer).toHaveValue('0')
   await timer.selectOption('15')

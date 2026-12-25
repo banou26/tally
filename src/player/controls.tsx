@@ -10,6 +10,7 @@ import { ArrowRightLeft, Bookmark, Captions, ChevronDown, ChevronLeft, ChevronRi
 import { openFromButton } from '../sheet'
 import { TEXT_FIELDS } from '../ui'
 import { clock, followsLive, recordingOrigin, replayTargets, seekWindow } from '../replay'
+import type { Sleep } from './sleep-timer'
 import { SLEEP_PRESETS, formatSleepRemaining, sleepLabel } from './sleep-timer'
 import type { VodStoryboard } from './storyboard'
 import { SeekBar, type Scrub } from './seek-bar'
@@ -137,8 +138,8 @@ type Props = PlayerSettings & {
   allowAutomaticMusic: boolean
   storyboard?: VodStoryboard
   /** When the viewer wants it to pause. It outlives these controls, which go while the player reconnects. */
-  sleep?: { minutes: number, end: number }
-  onSleep: (next?: { minutes: number, end: number }) => void
+  sleep?: Sleep
+  onSleep: (next?: Sleep) => void
   /** The floating window stays while the player reconnects. */
   pip: ReturnType<typeof usePictureWindow>
 }
@@ -188,15 +189,9 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
   const sleepMinutes = sleep?.minutes ?? 0
   const sleepEnd = sleep?.end
   const [sleepRemaining, setSleepRemaining] = useState(0)
-  const [sleepNotice, setSleepNotice] = useState(false)
   const [bezel, setBezel] = useState<{ kind: 'play' | 'pause' | 'muted' | 'unmuted', id: number }>()
   const bezelTimer = useRef<number | undefined>(undefined)
   const bezelSeq = useRef(0)
-  useEffect(() => {
-    const clearNotice = () => setSleepNotice(false)
-    video.addEventListener('play', clearNotice)
-    return () => video.removeEventListener('play', clearNotice)
-  }, [video])
   useEffect(() => {
     if (sleepEnd === undefined) return
     let stopped = false
@@ -204,9 +199,8 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
       if (stopped) return
       stopped = true
       player.pause()
-      onSleep(undefined)
+      onSleep({ minutes: 0 })
       setSleepRemaining(0)
-      setSleepNotice(true)
     }
     const tick = () => {
       if (stopped) return
@@ -224,7 +218,6 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
     }
   }, [player, sleepEnd])
   const selectSleep = (minutes: number) => {
-    setSleepNotice(false)
     if (!minutes) {
       onSleep(undefined)
       setSleepRemaining(0)
@@ -477,7 +470,7 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
       {video.played.length > 0 && <span class="speed-boost-pill late" role="status">Reconnecting</span>}
     </>}
     {volumeHint.hint}
-    {sleepNotice && <span class="sleep-notice" role="status">Sleep timer paused playback</span>}
+    {sleep?.minutes === 0 && <span class="sleep-notice" role="status">Sleep timer paused playback</span>}
     {bezel && <span key={bezel.id} class="player-bezel" aria-hidden="true">
       {bezel.kind === 'play' ? <Play fill="currentColor" /> :
         bezel.kind === 'pause' ? <Pause fill="currentColor" /> :

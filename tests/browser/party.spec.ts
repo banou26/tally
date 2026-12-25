@@ -60,6 +60,37 @@ const close = (page: Page) => page.getByRole('dialog').getByRole('button', { nam
 const state = (page: Page) => page.locator('.main-video').evaluate((v: HTMLVideoElement) => ({
   time: v.currentTime, paused: v.paused, speed: v.playbackRate,
 }))
+const sleepTimer = async (page: Page) => {
+  await page.locator('.player').hover()
+  await page.getByRole('button', { name: 'Player settings' }).click()
+  await page.getByRole('button', { name: 'Advanced' }).click()
+  return page.getByLabel('Sleep timer', { exact: true })
+}
+/** Only the sleep timer gets short. With a clock that runs ahead, a guest would not believe what the host reports. */
+const shortSleep = (page: Page) => page.addInitScript(() => {
+  const wait = window.setTimeout.bind(window)
+  window.setTimeout = ((act: () => void, ms = 0) => wait(act, ms > 800_000 ? 500 : ms)) as typeof setTimeout
+})
+const asleep = (page: Page) => page.getByText('Sleep timer paused playback')
+const fallAsleep = async (page: Page) => {
+  await (await sleepTimer(page)).selectOption('15')
+  await page.keyboard.press('Escape')
+  await expect(asleep(page)).toBeVisible()
+  const then = await state(page)
+  expect(then.paused).toBe(true)
+  return then
+}
+/** The host plays a recording, and the guest comes in by the party's link. */
+const watchAlong = async (page: Page, guest: Page) => {
+  for (const member of [page, guest]) await member.addInitScript(() => Reflect.set(window, 'mediaPage', true))
+  await page.goto('/#/video/123')
+  await open(page)
+  await page.getByText('Start a party').click()
+  await expect(page.getByText('Leave party')).toBeVisible()
+  await close(page)
+  await guest.goto('https://tally.test/party#' + code)
+  await expect.poll(() => state(guest)).toMatchObject({ paused: false })
+}
 const visit = async (page: Page, input: string) => {
   await page.getByLabel('Channel or Twitch link').fill(input)
   await page.getByLabel('Channel or Twitch link').press('Enter')
@@ -389,22 +420,8 @@ test('a guest stays in fullscreen and keeps the sleep timer while the host opens
   const guest = await browser.newPage()
   try {
     await rooms(page, guest, 'build')
-    for (const member of [page, guest]) await member.addInitScript(() => Reflect.set(window, 'mediaPage', true))
-    await page.goto('/#/video/123')
-    await open(page)
-    await page.getByText('Start a party').click()
-    await expect(page.getByText('Leave party')).toBeVisible()
-    await close(page)
-    await guest.goto('https://tally.test/party#' + code)
-    await expect.poll(() => state(guest)).toMatchObject({ paused: false })
-    const timer = guest.getByLabel('Sleep timer', { exact: true })
-    const settings = async () => {
-      await guest.locator('.player').hover()
-      await guest.getByRole('button', { name: 'Player settings' }).click()
-      await guest.getByRole('button', { name: 'Advanced' }).click()
-    }
-    await settings()
-    await timer.selectOption('15')
+    await watchAlong(page, guest)
+    await (await sleepTimer(guest)).selectOption('15')
     await guest.keyboard.press('Escape')
     await guest.getByRole('button', { name: 'Fullscreen', exact: true }).click()
     const full = () => guest.evaluate(() => !!document.fullscreenElement?.matches('.player'))
@@ -414,10 +431,104 @@ test('a guest stays in fullscreen and keeps the sleep timer while the host opens
     await expect(guest.locator('.player .controls')).toBeAttached()
     await expect.poll(() => state(guest)).toMatchObject({ paused: false })
     expect(await full()).toBe(true)
-    await settings()
-    await expect(timer).toHaveValue('15')
+    await expect(await sleepTimer(guest)).toHaveValue('15')
   } finally { await guest.close() }
 })
+
+test('a guest whose sleep timer ran out sleeps through what the host does, and is back in step after a press', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  try {
+    const traffic = await rooms(page, guest, 'build')
+    await shortSleep(guest)
+    await watchAlong(page, guest)
+    const reports = () => traffic.filter(({ from, text }) => from === 'host' && text.includes('"time"')).length
+    for (const [wake, paused] of [['Resume playback', false], ['Sync playback', false], ['Resume playback', true]] as const) {
+      const then = await fallAsleep(guest)
+      const before = reports()
+      // Each jump is told at once.
+      for (const second of ['14', '10']) await page.getByLabel('Playback position').fill(second)
+      if (paused) await page.getByRole('button', { name: 'Pause', exact: true }).click()
+      await expect.poll(reports).toBeGreaterThan(before + 1)
+      expect(await state(guest)).toEqual(then)
+      if (wake === 'Sync playback') await open(guest)
+      await guest.getByRole('button', { name: wake, exact: true }).click()
+      await expect.poll(async () => {
+        const [there, here] = [await state(page), await state(guest)]
+        return here.paused === paused && Math.abs(here.time - there.time) < 1
+      }).toBe(true)
+      await expect(asleep(guest)).toHaveCount(0)
+      if (wake === 'Sync playback') await close(guest)
+    }
+
+    const then = await fallAsleep(guest)
+    await visit(page, 'clips.twitch.tv/Demo')
+    const back = guest.getByRole('button', { name: 'Back to party' })
+    await expect(back).toBeVisible()
+    await expect(guest).toHaveURL(/#\/video\/123$/)
+    expect(await state(guest)).toEqual(then)
+    await back.click()
+    await expect(guest).toHaveURL(/#\/clip\/Demo$/)
+    await expect.poll(() => state(guest)).toMatchObject({ paused: false })
+    await expect(asleep(guest)).toHaveCount(0)
+  } finally { await guest.close() }
+})
+
+test('the host\u2019s sleep timer pauses the party', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  try {
+    await rooms(page, guest, 'build')
+    await shortSleep(page)
+    await watchAlong(page, guest)
+    await fallAsleep(page)
+    await expect.poll(() => state(guest)).toMatchObject({ paused: true })
+  } finally { await guest.close() }
+})
+
+test('whoever joins a party after their sleep timer ran out watches along', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  try {
+    await rooms(page, guest)
+    for (const member of [page, guest]) await member.addInitScript(() => Reflect.set(window, 'mediaPage', true))
+    await shortSleep(guest)
+    await guest.goto('https://tally.test/#/video/456')
+    await expect.poll(() => state(guest)).toMatchObject({ paused: false })
+    await fallAsleep(guest)
+    await page.goto('/#/video/123')
+    await open(page)
+    await page.getByText('Start a party').click()
+    await open(guest)
+    await guest.getByLabel('Invite link').fill(code)
+    await guest.getByText('Join party').click()
+    await expect(guest).toHaveURL(/#\/video\/123$/)
+    await expect.poll(() => state(guest)).toMatchObject({ paused: false })
+  } finally { await guest.close() }
+})
+
+for (const elsewhere of [false, true]) {
+  test('control that comes to a sleeping guest stops nobody' + (elsewhere ? ' on another page' : ''), async ({ page, browser }) => {
+    const guest = await browser.newPage()
+    try {
+      await rooms(page, guest, 'build')
+      await shortSleep(guest)
+      await watchAlong(page, guest)
+      await fallAsleep(guest)
+      if (elsewhere) {
+        await visit(page, 'clips.twitch.tv/Demo')
+        await expect.poll(() => state(page)).toMatchObject({ paused: false })
+      }
+      await page.getByLabel('Playback position').fill('10')
+      await open(page)
+      await page.getByRole('button', { name: 'Pass control' }).click()
+      await expect(page.getByText('Take back control')).toBeVisible()
+      // What the guest says comes at once.
+      await page.waitForTimeout(500)
+      const { paused, time } = await state(page)
+      expect(paused).toBe(false)
+      expect(time).toBeGreaterThan(10)
+      await expect(page).toHaveURL(elsewhere ? /#\/clip\/Demo$/ : /#\/video\/123$/)
+    } finally { await guest.close() }
+  })
+}
 
 test('somebody joining does not pull a viewer who is looking around back to the leader\u2019s page', async ({ page, browser }) => {
   const guest = await browser.newPage()

@@ -37,6 +37,15 @@ export const pageOf = (hash: string) => hash.split('?')[0]
 // The player owns the current clock. The party outlives that player when the viewer changes channels.
 const clocks = new WeakMap<Party, () => boolean>()
 
+const asleep = new WeakSet<Party>()
+/** A guest's sleep timer ran out. Until this ends, the leader neither starts their video again nor opens another page here. */
+export const sleepThrough = (party: Party) => {
+  if (!party.isLeader()) asleep.add(party)
+  return () => { if (asleep.delete(party)) clocks.get(party)?.() }
+}
+/** Control falls back to the owner of a party, who can be asleep by then. The others go on by themselves. */
+const leads = (party: Party) => party.isLeader() && !asleep.has(party)
+
 /** An answer reaches the whole party, so everyone who asks at about the same time shares one. */
 const answerOnce = (answer: () => unknown) => {
   let asked: ReturnType<typeof setTimeout> | undefined
@@ -64,7 +73,7 @@ export const syncPlayback = (party: Party, hash: string, video: HTMLVideoElement
       leaderRate = undefined
     }
     const report = () => {
-      if (!link || !party.isLeader() || video.seeking) return false
+      if (!link || !leads(party) || video.seeking) return false
       const time = program ? program.broadcast(video.currentTime) : video.currentTime
       return time !== undefined && send({ hash, paused: video.paused, time, rate: program ? 1 : video.playbackRate, at: Date.now() })
     }
@@ -85,7 +94,7 @@ export const syncPlayback = (party: Party, hash: string, video: HTMLVideoElement
     const fresh = { ignoreSelf: true, ignoreReplayed: true }
     onMessage(answerOnce(report), fresh)
     onMessage(value => {
-      if (!link || !isPlaybackState(value) || !('hash' in value) || pageOf(String(value.hash)) !== pageOf(hash) ||
+      if (!link || asleep.has(party) || !isPlaybackState(value) || !('hash' in value) || pageOf(String(value.hash)) !== pageOf(hash) ||
         value.rate < 0.5 || value.rate > 2 || (program ? value.rate !== 1 : value.time > video.duration)) return
       const measured = party.leaderClock()
       const now = Date.now()
@@ -100,6 +109,7 @@ export const syncPlayback = (party: Party, hash: string, video: HTMLVideoElement
     }, { ...fresh, leaderOnly: true })
     const sync = () => {
       if (!link || video.seeking || video.ended) return false
+      asleep.delete(party)
       if (party.isLeader()) return report()
       exactUntil = Date.now() + 5000
       return send(null)
@@ -157,12 +167,13 @@ export const watchParty = (follow: (hash: string) => void, rooms?: RoomsLoader) 
   // The leader repeats its choice for everyone who joins. Whoever followed it before may be looking around by now.
   let followed: string | false | undefined
   const listeners = new Set<() => void>()
-  const { api: select } = party.use(defineFeature('tally', ({ onEnd, onLeaderChange, onMessage, send }) => {
+  const { api: select } = party.use(defineFeature('tally', ({ onActive, onEnd, onLeaderChange, onMessage, send }) => {
     let current: string | undefined
     // false says that the leader left the shared page, so choosing it again counts. Older versions ignore that.
     const announce = () => {
-      if (party.isLeader()) send(current ?? false)
+      if (leads(party)) send(current ?? false)
     }
+    onActive(() => { asleep.delete(party) })
     onEnd(() => { followed = undefined })
     // A joiner's listener can attach after the leader saw the join, so request the current selection once attached.
     onLeaderChange(({ previousLeaderId, leaderId }) => {
@@ -177,7 +188,7 @@ export const watchParty = (follow: (hash: string) => void, rooms?: RoomsLoader) 
       // A reload leads to the leader's page. Whoever typed an address or opened a link in this tab stays there.
       const left = memory.getItem('page')
       memory.removeItem('page')
-      if (value && (!left || left === here())) follow(value)
+      if (value && !asleep.has(party) && (!left || left === here())) follow(value)
       for (const listener of listeners) listener()
     }, { leaderOnly: true, ignoreSelf: true, ignoreReplayed: true })
     return (hash: string | undefined) => {

@@ -11,9 +11,10 @@ import { viewerRecording } from '../account-requests'
 import { delay, nextTry, onReturn } from '../delay'
 import { route } from '../routes'
 import { seekWindow } from '../replay'
-import { syncPlayback } from '../party'
+import { sleepThrough, syncPlayback } from '../party'
 import type { PlaybackFailure, StreamControls } from './engine'
 import type { PlayerAudio } from './audio'
+import type { Sleep } from './sleep-timer'
 import type { Source } from './source'
 import type { WatchDetails } from './details'
 import { attachMediaSession, type MediaSessionInfo } from './media-session'
@@ -83,6 +84,18 @@ export const Player = ({ page, ...props }: Props & { page?: string | number }) =
   const [picture, setPicture] = useState<HTMLVideoElement>()
   const pip = usePictureWindow(element, second, picture, props.onChatWindow)
   const [sleep, setSleep] = useState<Sleep>()
+  const asleep = sleep?.minutes === 0
+  useLayoutEffect(() => {
+    if (!asleep) return
+    const video = element.current!
+    const wake = () => setSleep(undefined)
+    const joinIn = sleepThrough(props.party)
+    video.addEventListener('play', wake)
+    return () => {
+      video.removeEventListener('play', wake)
+      joinIn()
+    }
+  }, [asleep])
   const large = picture ?? element.current
   return <section class="player" tabIndex={0} aria-label="Tally player" hidden={props.offline}
     data-current-recording={props.backToLive ? true : undefined}>
@@ -97,7 +110,6 @@ export const Player = ({ page, ...props }: Props & { page?: string | number }) =
   </section>
 }
 
-type Sleep = { minutes: number, end: number }
 type Stage = {
   element: { current: HTMLVideoElement | null }
   second: { current: HTMLVideoElement | null }
@@ -350,10 +362,10 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
   }, [phase])
   // The controls count the sleep timer down. While there are none, it stops what comes back.
   useEffect(() => {
-    if (!sleep || phase === 'active') return
+    if (!sleep?.end || phase === 'active') return
     const timer = setTimeout(() => {
       pauseAfterSeek.current = true
-      onSleep(undefined)
+      onSleep({ minutes: 0 })
     }, sleep.end - Date.now())
     return () => clearTimeout(timer)
   }, [sleep, phase === 'active'])
