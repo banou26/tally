@@ -47,6 +47,27 @@ test('only the last 300 rows stay in a busy room', () => {
   expect(rows[0]?.id).toBe('20')
 })
 
+test('a chat that stands at an earlier moment keeps its rows, those that come next and the last ones of the room', () => {
+  const at = (id: number): Row => ({ ...row(String(id)), sentAt: id })
+  const say = (rows: Row[], from: number, to: number, moment?: number) => {
+    for (let id = from; id < to; id++) rows = updateRows(rows, { type: 'message', message: at(id) }, false, undefined, moment)
+    return rows
+  }
+  const ends = (rows: Row[]) => [rows[0]?.id, rows.at(-1)?.id]
+  const rows = say(say([], 0, 400), 400, 1000, 399)
+  expect(ends(rows)).toEqual(['100', '999'])
+  const long = say(rows, 1000, 5000, 399)
+  expect(ends(long)).toEqual(['100', '4999'])
+  expect(long).toHaveLength(3300)
+  expect([long[2999]?.id, long[3000]?.id]).toEqual(['3099', '4700'])
+  // The picture moves on, and the rows it left behind go.
+  expect(ends(say(rows, 1000, 1001, 600))).toEqual(['301', '1000'])
+  expect(ends(prependHistory(rows, [], [], undefined, 399))).toEqual(['100', '999'])
+  expect(ends(say(rows, 1000, 1001))).toEqual(['701', '1000'])
+  // Before the first row that is known.
+  expect(ends(say([], 10, 20, 5))).toEqual(['10', '19'])
+})
+
 test('messages for the viewer are kept after they left a busy room, the last 50 of them', () => {
   const mine = (item: Row) => !item.removed && item.text === 'For you'
   const say = (rows: Row[], from: number, count: number, text: string, viewer = mine) => Array.from({ length: count }, (_, i) => String(from + i))

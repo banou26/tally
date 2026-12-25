@@ -208,6 +208,28 @@ test('room tools pause only chat, apply moderation during the pause and resume t
   expect(await writes(page)).toEqual([])
 })
 
+test('a chat that is paused or behind live keeps its lines in a busy room, and draws 300 back at live', async ({ page }) => {
+  const { log, post, remove, video } = await rewind(page, true)
+  const lines = log.locator('.chat-text')
+  for (let i = 0; i < 320; i++) post('late' + i, i < 100 ? 8 : 20, 'Late ' + i)
+  await expect(button(page, '320 newer · Go live')).toBeVisible()
+  await expect(lines).toHaveText(['Earlier than the buffer', 'The current picture'])
+  await video.evaluate((node: HTMLVideoElement) => { node.currentTime = 9 })
+  await expect(lines).toHaveCount(102)
+  await button(page, 'Live chat').click()
+  await expect(lines.last()).toHaveText('Late 319')
+  await expect(lines).toHaveCount(300)
+  await button(page, 'More chat tools').click()
+  await button(page, 'Pause chat').click()
+  for (let i = 0; i < 320; i++) post('new' + i, 30, 'New ' + i)
+  remove('late319')
+  await expect(lines.last()).toHaveText('Late 318')
+  await expect(lines).toHaveCount(299)
+  await button(page, 'Resume chat').click()
+  await expect(lines.last()).toHaveText('New 319')
+  await expect(lines).toHaveCount(300)
+})
+
 test('the rewind clock gates search, catch-up, delayed sends and the second return to live', async ({ page }) => {
   const { log, post, remove, video } = await rewind(page, true)
   const draft = page.getByLabel('Message', { exact: true })

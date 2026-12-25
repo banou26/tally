@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { StreamControls } from '../player/engine'
 import { followsLive, replayTargets, seekWindow, type SeekWindow } from '../replay'
-import type { Row } from './history'
+import { chatRows, waitingRows, type Row } from './history'
 
 type Frame = {
   range: SeekWindow
@@ -40,7 +40,7 @@ export const reactionPosition = (stream: StreamControls, range: SeekWindow, sent
   if (check != null && Math.abs(check * 1000 - sentAt) < 1) return position
 }
 
-/** A hold records IDs only. Later removals, origin corrections and room limits still apply. */
+/** A hold records IDs only. Later removals and origin corrections still apply. */
 export const rowsAt = (rows: Row[], stamp?: number, held?: ReadonlySet<string>) =>
   rows.filter(row => (!held || held.has(row.id)) && (stamp == null || row.sentAt != null && row.sentAt <= stamp))
 
@@ -118,7 +118,7 @@ export const useChatTiming = (video: HTMLVideoElement | undefined, stream: Strea
   const position = (sentAt?: number) => {
     if (!stream?.program || !frame || sentAt == null) return
     if (!positions.has(sentAt)) {
-      if (positions.size >= 300) positions.delete(positions.keys().next().value!)
+      if (positions.size >= chatRows + waitingRows) positions.delete(positions.keys().next().value!)
       positions.set(sentAt, reactionPosition(stream, frame.range, sentAt))
     }
     return positions.get(sentAt)
@@ -143,6 +143,8 @@ export const useChatTiming = (video: HTMLVideoElement | undefined, stream: Strea
   return {
     frame, behind, delayed, missing, away, choice: setChoice, shown, position, seek, goLive,
     held: !!hold,
+    /** Chat stands here, and later lines wait. Nothing while it follows the room. */
+    moment: hold || missing ? shown.at(-1)?.sentAt : stamp,
     pause: () => setHold(new Set(shown.map(row => row.id))),
     resume: () => setHold(undefined),
   }

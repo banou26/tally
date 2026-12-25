@@ -39,7 +39,7 @@ import { Rewards } from './rewards'
 import { useFreeBonuses, type BonusSession } from './points'
 import { Cheer, DeleteMessage, Help, PublicRules, Rules } from './controls'
 import { joinChat, type ChatModes } from './irc'
-import { prependHistory, updateRows, type Moderation } from './history'
+import { chatRows, prependHistory, updateRows, type Moderation } from './history'
 import { guestHistory } from './recent'
 import { loadEmotes } from './emotes'
 import { addressedTo, matchesSearch, messageGroups, threadMessages, toggleUserInList } from './filters'
@@ -160,6 +160,8 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   latest.current = prefs
   const [rows, setRows] = useState<Row[]>([])
   const timing = useChatTiming(liveVideo, stream, prefs.sync, rows)
+  const moment = useRef(timing.moment)
+  moment.current = timing.moment
   const { feed, follow, held, jump, setHovering, onScroll } = useChatScroll(prefs.reverse, prefs.pauseHover, timing.held)
   const holding = timing.delayed || timing.held
   const quiet = useRef(holding)
@@ -265,7 +267,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
       const shared = allowed.filter(row => row.shared)
       sharedHistory.current = new Set(shared.map(row => row.id))
       if (shared.length) setActivity(old => reconcileActivity(old, shared))
-      setRows(old => prependHistory(old, allowed, changes, mine))
+      setRows(old => prependHistory(old, allowed, changes, mine, moment.current))
     }
     insertEarlier(earlier ?? [])
     if (!auth && prefs.guestHistory) void guestHistory(login, controller.signal).then(insertEarlier, () => {})
@@ -308,7 +310,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
       } else if (event.message.shared) {
         setActivity(old => reconcileActivity(old, [event.message]))
       }
-      setRows(old => updateRows(old, event, current.restore, mine))
+      setRows(old => updateRows(old, event, current.restore, mine, moment.current))
     })
     const stop = new AbortController()
     onReturn(chat.hurry, stop.signal)
@@ -395,8 +397,9 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   }, [])
   const pinned = prefs.pinned && loaded.findLast(row => !row.earlier && !row.removed && classify(row, prefs) === 'highlight')
   const parents = visible.some(row => row.replyTo) ? new Map(visible.map(row => [row.id, row])) : undefined
-  const filtered = searchQuery.trim()
-    ? visible.filter(row => !row.removed && matchesSearch(row, searchQuery, self, row.replyTo ? parents?.get(row.replyTo) : undefined)) : loaded
+  // Back at live, all the lines that had waited are there at once.
+  const filtered = (searchQuery.trim()
+    ? visible.filter(row => !row.removed && matchesSearch(row, searchQuery, self, row.replyTo ? parents?.get(row.replyTo) : undefined)) : loaded).slice(-chatRows)
   const ordered = prefs.reverse ? filtered.toReversed() : filtered
   const reading = !watch || watch.tab === 'chat' && !watch.hidden
   const boundary = useUnreadBreak(timing.shown, visible, held || searchOpen || !reading)

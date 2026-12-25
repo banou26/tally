@@ -19,7 +19,7 @@ test('a seek rounded down to media microseconds keeps the clicked reaction witho
   expect(chatTimestamp()).toBeUndefined()
 })
 
-test('a held chat respects incoming moderation, the playhead and the rotating message window', () => {
+test('a held chat respects incoming moderation and the playhead, and stays in a busy room', () => {
   const early = row(1, 1000)
   const now = row(2, 2000)
   const next = row(3, 2001)
@@ -33,7 +33,9 @@ test('a held chat respects incoming moderation, the playhead and the rotating me
   expect(rowsAt(changed, undefined, held)).toEqual([{ ...early, text: '', removed: true }, now])
   expect(rowsAt(changed, epoch + 1500, held)).toHaveLength(1)
   let full = changed
-  for (let i = 5; i < 305; i++) full = updateRows(full, { type: 'message', message: row(i) }, false)
+  for (let i = 5; i < 305; i++) full = updateRows(full, { type: 'message', message: row(i, 3000 + i) }, false, undefined, now.sentAt)
+  expect(rowsAt(full, undefined, held)).toEqual(rowsAt(changed, undefined, held))
+  full = updateRows(full, { type: 'message', message: row(305, 4000) }, false)
   expect(rowsAt(full, undefined, held)).toEqual([])
   expect(rowsAt(full)).toHaveLength(300)
 })

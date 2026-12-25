@@ -26,14 +26,23 @@ export const rowStripes = (rows: readonly Row[], previous?: ReadonlyMap<string, 
 /** Either copy of a message can identify another room. Keep that fact even when the other has richer content. */
 export const withOrigin = (row: Row, other?: Row): Row => other?.shared && !row.shared ? { ...row, shared: true } : row
 
-/** The last 300 rows are the chat. Of those before them, the last 50 that are for the viewer are kept. */
-const bounded = (rows: Row[], mine?: (row: Row) => boolean): Row[] => [
-  ...rows.slice(0, -300).filter(row => row.kept || mine?.(row)).slice(-50).map(row => row.kept ? row : { ...row, kept: true }),
-  ...rows.slice(-300),
-]
+/** As many rows are the chat. */
+export const chatRows = 300
+/** While chat stands at an earlier moment, as many stay from there on, and the last ones of the room for the way back to live. */
+export const waitingRows = 3000
+
+/** The chat is the last rows, or those up to the moment at which it stands. Of the ones before, the last 50 that are for the viewer are kept. */
+const bounded = (rows: Row[], mine?: (row: Row) => boolean, moment?: number): Row[] => {
+  const end = moment == null ? rows.length : rows.findLastIndex(row => row.sentAt != null && row.sentAt <= moment) + 1
+  const start = Math.max(0, end - chatRows)
+  return [
+    ...rows.slice(0, start).filter(row => row.kept || mine?.(row)).slice(-50).map(row => row.kept ? row : { ...row, kept: true }),
+    ...rows.slice(start).filter((_, i, all) => i < waitingRows || i >= all.length - chatRows),
+  ]
+}
 
 /** Put the earlier snapshot before live traffic without reviving messages removed during the read. */
-export const prependHistory = (rows: Row[], earlier: ChatMessage[], changes: Moderation[], mine?: (row: Row) => boolean) => {
+export const prependHistory = (rows: Row[], earlier: ChatMessage[], changes: Moderation[], mine?: (row: Row) => boolean, moment?: number) => {
   const existing = new Map(rows.map(row => [row.id, row]))
   const snapshot = new Map<string, Row>()
   for (const row of earlier) {
@@ -46,19 +55,19 @@ export const prependHistory = (rows: Row[], earlier: ChatMessage[], changes: Mod
   for (const row of live) snapshot.delete(row.id)
   let history: Row[] = [...snapshot.values()].map(row => ({ ...row, earlier: true }))
   for (const change of changes) history = updateRows(history, change, false)
-  return bounded(history.filter(row => !row.removed).concat(live), mine)
+  return bounded(history.filter(row => !row.removed).concat(live), mine, moment)
 }
 
 const remove = (row: Row, restore: boolean): Row => restore ? { ...row, removed: true, gifs: undefined }
   : { ...row, removed: true, text: '', emotes: [], gifs: undefined }
 
 /** Keep one bounded room in memory. Clear events apply either to one account or to everybody. */
-export const updateRows = (rows: Row[], event: ChatEvent, restore: boolean, mine?: (row: Row) => boolean) => {
+export const updateRows = (rows: Row[], event: ChatEvent, restore: boolean, mine?: (row: Row) => boolean, moment?: number) => {
   if (event.type === 'message') {
     const { message } = event
     const index = rows.findIndex(row => row.id === message.id)
     const previous = rows[index]
-    if (!previous) return bounded([...rows, message], mine)
+    if (!previous) return bounded([...rows, message], mine, moment)
     if (previous.removed) return rows
     const next = previous.earlier ? withOrigin(message, previous) : withOrigin(previous, message)
     return next === previous ? rows : rows.with(index, next)
