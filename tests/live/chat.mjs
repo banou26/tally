@@ -2,24 +2,7 @@ import { expect } from '@playwright/test'
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import { mountAccount } from '../fixtures/channel-account.mjs'
-
-const consent = async (page, reasonPattern) => {
-  let prompt
-  await expect.poll(async () => {
-    prompt = page.frames().find(f => f.url().startsWith('chrome-extension:') && f.parentFrame())
-    return !!prompt && await prompt.getByText('Allow', { exact: true }).last().isVisible().catch(() => false)
-  }, { timeout: 15_000 }).toBe(true)
-  const reason = await prompt.locator('body').innerText()
-  expect(reason).toContain('www.twitch.tv')
-  expect(reason).toMatch(reasonPattern)
-  const direct = await prompt.getByText('Not now', { exact: true }).isVisible()
-  for (const label of ['Session', 'Allow']) {
-    for (const option of await prompt.getByText(label, { exact: true }).all()) {
-      if (await option.isVisible()) await option.click()
-    }
-  }
-  if (!direct) await prompt.getByRole('button', { name: 'Apply', exact: true }).click()
-}
+import { allow } from './sheet.mjs'
 
 // Exercise the extension and real permission sheets. Every account operation stays in the fixture.
 export const checkChat = async page => {
@@ -64,9 +47,9 @@ export const checkChat = async page => {
   })
   await page.goto('https://localhost/#/live/fixturechat')
   await page.getByRole('button', { name: 'Sign in to chat', exact: true }).click()
-  await consent(page, /Show your follow and channel notification settings/)
+  await allow(page, 'www.twitch.tv', 'Show your follow and channel notification settings')
+  await allow(page, 'www.twitch.tv', 'Show your chat identity')
   await expect(page.getByRole('button', { name: 'Notifications: Off', exact: true })).toBeVisible({ timeout: 12_000 })
-  await consent(page, /Show your chat identity/)
   await expect(page.getByTitle('Bits balance')).toHaveText('2.6K')
   await expect(page.getByTitle('Channel Points balance')).toHaveText('4.1K')
   expect(accountPages).toContain('/directory/following/channels')
@@ -91,7 +74,7 @@ export const checkChat = async page => {
   const panel = page.getByRole('dialog', { name: 'Chat identity' })
   const red = panel.getByRole('button', { name: 'Red', exact: true })
   await red.click()
-  await consent(page, /Change your chat name color/)
+  await allow(page, 'www.twitch.tv', 'Change your chat name color')
   await expect(red).toHaveAttribute('aria-pressed', 'true')
   await panel.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(draft).toHaveValue('Keep this draft')

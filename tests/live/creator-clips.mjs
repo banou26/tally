@@ -2,6 +2,7 @@ import { expect } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import { text } from 'node:stream/consumers'
+import { allow, asks } from './sheet.mjs'
 
 const media = 'https://d1ndex63qxojbr.cloudfront.net/fixture.mp4?response-content-disposition=' +
   encodeURIComponent('attachment; filename="20261224_RiverAtDawn_source.mp4"')
@@ -24,22 +25,8 @@ const dashboard = `<!doctype html><meta charset="utf-8">
   </script>`
 
 const grant = async (page, reason, next) => {
-  let sheet
-  await expect.poll(async () => {
-    if (await next.isVisible()) return true
-    const frame = page.frames().find(f => f.url().startsWith('chrome-extension:') && f.parentFrame())
-    if (await frame?.getByText('Allow', { exact: true }).last().isVisible().catch(() => false)) sheet = frame
-    return !!sheet
-  }, { timeout: 15_000 }).toBe(true)
-  if (!sheet) return
-  const label = await sheet.locator('body').innerText()
-  expect(label).toContain('dashboard.twitch.tv')
-  expect(label).toContain(reason)
-  // Since extension 0.1.66 a single request is answered at once. Earlier sheets confirm with Apply.
-  const direct = await sheet.getByText('Not now', { exact: true }).isVisible()
-  await sheet.getByText('Session', { exact: true }).click()
-  await sheet.getByText('Allow', { exact: true }).last().click()
-  if (!direct) await sheet.getByRole('button', { name: 'Apply', exact: true }).click()
+  await expect.poll(async () => await next.isVisible() || await asks(page), { timeout: 15_000 }).toBe(true)
+  if (!await next.isVisible()) await allow(page, 'dashboard.twitch.tv', reason)
 }
 
 /** Exercise the extension and the browser’s download event with a fictional dashboard and attachment. */

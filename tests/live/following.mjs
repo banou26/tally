@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { cdn, image, side, pages } from '../fixtures/following.ts'
+import { allow } from './sheet.mjs'
 
 // Only the disposable browser launched by playback.mjs runs this. The app and FKN client are real.
 // All Twitch documents and assets come from local fixtures, including the connected account.
@@ -81,21 +82,7 @@ export const checkFollowing = async (page, open, mode) => {
     await expect(app.getByTitle('Twitch sign-in')).toHaveCount(0)
     await expect(app.getByTitle('Check Twitch session')).toHaveCount(0)
   }
-  const allow = async (...reasons) => {
-    let prompt
-    await expect.poll(async () => {
-      prompt = page.frames().find(f => f.url().startsWith('chrome-extension:') && f.parentFrame())
-      return !!prompt && await prompt.getByText('Allow', { exact: true }).last().isVisible().catch(() => false)
-    }, { timeout: 15_000 }).toBe(true)
-    const text = await prompt.locator('body').innerText()
-    for (const reason of reasons) expect(text).toContain(reason)
-    // Since extension 0.1.66 a single request is answered at once. Earlier sheets confirm with Apply.
-    const direct = await prompt.getByText('Not now', { exact: true }).isVisible()
-    await prompt.getByText('Session', { exact: true }).click()
-    await prompt.getByText('Allow', { exact: true }).last().click()
-    if (!direct) await prompt.getByRole('button', { name: 'Apply', exact: true }).click()
-  }
-  await allow('Read data from www.twitch.tv', 'Show Twitch channels and videos in Tally')
+  await allow(page, 'Read data from www.twitch.tv', 'Show Twitch channels and videos in Tally')
 
   const tabs = app.getByRole('navigation', { name: 'Following views' })
   const choose = label => tabs.getByRole('link', { name: label, exact: true }).click()
@@ -137,7 +124,7 @@ export const checkFollowing = async (page, open, mode) => {
     await app.getByRole('button', { name: 'User menu' }).click()
     await app.getByRole('button', { name: 'Log Out' }).click()
     // Tally presses the page's own control only after the extension's interaction sheet is accepted.
-    await allow('www.twitch.tv', 'Log out of Twitch')
+    await allow(page, 'www.twitch.tv', 'Log out of Twitch')
     if (fresh) {
       await expect(fresh.getByText('Sign in to see followed channels')).toBeVisible({ timeout: 15_000 })
       await expect(fresh.locator('iframe.catalog-source, .profile-menu img')).toHaveCount(0)

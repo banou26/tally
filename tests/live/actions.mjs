@@ -3,21 +3,9 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import { mountAccount } from '../fixtures/channel-account.mjs'
 import { mountStoryView } from '../fixtures/story-view.mjs'
+import { allow } from './sheet.mjs'
 
-const grant = async (page, reason) => {
-  let dialog
-  await expect.poll(async () => {
-    dialog = page.frames().find(frame => frame.url().startsWith('chrome-extension:') && frame.parentFrame())
-    return !!dialog && await dialog.getByText('Allow', { exact: true }).last().isVisible().catch(() => false)
-  }, { timeout: 15_000 }).toBe(true)
-  const label = await dialog.locator('body').innerText()
-  expect(label).toContain('www.twitch.tv')
-  expect(label).toContain(reason)
-  const direct = await dialog.getByText('Not now', { exact: true }).isVisible()
-  await dialog.getByText('Session', { exact: true }).click()
-  await dialog.getByText('Allow', { exact: true }).last().click()
-  if (!direct) await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
-}
+const grant = (page, reason) => allow(page, 'www.twitch.tv', reason)
 
 /** Only a fictional local account is reachable. Exercise the native extension and both consent sheets. */
 export const checkActions = async (page, stories = false) => {
@@ -71,8 +59,8 @@ export const checkActions = async (page, stories = false) => {
   await page.goto('https://localhost/#/live/fixturelake')
   await button('Sign in').click()
   await grant(page, 'Show your follow and channel notification settings')
-  await expect(button('Notifications: Off')).toBeEnabled({ timeout: 17_000 })
   await grant(page, 'Show your chat identity')
+  await expect(button('Notifications: Off')).toBeEnabled({ timeout: 17_000 })
   await expect(page.getByTitle('Bits balance')).toHaveText('2.6K')
   await expect(page.getByRole('log').locator('.chat-text')).toHaveText(['Before joining', 'Earlier chatter', 'Last wave'])
   expect(changes).toEqual([])
