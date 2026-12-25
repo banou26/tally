@@ -9,6 +9,8 @@ export const position = (page: Page) => main(page).evaluate(v => (v as HTMLVideo
 export const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 export const reads = (page: Page) => page.evaluate(() => Reflect.get(window, 'previewLookups') ?? [])
 export const status = (page: Page) => page.locator('[data-break-state]').first()
+/** Tally held the sound of the main picture while the live one was still loading. It does so for a second and a half at most. */
+export const soundHeld = (page: Page) => expect.poll(() => page.evaluate(() => Reflect.has(window, 'soundHeld'))).toBe(true)
 
 type Scenario = {
   start?: number, end?: number, again?: [number, number], lateTail?: boolean, skew?: number, failure?: number, missingClock?: boolean, anotherBreak?: boolean,
@@ -51,6 +53,10 @@ export const play = async (page: Page, {
     }
     let buffer = 0
     Reflect.set(window, 'clockStats', stats)
+    document.addEventListener('volumechange', event => {
+      const video = event.target as HTMLVideoElement
+      if (video.muted && video.matches('.main-video') && !document.querySelector('.break-preview[data-size]')) Reflect.set(window, 'soundHeld', true)
+    }, true)
     for (const type of ['playing', 'waiting']) document.addEventListener(type, event => {
       if (!(event.target instanceof HTMLVideoElement)) return
       if (event.type === 'playing') countFrames(event.target)
@@ -66,6 +72,7 @@ export const play = async (page: Page, {
     }, true)
   }, { failure, pending })
   let origin = 0
+  let kept = false
   let primaryUpdates = 0
   const size = windowSegments ?? 8
   const breaks = again ? [[start, end], again] : [[start, end]]
@@ -121,7 +128,15 @@ export const play = async (page: Page, {
       if (!other && nextLive && primaryUpdates === 1) first = 1
       // A six-second reload can arrive at 5999 ms. Shift the target with all
       // three new segments, or the jump never crosses the six-second boundary.
-      if (primaryRefresh && shiftLiveTarget) first = 16 - size
+      if (primaryRefresh && shiftLiveTarget) {
+        // The player keeps what it has of the first list, and gets no more of it afterwards.
+        if (!kept) await page.waitForFunction(end => {
+          const buffered = document.querySelector<HTMLVideoElement>('.main-video')?.buffered
+          return buffered?.length && buffered.end(buffered.length - 1) >= end - 0.1
+        }, size * 2)
+        kept = true
+        first = 16 - size
+      }
       const sequence = first + (other ? 700 : 100)
       const commercial = !other || anotherBreak || (rejectFirst && route.request().url().endsWith('?medium'))
       const marker = commercial && !omitMarker?.includes(first) ? breaks.map(([start, end]) =>

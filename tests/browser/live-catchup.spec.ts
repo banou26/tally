@@ -10,9 +10,11 @@ const stream = async (page: Page, slow = false) => {
   let start = 0
   let end = false
   let still = 0
+  let served = 0
   await page.route('**/fixture/tiles.m3u8', route => {
     start ||= Date.now()
-    const first = Math.round(((still || Date.now()) - start) / 1000)
+    served = still || Date.now()
+    const first = Math.round((served - start) / 1000)
     return route.fulfill({ body: header!.replace('SEQUENCE:0', 'SEQUENCE:' + first) +
       parts.slice(first, first + 15).join('') + (end ? '#EXT-X-ENDLIST\n' : '') })
   })
@@ -36,10 +38,12 @@ const stream = async (page: Page, slow = false) => {
     await page.evaluate(() => Reflect.set(window, 'broadcastEnded', true))
     end = true
   }
-  /** The list stands still, or goes on where it stood. */
-  const hold = (on: boolean) => {
-    if (on) still = Date.now()
-    else {
+  /** The list stands still, or goes on where it stood. The player asks again once it has the last one, so then it knows no other. */
+  const hold = async (on: boolean) => {
+    if (on) {
+      still = served
+      await page.waitForRequest('**/fixture/tiles.m3u8')
+    } else {
       start += Date.now() - still
       still = 0
     }
@@ -90,14 +94,14 @@ test('catch-up yields to a pause, a rewind, Go live and the end of the broadcast
   await video.evaluate((v: HTMLVideoElement) => v.play())
   await expect.poll(rate).toBeCloseTo(1.05, 4)
   // A list that goes on would soon leave the place behind, and the player with it.
-  hold(true)
+  await hold(true)
   await page.getByRole('button', { name: 'Rewind up to 10 seconds' }).click()
   await expect.poll(rate).toBe(1)
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.seeking && v.readyState >= 3)).toBe(true)
   expect(await rate()).toBe(1)
   await page.getByRole('button', { name: 'Go live', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Live', exact: true })).toBeVisible()
-  hold(false)
+  await hold(false)
   await video.evaluate((v: HTMLVideoElement) => { v.currentTime -= 2 })
   await expect.poll(rate).toBeCloseTo(1.05, 4)
   await finish()

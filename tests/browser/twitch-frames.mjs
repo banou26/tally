@@ -509,6 +509,7 @@ const media = async (address, init) => {
     if (variables.playerType === 'picture-by-picture') {
       window.previewLookups ??= []
       window.previewLookups.push(variables.login)
+      window.lookedUpAt ??= document.querySelector('.main-video')?.currentTime
       if (window.previewCase === 'pending') return new Promise((_, reject) => {
         init.signal.addEventListener('abort', () => { window.previewCancelled = true; reject(init.signal.reason) })
       })

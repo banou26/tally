@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { button, clocks, main, picture, play, position, reads, status } from './continuity'
+import { button, clocks, main, picture, play, position, reads, soundHeld, status } from './continuity'
 import { choose } from './fixture'
 
 const advanced = async (page: Page) => {
@@ -208,7 +208,7 @@ test('a cold break holds sound only while loading and hands the chosen volume to
   await play(page)
   await expect(status(page)).toHaveAttribute('data-break-state', 'ad_detected')
   await page.getByLabel('Volume', { exact: true }).fill('0.53')
-  await expect(main(page)).toHaveJSProperty('muted', true, { timeout: 300 })
+  await soundHeld(page)
   await expect(button(page, 'Mute')).toBeVisible()
   await expect(picture(page)).toBeVisible()
   const [primary, preview] = await sample(page)
@@ -240,7 +240,7 @@ test('a slow first preview keeps its single lookup and hands over both picture a
   await play(page)
   const original = await main(page).elementHandle()
   await page.getByLabel('Volume', { exact: true }).fill('0.53')
-  await expect(main(page)).toHaveJSProperty('muted', true, { timeout: 350 })
+  await soundHeld(page)
   await expect(picture(page)).toBeVisible({ timeout: 4800 })
   await expect(picture(page)).toHaveJSProperty('muted', false)
   await expect(picture(page)).toHaveJSProperty('volume', 0.53)
@@ -268,7 +268,7 @@ test('a transient preview playlist failure preserves the same large picture and 
 test('a timed-out cold preview restores sound without saving an automatic mute', async ({ page }) => {
   await play(page, { pending: true })
   await page.getByLabel('Volume', { exact: true }).fill('0.62')
-  await expect(main(page)).toHaveJSProperty('muted', true, { timeout: 350 })
+  await soundHeld(page)
   await expect(main(page)).toHaveJSProperty('muted', false, { timeout: 2600 })
   await expect(status(page)).toHaveAttribute('data-break-state', 'original_fallback', { timeout: 4500 })
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'previewCancelled'))).toBe(true)
@@ -291,8 +291,9 @@ test('a moving mid-roll plays the blue 880 Hz programme and returns to the red 4
   await page.getByLabel('Volume', { exact: true }).click()
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'testMeter')?.state)).toBe('running')
   await page.getByLabel('Volume', { exact: true }).fill('0.65')
-  expect(await reads(page)).toEqual([])
   await expect(picture(page)).toBeVisible({ timeout: 7500 })
+  // Tally asks two and a half seconds before the break, never earlier.
+  expect(await page.evaluate(() => Reflect.get(window, 'lookedUpAt'))).toBeGreaterThan(11)
   await expect(status(page)).toHaveAttribute('data-break-state', 'alternate_playing')
   // Sample alignment before routing an element through Web Audio, which has its own output clock.
   const [red, blue] = await clocks(page)
@@ -718,10 +719,9 @@ test('a pre-roll hands sound and picture to the matching clock and restores the 
 })
 
 test('a disabled preview never requests the future break and leaves playback uninterrupted', async ({ page }) => {
+  // Off from the start, since Tally asks two and a half seconds before the break, and a slow machine takes longer to switch it off.
+  await choose(page, { chat: { liveDuringBreaks: false } })
   await play(page, { start: 14 })
-  const toggle = await advanced(page)
-  await toggle.uncheck()
-  await page.keyboard.press('Escape')
   await expect.poll(async () => (await sample(page))[0]!.time, { timeout: 8000 }).toBeGreaterThan(15)
   expect(await reads(page)).toEqual([])
   await expect(page.locator('.break-preview')).toHaveCount(0)
