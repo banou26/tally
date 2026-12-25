@@ -85,6 +85,9 @@ export default defineConfig(({ mode }) => ({
     // The website's start page says which file stands behind each name. After an update, browsers then fetch only the files
     // that changed, and not every file that imports one of them.
     chunkImportMap: mode !== 'package',
+    // Vite writes into a script which files to fetch along with a later part, but only after the script got its name. So
+    // only the app's own file may have such a list: every version gives it a new name.
+    modulePreload: { resolveDependencies: (_, files, { hostId, hostType }) => hostType === 'html' || hostId.startsWith('index-') ? files : [] },
     rolldownOptions: {
       output: {
         entryFileNames: 'index-[hash].js',
