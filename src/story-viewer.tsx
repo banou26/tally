@@ -1,7 +1,7 @@
 import { CircleDashed, X } from 'lucide-preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Session } from './auth'
-import { frameTask } from './auth'
+import { bounded, frameTask, refusal } from './auth'
 import { openStories, type StoryHint } from './stories'
 import { Avatar } from './ui'
 import './story-viewer.css'
@@ -36,7 +36,7 @@ export const StoryButton = ({ hint, expanded, open }: {
 }
 
 const messages = {
-  empty: 'No stories right now.', guest: 'Sign in to see stories.', unavailable: 'Stories unavailable.', denied: 'Permission declined.',
+  empty: 'No stories right now.', guest: 'Sign in to see stories.', unavailable: 'Stories unavailable.',
 }
 
 /** Reveal only the story viewer. No channel player or account page is offered as an alternative. */
@@ -44,7 +44,7 @@ export const StoryViewer = ({ session, close }: { session: Session, close: () =>
   const host = useRef<HTMLDivElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const [attempt, setAttempt] = useState(0)
-  const [state, setState] = useState<'loading' | 'open' | keyof typeof messages>('loading')
+  const [state, setState] = useState<'loading' | 'open' | 'denied' | keyof typeof messages>('loading')
   const end = useRef(close)
   end.current = close
 
@@ -80,21 +80,21 @@ export const StoryViewer = ({ session, close }: { session: Session, close: () =>
     setState('loading')
     host.current!.append(iframe)
     const cleanup = () => {
-      clearTimeout(timer)
       controller.abort()
       iframe.remove()
       if (resumeAudio && main?.isConnected) main.muted = false
       resumeAudio = false
     }
-    const fail = (reason: keyof typeof messages) => {
+    const fail = (reason: 'denied' | keyof typeof messages) => {
       if (signal.aborted) return
       cleanup()
       setState(reason)
     }
-    const timer = window.setTimeout(() => fail('unavailable'), 60_000)
+    const opened = Promise.withResolvers<void>()
+    void bounded(signal, 60_000, () => opened.promise).catch(() => fail('unavailable'))
     const ready = () => {
       if (signal.aborted) return
-      clearTimeout(timer)
+      opened.resolve()
       if (main?.isConnected && !main.muted) {
         main.muted = true
         resumeAudio = true
@@ -122,7 +122,7 @@ export const StoryViewer = ({ session, close }: { session: Session, close: () =>
     <div class="story-document" ref={host} data-ready={state === 'open' || undefined} />
     {state !== 'open' && <div class="story-state">
       {state === 'loading' ? <span role="status">Opening stories…</span> : <>
-        <p role="status">{messages[state]}</p>
+        <p role="status">{state === 'denied' ? refusal('Permission declined.') : messages[state]}</p>
         <button type="button" onClick={() => setAttempt(n => n + 1)}>Retry</button>
       </>}
     </div>}

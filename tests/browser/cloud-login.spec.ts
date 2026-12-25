@@ -189,7 +189,7 @@ test('exposing the FKN extension during cloud sign-in promotes straight to the n
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Sign in to Twitch' })
   await expect(dialog).toBeVisible()
-  await expect(dialog.locator('.auth-mode')).toBeVisible()
+  await expect(dialog.locator('.auth-mode')).toContainText('allow it on all sites')
   await expect(page.frameLocator('iframe[title="Twitch sign-in"]').getByText('Continue')).toBeVisible({ timeout: 5200 })
 
   await page.evaluate(() => {

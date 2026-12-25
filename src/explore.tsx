@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks'
 import { ChevronLeft, ChevronRight, Heart } from 'lucide-preact'
+import { refusal } from './auth'
 import type { View, useDirectory } from './directory'
 import { compactCount, smallerRooms, type Category } from './catalog'
 import { collection, useCollection } from './collection'
@@ -36,7 +37,7 @@ const Home = ({ directory }: { directory: Directory }) => {
 }
 
 const DirectoryError = ({ directory }: { directory: Directory }) => <p class="no-results" role="status">
-  {directory.denied ? 'Twitch access declined.' : 'Couldn’t load this list.'} <button type="button" onClick={directory.retry}>Retry</button>
+  {directory.denied ? refusal() : 'Couldn’t load this list.'} <button type="button" onClick={directory.retry}>Retry</button>
 </p>
 
 const More = ({ directory }: { directory: Directory }) => directory.expandError ?

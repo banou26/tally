@@ -1,7 +1,7 @@
 import { X } from 'lucide-preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Session } from './auth'
-import { frameTask } from './auth'
+import { bounded } from './auth'
 import { openPurchase, purchaseLink, purchaseTitle, type PurchaseIntent } from './purchase'
 import './purchase-dialog.css'
 
@@ -58,7 +58,6 @@ export const PurchaseDialog = ({ session, intent, onGuest, close }: {
     setState('loading')
     host.current!.append(iframe)
     const cleanup = () => {
-      clearTimeout(timer)
       controller.abort()
       iframe.remove()
     }
@@ -67,16 +66,14 @@ export const PurchaseDialog = ({ session, intent, onGuest, close }: {
       cleanup()
       setState(reason)
     }
-    const timer = window.setTimeout(() => fail('unavailable'), 60_000)
     const ready = () => {
       if (signal.aborted) return
-      clearTimeout(timer)
       opened.current = true
       iframe.inert = false
       setState('open')
       sheet.current?.focus({ preventScroll: true })
     }
-    void frameTask(signal, () => openPurchase(session, iframe, intent, signal, ready, () => {
+    void bounded(signal, 60_000, () => openPurchase(session, iframe, intent, signal, ready, () => {
       if (!signal.aborted) end.current(opened.current)
     })).then(outcome => {
       if (outcome !== 'open' && !signal.aborted) fail(outcome)

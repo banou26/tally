@@ -77,7 +77,8 @@ const locator = (scope, selector, mayRead) => {
   }
 }
 
-// FKN Desktop hides the page under a question and keeps the answer for that host, here for one page load. A closed question keeps nothing.
+// FKN Desktop hides the page under a question, shows it again and then hands over the answer. It keeps the answer for that host, here for one page load.
+// A closed question keeps nothing.
 const answers = new Map()
 const allows = (category, hosts) => hosts.every(host => answers.get(category + ' ' + host))
 const question = async (category, hosts, ask) => {
@@ -95,6 +96,7 @@ const question = async (category, hosts, ask) => {
       const answer = await ask()
       if (answer !== undefined) for (const host of open) answers.set(category + ' ' + host, answer)
     } finally { hide(false) }
+    await new Promise(resolve => setTimeout(resolve, 20))
   }
   return [{ allow: allows(category, hosts) }]
 }
@@ -289,6 +291,7 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         const dest = new URL(url)
         if (!connected || dest.origin !== 'https://www.twitch.tv' || dest.pathname !== '/directory/following') throw Error('Wrong story destination')
         doc.title = 'Stories viewer'
+        if (window.storyCase === 'stuck') return new Promise(() => {})
         current = window.storyCase === 'wrong' ? 'https://www.twitch.tv/directory/all' : url
         mountStoryView(doc, window.storyCase, () => {
           window.storyClicks = (window.storyClicks ?? 0) + 1
@@ -355,6 +358,7 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         window.purchaseVisits ??= []
         window.purchaseVisits.push({ url, cookies, title: iframe.title })
         if (window.purchaseCase === 'fail') throw Error('Navigation failed')
+        if (window.purchaseCase === 'stuck') return new Promise(() => {})
         const validDest = dest.origin === 'https://www.twitch.tv' &&
           dest.searchParams.get('no-mobile-redirect') === 'true' &&
           (iframe.title === 'Purchase Bits' ? dest.pathname === '/bits' : /^\/subs\/[a-z0-9_]{1,25}$/.test(dest.pathname))
@@ -761,7 +765,13 @@ const attachNative = async options => {
     const [{ category }] = asks
     if (allows(category, options.domains)) return frame.requestPermissions(asks)
     // A no counts as a closed question here, so whoever asks again is seen in `questions`.
-    return question(category, options.domains, async () => (await frame.requestPermissions(asks))[0].allow || undefined)
+    return question(category, options.domains, async () => {
+      if (category === 'storage') {
+        if (window.holdStorage) await new Promise(resolve => { window.answerStorage = resolve })
+        if (window.storageCase === 'closed') return
+      }
+      return (await frame.requestPermissions(asks))[0].allow || undefined
+    })
   } }
 }
 

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ArrowUp, Bell, BellDot, BellOff, BellRing, Check, EllipsisVertical, Eye, EyeOff, Heart, Pin, PinOff, Play, Radio } from 'lucide-preact'
-import type { Session } from './auth'
+import { refusal, type Session } from './auth'
 import { compactCount } from './catalog'
 import { collection, useCollection } from './collection'
 import type { useDirectory } from './directory'
@@ -73,7 +73,7 @@ export const useManage = ({ directory, session, expire, revoke }: {
         setNotice('')
         if (revoke) revoke()
         else directory.revoke()
-      } else setNotice(refused ? 'Permission declined.' : action === 'notifications' ? 'Notifications unavailable.' : 'Change not confirmed.')
+      } else setNotice(refused ? refusal('Permission declined.') : action === 'notifications' ? 'Notifications unavailable.' : 'Change not confirmed.')
     } finally {
       if (request.current === controller) {
         request.current = undefined

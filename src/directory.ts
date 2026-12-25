@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import type { Session } from './auth'
+import { asking, type Session } from './auth'
 import { availableSearch, catalog, clipDetails, expandCatalog, languageCatalog, mergeCatalog, videoDetails } from './catalog'
 import type { Catalog, MediaDetails, Selection } from './catalog'
 import type { Target } from './routes'
@@ -165,7 +165,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
   }
   /** Look who is live now. This opens a page of Twitch, so it needs a viewer who comes back or asks, never a timer. */
   const check = () => {
-    if (!session || document.hidden || Date.now() - checked.current < oldAfter) return
+    if (!session || document.hidden || asking() || Date.now() - checked.current < oldAfter) return
     checked.current = Date.now()
     looking.current = new AbortController()
     void followingPage(session, 'live', AbortSignal.any([session.signal, looking.current.signal]), 0, undefined, hydrateAccount, Infinity).then(

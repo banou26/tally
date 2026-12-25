@@ -1,7 +1,7 @@
 import type { Backend, Session } from './auth'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { RefreshCw, X } from 'lucide-preact'
-import { connect, directoryFrame, accountClient, nativeFrames, permitted } from './auth'
+import { connect, directoryFrame, accountClient, nativeFrames, permitted, refusal } from './auth'
 
 const flag = 'tally.reconnect'
 // This preference is only a request to recheck Twitch. No account data crosses tabs.
@@ -9,6 +9,9 @@ const backend = (value: string | null): Backend | undefined =>
   value === '1' ? 'native' : value === 'cloud' ? 'cloud' : undefined
 const shared = () => {
   try { return backend(localStorage.getItem(flag)) } catch { return undefined }
+}
+const refusedBefore = () => {
+  try { return localStorage.getItem(flag) === 'declined' } catch { return false }
 }
 const returning = () => {
   try { return shared() ?? backend(sessionStorage.getItem(flag)) } catch { return undefined }
@@ -95,6 +98,8 @@ export const useAccount = (clearLists: () => void) => {
   const pending = useRef<AbortController | undefined>(undefined)
   const recheck = useRef<(() => void) | undefined>(undefined)
   const reopen = useRef(false)
+  // After a no this window asks again only when the viewer signs in here. Another window's sign-in is no reason.
+  const refused = useRef(refusedBefore())
   const [verification, setVerification] = useState<Verification>('idle')
   const [cloudForm, setCloudForm] = useState<false | 'browser' | 'desktop'>(false)
   const [session, setSession] = useState<Session>()
@@ -154,6 +159,7 @@ export const useAccount = (clearLists: () => void) => {
     pending.current = controller
     const { signal } = controller
     const sharedCheck = reconnect ? shared() : undefined
+    if (!reconnect) refused.current = false
     setError('')
     setCloudForm(false)
     setBusy(true)
@@ -162,11 +168,14 @@ export const useAccount = (clearLists: () => void) => {
     try {
       const client = await accountClient(reconnect ? returning() : undefined, signal)
       if (!client) return
-      const allowed = await permitted(client)
+      // Another window's question can keep this one waiting for long. Show what a guest sees meanwhile.
+      const waiting = setTimeout(() => setRestoring(false), 5000)
+      const allowed = await permitted(client, signal).finally(() => clearTimeout(waiting))
       signal.throwIfAborted()
       if (!allowed) {
+        refused.current = true
         if (returning() === 'native') remember('declined')
-        if (!reconnect) setError('Twitch access declined. If FKN Desktop no longer asks, restart it.')
+        if (!reconnect) setError(refusal())
         return
       }
       const check = async () => {
@@ -185,7 +194,7 @@ export const useAccount = (clearLists: () => void) => {
       let connected = native || reconnect ? await check() : undefined
       signal.throwIfAborted()
       // A tab can disconnect while this one is waiting for the extension. A no given in another window is none.
-      if (sharedCheck && shared() !== sharedCheck && localStorage.getItem(flag) !== 'declined') return
+      if (sharedCheck && shared() !== sharedCheck && !refusedBefore()) return
       if (!connected && reconnect) return remember()
       if (!connected) {
         if (!native) {
@@ -220,7 +229,11 @@ export const useAccount = (clearLists: () => void) => {
       if (event.key !== flag && event.key !== null) return
       // Same-origin frames also emit events for their tab-only storage.
       try { if (event.storageArea !== localStorage) return } catch { return }
-      if (event.newValue === 'declined') return
+      if (event.newValue === 'declined') {
+        // The no was given in another window. A window that is connected stays it after a reload, too.
+        if (session?.backend === 'native') rememberTab('1')
+        return
+      }
       const next = shared()
       if (next) {
         if (session?.backend === next) return
@@ -229,7 +242,7 @@ export const useAccount = (clearLists: () => void) => {
           clearLists()
           setSession(undefined)
         }
-        if (!pending.current) void start(true)
+        if (!pending.current && !refused.current) void start(true)
       } else if (session || pending.current) {
         finish()
         disconnect()

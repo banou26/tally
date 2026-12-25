@@ -1,4 +1,4 @@
-import type { Session } from '../auth'
+import { bounded, type Session } from '../auth'
 import { accountRequests, liveDecision } from '../account-requests'
 import { delay } from '../delay'
 import { targetOf } from '../routes'
@@ -46,10 +46,10 @@ export class ViewerPlayback extends EventTarget {
 }
 
 /** An existing subscription permits a lookup. Twitch still decides whether to supply live video. */
-export const subscriberPlaylist = async (session: Session, channel: string, cancel: AbortSignal) => {
+export const subscriberPlaylist = (session: Session, channel: string, cancel: AbortSignal) => bounded(cancel, 45_000, async active => {
   if (!/^[a-z0-9_]{1,25}$/.test(channel) || targetOf(channel)?.kind !== 'live') return
   const closed = new AbortController()
-  const read = accountRequests(session, AbortSignal.any([cancel, closed.signal, AbortSignal.timeout(45_000)]), 'live')
+  const read = accountRequests(session, AbortSignal.any([active, closed.signal]), 'live')
   try {
     return await read(async (frame, signal) => {
       let master = await liveDecision(frame, channel)
@@ -63,4 +63,4 @@ export const subscriberPlaylist = async (session: Session, channel: string, canc
   } finally {
     closed.abort()
   }
-}
+})

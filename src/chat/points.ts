@@ -79,7 +79,7 @@ export const collectBonus = async (account: ChatAccount, viewer: ChatViewer, id:
       return true
     }, async () => {
       if (!current() || await availableBonus(account, viewer) !== id) throw new ChatError('Bonus unavailable.')
-    })
+    }, guard?.stop)
     if (result?.error) throw new ChatError('Reward unavailable.')
     if (result?.error !== null || result.claim?.id !== id || !points(result.currentPoints)) {
       throw new ChatError('Bonus unconfirmed. Check your balance.')
@@ -161,7 +161,11 @@ export const useFreeBonuses = (account: ChatAccount | undefined, viewer: ChatVie
       }
       if (watching()) schedule(wait)
     }
-    document.addEventListener('visibilitychange', check, { signal })
+    document.addEventListener('visibilitychange', () => {
+      // FKN Desktop shows the page again shortly before it hands over an answer. It can be a no that came too late for its check.
+      if (document.hidden || busy || timer != null) void check()
+      else schedule(1000)
+    }, { signal })
     for (const event of ['playing', 'waiting', 'pause', 'ended', 'emptied', 'seeking', 'seeked']) {
       video.addEventListener(event, check, { signal })
     }

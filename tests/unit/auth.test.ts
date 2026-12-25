@@ -1,7 +1,7 @@
 import type { AttachFrameOptions, Frame } from '@fkn/lib'
 import type platform from '../../src/platform'
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
-import { accountStatus, connect } from '../../src/auth'
+import { accountStatus, ask as question, bounded, connect } from '../../src/auth'
 
 /** With `desktop`, the host is FKN Desktop, which asks the viewer before it signs its own frames in. */
 const fixture = (backend: 'native' | 'cloud' = 'native', desktop = false) => {
@@ -266,29 +266,54 @@ it('never presses the control once it reads Log In for a guest', async () => {
 it('a log out Twitch never confirms ends at the time limit', async () => {
   const { iframe, pressed, signedIn } = fixture()
   const session = await signedIn()
-  const limit = new AbortController()
-  vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal)
-  const result = session.signOut(iframe)
-  const failed = expect(result).rejects.toMatchObject({ name: 'TimeoutError' })
-  await vi.advanceTimersByTimeAsync(6000)
+  const ended = vi.fn()
+  const failed = expect(session.signOut(iframe).finally(ended)).rejects.toMatchObject({ name: 'TimeoutError' })
+  await vi.advanceTimersByTimeAsync(44_000)
   expect(pressed).toHaveBeenCalledWith(logOutControl, expect.anything())
-  expect(vi.mocked(AbortSignal.timeout).mock.calls).toEqual([[25_000], [25_000], [25_000]])
-  limit.abort(new DOMException('Too slow', 'TimeoutError'))
+  expect(ended).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(4000)
   await failed
-  await vi.advanceTimersByTimeAsync(0)
   expect(vi.getTimerCount()).toBe(0)
 })
 
-it('asks FKN Desktop before the time limit of a log out, and a refusal keeps the session', async () => {
+it('a limit stands still while the viewer reads a question, and begins again with the answer', async () => {
+  const answer = Promise.withResolvers<void>()
+  const ended = vi.fn()
+  const work = bounded(new AbortController().signal, 45_000, async active => {
+    await new Promise(resolve => setTimeout(resolve, 30_000))
+    await question(answer.promise, active)
+    await new Promise(() => {})
+  })
+  const failed = expect(work.finally(ended)).rejects.toMatchObject({ name: 'TimeoutError' })
+  await vi.advanceTimersByTimeAsync(3_600_000)
+  answer.resolve()
+  await vi.advanceTimersByTimeAsync(44_900)
+  expect(ended).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(200)
+  await failed
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('a question that nobody waits for any more holds up nothing else', async () => {
+  const left = new AbortController()
+  const never = new Promise<void>(() => {})
+  const work = expect(bounded(left.signal, 45_000, active => question(never, active))).rejects.toThrow()
+  await vi.advanceTimersByTimeAsync(10_000)
+  left.abort()
+  await work
+  const next = expect(bounded(new AbortController().signal, 45_000, () => never)).rejects.toMatchObject({ name: 'TimeoutError' })
+  await vi.advanceTimersByTimeAsync(45_100)
+  await next
+})
+
+it('a log out waits for the answer to FKN Desktop’s question, and a refusal keeps the session', async () => {
   const { attach, ask, iframe, signedIn } = fixture('native', true)
   const session = await signedIn()
   const answer = Promise.withResolvers<{ allow: boolean }[]>()
   ask.mockReturnValueOnce(answer.promise)
-  const limit = vi.spyOn(AbortSignal, 'timeout')
   const result = session.signOut(iframe)
-  await vi.advanceTimersByTimeAsync(60_000)
+  await vi.advanceTimersByTimeAsync(600_000)
   expect(ask).toHaveBeenCalled()
-  expect(limit).not.toHaveBeenCalled()
   answer.resolve([{ allow: false }])
   expect(await result).toBe(false)
   expect(attach).not.toHaveBeenCalled()
@@ -323,10 +348,8 @@ it('gives up on an attachment that never arrives', async () => {
   const { attach, iframe, signedIn } = fixture('cloud')
   const session = await signedIn()
   attach.mockReturnValueOnce(new Promise(() => {}))
-  const limit = new AbortController()
-  vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal)
   const failed = expect(session.signOut(iframe)).rejects.toMatchObject({ name: 'TimeoutError' })
-  limit.abort(new DOMException('Too slow', 'TimeoutError'))
+  await vi.advanceTimersByTimeAsync(46_000)
   await failed
 })
 

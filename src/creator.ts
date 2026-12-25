@@ -1,6 +1,6 @@
 import type { Frame } from '@fkn/lib'
 import type { Session } from './auth'
-import { directoryFrame, frameTask } from './auth'
+import { allowed, ask, bounded, directoryFrame } from './auth'
 import { attribute, batch, image, target, type Card } from './card-fields'
 import { delay } from './delay'
 
@@ -17,9 +17,9 @@ const media = 'a[href^="https://d1ndex63qxojbr.cloudfront.net/"]' +
   ':is([href$=".mp4"],[href*=".mp4?"]):not([aria-disabled="true"]):not([target="_blank"])'
 
 const permitted = async (frame: Frame, category: 'storage' | 'interaction', signal: AbortSignal) => {
-  const [grant] = await frame.requestPermissions([{ category, reason: category === 'storage' ? siteData : openOptions }])
+  const allow = await allowed(frame, signal, category, category === 'storage' ? siteData : openOptions)
   signal.throwIfAborted()
-  if (!grant?.allow) throw Object.assign(Error('Twitch access declined.'), { name: 'PermissionDeniedError' })
+  if (!allow) throw Object.assign(Error('Twitch access declined.'), { name: 'PermissionDeniedError' })
 }
 
 const onTab = async (frame: Frame, tab: ClipTab) => {
@@ -33,11 +33,11 @@ const onTab = async (frame: Frame, tab: ClipTab) => {
 const withClips = async <T>(session: Session, tab: ClipTab, cancel: AbortSignal,
   read: (frame: Frame, signal: AbortSignal) => Promise<T>) => {
   const closed = new AbortController()
-  const signal = AbortSignal.any([session.signal, cancel, closed.signal, AbortSignal.timeout(120_000)])
-  signal.throwIfAborted()
+  const active = AbortSignal.any([session.signal, cancel, closed.signal])
+  active.throwIfAborted()
   const iframe = directoryFrame('My clips')
   try {
-    return await frameTask(signal, async () => {
+    return await bounded(active, 120_000, async signal => {
       const frame = await session.attach(iframe, () => closed.abort(), ['dashboard.twitch.tv'])
       signal.throwIfAborted()
       await permitted(frame, 'storage', signal)
@@ -138,7 +138,7 @@ export const downloadClip = (session: Session, tab: ClipTab, clip: ManagedClip, 
     const available = await offers(frame)
     if (!available.size) continue
     signal.throwIfAborted()
-    const choice = await choose([...available.keys()])
+    const choice = await ask(choose([...available.keys()]), signal)
     signal.throwIfAborted()
     await selectedRow(frame, tab, clip)
     const selected = (await offers(frame)).get(choice)

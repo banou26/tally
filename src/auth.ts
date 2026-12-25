@@ -91,12 +91,40 @@ const mainSite = ['www.twitch.tv']
 /** FKN Desktop opens a site signed out until the viewer says yes to that exact host. */
 export const asksForHosts = (client: Client) => client.backend === 'native' && client.requiresNetworkForFrameSignIn()
 
-/** Whether the viewer lets Tally open these hosts as them. After a no, Twitch would look like a guest's. The answer may take any time. */
-export const permitted = async (client: Client, hosts = mainSite, reason?: string) => {
-  if (!asksForHosts(client)) return true
-  const [grant] = await client.askPermissions([{ category: 'network', hosts, reason }])
+const questions = new Set<object>()
+let answered = 0
+/** The viewer may take any time to answer. Tally's own limits stand still until then, or until nobody waits for the answer:
+ * the question of a frame that is gone may never get one. */
+export const ask = async <T>(question: Promise<T>, signal: AbortSignal) => {
+  const open = {}
+  const end = () => { if (questions.delete(open)) answered = performance.now() }
+  if (!signal.aborted) questions.add(open)
+  signal.addEventListener('abort', end, { once: true })
+  try { return await question } finally {
+    end()
+    signal.removeEventListener('abort', end)
+  }
+}
+/** FKN Desktop hides Tally under a question, and shows it again shortly before it hands over the answer. */
+export const asking = () => questions.size > 0
+
+let desktop = false
+/** Whether the viewer lets Tally open these hosts as them. After a no, Twitch would look like a guest's. */
+export const permitted = async (client: Client, signal: AbortSignal, hosts = mainSite, reason?: string) => {
+  desktop = asksForHosts(client)
+  if (!desktop) return true
+  const [grant] = await ask(client.askPermissions([{ category: 'network', hosts, reason }]), signal)
   return !!grant?.allow
 }
+
+/** One permission on an attached page. */
+export const allowed = async (frame: Frame, signal: AbortSignal, category: 'storage' | 'evaluation' | 'interaction', reason: string) => {
+  const [grant] = await ask(frame.requestPermissions([{ category, reason }]), signal)
+  return !!grant?.allow
+}
+
+/** FKN Desktop keeps a no until it closes, and asks no more after three questions in a row without a yes. */
+export const refusal = (text = 'Twitch access declined.') => desktop ? text + ' If FKN Desktop no longer asks, restart it.' : text
 
 /** Twitch sign-in and account requests must stay on the same attached browser session. */
 export const attach = (client: Client, iframe: HTMLIFrameElement, onClose?: () => void, hosts = mainSite) => {
@@ -132,10 +160,17 @@ export const frameTask = async <T>(signal: AbortSignal, run: () => Promise<T>) =
   }
 }
 
-/** The viewer may take any time to answer FKN's questions. Only the work between them is bounded. */
-export const bounded = <T>(signal: AbortSignal, ms: number, run: (active: AbortSignal) => Promise<T>) => {
-  const active = AbortSignal.any([signal, AbortSignal.timeout(ms)])
-  return frameTask(active, () => run(active))
+/** Give up on work that takes too long. The time begins again with each answer of the viewer, and never ends under a question. */
+export const bounded = async <T>(signal: AbortSignal, ms: number, run: (active: AbortSignal) => Promise<T>) => {
+  const late = new AbortController()
+  const active = AbortSignal.any([signal, late.signal])
+  const check = () => {
+    const rest = questions.size ? ms : answered + ms - performance.now()
+    if (rest > 0) timer = setTimeout(check, rest)
+    else late.abort(new DOMException('Time is up.', 'TimeoutError'))
+  }
+  let timer = setTimeout(check, ms)
+  try { return await frameTask(active, () => run(active)) } finally { clearTimeout(timer) }
 }
 
 /** Authenticate through Twitch's own page. A reconnect only checks the existing session and never asks for sign-in. */
@@ -169,46 +204,39 @@ export const connect = async (client: Client, iframe: HTMLIFrameElement, signal:
  * End the Twitch session behind a connection, so the next sign-in starts at Twitch's own form.
  * Resolves false when the viewer declines, and leaves the session as it was.
  */
-const signOut = (client: Client, iframe: HTMLIFrameElement, signal: AbortSignal) => {
-  const settled = async (frame: Frame, active: AbortSignal) => {
+const signOut = (client: Client, iframe: HTMLIFrameElement, signal: AbortSignal) => bounded(signal, 45_000, async active => {
+  const settled = async (frame: Frame) => {
     while (true) {
       const state = await nextStatus(client, frame, active)
       if (state !== 'pending') return state
     }
   }
-  return frameTask(signal, async () => {
-    if (!await permitted(client)) return false
-    const frame = await bounded(signal, 25_000, () => attach(client, iframe))
-    // FKN clears its own jar without loading Twitch. It never clears the browser's cookies,
-    // so a native session can only end through Twitch's own control.
-    if (client.backend === 'cloud') {
-      await frame.clearCookies()
-      return true
-    }
-    const signedIn = await bounded(signal, 25_000, async active => {
-      await frame.goto(desktopTwitch(twitch + '/directory'), { waitUntil: 'commit', timeout: 15_000 })
-      return await settled(frame, active) === 'connected'
+  if (!await permitted(client, active)) return false
+  active.throwIfAborted()
+  const frame = await attach(client, iframe)
+  // FKN clears its own jar without loading Twitch. It never clears the browser's cookies,
+  // so a native session can only end through Twitch's own control.
+  if (client.backend === 'cloud') {
+    await frame.clearCookies()
+    return true
+  }
+  await frame.goto(desktopTwitch(twitch + '/directory'), { waitUntil: 'commit', timeout: 15_000 })
+  if (await settled(frame) !== 'connected') return true
+  if (!await allowed(frame, active, 'interaction', leaving)) return false
+  active.throwIfAborted()
+  if (!await visible(frame, logOut)) await frame.locator(menu).first().click({ reason: leaving, timeout: 2400 })
+  while (!await visible(frame, logOut)) await delay(300, active)
+  let state = await settled(frame)
+  // Twitch reloads the page as a guest, possibly under the press itself, so only the guest page
+  // confirms the result. A session that stays connected runs into the time limit.
+  if (state === 'connected') {
+    await frame.locator(logOut).first().click({ reason: leaving, timeout: 2400 }).catch(error => {
+      if (client.isPermissionDenied(error)) throw error
     })
-    if (!signedIn) return true
-    const [grant] = await frame.requestPermissions([{ category: 'interaction', reason: leaving }])
-    signal.throwIfAborted()
-    if (!grant?.allow) return false
-    return bounded(signal, 25_000, async active => {
-      if (!await visible(frame, logOut)) await frame.locator(menu).first().click({ reason: leaving, timeout: 2400 })
-      while (!await visible(frame, logOut)) await delay(300, active)
-      let state = await settled(frame, active)
-      // Twitch reloads the page as a guest, possibly under the press itself, so only the guest page
-      // confirms the result. A session that stays connected runs into the time limit.
-      if (state === 'connected') {
-        await frame.locator(logOut).first().click({ reason: leaving, timeout: 2400 }).catch(error => {
-          if (client.isPermissionDenied(error)) throw error
-        })
-      }
-      while (state !== 'guest') state = await settled(frame, active)
-      return true
-    })
-  })
-}
+  }
+  while (state !== 'guest') state = await settled(frame)
+  return true
+})
 
 /** Tally retains a way to open Twitch pages, never a copy of Twitch's sign-in information. */
 const twitchSession = (client: Client) => {
@@ -219,10 +247,10 @@ const twitchSession = (client: Client) => {
     disconnect: () => controller.abort(),
     signOut: (iframe: HTMLIFrameElement) => signOut(client, iframe, signal),
     attach: async (iframe: HTMLIFrameElement, onClose?: () => void, hosts?: string[]) => {
-      if (!await permitted(client, hosts)) {
+      if (!await permitted(client, signal, hosts)) {
         throw Object.assign(Error('Twitch access declined.'), { name: 'PermissionDeniedError', status: 403 })
       }
-      return bounded(signal, 45_000, () => attach(client, iframe, onClose, hosts))
+      return frameTask(signal, () => attach(client, iframe, onClose, hosts))
     },
   }
 }

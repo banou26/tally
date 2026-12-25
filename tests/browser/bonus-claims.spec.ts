@@ -334,16 +334,23 @@ const desktopQuestion = async (page: Page) => {
   }
 }
 
-for (const when of ['at once', 'after 46 seconds']) test('FKN Desktop asks for a bonus once, also when its question is closed ' + when, async ({ page }) => {
+for (const [when, seconds] of [['at once', 0], ['after 46 seconds', 46], ['after 11 minutes', 660], ['on another channel', 1]] as const) test('FKN Desktop asks for a bonus once, also when its question is closed ' + when, async ({ page }) => {
   const { visit, answer, asked } = await desktopQuestion(page)
-  if (when === 'after 46 seconds') await page.clock.fastForward(46_000)
+  if (when === 'on another channel') await page.evaluate(() => {
+    Reflect.get(window, 'accountOptions').chat.channelID = '2'
+    location.hash = '#/live/studio'
+  })
+  if (seconds) await page.clock.fastForward(seconds * 1000)
   await answer({ denyChatWrite: true })
-  await expect(page.getByText('Auto-claim stopped. Check your points.')).toBeVisible()
+  const stopped = page.getByText('Auto-claim stopped. Check your points.')
+  await expect(stopped).toBeVisible()
   // Neither a closed panel nor the next channel brings the question back.
   await button(page, 'Chat settings').click()
   await button(page, 'Done').click()
-  await visit('owl', '3', 'third')
+  await visit('studio', '2', 'third')
+  await expect(stopped).toBeVisible()
   await page.clock.fastForward(31_000)
+  await page.waitForTimeout(1000)
   expect(await asked()).toHaveLength(1)
   expect(await writes(page)).toEqual([])
 })

@@ -1,6 +1,8 @@
 import type { Frame } from '@fkn/lib'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import * as auth from '../../src/auth'
+import { managedClips } from '../../src/creator'
+import { subscriptionStatus } from '../../src/relationship'
 import { address, readCards, recordings } from '../../src/twitch'
 
 afterEach(() => {
@@ -133,6 +135,26 @@ it('retries when accountStatus throws transiently during navigation and rethrows
 
   status.mockRejectedValueOnce(Object.assign(Error('Permission declined'), { name: 'PermissionDeniedError' }))
   await expect(recordings(session, { kind: 'clips', login: 'studio' }, controller.signal)).rejects.toThrow('Permission declined')
+})
+
+it.each<[string, number, (session: auth.Session, signal: AbortSignal) => Promise<unknown>]>([
+  ['a list', 75, (session, signal) => recordings(session, { kind: 'clips', login: 'studio' }, signal)],
+  ['a subscription', 45, (session, signal) => subscriptionStatus(session, 'studio', signal)],
+  ['the viewer’s own clips', 120, (session, signal) => managedClips(session, 'created', signal)],
+])('gives up on %s when Twitch’s page has not opened after %i seconds', async (_what, seconds, read) => {
+  vi.useFakeTimers()
+  const remove = vi.fn()
+  vi.spyOn(auth, 'directoryFrame').mockReturnValue({ remove } as unknown as HTMLIFrameElement)
+  const { signal } = new AbortController()
+  // Limits begin again with each answer, and an answer of an earlier test lies ahead of this clock.
+  await auth.ask(Promise.resolve(), signal)
+  const session = { signal, attach: () => new Promise(() => {}) } as unknown as auth.Session
+  const ended = expect(read(session, signal)).rejects.toMatchObject({ name: 'TimeoutError' })
+  await vi.advanceTimersByTimeAsync(seconds * 1000 - 100)
+  expect(remove).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(200)
+  await ended
+  expect(remove).toHaveBeenCalledOnce()
 })
 
 it.each(['portrait', 'no-image'] as const)('waits briefly for lazy clips and returns usable %s links', async mode => {

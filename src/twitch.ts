@@ -2,7 +2,7 @@ import type { Frame } from '@fkn/lib'
 import type { Session } from './auth'
 import type { Target } from './routes'
 
-import { accountStatus, directoryFrame, frameTask } from './auth'
+import { accountStatus, allowed, bounded, directoryFrame } from './auth'
 import { delay } from './delay'
 import type { Card } from './card-fields'
 import { attribute, avatar, batch, channelLabel, gameSlug, image, isFatalFrameError, preview, readOptions, recordingStats, site, target, text } from './card-fields'
@@ -170,16 +170,16 @@ export const directoryPage = async <T>(
 ) => {
   const url = address(view)
   const closed = new AbortController()
-  const signal = AbortSignal.any([session.signal, cancel, closed.signal, AbortSignal.timeout(75_000)])
-  signal.throwIfAborted()
+  const active = AbortSignal.any([session.signal, cancel, closed.signal])
+  active.throwIfAborted()
   const iframe = directoryFrame('Twitch directory')
   try {
-    return await frameTask(signal, async () => {
+    return await bounded(active, 75_000, async signal => {
       const frame = await session.attach(iframe, () => closed.abort())
       signal.throwIfAborted()
-      const [grant] = await frame.requestPermissions([{ category: 'storage', reason: readOptions.reason }])
+      const allow = await allowed(frame, signal, 'storage', readOptions.reason)
       signal.throwIfAborted()
-      if (!grant?.allow) throw Object.assign(Error('Twitch access declined.'), { status: 403 })
+      if (!allow) throw Object.assign(Error('Twitch access declined.'), { status: 403 })
       await frame.goto(desktopTwitch(url), { waitUntil: 'commit', timeout: 30_000 })
       let ready = 0
       while (ready < 30) {

@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Link2, Puzzle, X } from 'lucide-preact'
 import { channelAbout, parsePanelMarkdown, type DefaultAboutPanel, type ExtensionAboutPanel, type MarkdownInline, type ProfileLink } from './about'
-import type { Session } from './auth'
+import { refusal, type Session } from './auth'
 import { compactCount } from './catalog'
 import { openExtensionPanel } from './extension-panel'
 import { route, targetOf } from './routes'
@@ -137,7 +137,7 @@ const ExtensionPanelCard = ({ login, panel, session }: { login: string, panel: E
     {!active && <>
       {panel.summary && <p class="extension-panel-summary">{panel.summary}</p>}
       {(state === 'denied' || state === 'unavailable') && <p class="extension-panel-status" role="status">
-        {state === 'denied' ? 'Permission declined to load this extension.' : 'Extension widget unavailable here.'}
+        {state === 'denied' ? refusal('Permission declined to load this extension.') : 'Extension widget unavailable here.'}
       </p>}
       <div class="extension-panel-actions">
         <button type="button" class="primary" onClick={() => setState('loading')}>

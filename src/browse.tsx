@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Download, MessageSquare, Search, Video, Clapperboard } from 'lucide-preact'
 import { liveStreamArchiveSeed } from './catalog'
-import type { Session } from './auth'
+import { refusal, type Session } from './auth'
 import type { Library, Recording } from './twitch'
 import type { ClipPeriod, LibraryCard, VideoSort, VideoType } from './library'
 import { publicRecordingsPage } from './library'
@@ -180,7 +180,7 @@ const RecordingList = ({ kind, login, session, expire, remember, select, onDownl
         return
       }
       if (session && error?.status === 401) expire()
-      else setResult(error?.status === 403 ? 'Twitch access declined.' : 'Couldn’t load this list.')
+      else setResult(error?.status === 403 ? refusal() : 'Couldn’t load this list.')
     })
     return () => controller.abort()
   }, [kind, login, session, attempt, type, sort, period, limit])

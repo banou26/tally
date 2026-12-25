@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Bell, BellDot, BellOff, BellRing, Check, ChevronDown, Diamond, Gift, Heart, LoaderCircle, Radio, RefreshCw, Star } from 'lucide-preact'
-import type { Session } from './auth'
+import { refusal, type Session } from './auth'
 import { compactCount } from './catalog'
 import type { ChatSnapshot, SaveChat } from './chat/account'
 import { collection } from './collection'
@@ -132,7 +132,7 @@ export const useChannelActions = ({ session, login, known, chat, livePlayback, m
         subscribed = undefined
         revoke()
       }
-      show(false, refused ? 'Permission declined.' : action === 'read' ? 'Status unavailable.' :
+      show(false, refused ? refusal('Permission declined.') : action === 'read' ? 'Status unavailable.' :
         action === 'notifications' ? 'Notifications unavailable.' : 'Change not confirmed.')
     }).finally(() => {
       if (work.current === controller) work.current = undefined

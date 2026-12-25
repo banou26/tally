@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { choose, serve } from './fixture'
+import { choose, movableClock, serve } from './fixture'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
@@ -177,12 +177,17 @@ test('handles expired Twitch sessions with Sign in cleanly', async ({ page }) =>
   await button(page, 'Close sign-in').click()
 })
 
-test('retries failed purchase page loads cleanly', async ({ page }) => {
-  await setup(page, 'studio', { purchaseCase: 'fail' })
+for (const purchaseCase of ['fail', 'stuck']) test('retries failed purchase page loads cleanly: ' + purchaseCase, async ({ page }) => {
+  await movableClock(page)
+  await setup(page, 'studio', { purchaseCase })
   await expect(button(page, 'Unfollow')).toBeEnabled()
   await button(page, 'Subscribe').click()
   await button(page, 'View subscription options').click()
   const dialog = page.getByRole('dialog', { name: 'Subscribe to STUDIO', exact: true })
+  if (purchaseCase === 'stuck') {
+    await expect.poll(() => page.evaluate(() => Reflect.has(window, 'purchaseVisits'))).toBe(true)
+    await page.clock.fastForward(60_000)
+  }
   await expect(dialog.getByText('Couldn\u2019t open Twitch.')).toBeVisible()
   const external = dialog.getByRole('link', { name: 'Open on Twitch', exact: true })
   await expect(external).toHaveAttribute('href', 'https://www.twitch.tv/subs/studio')

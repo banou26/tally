@@ -1,5 +1,5 @@
 import type { Frame } from '@fkn/lib'
-import { directoryFrame, frameTask, lacksCurrentUrl, type Session } from './auth'
+import { bounded, directoryFrame, lacksCurrentUrl, type Session } from './auth'
 import { accountRail, type AccountRail } from './following'
 import { delay } from './delay'
 import { desktopTwitch, targetOf } from './routes'
@@ -268,11 +268,11 @@ const findBell = async (frame: Frame, iframe: HTMLIFrameElement, selector: strin
 const withChannelFrame = async <T>(session: Session, cancel: AbortSignal,
   read: (frame: Frame, iframe: HTMLIFrameElement, signal: AbortSignal) => Promise<T>) => {
   const closed = new AbortController()
-  const signal = AbortSignal.any([cancel, session.signal, closed.signal, AbortSignal.timeout(45_000)])
-  signal.throwIfAborted()
+  const active = AbortSignal.any([cancel, session.signal, closed.signal])
+  active.throwIfAborted()
   const iframe = directoryFrame('Channel controls')
   try {
-    return await frameTask(signal, async () => {
+    return await bounded(active, 45_000, async signal => {
       const frame = await session.attach(iframe, () => closed.abort())
       await grant(frame, signal, 'storage', reads.reason)
       return read(frame, iframe, signal)

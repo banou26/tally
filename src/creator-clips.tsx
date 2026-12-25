@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Clapperboard, Download, X } from 'lucide-preact'
-import type { Session } from './auth'
+import { refusal, type Session } from './auth'
 import { downloadClip, managedClips, type ClipTab, type ManagedClip } from './creator'
 import { route } from './routes'
 import './creator-clips.css'
@@ -14,7 +14,6 @@ type Request = {
 }
 
 const declined = (error: unknown) => error instanceof Error && error.name === 'PermissionDeniedError'
-const refusal = 'Twitch access declined.'
 
 const LoadingClips = () => <ul class="clip-rows" role="status" aria-label="Loading clips">
   {[0, 1, 2, 3].map(n => <li key={n} aria-hidden="true">
@@ -45,7 +44,7 @@ const ClipList = ({ session, tab }: Required<Pick<Props, 'session' | 'tab'>>) =>
     void managedClips(session, tab, signal).then(next => {
       if (!signal.aborted && !session.signal.aborted) setItems(next)
     }).catch(error => {
-      if (!signal.aborted && !session.signal.aborted) setItems(declined(error) ? refusal : 'Couldn’t load clips.')
+      if (!signal.aborted && !session.signal.aborted) setItems(declined(error) ? refusal() : 'Couldn’t load clips.')
     })
     return () => {
       controller.abort()
@@ -76,9 +75,9 @@ const ClipList = ({ session, tab }: Required<Pick<Props, 'session' | 'tab'>>) =>
       if (signal.aborted || session.signal.aborted) return
       controller.abort()
       pending.current = undefined
-      const errorText = declined(error) ? refusal : 'Download unavailable.'
-      if (declined(error)) setItems(refusal)
-      setRequest({ clip, error: errorText })
+      const message = declined(error) ? refusal() : 'Download unavailable.'
+      if (declined(error)) setItems(message)
+      setRequest({ clip, error: message })
     })
   }
 

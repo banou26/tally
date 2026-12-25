@@ -1,5 +1,6 @@
 import type { Frame } from '@fkn/lib'
 import { accountRequest, grant, type AccountRequests } from '../account-requests'
+import { refusal } from '../auth'
 import { avatar } from '../card-fields'
 import { recentFields, twitchHistory } from './recent'
 import type { ChatMessage } from './irc'
@@ -172,7 +173,7 @@ export const declined = (error: unknown) => error instanceof ChatError ? error.s
 
 /** Avoid displaying upstream errors, documents, account information or a submitted message. */
 export const chatError = (error: unknown, fallback = 'Chat unavailable. Try again.') =>
-  error instanceof ChatError ? error.message : declined(error) ? 'Permission declined.' : fallback
+  error instanceof ChatError ? error.message : declined(error) ? refusal('Permission declined.') : fallback
 
 /** Recheck both identities after permissions, then make exactly one request for a still-current action. */
 export const chatAccount = (run: AccountRequests, login: string, current: () => ChatViewer | undefined,
@@ -187,13 +188,17 @@ export const chatAccount = (run: AccountRequests, login: string, current: () => 
     return data
   }),
   change: async <T>(reason: string, mutation: string, variables: Record<string, unknown>,
-    valid: (viewer: ChatViewer) => boolean = () => true, afterGrant?: () => Promise<void>) => {
+    valid: (viewer: ChatViewer) => boolean = () => true, afterGrant?: () => Promise<void>, refused?: () => void) => {
     const expected = current()
     if (!expected) throw new ChatError('Chat account unavailable.')
     let dispatched = false
     try {
       return await run(async (frame, signal) => {
-        await grant(frame, signal, 'interaction', reason)
+        await grant(frame, signal, 'interaction', reason).catch(error => {
+          // Nobody waits any more for a question that was open for long, or on another channel. Its no counts all the same.
+          if (declined(error)) refused?.()
+          throw error
+        })
         const check = await accountRequest<ViewerData>(frame, signal, `query TallyChatCheck($login: String!) { ${viewerFields} }`, { login })
         const viewer = chatViewer(check, login)
         if (!viewer || viewer.id !== expected.id || viewer.channelID !== expected.channelID) throw new ChatError('Chat account changed.')

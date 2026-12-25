@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { Bookmark, History, Trash2, Users } from 'lucide-preact'
 import type { ComponentChildren } from 'preact'
-import type { Session } from './auth'
+import { refusal, type Session } from './auth'
 import { collection, continueWatching, entryKey, useCollection, type LibraryEntry } from './collection'
 import { readResume } from './directory'
 import { VideoCard } from './discovery-video'
@@ -40,7 +40,7 @@ export const SavedLibrary = ({ tab, session, expire, revoke, restoring, remember
       if (reason?.status === 401) return expire()
       if (reason?.status === 403) {
         revoke()
-        setError('Twitch access declined.')
+        setError(refusal())
       } else setError('Couldn’t refresh Continue watching.')
     }).finally(() => { if (!signal.aborted) setPending(false) })
     return () => controller.abort()

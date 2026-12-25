@@ -1,5 +1,5 @@
 import type { Frame } from '@fkn/lib'
-import { lacksCurrentUrl, type Session } from './auth'
+import { allowed, lacksCurrentUrl, type Session } from './auth'
 import { attribute, avatar, isFatalFrameError, readOptions, site } from './card-fields'
 import { delay } from './delay'
 import { channelPath, desktopTwitch } from './routes'
@@ -70,14 +70,10 @@ export const openStories = async (session: Session, iframe: HTMLIFrameElement, s
   ready: () => void, close: () => void, suspend: () => void) => {
   signal.throwIfAborted()
   const frame = await session.attach(iframe, close)
-  const allowed = async (category: 'storage' | 'interaction', reason: string) => {
-    signal.throwIfAborted()
-    const [permission] = await frame.requestPermissions([{ category, reason }])
-    signal.throwIfAborted()
-    return !!permission?.allow
-  }
+  signal.throwIfAborted()
   // Stories controls only have generated class names, and looking for a piece of one counts as reading the page.
-  if (!await allowed('storage', readOptions.reason)) return 'denied'
+  if (!await allowed(frame, signal, 'storage', readOptions.reason)) return 'denied'
+  signal.throwIfAborted()
   await frame.goto(desktopTwitch(site + following), { waitUntil: 'commit', timeout: 15_000 })
   let loaded = 0
   for (let step = 0; step < 30; step++) {
@@ -96,7 +92,8 @@ export const openStories = async (session: Session, iframe: HTMLIFrameElement, s
   if (!await atFollowing(frame, signal) || await frame.locator(entry).count() !== 1 || !await visible(frame, entry)) return 'unavailable'
   if (!await visible(frame, enabled)) return 'empty'
   const reason = 'Open Stories from your Following page'
-  if (!await allowed('interaction', reason)) return 'denied'
+  if (!await allowed(frame, signal, 'interaction', reason)) return 'denied'
+  signal.throwIfAborted()
   if (!await atFollowing(frame, signal) || await frame.locator(entry).count() !== 1 || !await visible(frame, enabled) ||
     await visible(frame, viewer)) return 'unavailable'
   signal.throwIfAborted()

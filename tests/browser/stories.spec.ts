@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { serve } from './fixture'
+import { movableClock, serve } from './fixture'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const story = (page: Page) => page.getByRole('dialog', { name: 'Stories', exact: true })
@@ -142,6 +142,26 @@ test('closing a pending permission request prevents a late open and a phone can 
   await expect(story(page)).toHaveCount(0)
   expect(await played(page)).toBe(0)
   await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+})
+
+test('Stories wait as long as the viewer thinks about the question', async ({ page }) => {
+  await movableClock(page)
+  await setup(page, 'pending')
+  await entry(page).click()
+  await expect.poll(() => page.evaluate(() => Reflect.has(window, 'allowStory'))).toBe(true)
+  await page.clock.fastForward(600_000)
+  await page.evaluate(() => Reflect.get(window, 'allowStory')())
+  await expect(page.frameLocator('iframe[title="Stories viewer"]').getByText('Painting day')).toBeVisible()
+})
+
+test('Stories that do not open within a minute can be tried again', async ({ page }) => {
+  await movableClock(page)
+  await setup(page, 'stuck')
+  await entry(page).click()
+  await expect(page.getByTitle('Stories viewer')).toHaveCount(1)
+  await page.clock.fastForward(60_000)
+  await expect(story(page).getByRole('button', { name: 'Retry' })).toBeVisible()
+  await expect(page.getByTitle('Stories viewer')).toHaveCount(0)
 })
 
 test('a guest does not load stories or a connected account page', async ({ page }) => {

@@ -206,7 +206,7 @@ test('a declined widget leaves a usable card and only retries on request', async
   await page.evaluate(() => Reflect.set(window, 'extCase', 'denied'))
   await about.scrollIntoViewIfNeeded()
   await about.getByRole('button', { name: 'Load widget' }).click()
-  await expect(about.getByRole('status')).toContainText('Permission declined')
+  await expect(about.getByRole('status')).toHaveText('Permission declined to load this extension.')
   await expect(about.locator('iframe')).toHaveCount(0)
   expect(await page.evaluate(() => Reflect.get(window, 'extVisits'))).toBeUndefined()
   await page.evaluate(() => Reflect.deleteProperty(window, 'extCase'))
@@ -226,7 +226,7 @@ for (const [name, bridge, asks] of [
   await about.scrollIntoViewIfNeeded()
   await about.getByRole('button', { name: 'Load widget' }).click()
   if (asks) {
-    await expect(about.getByRole('status')).toContainText('Permission declined')
+    await expect(about.getByRole('status')).toHaveText('Permission declined to load this extension. If FKN Desktop no longer asks, restart it.')
     await expect(about.locator('iframe')).toHaveCount(0)
     expect(await page.evaluate(() => Reflect.get(window, 'extVisits'))).toBeUndefined()
     await page.evaluate(() => Reflect.deleteProperty(window, 'networkCase'))

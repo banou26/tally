@@ -233,7 +233,7 @@ export const submitBallot = async (account: ChatAccount, viewer: ChatViewer, log
   const input = { eventID: event.id, outcomeID: choice, points, transactionID: transaction }
   const { makePrediction } = await account.change<{ makePrediction?: { error?: unknown } }>(
     'Predict with ' + points + ' Channel Points', predictMutation, { input }, valid, afterGrant)
-  if (makePrediction?.error !== null || !current()) throw new ChatError('Prediction unconfirmed.')
+  if (makePrediction?.error !== null) throw new ChatError('Prediction unconfirmed.')
   const after = await checkAccess(account, viewer, login, event)
   if (after.reason || after.prior !== choice || after.used !== fresh.used + points) throw new ChatError('Prediction unconfirmed.')
   return { message: 'Predicted ' + points + (points === 1 ? ' point' : ' points'), balance: after.balance }

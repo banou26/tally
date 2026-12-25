@@ -37,7 +37,8 @@ const openRoom = async (page: Page, host: string) => {
         }
         if (name === 'TallyMakePrediction') {
           predicted = true
-          return { makePrediction: { error: null } }
+          const answer = { makePrediction: { error: null } }
+          return Reflect.get(window, 'holdVote') ? new Promise(resolve => Reflect.set(window, 'finishVote', () => resolve(answer))) : answer
         }
       } } },
     })
@@ -135,7 +136,7 @@ test('in FKN Desktop a ballot outlives another tab of the room, a closed questio
   await expect(puzzle).toBeChecked()
   await page.evaluate(() => Reflect.set(window, 'denyChatWrite', true))
   await button('Free vote').click()
-  await expect(chat.getByRole('status').filter({ hasText: 'declined' })).toBeVisible()
+  await expect(chat.getByRole('status').filter({ hasText: 'Permission declined. If FKN Desktop no longer asks, restart it.' })).toBeVisible()
   await button('Poll').click()
   await button('Poll').click()
   await puzzle.check()
@@ -149,7 +150,7 @@ test('in FKN Desktop a ballot outlives another tab of the room, a closed questio
   expect(await writes()).toHaveLength(1)
 })
 
-test('what became of a vote shows also when the answer came while the viewer was in another tab', async ({ page }) => {
+test('what became of a vote or a prediction shows also when the answer came while the viewer was in another tab', async ({ page }) => {
   const { chat, button, writes, choose } = await openRoom(page, 'extension')
   await choose()
   const away = async (answer: string) => {
@@ -159,8 +160,9 @@ test('what became of a vote shows also when the answer came while the viewer was
       document.dispatchEvent(new Event('visibilitychange'))
       Reflect.get(window, answer)()
     }, answer)
-    await expect(chat.getByRole('button', { name: 'Free vote', disabled: true })).toHaveCount(0)
+    await expect(chat.getByRole('button', { name: /^(Free vote|Predict with)/, disabled: true })).toHaveCount(0)
     await page.evaluate(() => {
+      Reflect.deleteProperty(window, 'finishVote')
       Object.defineProperty(document, 'hidden', { configurable: true, value: false })
       document.dispatchEvent(new Event('visibilitychange'))
     })
@@ -169,7 +171,7 @@ test('what became of a vote shows also when the answer came while the viewer was
   await page.evaluate(() => Object.assign(window, { holdChatWrite: true, denyChatWrite: true }))
   await vote.click()
   await away('finishGrant')
-  await expect(chat.getByRole('status').filter({ hasText: 'declined' })).toBeVisible()
+  await expect(chat.getByRole('status').filter({ hasText: /^Permission declined\.$/ })).toBeVisible()
   await button('Poll').click()
   await button('Poll').click()
   await chat.getByRole('radio', { name: 'Puzzle' }).check()
@@ -178,6 +180,15 @@ test('what became of a vote shows also when the answer came while the viewer was
   await away('finishVote')
   await expect(chat.getByRole('status').filter({ hasText: 'Voted' })).toBeVisible()
   expect(await writes()).toHaveLength(1)
+  await button('Poll').click()
+  await button('Prediction').click()
+  await chat.getByRole('radio', { name: 'Yes' }).check()
+  await chat.getByRole('spinbutton', { name: 'Channel Points' }).fill('600')
+  await button('Predict with 600 points').click()
+  await away('finishVote')
+  await expect(chat.getByRole('status').filter({ hasText: 'Predicted 600 points' })).toBeVisible()
+  await expect(button('Channel Points balance')).toHaveText('3.5K')
+  expect(await writes()).toHaveLength(2)
 })
 
 test('a new channel prediction appears during playback, survives a failed refresh and locks when voting closes', async ({ page }) => {

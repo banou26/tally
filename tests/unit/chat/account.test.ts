@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import type { Frame } from '@fkn/lib'
 import { accountPath, accountRequest, accountRequests, viewerRecording } from '../../../src/account-requests'
-import type { Session } from '../../../src/auth'
+import { frameTask, type Session } from '../../../src/auth'
 import { chatAccount, chatViewer, readChat } from '../../../src/chat/account'
 import { moderate } from '../../../src/chat/moderation'
 import { canDelete, sendMessage } from '../../../src/chat/submit'
@@ -44,6 +44,7 @@ const signal = new AbortController().signal
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 const setup = () => {
@@ -191,7 +192,7 @@ test('aborting before delivery never runs either operation, and an uncertain mut
 })
 
 /** Opens Twitch's pages in `frames`. None of them ever answers `evaluate`. */
-const directories = () => {
+const directories = (answer = Promise.resolve([{ allow: true }])) => {
   vi.useFakeTimers()
   const owner = new AbortController()
   const frames: { remove: () => void, isConnected: boolean }[] = []
@@ -200,9 +201,9 @@ const directories = () => {
     body: { append: (item: typeof frames[number]) => frames.push(item) },
   })
   const goto = vi.fn()
-  const attach = vi.fn(async () => ({ requestPermissions: async () => [{ allow: true }], goto,
-    locator: () => ({ count: async () => 1 }), evaluate: () => new Promise(() => {}) }))
-  return { owner, frames, goto, attach, session: { signal: owner.signal, attach } as unknown as Session }
+  const evaluate = vi.fn(() => new Promise(() => {}))
+  const attach = vi.fn(async () => ({ requestPermissions: () => answer, goto, locator: () => ({ count: async () => 1 }), evaluate }))
+  return { owner, frames, goto, evaluate, attach, session: { signal: owner.signal, attach } as unknown as Session }
 }
 
 test('an account request reuses a single quiet directory and removes it on idle, reset or disconnect', async () => {
@@ -227,39 +228,74 @@ test('an account request reuses a single quiet directory and removes it on idle,
   expect(frames[2]?.isConnected).toBe(false)
 })
 
-/** The end of the 45 seconds that a step may take. No other limit ever ends. */
-const endOfStep = () => {
-  const limit = new AbortController()
-  const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => ms === 45_000 ? limit.signal : signal)
-  return () => {
-    limit.abort(new DOMException('Too slow', 'TimeoutError'))
-    timeout.mockRestore()
-  }
-}
-
 for (const step of ['loading', 'request']) test('a page of Twitch that stops answering at its ' + step + ' is given up after 45 seconds, and the next one is new', async () => {
   const { frames, goto, session } = directories()
   const run = accountRequests(session, signal)
   if (step === 'loading') goto.mockReturnValueOnce(new Promise(() => {}))
   else await run(async () => {})
-  const end = endOfStep()
   const failed = expect(run((frame, active) => accountRequest(frame, active, query, variables))).rejects.toMatchObject({ name: 'TimeoutError' })
-  await vi.advanceTimersByTimeAsync(0)
-  end()
+  await vi.advanceTimersByTimeAsync(44_900)
+  expect(frames[0]?.isConnected).toBe(true)
+  await vi.advanceTimersByTimeAsync(200)
   await failed
   expect(frames[0]?.isConnected).toBe(false)
   await run(async () => {})
   expect(frames).toHaveLength(2)
 })
 
+test('a page of Twitch on which FKN itself ran out of time is not used again', async () => {
+  const { frames, evaluate, session } = directories()
+  evaluate.mockRejectedValueOnce(Object.assign(Error('Evaluation timed out'), { name: 'TimeoutError' }))
+  const run = accountRequests(session, signal)
+  await expect(run((frame, active) => accountRequest(frame, active, query, variables))).rejects.toThrow()
+  expect(frames[0]?.isConnected).toBe(false)
+  await run(async () => {})
+  expect(frames).toHaveLength(2)
+})
+
+test('a question that lost its answer keeps nobody waiting for more than ten minutes', async () => {
+  const { frames, session } = directories(new Promise(() => {}))
+  const run = accountRequests(session, signal)
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => {
+    const limit = new AbortController()
+    setTimeout(() => limit.abort(new DOMException('Too slow', 'TimeoutError')), ms)
+    return limit.signal
+  })
+  const freed = expect(run(async () => {})).rejects.toMatchObject({ name: 'TimeoutError' })
+  await vi.advanceTimersByTimeAsync(599_900)
+  expect(frames[0]?.isConnected).toBe(true)
+  await vi.advanceTimersByTimeAsync(200)
+  await freed
+  expect(frames[0]?.isConnected).toBe(false)
+})
+
+test('a no is heard even when the request it was for has ended meanwhile', async () => {
+  const answer = Promise.withResolvers<{ allow: boolean }[]>()
+  const { frame, permissions } = setup()
+  permissions.mockReturnValue(answer.promise)
+  const left = new AbortController()
+  const refused = vi.fn()
+  const account = chatAccount(run => frameTask(left.signal, () => run(frame, left.signal)), 'lake', () => viewer)
+  const change = expect(account.change('Claim', 'mutation TallyClaim { claim }', {}, undefined, undefined, refused)).rejects.toThrow()
+  left.abort()
+  await change
+  expect(refused).not.toHaveBeenCalled()
+  answer.resolve([{ allow: false }])
+  await vi.waitFor(() => expect(refused).toHaveBeenCalledOnce())
+})
+
 for (const [what, read] of [
   ['recording', viewerRecording], ['live channel', subscriberPlaylist],
-] as const) test('playback of a ' + what + ' waits 45 seconds for an answer about the account, not longer', async () => {
-  const { attach, session } = directories()
-  attach.mockReturnValueOnce(new Promise(() => {}))
-  const end = endOfStep()
+] as const) test('playback of a ' + what + ' waits for the viewer, and then 45 seconds for Twitch', async () => {
+  const answer = Promise.withResolvers<{ allow: boolean }[]>()
+  const { frames, evaluate, session } = directories(answer.promise)
   const failed = expect(read(session, '123', signal)).rejects.toMatchObject({ name: 'TimeoutError' })
-  await vi.advanceTimersByTimeAsync(0)
-  end()
+  await vi.advanceTimersByTimeAsync(300_000)
+  answer.resolve([{ allow: true }])
+  await vi.advanceTimersByTimeAsync(44_900)
+  expect(evaluate).toHaveBeenCalled()
+  expect(frames[0]?.isConnected).toBe(true)
+  await vi.advanceTimersByTimeAsync(200)
   await failed
+  expect(frames[0]?.isConnected).toBe(false)
 })

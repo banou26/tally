@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact'
 import { ChevronRight, Heart, SlidersHorizontal, Users } from 'lucide-preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
-import type { Session } from './auth'
+import { refusal, type Session } from './auth'
 import { collection, continueWatching, useCollection, type LibraryEntry } from './collection'
 import { enrich, type useDirectory } from './directory'
 import { Density, Language, matchesLanguage, ordered, roomHeading, Sort, type SortOrder } from './discovery-filters'
@@ -188,7 +188,7 @@ export const Following = (props: Props) => {
       </div>}
     </>}
     {failed || manage.denied ? <p class="no-results" role="status">
-      {denied || manage.denied ? 'Twitch access declined.' : 'Couldn’t load this list.'}
+      {denied || manage.denied ? refusal() : 'Couldn’t load this list.'}
       <button type="button" onClick={manage.denied ? manage.retry : following ? more : retry}>Retry</button>
     </p> : following?.next && (tab !== 'channels' || !rows.length) && <div class="expand-row">
       <button type="button" onClick={more} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Show more'}</button>

@@ -1,5 +1,5 @@
 import type { ExtensionAboutPanel } from './about'
-import { accountClient, asksForHosts, attach, bounded, frameTask, permitted, type Session } from './auth'
+import { accountClient, ask, asksForHosts, attach, bounded, permitted, type Session } from './auth'
 import { desktopTwitch, targetOf } from './routes'
 
 type IsolateArgs = { login: string, extId: string, name: string }
@@ -70,9 +70,7 @@ export const openExtensionPanel = async ({
 }): Promise<'open' | 'denied' | 'unavailable'> => {
   if (!/^[a-z0-9_]{1,25}$/.test(login) || targetOf(login)?.kind !== 'live') return 'unavailable'
   const closed = new AbortController()
-  const active = AbortSignal.any([signal, closed.signal, ...(session ? [session.signal] : [])])
-  active.throwIfAborted()
-  return frameTask(active, async () => {
+  return bounded(AbortSignal.any([signal, closed.signal, ...(session ? [session.signal] : [])]), 45_000, async active => {
     const close = () => {
       closed.abort()
       onClose()
@@ -84,23 +82,21 @@ export const openExtensionPanel = async ({
     const widget = ['supervisor.ext-twitch.tv', panel.extId + '.ext-twitch.tv']
     const hosts = ['www.twitch.tv', ...(asksForHosts(client) ? widget : [])]
     const reason = 'Display the ' + panel.name.slice(0, 60) + ' Twitch extension widget'
-    if (!await permitted(client, hosts, reason)) return 'denied'
-    const frame = await bounded(active, 45_000, () => attach(client, iframe, close, hosts))
+    if (!await permitted(client, active, hosts, reason)) return 'denied'
+    active.throwIfAborted()
+    const frame = await attach(client, iframe, close, hosts)
     // Tally's code only runs in Twitch's own page. In FKN Desktop the frame would ask for every host of the attachment.
     const code = { category: 'evaluation' as const, reason }
-    const [permission] = asksForHosts(client)
-      ? await client.askPermissions([{ ...code, hosts: ['www.twitch.tv'] }])
-      : await frame.requestPermissions([code])
+    const [permission] = await ask(asksForHosts(client)
+      ? client.askPermissions([{ ...code, hosts: ['www.twitch.tv'] }])
+      : frame.requestPermissions([code]), active)
     active.throwIfAborted()
     if (!permission?.allow) return 'denied'
-    const outcome = await bounded(active, 45_000, async loading => {
-      await frame.goto(desktopTwitch('https://www.twitch.tv/' + login + '/about'), {
-        waitUntil: 'commit', timeout: 25_000, domains: widget,
-      })
-      loading.throwIfAborted()
-      return frame.evaluate(isolateExtensionPanel, { login, extId: panel.extId, name: panel.name })
+    await frame.goto(desktopTwitch('https://www.twitch.tv/' + login + '/about'), {
+      waitUntil: 'commit', timeout: 25_000, domains: widget,
     })
-    if (outcome !== 'ready') return 'unavailable'
+    active.throwIfAborted()
+    if (await frame.evaluate(isolateExtensionPanel, { login, extId: panel.extId, name: panel.name }) !== 'ready') return 'unavailable'
     onReady()
     return 'open'
   })
