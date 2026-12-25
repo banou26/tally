@@ -941,6 +941,40 @@ test('the button of the party chat covers neither the controls, the chat nor the
   } finally { await guest.close() }
 })
 
+for (const [screen, edge, options] of [
+  ['a computer', '.channel-info.toolbar', { viewport: { width: 1280, height: 800 } }],
+  ['a phone held sideways', '.player .controls', { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }],
+] as const) test(`the party’s buttons cover no others when the picture takes the height of ${screen}`, async ({ page, browser }) => {
+  const guest = await browser.newPage(options)
+  try {
+    await rooms(page, guest, 'build')
+    await page.addInitScript(() => Reflect.set(window, 'mediaPage', true))
+    await guest.addInitScript(() => Reflect.set(window, 'channelPage', true))
+    await page.goto('/#/video/123')
+    await open(page)
+    await page.getByText('Start a party').click()
+    await expect(page.getByText('Leave party')).toBeVisible()
+    await guest.goto('https://tally.test/party#' + code)
+    await expect(guest).toHaveURL(/#\/video\/123$/)
+    await guest.evaluate(() => { location.hash = '#/live/lake' })
+    await expect(guest.getByRole('button', { name: 'Back to party' })).toBeVisible()
+    await expect(guest.locator('.control-row').getByRole('button', { name: 'Fullscreen' })).toBeAttached()
+    const covered = () => guest.evaluate(() => {
+      const box = document.querySelector('.party-tools')!.getBoundingClientRect()
+      return Array.from(document.querySelectorAll('.toolbar button, .control-row button')).filter(button => {
+        const { left, right, top, bottom } = button.getBoundingClientRect()
+        return right > box.left && left < box.right && bottom > box.top && top < box.bottom
+      }).map(button => button.ariaLabel)
+    })
+    await expect.poll(covered).toEqual([])
+    // On the computer the channel's bar still stands above them, and needs no room for them.
+    await expect(guest.locator('.toolbar')).toHaveCSS('margin-right', screen === 'a computer' ? '0px' : '194px')
+    await guest.getByRole('button', { name: 'Hide chat' }).first().click()
+    await expect.poll(() => guest.locator(edge).evaluate(node => innerHeight - node.getBoundingClientRect().top)).toBeLessThan(90)
+    await expect.poll(covered).toEqual([])
+  } finally { await guest.close() }
+})
+
 test('a party stays in step after its leader opens two other seconds of the same recording', async ({ page, browser }) => {
   const guest = await browser.newPage()
   try {
