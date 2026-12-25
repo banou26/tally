@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Bell, BellDot, BellOff, BellRing, Check, ChevronDown, Diamond, Gift, Heart, LoaderCircle, Radio, RefreshCw, Star } from 'lucide-preact'
 import { refusal, type Session } from './auth'
 import { compactCount } from './catalog'
-import type { ChatSnapshot, SaveChat } from './chat/account'
+import { blockedPeople, type Blocked, type ChatSnapshot, type SaveChat } from './chat/account'
 import { collection } from './collection'
 import type { AccountRail } from './following'
 import type { PurchaseIntent } from './purchase'
@@ -14,6 +14,8 @@ type Result = {
   owner: Session
   value?: Relationship
   busy: boolean
+  /** Still on while the chat is read after the rest. */
+  reading: boolean
   message?: string
   subscribed?: boolean
   subChecked?: boolean
@@ -79,7 +81,7 @@ export const useChannelActions = ({ session, login, known, chat, livePlayback, m
     const show = (busy: boolean, message?: string) => {
       if (active()) {
         setResult({
-          login, owner: session, value, busy, message,
+          login, owner: session, value, busy, reading: busy || readingExtras.current, message,
           subscribed, subChecked,
         })
       }
@@ -119,9 +121,9 @@ export const useChannelActions = ({ session, login, known, chat, livePlayback, m
       value = next
       update.current(next)
       if (action === 'unfollow' && !next.following) collection.forget(login)
+      readingExtras.current = false
       show(false)
       work.current = undefined
-      readingExtras.current = false
     }).catch(error => {
       if (!active()) return
       if (error?.status === 401) return expire()
@@ -132,6 +134,7 @@ export const useChannelActions = ({ session, login, known, chat, livePlayback, m
         subscribed = undefined
         revoke()
       }
+      readingExtras.current = false
       show(false, refused ? refusal('Permission declined.') : action === 'read' ? 'Status unavailable.' :
         action === 'notifications' ? 'Notifications unavailable.' : 'Change not confirmed.')
     }).finally(() => {
@@ -179,9 +182,14 @@ export const useChannelActions = ({ session, login, known, chat, livePlayback, m
       if (subWork.current === controller) subWork.current = undefined
     })
   }, [subscribable, session, login, current?.value, current?.busy, current?.subscribed, current?.subChecked])
+  const people = session && blockedPeople.get(session)?.people
+  const blocked: Blocked = {
+    people: chatData?.viewer.mod ? undefined : people,
+    retry: chat && current && !current.reading && !people ? () => run('read') : undefined,
+  }
   return {
     signed: !!session, value: current?.value, busy: connecting || (current?.busy ?? !!session), message: current?.message,
-    chatData, saveChat, subscribed: current?.subscribed, subChecked: current?.subChecked, run,
+    chatData, saveChat, blocked, subscribed: current?.subscribed, subChecked: current?.subChecked, run,
     bits: chatData?.viewer.bits === undefined ? undefined : compactCount(String(chatData.viewer.bits)),
   }
 }

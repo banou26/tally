@@ -10,7 +10,7 @@ import {
   ArrowDown, ArrowDownUp, ArrowUp, ChevronRight, FastForward, History, Keyboard, LockKeyhole, BookOpen, Pin, SlidersHorizontal,
   Activity, Coins, Diamond, Search, Settings, Shield, UsersRound, X,
 } from 'lucide-preact'
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { channelHref, chatHref, openChatWindow } from '../routes'
 import { clock } from '../replay'
@@ -18,7 +18,7 @@ import { compactCount } from '../catalog'
 import { onReturn } from '../delay'
 import { TogetherMenu } from '../stream-audience'
 import type { Together } from '../stream-together'
-import { chatError, type ChatSnapshot, type SaveChat } from './account'
+import { blockedPeople, chatError, type Blocked, type ChatSnapshot, type SaveChat } from './account'
 import { useChatAccount } from './use-account'
 import { useChatScroll, useUnreadBreak } from './scroll'
 import { ChatPanel } from './chat-panel'
@@ -60,6 +60,7 @@ type Options = {
   badges?: ChatBadges
   avatar?: string
   snapshot?: ChatSnapshot
+  blocked: Blocked
   liveVideo?: HTMLVideoElement
   room?: Room
   dockDraft?: { text: string }
@@ -125,7 +126,7 @@ type Panel = { trigger: HTMLElement } & (ChatSelection | { kind: 'settings' | 't
   | { kind: 'send', id?: never, send: () => void })
 
 /** A single, native chat surface remains mounted through account, transport and room failures. */
-export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avatar, snapshot, saveChat, onFollowed, buyBits, liveVideo, room: watch, stream, dockDraft, shared, bonuses }: Options) => {
+export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avatar, snapshot, blocked, saveChat, onFollowed, buyBits, liveVideo, room: watch, stream, dockDraft, shared, bonuses }: Options) => {
   const [panel, setPanel] = useState<Panel>()
   const settingsButton = useRequestedSettings(watch?.settingsRequest, trigger => setPanel({ kind: 'settings', trigger }))
   const insert = useRef<((text: string) => void) | null>(null)
@@ -145,6 +146,9 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
   const [muted, setMuted] = useState<string[]>([])
   const mutedRef = useRef(muted)
   mutedRef.current = muted
+  const hidden = useMemo(() => new Set([...muted, ...blocked.people ?? []]), [muted, blocked.people])
+  const silent = useRef<ReadonlySet<string> | undefined>(undefined)
+  silent.current = session && blockedPeople.get(session)?.people
   const [failure, setFailure] = useState('')
   const latest = useRef(prefs)
   latest.current = prefs
@@ -262,7 +266,8 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
       if (event.type === 'message') {
         if (mutedRef.current.includes(event.message.login) || isBlocked(event.message, current)) return
         const kind = classify(event.message, current)
-        if (!quiet.current && kind !== 'hidden' && (kind === 'highlight' || isTracked(event.message.login, current)) && current.sound && audio.current) {
+        // A blocked person's rows are kept, since the viewer's role, which can show them, is read later. They never make a sound.
+        if (!quiet.current && kind !== 'hidden' && !silent.current?.has(event.message.login) && (kind === 'highlight' || isTracked(event.message.login, current)) && current.sound && audio.current) {
           chime(audio.current)
         }
       }
@@ -291,7 +296,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
     return () => controller.abort()
   }, [room])
 
-  const allowed = (row: Row) => !muted.includes(row.login) && classify(row, prefs) !== 'hidden'
+  const allowed = (row: Row) => !hidden.has(row.login) && classify(row, prefs) !== 'hidden'
   const visible = timing.shown.filter(allowed)
   const all = timing.behind ? rows.filter(allowed) : visible
   const stamp = timing.frame?.stamp
@@ -493,7 +498,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
           <button onClick={() => showPanel('vips', panel.trigger)}>VIPs</button>
         </div>}
         {(panel.kind === 'moderators' || panel.kind === 'vips' || (panel.kind === 'people' && self)) &&
-          <People account={account} viewer={self} login={login} muted={muted} rows={visible}
+          <People account={account} viewer={self} login={login} muted={hidden} rows={visible}
             role={panel.kind === 'people' ? undefined : panel.kind}
             recent={() => showPanel('chatters', panel.trigger)}
             select={name => setPanel({ kind: 'viewer', login: name, trigger: panel.trigger, listing: true })} />}
@@ -512,7 +517,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
             insert.current?.('@' + viewer.login)
           }} />}
         {panel.kind === 'settings' && <div class="chat-options">
-          <ReadingSettings prefs={prefs} change={change} openOverlay={watch?.overlay && (() => {
+          <ReadingSettings prefs={prefs} change={change} retryBlocked={blocked.retry} openOverlay={watch?.overlay && (() => {
             dismiss()
             watch.overlay?.open()
           })} />
@@ -583,7 +588,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
         </div>}
         <RoomEvents account={account} viewer={self} signIn={!session && !prefs.anonymous ? signIn : undefined}
           login={login} prefs={prefs} rows={rows} emotes={emotes}
-          moderation={moderation.current} muted={muted} onPoints={onPoints}
+          moderation={moderation.current} muted={hidden} onPoints={onPoints}
           hidden={searchOpen || timing.delayed || timing.held}
           actions={actions} fallback={<button type="button" class="room-summary" aria-haspopup="dialog"
             aria-expanded={panel?.kind === 'rules'} onClick={event => showPanel('rules', event.currentTarget)}>
@@ -597,7 +602,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
           <button type="button" class="chat-icon" aria-label="Chat timing options" title="Chat timing options"
             onClick={event => toggle('settings', event.currentTarget)}><SlidersHorizontal size={16} /></button>
         </div>}
-        {showActivity && <ActivityFeed items={currentActivity} prefs={prefs} muted={muted} />}
+        {showActivity && <ActivityFeed items={currentActivity} prefs={prefs} muted={hidden} />}
         {searchOpen && <RoomSearch query={searchQuery} change={setSearchQuery} count={filtered.length}
           mentions={!!self} close={closeSearch} trigger={searchButton} />}
         {pinned && !searchOpen && <div class="pin"><Pin size={16} aria-label="Pinned" /><Message key={pinned.id} row={pinned} viewer={self?.login} prefs={prefs} emotes={emotes} badges={badges}

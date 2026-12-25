@@ -55,14 +55,14 @@ export const reconcileActivity = (items: ActivityItem[], rows: Row[]) => {
 }
 
 /** Apply the same filters as the live log, including mutes on named moderation events. */
-export const visibleActivity = (items: ActivityItem[], prefs: Preferences, muted: string[]) =>
+export const visibleActivity = (items: ActivityItem[], prefs: Preferences, muted: ReadonlySet<string>) =>
   items.filter(item => 'message' in item
-    ? !muted.includes(item.message.login) && classify(item.message, prefs) !== 'hidden'
-    : !item.login || !muted.includes(item.login))
+    ? !muted.has(item.message.login) && classify(item.message, prefs) !== 'hidden'
+    : !item.login || !muted.has(item.login))
 
 /** The panel follows incoming activity without changing chat order, search or scroll position. */
 export const ActivityFeed = ({ items, prefs, muted }: {
-  items: ActivityItem[], prefs: Preferences, muted: string[],
+  items: ActivityItem[], prefs: Preferences, muted: ReadonlySet<string>,
 }) => {
   const visible = visibleActivity(items, prefs, muted)
   return <section class="chat-activity" aria-label="Activity feed" tabIndex={0}>

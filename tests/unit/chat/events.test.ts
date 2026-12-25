@@ -131,7 +131,6 @@ const simulate = (reply: unknown, after: unknown = data, onGrant?: () => void) =
   const writes: Record<string, unknown>[] = []
   const account: ChatAccount = {
     channelLogin: user.login,
-    load: async () => { throw Error('Unexpected account load') },
     query: async <T>() => (writes.length ? after : data) as T,
     change: async <T>(_reason: string, _mutation: string, variables: Record<string, unknown>,
       valid?: (viewer: ChatViewer) => boolean, afterGrant?: () => Promise<void>) => {

@@ -1,6 +1,6 @@
 import type { Frame } from '@fkn/lib'
 import { accountRequest, grant, type AccountRequests } from '../account-requests'
-import { refusal } from '../auth'
+import { bounded, refusal, type Session } from '../auth'
 import { avatar } from '../card-fields'
 import { recentFields, twitchHistory } from './recent'
 import type { ChatMessage } from './irc'
@@ -141,12 +141,29 @@ export const chatViewer = ({ currentUser: viewer, user }: ViewerData, login: str
   }
 }
 
+/** Who the viewer with this id blocked on Twitch, by login. One answer serves every room until the sign-out, or until twitch.tv has another account. */
+export const blockedPeople = new WeakMap<Session, { id: string, people: ReadonlySet<string> }>()
+
+/** What a chat gets of it: nobody where the viewer moderates, and `retry` while the list is missing. */
+export type Blocked = { people?: ReadonlySet<string>, retry?: () => void }
+
+// Twitch's schema has no null for this list, so its failure voids all of currentUser. Asked for apart, it leaves the chat alone.
+const readBlocked = async (frame: Frame, signal: AbortSignal, session: Session) => {
+  const { currentUser } = await accountRequest<{ currentUser?: { id: string, blockedUsers: ({ login: string } | null)[] } | null }>(
+    frame, signal, 'query TallyBlocked { currentUser { id blockedUsers { login } } }', {})
+  if (currentUser) blockedPeople.set(session, { id: currentUser.id, people: new Set(currentUser.blockedUsers.flatMap(user => user ? user.login : [])) })
+}
+
 /** Query the existing directory. No navigation or chat document is needed. */
-export const readChat = async (frame: Frame, signal: AbortSignal, login: string): Promise<ChatSnapshot> => {
-  await grant(frame, signal, 'evaluation', 'Show your chat identity, room rules, balances and earlier messages')
+export const readChat = async (frame: Frame, signal: AbortSignal, login: string, session: Session): Promise<ChatSnapshot> => {
+  await grant(frame, signal, 'evaluation', 'Show your chat identity, room rules, balances and earlier messages, and hide the people you blocked')
   const data = await accountRequest<ViewerData>(frame, signal, snapshot, { login })
   const viewer = chatViewer(data, login)
   if (!viewer) throw Error('Chat unavailable.')
+  // Everything here waits for the list, so that nobody on it shows for a moment. A slow list may hold it up for three seconds.
+  if (blockedPeople.get(session)?.id !== viewer.id) {
+    await bounded(signal, 3000, limit => readBlocked(frame, limit, session)).catch(() => {})
+  }
   const icon = avatar(data.currentUser?.profileImageURL ?? null)
   const following = followingFromSelf(data.user?.self)
   const subscribed = subscriptionFromSelf(data.user?.self)
@@ -179,7 +196,6 @@ export const chatError = (error: unknown, fallback = 'Chat unavailable. Try agai
 export const chatAccount = (run: AccountRequests, login: string, current: () => ChatViewer | undefined,
   roomChanged?: (viewer: ChatViewer) => void) => ({
   channelLogin: login,
-  load: () => run((frame, signal) => readChat(frame, signal, login)),
   query: <T>(query: string, variables: Record<string, unknown>) => run(async (frame, signal) => {
     const expected = current()
     if (!expected) throw new ChatError('Chat account unavailable.')

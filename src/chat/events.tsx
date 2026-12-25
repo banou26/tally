@@ -89,7 +89,7 @@ type Options = {
   emotes: EmoteMap
   signIn?: ButtonHTMLAttributes<HTMLButtonElement>
   account?: ChatAccount, viewer?: ChatViewer, login: string, prefs: Preferences, rows: Row[],
-  moderation: Moderation[], muted?: string[], onPoints: (n: number) => void,
+  moderation: Moderation[], muted: ReadonlySet<string>, onPoints: (n: number) => void,
   hidden?: boolean, fallback?: ComponentChildren, actions?: ComponentChildren,
 }
 
@@ -436,7 +436,7 @@ export const RoomEvents = (props: Options) => {
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [ticking])
-  const pin = room?.pin && !props.muted?.includes(room.pin.row.login) && room.pin.ends > now && visiblePin(room.pin.row, props)
+  const pin = room?.pin && !props.muted.has(room.pin.row.login) && room.pin.ends > now && visiblePin(room.pin.row, props)
   const signed = !prefs.anonymous && viewer && viewer.channelID === room?.id ? viewer : undefined
   return <div class="room-events" ref={root} style={{ display: props.hidden ? 'none' : undefined }}>
     <div class="room-banner">

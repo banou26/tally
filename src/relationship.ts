@@ -303,7 +303,7 @@ export const channelAction = async (
     for (let attempt = 0; attempt < 3; attempt++) {
       if (attempt) await delay(250, signal)
       try {
-        const data = await readChat(frame, signal, login)
+        const data = await readChat(frame, signal, login, session)
         if (!signal.aborted && data.avatar) hydrate({ avatar: data.avatar })
         if (!signal.aborted && chat.allowed()) chat.show(data)
         return { ok: true, following: data.following, subscribed: data.subscribed }

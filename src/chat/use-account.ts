@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef } from 'preact/hooks'
 import { accountRequests, type AccountRequests } from '../account-requests'
 import type { Session } from '../auth'
 import { followedLive, oldAfter, type AccountRail } from '../following'
-import { chatAccount, ChatError, type ChatSnapshot, type ChatViewer, type SaveChat } from './account'
+import { chatAccount, ChatError, readChat, type ChatSnapshot, type ChatViewer, type SaveChat } from './account'
 
 /** When Twitch was last asked who is live. Every channel opens a page of its own, and all share this clock. */
 const asked = new WeakMap<Session, number>()
@@ -36,7 +36,7 @@ export const useChatAccount = (session: Session | undefined, login: string, room
       save(old => old.viewer.id === fresh.id && old.viewer.channelID === fresh.channelID
         ? { ...old, viewer: { ...old.viewer, mod, vip, warning, rules } } : old)
     })
-    return { account, cancel }
+    return { account, cancel, load: () => run((frame, signal) => readChat(frame, signal, login, session)) }
   }, [session, login, save])
   useLayoutEffect(() => {
     return () => connection?.cancel.abort()
@@ -44,7 +44,7 @@ export const useChatAccount = (session: Session | undefined, login: string, room
   const ensure = useCallback(async (reload = false) => {
     if (!connection || mismatch) throw new ChatError('Chat account unavailable.')
     if (current.current && !reload) return current.current
-    const next = await connection.account.load()
+    const next = await connection.load()
     connection.cancel.signal.throwIfAborted()
     if ((room && room !== next.viewer.channelID) || (current.current && current.current.id !== next.viewer.id)) {
       throw new ChatError('Chat account changed.')

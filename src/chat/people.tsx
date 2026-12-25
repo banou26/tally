@@ -28,9 +28,8 @@ const recentRoles = (rows: Row[], role: RoleList): Chatters => {
 
 // Twitch can repeat a bot in Moderators and Chat bots. De-duplicate within
 // each group and remove named roles from the general viewer list only.
-const roster = (data: Chatters | undefined, muted: string[], broadcaster: string) => {
+const roster = (data: Chatters | undefined, muted: ReadonlySet<string>, broadcaster: string) => {
   const lists: ChatterGroups<Chatter> = {}
-  const hidden = new Set(muted)
   const assigned = new Set<string>()
   const bots = new Set<string>()
   for (const group of groups) {
@@ -39,7 +38,7 @@ const roster = (data: Chatters | undefined, muted: string[], broadcaster: string
     const names = new Set<string>()
     for (const member of people) {
       const login = member?.login
-      if (typeof login !== 'string' || !/^[a-z0-9_]{1,25}$/.test(login) || hidden.has(login)) continue
+      if (typeof login !== 'string' || !/^[a-z0-9_]{1,25}$/.test(login) || muted.has(login)) continue
       if (login !== broadcaster && (group === 'chatbots' || KNOWN_BOTS.has(login))) bots.add(login)
       if (group === 'viewers' && (assigned.has(login) || bots.has(login))) continue
       names.add(login)
@@ -54,7 +53,7 @@ const roster = (data: Chatters | undefined, muted: string[], broadcaster: string
 /** Read the channel list only while requested. Names are session-only and never counted as messages. */
 export const People = ({ account, viewer, login, select, muted, recent, role, rows }: {
   account?: ChatAccount, viewer?: ChatViewer, login: string, role?: RoleList, rows: Row[],
-  muted: string[], recent: () => void, select: (name: string) => void,
+  muted: ReadonlySet<string>, recent: () => void, select: (name: string) => void,
 }) => {
   const [data, setData] = useState<Chatters>()
   const [error, setError] = useState('')

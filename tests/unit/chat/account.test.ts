@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import type { Frame } from '@fkn/lib'
 import { accountPath, accountRequest, accountRequests, viewerRecording } from '../../../src/account-requests'
 import { frameTask, type Session } from '../../../src/auth'
-import { chatAccount, chatViewer, readChat } from '../../../src/chat/account'
+import { blockedPeople, chatAccount, chatViewer, readChat } from '../../../src/chat/account'
 import { moderate } from '../../../src/chat/moderation'
 import { canDelete, sendMessage } from '../../../src/chat/submit'
 import { subscriberPlaylist } from '../../../src/player/subscriber'
@@ -81,22 +81,56 @@ test('the account history query requests the source room and bars deletion of sh
   const sample = { id: 'a', sender: { id: viewer.id, login: viewer.login }, content: { text: 'Hi' } }
   const recentChatMessages = [{ ...sample, sourceChannel: { id: '2' } }, { ...sample, id: 'b', sourceChannel: { id: '1' } }]
   client.query.mockResolvedValueOnce({ data: { ...data, user: { ...data.user, channel: { ...data.user.channel, recentChatMessages } } } })
-  const { recent } = await readChat(frame, signal, 'lake')
+  const { recent } = await readChat(frame, signal, 'lake', {} as Session)
   expect(JSON.stringify(client.query.mock.calls[0]![0].query)).toContain('"sourceChannel"')
   expect(recent.map(row => canDelete(viewer, row))).toEqual([false, true])
 })
 
 test('the directory uses a read-only document for history, then a distinct, freshly authorized write', async () => {
   const { frame, client, permissions, account } = setup()
-  expect(await readChat(frame, signal, 'lake')).toMatchObject({ viewer, recent: [] })
+  expect(await readChat(frame, signal, 'lake', {} as Session)).toMatchObject({ viewer, recent: [] })
   expect(client.mutate).not.toHaveBeenCalled()
+  client.query.mockClear()
   expect(await sendMessage(account, viewer, 'hello', 'other', () => true)).toBe('sent')
-  expect(client.query).toHaveBeenCalledTimes(2)
+  expect(client.query).toHaveBeenCalledOnce()
   expect(permissions.mock.calls.map(([grants]) => grants[0].category)).toEqual(['evaluation', 'interaction'])
   expect(client.mutate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     mutation: expect.objectContaining({ kind: 'Document' }), fetchPolicy: 'no-cache',
     variables: { input: { message: 'hello', channelID: '1', nonce: expect.any(String), replyParentMessageID: 'other' } },
   }))
+})
+
+test('the people a viewer blocked are read once per account, and the chat works without them', async () => {
+  const { frame, client, permissions } = setup()
+  const session = {} as Session
+  let account = data.currentUser
+  // Twitch leaves the whole viewer out when it cannot give the list, and keeps a gap for an account that is gone.
+  const answers = [null, { id: '42', blockedUsers: [null, { login: 'river' }] }, { id: '77', blockedUsers: [{ login: 'moss' }] }]
+  client.query.mockImplementation(async ({ query }) => ({
+    data: query.definitions[0].name.value === 'TallyBlocked' ? { currentUser: answers.shift() } : { ...data, currentUser: account },
+  }))
+  const read = async () => (await readChat(frame, signal, 'lake', session)).viewer.id
+  expect(await read()).toBe('42')
+  expect(permissions.mock.calls[0]![0][0].reason).toContain('the people you blocked')
+  expect(blockedPeople.has(session)).toBe(false)
+  for (let i = 0; i < 2; i++) expect(await read()).toBe('42')
+  expect(blockedPeople.get(session)?.people).toEqual(new Set(['river']))
+  // The viewer changes accounts on twitch.tv.
+  account = { ...account, id: '77' }
+  for (let i = 0; i < 2; i++) expect(await read()).toBe('77')
+  expect(blockedPeople.get(session)?.people).toEqual(new Set(['moss']))
+  expect(client.query).toHaveBeenCalledTimes(8)
+})
+
+test('the chat waits three seconds for a list of blocked people that never comes', async () => {
+  vi.useFakeTimers()
+  const { frame, client } = setup()
+  const session = {} as Session
+  client.query.mockImplementation(({ query }) => query.definitions[0].name.value === 'TallyBlocked' ? new Promise(() => {}) : Promise.resolve({ data }))
+  const reading = readChat(frame, signal, 'lake', session)
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(await reading).toMatchObject({ viewer })
+  expect(blockedPeople.has(session)).toBe(false)
 })
 
 test('a partial account check cannot authorize a chat send', async () => {

@@ -201,9 +201,10 @@ export const RoomSearch = ({ query, change, count, thread, mentions, close, trig
 }
 
 /** The first screen of settings covers frequent adjustments. The remaining controls scroll in place. */
-export const ReadingSettings = ({ prefs, change, replay, openOverlay }: {
-  prefs: Preferences, change: (next: Preferences) => void, replay?: boolean, openOverlay?: () => void,
+export const ReadingSettings = ({ prefs, change, replay, retryBlocked, openOverlay }: {
+  prefs: Preferences, change: (next: Preferences) => void, replay?: boolean, retryBlocked?: () => void, openOverlay?: () => void,
 }) => <>
+  {retryBlocked && <p role="status">Couldn’t load the people you blocked. <button type="button" onClick={retryBlocked}>Retry</button></p>}
   <ChatSize prefs={prefs} change={change} />
   {openOverlay && <button class="room-link" type="button" aria-haspopup="dialog" onClick={openOverlay}>
     <MessageSquareText size={17} />Customize over-screen messages<ChevronRight size={16} />

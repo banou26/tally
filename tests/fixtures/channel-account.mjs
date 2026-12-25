@@ -167,6 +167,11 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
         ]
         return { data: { currentUser: me, user } }
       }
+      case 'TallyBlocked':
+        if (options.late) await new Promise(resolve => setTimeout(resolve, 300))
+        // An account that is gone leaves a gap in the list. When the list fails, Twitch leaves out the whole viewer.
+        return { data: { currentUser: config.blocked === null ? null
+          : { id: me.id, blockedUsers: [null, ...(config.blocked ?? []).map(login => ({ login }))] } } }
       case 'TallyChatIdentity': {
         const badge = { setID: 'premium', version: '1', title: 'Prime Gaming' }
         const sub = { setID: 'subscriber', version: '6', title: 'Subscriber' }

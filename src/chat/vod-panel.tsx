@@ -7,6 +7,7 @@ import { useChatScroll } from './scroll'
 import { OverScreen } from './over-screen'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Preferences } from './preferences'
+import type { Blocked } from './account'
 import { matchesSearch, messageGroups, toggleUserInList } from './filters'
 import { classify, isTracked } from './preferences'
 import type { EmoteMap } from './emotes'
@@ -25,6 +26,7 @@ type Props = {
   initialOffset?: number
   video?: HTMLVideoElement
   prefs: Preferences
+  blocked: Blocked
   change: (next: Preferences) => void
   hide?: () => void
   badges?: ChatBadges
@@ -44,7 +46,7 @@ const labels = {
 type Panel = { trigger: HTMLButtonElement } & ({ kind: 'settings' | 'chatters' | 'tools' } | { kind: 'viewer', login: string })
 
 /** Synchronized chat replay alongside recorded broadcasts using public GQL comment offsets. */
-export const VodChat = ({ videoId, ownerId, login, room, initialOffset = 0, video, prefs, change, hide, badges }: Props) => {
+export const VodChat = ({ videoId, ownerId, login, room, initialOffset = 0, video, prefs, blocked, change, hide, badges }: Props) => {
   const startAt = Math.max(0, Math.floor(video?.currentTime || initialOffset || 0))
   const [comments, setComments] = useState<VodComment[]>([])
   const [emotes, setEmotes] = useState<EmoteMap>(() => new Map())
@@ -135,7 +137,7 @@ export const VodChat = ({ videoId, ownerId, login, room, initialOffset = 0, vide
 
   const at = held == null ? seconds : Math.min(seconds, held)
   const timeline = visibleVodComments(comments, at)
-  const shown = timeline.filter(row => classify(row, prefs) !== 'hidden')
+  const shown = timeline.filter(row => !blocked.people?.has(row.login) && classify(row, prefs) !== 'hidden')
   const filtered = query?.trim() ? shown.filter(row => matchesSearch(row, query)) : shown
   const ordered = prefs.reverse ? filtered.toReversed() : filtered
   const groups = prefs.groupConsecutive ? messageGroups(ordered, prefs.reverse) : undefined
@@ -186,7 +188,7 @@ export const VodChat = ({ videoId, ownerId, login, room, initialOffset = 0, vide
           tracked={isTracked(viewer.login, prefs)}
           onToggleTrack={() => change({ ...prefs, trackedUsers: toggleUserInList(prefs.trackedUsers, viewer.login) })} />}
         {panel.kind === 'settings' && <div class="chat-options">
-          <ReadingSettings prefs={prefs} change={change} replay openOverlay={room?.overlay && (() => {
+          <ReadingSettings prefs={prefs} change={change} replay retryBlocked={blocked.retry} openOverlay={room?.overlay && (() => {
             setPanel(undefined)
             panel.trigger.focus({ preventScroll: true })
             room.overlay?.open()

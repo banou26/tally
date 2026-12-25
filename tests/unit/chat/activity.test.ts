@@ -12,8 +12,8 @@ test('Activity respects muted and filtered messages without losing legitimate ev
   const rows = [{ ...cheer('via'), shared: true }, { ...cheer('deleted'), removed: true }]
   const prefs = { ...defaults, blocked: 'blocked', hideShared: true }
   const merged = reconcileActivity(items, rows)
-  expect(visibleActivity(merged, prefs, ['muted'])).toEqual([items[4]])
-  expect(visibleActivity(merged, defaults, [])).toHaveLength(4)
+  expect(visibleActivity(merged, prefs, new Set(['muted']))).toEqual([items[4]])
+  expect(visibleActivity(merged, defaults, new Set())).toHaveLength(4)
   expect(reconcileActivity(merged, rows)).toBe(merged)
   expect(reconcileActivity(merged, [])).toBe(merged)
   expect(items[1]?.message).not.toHaveProperty('shared')
@@ -25,13 +25,13 @@ test('Activity keeps one copy of a replay and never exposes a hidden origin on a
   const repeated = addActivity(items, { type: 'message', message: cheer('leaf') }, 3)
   expect(repeated).toEqual(items)
   const next = reconcileActivity(items, [cheer('leaf')])
-  expect(visibleActivity(next, { ...defaults, hideShared: true }, [])).toEqual([])
+  expect(visibleActivity(next, { ...defaults, hideShared: true }, new Set())).toEqual([])
 })
 
 test('a clear for a muted chatter does not announce their name or discard unrelated activity', () => {
   const first: ActivityItem = { at: 1, message: cheer('fern') }
   const muted = { at: 2, message: cheer('owl') }
   const after = addActivity([first, muted], { type: 'clear', login: 'owl' }, 3)
-  expect(visibleActivity(after, defaults, ['owl'])).toEqual([first])
-  expect(visibleActivity(after, defaults, [])).toHaveLength(2)
+  expect(visibleActivity(after, defaults, new Set(['owl']))).toEqual([first])
+  expect(visibleActivity(after, defaults, new Set())).toHaveLength(2)
 })
