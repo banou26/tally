@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from '@playwright/test'
 import { button, open } from './chat-fixture'
-import { choose } from './fixture'
+import { choose, movableClock } from './fixture'
 
 const lines = (start: number, count: number) => Array.from({ length: count }, (_, index) => {
   const i = start + index
@@ -82,6 +82,30 @@ test('resuming chat separates the held messages without replacing a manual read 
   await expect(marker).toBeVisible({ timeout: 1600 })
   await expect(manual).toBeAttached()
   expect(await marker.evaluate(node => node.nextElementSibling?.querySelector('.chat-text')?.textContent)).toBe('Line 0')
+})
+
+test('chat keeps its lines from a press on the page to its click, a second at most', async ({ page }) => {
+  await movableClock(page)
+  const { log, push, arrived } = await open(page)
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
+  await button(page, 'Mute').hover()
+  await page.mouse.down()
+  push(lines(0, 2))
+  await arrived()
+  await page.clock.runFor(900)
+  await expect(log.locator('.chat-text')).toHaveCount(2)
+  await page.clock.runFor(200)
+  await expect(log.getByText('Line 1', { exact: true })).toBeInViewport()
+  await page.mouse.up()
+  // A press on an icon that is replaced right after brings no click.
+  await expect(button(page, 'Unmute')).toBeVisible()
+  await page.mouse.down()
+  push(lines(2, 2))
+  await arrived()
+  await expect(log.locator('.chat-text')).toHaveCount(4)
+  await page.mouse.up()
+  await page.clock.runFor(1)
+  await expect(log.getByText('Line 3', { exact: true })).toBeInViewport()
 })
 
 test('messages received with the room closed are marked on return and expire after catch-up', async ({ page }) => {

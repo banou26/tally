@@ -20,11 +20,13 @@ export const open = async (page: Page, options: { mod?: boolean, cheer?: boolean
   }, options)
   let push: (line: string) => void
   let close: () => Promise<void>
+  let answered: (() => void) | undefined
   let joined = 0
   await page.routeWebSocket(/irc-ws\.chat\.twitch\.tv/, socket => {
     push = line => socket.send(line + '\r\n')
     close = () => socket.close()
     socket.onMessage(command => {
+      if (String(command).startsWith('PONG')) answered?.()
       if (String(command).startsWith('NICK')) push(':tmi.twitch.tv 001 guest :ready')
       if (String(command).startsWith('JOIN')) {
         joined++
@@ -47,5 +49,10 @@ export const open = async (page: Page, options: { mod?: boolean, cheer?: boolean
     await close()
     await expect.poll(() => joined).toBe(before + 1)
   }
-  return { draft, log, push: (line: string) => push(line), drop }
+  /** Tally has read everything that was pushed before. */
+  const arrived = () => new Promise<void>(resolve => {
+    answered = resolve
+    push('PING :fixture')
+  })
+  return { draft, log, push: (line: string) => push(line), arrived, drop }
 }

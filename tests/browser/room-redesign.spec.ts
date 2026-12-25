@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { button, open, writes } from './chat-fixture'
-import { choose, serve } from './fixture'
+import { choose, movableClock, serve } from './fixture'
 
 const start = Date.UTC(2026, 0, 1, 12)
 const tabs = (page: Page) => page.getByRole('tablist', { name: 'Watch panel' })
@@ -358,7 +358,8 @@ test.describe('touch composer', () => {
   })
 })
 
-test('replay search and pause follow the recording without exposing later comments', async ({ page }) => {
+/** Opens a recording with a comment at its beginning and one after eight seconds. */
+const openReplay = async (page: Page) => {
   await serve(page, 'dist')
   await page.addInitScript(() => { Object.assign(window, { mediaPage: true, catalogPage: true }) })
   await page.route('https://gql.twitch.tv/gql', route => {
@@ -373,9 +374,27 @@ test('replay search and pause follow the recording without exposing later commen
     return route.fulfill({ headers, json: { data: query.includes('TallyVideoComments') ? { video: { comments } } : {} } })
   })
   await page.goto('/#/video/123')
-  const video = page.locator('.main-video')
   const log = page.getByRole('log', { name: 'Replay messages' })
   await expect(log).toContainText('Comment at 0')
+  return { video: page.locator('.main-video'), log }
+}
+
+test('a replay keeps its lines from a press on the page to its click', async ({ page }) => {
+  await movableClock(page)
+  const { video, log } = await openReplay(page)
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
+  await button(page, 'Mute').hover()
+  await page.mouse.down()
+  await video.evaluate((node: HTMLVideoElement) => { node.pause(); node.currentTime = 10 })
+  await expect(page.locator('.replay-clock')).toContainText('0:10')
+  await expect(log).not.toContainText('Comment at 8')
+  await page.mouse.up()
+  await page.clock.runFor(1)
+  await expect(log).toContainText('Comment at 8')
+})
+
+test('replay search and pause follow the recording without exposing later comments', async ({ page }) => {
+  const { video, log } = await openReplay(page)
   await button(page, 'More chat tools').click()
   await button(page, 'Pause chat').click()
   await video.evaluate((node: HTMLVideoElement) => { node.pause(); node.currentTime = 10 })

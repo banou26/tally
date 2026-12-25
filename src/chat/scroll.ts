@@ -83,6 +83,38 @@ export const useChatScroll = (reverse: boolean, pauseHover: boolean, paused = fa
   return { feed, follow, held, jump, setHovering, onScroll }
 }
 
+/**
+ * The lines of a chat stay as they are drawn from a press anywhere on the page until its click has come, a second at most. Otherwise a line
+ * moves away between pressing and releasing, and in a busy room most clicks on a name hit nothing. Safari on an iPhone goes further: a tap
+ * anywhere on the page brings no click when something that can be pressed appears meanwhile, such as a new line with its name, or a time
+ * that becomes a button. In a busy room that took 18 of 50 taps on the player (iOS 26.5).
+ */
+export const useStill = <T>(lines: T) => {
+  const [pressed, setPressed] = useState(false)
+  const drawn = useRef(lines)
+  if (!pressed) drawn.current = lines
+  useLayoutEffect(() => {
+    const stop = new AbortController()
+    let timer: number | undefined
+    const release = (milliseconds: number) => {
+      clearTimeout(timer)
+      timer = window.setTimeout(setPressed, milliseconds, false)
+    }
+    const press = () => {
+      setPressed(true)
+      // Safari waits for a timer of up to 400 ms that a touch sets, and for what it draws. So this one is longer.
+      release(1000)
+    }
+    window.addEventListener('pointerdown', press, { capture: true, signal: stop.signal })
+    window.addEventListener('click', () => release(0), { capture: true, signal: stop.signal })
+    return () => {
+      stop.abort()
+      clearTimeout(timer)
+    }
+  }, [])
+  return drawn.current
+}
+
 /** Record only the IDs at the picture when reading stops. Filtered or deleted
  * messages must not hide the boundary, and late history is never unread. */
 export const useUnreadBreak = (timeline: readonly Row[], visible: readonly Row[], paused: boolean) => {

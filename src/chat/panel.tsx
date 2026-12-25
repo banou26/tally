@@ -20,7 +20,7 @@ import { TogetherMenu } from '../stream-audience'
 import type { Together } from '../stream-together'
 import { blockedPeople, chatError, type Blocked, type ChatSnapshot, type SaveChat } from './account'
 import { useChatAccount } from './use-account'
-import { useChatScroll, useUnreadBreak } from './scroll'
+import { useChatScroll, useStill, useUnreadBreak } from './scroll'
 import { ChatPanel } from './chat-panel'
 import { ReplyThread } from './reply-thread'
 import { activeModes, ModeIndicator } from './mode-indicator'
@@ -432,6 +432,18 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
         row.userId !== self.channelID ? moderate : undefined}
       onMark={toggleMark} onThread={!inThread && row.replyTo ? openThread : undefined} />
   }
+  const lines = useStill(ordered.flatMap(row => {
+    const node = message(row, false)
+    if (row.id !== readMarkId && row.id !== unread) return [node]
+    const divider = row.id !== readMarkId
+      ? <div key="unread" class="read-mark unread" role="separator" aria-label="New messages">New messages</div>
+      : <div key={'mark:' + row.id} class="read-mark" role="separator" aria-label="Read up to here">
+        <span>Read up to here</span>
+        <button type="button" class="read-mark-clear" aria-label="Clear read mark" title="Clear read mark"
+          onClick={() => setReadMarkId(undefined)}><X size={13} /></button>
+      </div>
+    return prefs.reverse ? [divider, node] : [node, divider]
+  }))
   const applied = (event?: Moderation) => {
     if (event) {
       recordModeration(event)
@@ -645,20 +657,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
               onPointerEnter={event => { if (event.pointerType === 'mouse') setHovering(true) }}
               onPointerLeave={() => setHovering(false)}
               aria-label="Messages" aria-keyshortcuts="Enter" onKeyDown={event => messageActionsKeyDown(event, prefs.reverse)}
-              onScroll={onScroll}>
-              {ordered.flatMap(row => {
-                const node = message(row, false)
-                if (row.id !== readMarkId && row.id !== unread) return [node]
-                const divider = row.id !== readMarkId
-                  ? <div key="unread" class="read-mark unread" role="separator" aria-label="New messages">New messages</div>
-                  : <div key={'mark:' + row.id} class="read-mark" role="separator" aria-label="Read up to here">
-                    <span>Read up to here</span>
-                    <button type="button" class="read-mark-clear" aria-label="Clear read mark" title="Clear read mark"
-                      onClick={() => setReadMarkId(undefined)}><X size={13} /></button>
-                  </div>
-                return prefs.reverse ? [divider, node] : [node, divider]
-              })}
-            </div>
+              onScroll={onScroll}>{lines}</div>
             {!filtered.length && searchQuery.trim() && <p class="chat-empty">No matching messages</p>}
             {(timing.held || !follow || timing.delayed && pending > 0 && timing.frame?.live != null || timing.away) &&
               <div class={'jump-group' + (prefs.reverse ? ' top' : '')}>

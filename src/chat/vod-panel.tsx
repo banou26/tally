@@ -3,7 +3,7 @@ import { channelHref } from '../routes'
 import { clock } from '../replay'
 import type { StreamControls } from '../player/engine'
 import { ReadingSettings, RoomSearch, RoomShell, RoomTools, useRequestedSettings, type Room } from './room'
-import { useChatScroll } from './scroll'
+import { useChatScroll, useStill } from './scroll'
 import { OverScreen } from './over-screen'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Preferences } from './preferences'
@@ -165,6 +165,10 @@ export const VodChat = ({ videoId, ownerId, login, room, initialOffset = 0, vide
     video.currentTime = Math.min(Math.max(0, offset), video.duration)
   }, [video])
 
+  const lines = useStill(ordered.map(row =>
+    <Message key={row.id} row={row} prefs={prefs} emotes={emotes} badges={badges} striped={stripes?.get(row.id)}
+      group={groups?.get(row.id)?.position} groupSize={groups?.get(row.id)?.size}
+      inspect={inspect} tracked={isTracked(row.login, prefs)} offset={row.offsetSeconds} seek={video ? jumpTo : undefined} />))
   const pinned = prefs.pinned && shown.findLast(row => classify(row, prefs) === 'highlight')
   const toggle = (kind: 'settings' | 'chatters', trigger: HTMLButtonElement) =>
     setPanel(panel?.kind === kind ? undefined : { kind, trigger })
@@ -223,12 +227,7 @@ export const VodChat = ({ videoId, ownerId, login, room, initialOffset = 0, vide
           <div class="messages" ref={feed} role="log" tabIndex={0} style={{ fontSize: prefs.fontSize }}
             aria-label="Replay messages" onScroll={onScroll}
             onPointerEnter={event => { if (event.pointerType === 'mouse') setHovering(true) }}
-            onPointerLeave={() => setHovering(false)}>
-            {ordered.map(row =>
-              <Message key={row.id} row={row} prefs={prefs} emotes={emotes} badges={badges} striped={stripes?.get(row.id)}
-                group={groups?.get(row.id)?.position} groupSize={groups?.get(row.id)?.size}
-                inspect={inspect} tracked={isTracked(row.login, prefs)} offset={row.offsetSeconds} seek={video ? jumpTo : undefined} />)}
-          </div>
+            onPointerLeave={() => setHovering(false)}>{lines}</div>
           {!filtered.length && query?.trim() && <p class="chat-empty">No matching messages</p>}
           {(!follow || held != null) && <div class={'jump-group' + (prefs.reverse ? ' top' : '')}>
             <button type="button" class="jump-chat" onClick={resume}>
