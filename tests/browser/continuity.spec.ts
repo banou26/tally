@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { button, clocks, main, picture, play, position, reads, soundHeld, status } from './continuity'
+import { button, clocks, inStep, main, picture, play, position, reads, soundHeld, status } from './continuity'
 import { choose } from './fixture'
 
 const advanced = async (page: Page) => {
@@ -248,7 +248,7 @@ test('a slow first preview keeps its single lookup and hands over both picture a
   expect(await reads(page)).toEqual(['twitchdev'])
   expect(await original!.evaluate((v: HTMLVideoElement) => v.isConnected && !v.paused)).toBe(true)
   const [red, blue] = await clocks(page)
-  expect(Math.abs(red! - blue!)).toBeLessThan(0.8)
+  expect(Math.abs(red! - blue!)).toBeLessThan(inStep)
 })
 
 test('a transient preview playlist failure preserves the same large picture and audio', async ({ page }) => {
@@ -297,7 +297,7 @@ test('a moving mid-roll plays the blue 880 Hz programme and returns to the red 4
   await expect(status(page)).toHaveAttribute('data-break-state', 'alternate_playing')
   // Sample alignment before routing an element through Web Audio, which has its own output clock.
   const [red, blue] = await clocks(page)
-  expect(Math.abs(blue! - red!)).toBeLessThan(0.6)
+  expect(Math.abs(blue! - red!)).toBeLessThan(inStep)
   const live = await tone(picture(page))
   expect(live).toMatchObject({ color: 'blue', muted: false })
   expect(Math.abs(live.hz - 880)).toBeLessThan(24)
@@ -327,7 +327,7 @@ test('a small clock offset is aligned before switching and a pause releases the 
   await play(page, { skew: -1.2 })
   await expect(picture(page)).toBeVisible({ timeout: 3700 })
   const [a, b] = await sample(page)
-  expect(Math.abs(b!.time - 1.2 - a!.time)).toBeLessThan(0.55)
+  expect(Math.abs(b!.time - 1.2 - a!.time)).toBeLessThan(inStep)
   await page.locator('.player').hover()
   await button(page, 'Pause').click()
   await expect(page.locator('.break-preview')).toHaveCount(0)
@@ -666,7 +666,7 @@ for (const refresh of ['normal', 'late'] as const) {
       }
       expect(await live!.evaluate(v => (v as HTMLVideoElement).currentTime)).toBeGreaterThan(stats.start + 5)
       const [primary, preview] = await sample(page)
-      expect(Math.abs(preview!.time - 3.2 - primary!.time)).toBeLessThan(0.6)
+      expect(Math.abs(preview!.time - 3.2 - primary!.time)).toBeLessThan(inStep)
       expect(await reads(page)).toEqual(['twitchdev'])
     })
 }
@@ -691,7 +691,7 @@ test('a pre-roll hands sound and picture to the matching clock and restores the 
   expect((await sample(page))[1]!.volume).toBeCloseTo(0.37, 3)
   const first = await sample(page)
   expect(first).toHaveLength(2)
-  expect(Math.abs(first[1]!.time - first[0]!.time)).toBeLessThan(0.6)
+  expect(Math.abs(first[1]!.time - first[0]!.time)).toBeLessThan(inStep)
   await expect.poll(async () => {
     const moving = await sample(page)
     return moving.length === 2 && moving.every((item, i) =>

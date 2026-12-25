@@ -11,6 +11,9 @@ export const reads = (page: Page) => page.evaluate(() => Reflect.get(window, 'pr
 export const status = (page: Page) => page.locator('[data-break-state]').first()
 /** Tally held the sound of the main picture while the live one was still loading. It does so for a second and a half at most. */
 export const soundHeld = (page: Page) => expect.poll(() => page.evaluate(() => Reflect.has(window, 'soundHeld'))).toBe(true)
+/** Tally seeks a live picture once and takes it when it is less than 0.65 seconds off, which is the time its decoder needed for that.
+ * The clocks drawn into the pictures add a step of a twelfth. */
+export const inStep = 0.8
 
 type Scenario = {
   start?: number, end?: number, again?: [number, number], lateTail?: boolean, skew?: number, failure?: number, missingClock?: boolean, anotherBreak?: boolean,
