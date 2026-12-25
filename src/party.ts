@@ -82,7 +82,7 @@ export const syncPlayback = (party: Party, hash: string, video: HTMLVideoElement
     const fresh = { ignoreSelf: true, ignoreReplayed: true }
     onMessage(answerOnce(report), fresh)
     onMessage(value => {
-      if (!link || !isPlaybackState(value) || !('hash' in value) || value.hash !== hash ||
+      if (!link || !isPlaybackState(value) || !('hash' in value) || pageOf(String(value.hash)) !== pageOf(hash) ||
         value.rate < 0.5 || value.rate > 2 || (program ? value.rate !== 1 : value.time > video.duration)) return
       const measured = party.leaderClock()
       const now = Date.now()

@@ -459,9 +459,10 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
       }
     }
     if (video.readyState >= 2) attach()
-    else video.addEventListener('loadeddata', attach, { once: true })
+    // Unlike loadeddata, this also comes after a jump inside the recording.
+    else video.addEventListener('canplay', attach, { once: true })
     return () => {
-      video.removeEventListener('loadeddata', attach)
+      video.removeEventListener('canplay', attach)
       stop?.()
     }
   }, [party, stream, share])

@@ -165,9 +165,12 @@ it('applies only fresh leader clocks for the current recording and restores the 
     set('host')
     expect(video.currentTime).toBe(10)
     expect(video.playbackRate).toBe(1.5)
+    // The leader opened the recording by a link with a time, or this viewer did.
+    set('host', { hash: hash + '?t=82s', time: 12 })
+    expect(video.currentTime).toBe(12)
     await guest.party.leave()
     set('host', { time: 15 })
-    expect(video.currentTime).toBe(10)
+    expect(video.currentTime).toBe(12)
     expect(video.playbackRate).toBe(0.75)
   } finally {
     disconnect()

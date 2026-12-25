@@ -694,6 +694,40 @@ test('the roster uses live membership, announces local arrivals and confirms rem
   } finally { await guest.close() }
 })
 
+test('a party stays in step after its leader opens two other seconds of the same recording', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  try {
+    await rooms(page, guest, 'build')
+    for (const member of [page, guest]) await member.addInitScript(() => Reflect.set(window, 'mediaPage', true))
+    // What the leader sees from second 8 on arrives after both are chosen.
+    const chosen = Promise.withResolvers<void>()
+    await page.route('**/fixture/tiles.mp4', async route => {
+      if (Number(/\d+/.exec(route.request().headers().range ?? '')?.[0]) > 5000) await chosen.promise
+      return route.fallback()
+    })
+    await page.goto('/#/video/123')
+    await expect.poll(() => state(page)).toMatchObject({ paused: false })
+    await open(page)
+    await page.getByText('Start a party').click()
+    await expect(page.getByText('Leave party')).toBeVisible()
+    await close(page)
+    await guest.goto('https://tally.test/party#' + code)
+    await expect.poll(() => state(guest)).toMatchObject({ paused: false })
+    const video = page.locator('.main-video')
+    for (const second of [12, 16]) {
+      await page.getByLabel('Channel or Twitch link').fill('https://www.twitch.tv/videos/123?t=' + second + 's')
+      await page.getByLabel('Channel or Twitch link').press('Enter')
+      await expect.poll(() => video.evaluate((node: HTMLVideoElement) => node.seeking && node.currentTime)).toBe(second)
+      // The guest has the picture at once. A guest who still waited too would make the same mistake, and be in step again.
+      await expect.poll(async () => (await state(guest)).time).toBeGreaterThan(second)
+    }
+    chosen.resolve()
+    await expect.poll(async () => (await state(page)).time).toBeGreaterThan(16)
+    await video.evaluate((node: HTMLVideoElement) => { node.pause(); node.currentTime = 4 })
+    await expect.poll(() => state(guest)).toMatchObject({ paused: true, time: expect.closeTo(4, 1) })
+  } finally { await guest.close() }
+})
+
 test('Sync playback requests a fresh pause from the leader and keeps each viewer’s own media', async ({ page, browser }) => {
   const guest = await browser.newPage()
   try {
