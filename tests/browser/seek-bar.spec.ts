@@ -242,14 +242,16 @@ for (const path of ['live/twitchdev', 'video/123?t=2s']) {
       expect(line.y + line.height).toBeCloseTo(frame.y + frame.height, 1)
       expect(line.height).toBe(2)
       await expect(bar).toHaveCSS('pointer-events', 'none')
-      const value = await slider.evaluate((el: HTMLInputElement) => (el.valueAsNumber - Number(el.min)) / (Number(el.max) - Number(el.min)))
-      const position = await bar.evaluate(el => {
+      // The live point moves on while the picture is paused, so read the line and the slider in one go.
+      const position = await bar.evaluate((el, slider) => {
+        const { valueAsNumber, min, max } = slider as HTMLInputElement
         const marker = getComputedStyle(el, '::after')
-        return { fraction: parseFloat(marker.left) / el.getBoundingClientRect().width, height: marker.height, width: marker.width }
-      })
+        return { value: (valueAsNumber - Number(min)) / (Number(max) - Number(min)),
+          fraction: parseFloat(marker.left) / el.getBoundingClientRect().width, height: marker.height, width: marker.width }
+      }, await slider.elementHandle())
       expect(position.height).toBe('2px')
       expect(position.width).toBe('3px')
-      expect(Math.abs(position.fraction - value)).toBeLessThan(.01)
+      expect(Math.abs(position.fraction - position.value)).toBeLessThan(.01)
     }
     await player.hover({ position: { x: 30, y: 95 } })
     await expect(bar).toBeHidden()
