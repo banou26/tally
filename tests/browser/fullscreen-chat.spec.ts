@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { button, open, writes } from './chat-fixture'
-import { choose, serve } from './fixture'
+import { choose, serve, slowEnd } from './fixture'
 
 const player = (page: Page) => page.locator('section.player')
 const enter = async (page: Page) => {
@@ -51,6 +51,7 @@ test('fullscreen chat brings the existing live room, draft, tools and moderation
 
 test('fullscreen chat stays clear of the picture and controls, independent of the normal chat toggle', async ({ page }) => {
   await serve(page, 'dist')
+  await slowEnd(page)
   await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
   await choose(page, { showChat: false })
   await page.goto('/#/live/twitchdev')

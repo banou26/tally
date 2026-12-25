@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { choose, serve } from './fixture'
+import { choose, serve, slowEnd } from './fixture'
 import { allow, calls, flip, partySwitch, shareSwitch, sharingIcon, showing, shown, stubSocial, tellSocial } from './social'
 
 // Only the FKN room transport is simulated. Each page has its own app, Watch Together and decoder.
@@ -71,6 +71,7 @@ test('party chat uses verified Social names, stays separate from Twitch and clea
           end: () => { URL.revokeObjectURL(picture); window.presenceEnded = true },
         }
       }`)
+      await slowEnd(member)
       await member.addInitScript(() => Reflect.set(window, 'channelPage', true))
       await member.goto('https://tally.test/#/live/lake')
       await expect(member.locator('.main-video')).toHaveJSProperty('paused', false)
