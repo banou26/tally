@@ -131,6 +131,23 @@ test('after the end the raid stands first, also for who stayed', async ({ page }
   await expect(button(page, 'Retry')).toBeVisible()
 })
 
+test('the offline page comes without a word from the player first', async ({ page }) => {
+  await serve(page, 'dist')
+  await page.addInitScript(() => {
+    const said: (string | null)[] = []
+    Object.assign(window, { channelPage: true, playlistGone: true, playlistStatus: 404, said })
+    const look = () => {
+      const words = document.querySelector('.player-message')
+      if (words?.checkVisibility()) said.push(words.textContent)
+      requestAnimationFrame(look)
+    }
+    look()
+  })
+  await page.goto('/#/live/studio')
+  await expect(page.locator('.offline-hero')).toBeVisible()
+  expect(await page.evaluate(() => Reflect.get(window, 'said'))).toEqual([])
+})
+
 test('a stream that comes back plays again by itself, also when its list comes late, and a refusal is asked once', async ({ page }) => {
   await page.clock.install()
   const { end, stream, quiet } = await watch(page)

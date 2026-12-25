@@ -347,7 +347,8 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
     return attachMediaSession(video, stream, phase === 'active' ? mediaMeta : undefined)
   }, [stream, phase, mediaMeta?.title, mediaMeta?.artist, mediaMeta?.album, mediaMeta?.artwork])
   const pasted = !!source && source !== published.current
-  useEffect(() => {
+  // Before the next frame, else the player's own words flash up ahead of the offline page.
+  useLayoutEffect(() => {
     activity(phase === 'active')
     onPhase?.(phase, restricted, pasted)
   }, [phase, restricted, pasted])
