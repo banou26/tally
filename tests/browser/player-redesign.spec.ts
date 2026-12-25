@@ -142,8 +142,12 @@ test('a paused rewind remains paused in the recording and L returns to the live 
 test('Go live plays, also when a paused rewind has just broken off', async ({ page }) => {
   const { select, lookups } = await currentBroadcast(page)
   await button(page, 'Pause').click()
+  await page.evaluate(() => Reflect.set(window, 'firstPicture', new Promise<void>(done =>
+    document.querySelector('video.main-video')!.addEventListener('loadeddata', () => done(), { once: true }))))
   await select(7)
   await expect.poll(() => position(page)).toBeCloseTo(7, 0)
+  // Before that, the recording would count as one that does not start, not as one that breaks off.
+  await page.evaluate(() => Reflect.get(window, 'firstPicture'))
   await page.evaluate(() => {
     Reflect.set(window, 'noConnection', true)
     document.querySelector('video.main-video')!.dispatchEvent(new Event('error'))
