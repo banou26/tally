@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { serve, serveChannels } from './fixture'
+import { choose, lateStart, serve, serveChannels } from './fixture'
 
 const start = async (page: Page, path = 'live/twitchdev') => {
   await serveChannels(page, 'dist')
@@ -56,6 +56,20 @@ test('changing low latency adjusts the live target without replacing the stream 
   await expect(low(page)).not.toBeChecked()
   expect(await livePoint()).toBeLessThan(17)
   expect(await lookups(page)).toEqual(['twitchdev', 'bobross'])
+})
+
+test('low latency takes along a viewer whose picture started a moment late', async ({ page }) => {
+  await choose(page, { lowLatency: false })
+  await lateStart(page)
+  const video = await start(page)
+  const delay = () => video.evaluate((v: HTMLVideoElement) =>
+    Number(document.querySelector<HTMLInputElement>('[aria-label="Playback position"]')!.max) - v.currentTime)
+  await advanced(page)
+  await expect(low(page)).not.toBeChecked()
+  expect(await delay()).toBeGreaterThan(1)
+  await low(page).check()
+  await expect.poll(delay).toBeLessThan(1)
+  await expect(page.locator('.player .edge')).toHaveText('LIVE')
 })
 
 test('a rewound stream keeps its place when latency changes and Go live follows the new target', async ({ page }) => {

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { serve } from './fixture'
 
-test('an ordinary live refresh keeps the marker and LIVE together until a pause, seek or real delay', async ({ page }) => {
+test('an ordinary live refresh keeps the marker, LIVE and chat together until a pause, seek or real delay', async ({ page }) => {
   await serve(page, 'dist')
   await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
   await page.goto('/#/live/twitchdev')
@@ -23,17 +23,18 @@ test('an ordinary live refresh keeps the marker and LIVE together until a pause,
       pinned: Math.abs(input.valueAsNumber - Number(input.max)) < .11,
       progress: surface.querySelector<HTMLElement>('.seek-track')?.style.getPropertyValue('--played'),
       unchanged: position === v.currentTime,
+      chat: document.querySelector('.room-sync') ? 'behind' : 'live',
     }
   }, { delay, event })
-  const live = { button: 'Live', label: 'Live', pinned: true, progress: '100%', unchanged: true }
-  for (const delay of [.05, .8, 1.4, 2.1, .3, 1.1]) expect(await sample(delay)).toEqual(live)
-  expect(await sample(6)).toMatchObject({ button: 'Go live', pinned: false, unchanged: true })
-  expect(await sample(1.4)).toMatchObject({ button: 'Go live', pinned: false })
+  const live = { button: 'Live', label: 'Live', pinned: true, progress: '100%', unchanged: true, chat: 'live' }
+  for (const delay of [.05, .8, 1.4, 2.1, 4.8, .3, 1.1]) expect(await sample(delay)).toEqual(live)
+  expect(await sample(6)).toMatchObject({ button: 'Go live', pinned: false, unchanged: true, chat: 'behind' })
+  expect(await sample(1.4)).toMatchObject({ button: 'Go live', pinned: false, chat: 'behind' })
   expect(await sample(.15)).toEqual(live)
-  expect(await sample(1.6, 'seeking')).toMatchObject({ button: 'Go live', pinned: false })
+  expect(await sample(1.6, 'seeking')).toMatchObject({ button: 'Go live', pinned: false, chat: 'behind' })
   expect(await sample(.2)).toEqual(live)
   await video.evaluate((v: HTMLVideoElement) => v.pause())
-  expect(await sample(1.7)).toMatchObject({ button: 'Go live', pinned: false, unchanged: true })
+  expect(await sample(1.7)).toMatchObject({ button: 'Go live', pinned: false, unchanged: true, chat: 'behind' })
   await video.evaluate(v => Reflect.deleteProperty(v, 'currentTime'))
 })
 

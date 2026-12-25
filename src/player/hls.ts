@@ -4,7 +4,7 @@ import type { PlaybackFailure, StreamControls, TrackSetting } from './engine'
 import { preferredLevelIndex } from './engine'
 import { refused, type mediaRequest } from './request'
 import { streamLoader } from './loader'
-import { retainedStart, resumeTarget, seekWindow, smallHole } from '../replay'
+import { LIVE_EDGE_MARGIN_SEC, retainedStart, resumeTarget, seekWindow, smallHole } from '../replay'
 import { programClock } from './program'
 import { bufferLimits, liveHistory, shareBuffer } from './history'
 import { liveRoot, recordingRoot } from './twitch'
@@ -313,7 +313,7 @@ export const startHls = (
         hls.lowLatencyMode = enabled
         hls.syncDistance()
         // Only a viewer following the old live point should move. A paused or rewound frame is intentional.
-        if (video.paused || video.seeking || video.readyState < 2 || old == null || old - video.currentTime >= 1) return
+        if (video.paused || video.seeking || video.readyState < 2 || old == null || old - video.currentTime >= LIVE_EDGE_MARGIN_SEC) return
         const target = seekWindow(video, true, playlist())
         if (target && Math.abs(target.end - video.currentTime) >= .25) video.currentTime = target.end
       },

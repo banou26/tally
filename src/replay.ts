@@ -13,10 +13,15 @@ export const recordingOrigin = (range: SeekWindow, broadcastEnd: number | undefi
   return origin < range.start - 1 ? origin : undefined
 }
 
-/** The live sync point can step forward by a two-second segment before the next decoded frame.
- * Only absorb that step while following live. A held or deliberately selected position stays exact. */
-export const followsLive = (video: Pick<HTMLVideoElement, 'paused' | 'seeking'>, delay: number, following: boolean) =>
-  delay < 1 || (following && !video.paused && !video.seeking && delay < 3)
+/** Tally makes up for a shorter delay by itself, at a slightly higher speed. */
+export const LIVE_EDGE_MARGIN_SEC = 5
+
+/** The live point steps forward by a two-second segment at a time, and a slow start or a short wait costs more.
+ * Only absorb that while following live. A held or deliberately selected position stays exact.
+ * The jump to the live point before the first picture is the player's own. */
+export const followsLive = (video: Pick<HTMLVideoElement, 'paused' | 'seeking' | 'played'>, delay: number, following: boolean, event?: Event) =>
+  delay < 1 || (following && !video.paused && (!video.played.length ||
+    (!video.seeking && event?.type !== 'seeking' && delay < LIVE_EDGE_MARGIN_SEC)))
 
 type Playback = Pick<HTMLVideoElement, 'currentTime' | 'duration' | 'seekable' | 'buffered' | 'ended' | 'seeking' | 'readyState' | 'error'>
 

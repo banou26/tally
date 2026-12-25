@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { StreamControls } from '../player/engine'
-import { replayTargets, seekWindow, type SeekWindow } from '../replay'
+import { followsLive, replayTargets, seekWindow, type SeekWindow } from '../replay'
 import type { Row } from './history'
 
 type Frame = {
@@ -16,7 +16,7 @@ type Frame = {
 export const chatTimestamp = (seconds?: number) =>
   seconds != null && Number.isFinite(seconds) ? Math.floor(seconds * 1000 + 0.001) : undefined
 
-const frameAt = (video: HTMLVideoElement, stream: StreamControls): Frame | undefined => {
+const frameAt = (video: HTMLVideoElement, stream: StreamControls, following = true, event?: Event): Frame | undefined => {
   if (!stream.live || video.ended || !Number.isFinite(video.currentTime)) return
   const window = stream.window()
   const range = seekWindow(video, true, window)
@@ -25,7 +25,7 @@ const frameAt = (video: HTMLVideoElement, stream: StreamControls): Frame | undef
   const lag = range.end - position
   const broadcast = stream.program?.broadcast(position)
   return {
-    range, position, paused: video.paused, lag: lag >= 1 ? lag : 0,
+    range, position, paused: video.paused, lag: followsLive(video, lag, following, event) ? 0 : lag,
     live: replayTargets(video, window)?.live,
     stamp: chatTimestamp(broadcast),
   }
@@ -75,17 +75,15 @@ export const useChatTiming = (video: HTMLVideoElement | undefined, stream: Strea
     // A collapsed room temporarily loses access to the video. Keep its last clock and held rows.
     if (!video) return
     setFrame(undefined)
-    const check = () => {
-      const next = frameAt(video, stream)
-      setFrame(previous => {
-        if (previous && !next && stream.live && !video.error && !video.ended) {
-          return previous.lag ? { ...previous, stamp: undefined, live: undefined } : previous
-        }
-        if (previous && next && previous.paused === next.paused && previous.range.start === next.range.start &&
-          previous.range.end === next.range.end && !previous.lag && !next.lag && !!previous.stamp === !!next.stamp) return previous
-        return next
-      })
-    }
+    const check = (event?: Event) => setFrame(previous => {
+      const next = frameAt(video, stream, !previous?.lag, event)
+      if (previous && !next && stream.live && !video.error && !video.ended) {
+        return previous.lag ? { ...previous, stamp: undefined, live: undefined } : previous
+      }
+      if (previous && next && previous.paused === next.paused && previous.range.start === next.range.start &&
+        previous.range.end === next.range.end && !previous.lag && !next.lag && !!previous.stamp === !!next.stamp) return previous
+      return next
+    })
     check()
     const unsubscribe = stream.onChange?.(() => {
       cache.current.clear()

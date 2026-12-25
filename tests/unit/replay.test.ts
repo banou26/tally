@@ -12,14 +12,18 @@ const live = {
   buffered: ranges([22.04, 56]), seekable: ranges([0, 1073741824]),
 }
 
-it('absorbs a playlist step only after playback has reached live', () => {
-  const playing = { paused: false, seeking: false }
+it('absorbs a short delay only while playback follows live', () => {
+  const playing = { paused: false, seeking: false, played: ranges([18, 20]) }
   let following = false
-  const states = [4, 1.1, .8, 1.5, 2.2, 1, .2, 3.2, 1.2, .4].map(delay =>
+  const states = [4, 1.1, .8, 1.5, 4.9, 1, .2, 5, 1.2, .4].map(delay =>
     following = followsLive(playing, delay, following))
   expect(states).toEqual([false, false, true, true, true, true, true, false, false, true])
   expect(followsLive({ ...playing, paused: true }, 1.2, true)).toBe(false)
   expect(followsLive({ ...playing, seeking: true }, 1.2, true)).toBe(false)
+  const starting = { ...playing, seeking: true, played: ranges() }
+  expect(followsLive(starting, 20, true)).toBe(true)
+  expect(followsLive(starting, 20, false)).toBe(false)
+  expect(followsLive({ ...starting, paused: true }, 20, true)).toBe(false)
 })
 
 it('ignores the placeholder live duration and returns inside the actual buffer', () => {

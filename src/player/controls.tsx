@@ -75,7 +75,7 @@ const captionOptions = (video: HTMLVideoElement): TrackSetting | undefined => {
   }
 }
 
-const snapshot = (video: HTMLVideoElement, stream: StreamControls, audio: PlayerAudio, following = false) => {
+const snapshot = (video: HTMLVideoElement, stream: StreamControls, audio: PlayerAudio, following = true, event?: Event) => {
   const output = audio.output(video)
   const playlist = stream.window()
   const range = seekWindow(video, stream.live, playlist)
@@ -86,7 +86,7 @@ const snapshot = (video: HTMLVideoElement, stream: StreamControls, audio: Player
   }
   const start = range?.start ?? 0
   const end = range?.end ?? 0
-  const atLive = stream.live && !!range && followsLive(video, end - pos, following)
+  const atLive = stream.live && !!range && followsLive(video, end - pos, following, event)
   const jumps = stream.live ? replayTargets(video, playlist) : undefined
   return {
     start, end, pos, atLive, buffered, broadcastEnd: stream.program?.broadcast(end),
@@ -289,8 +289,7 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
     const surface = video.parentElement!
     const volumeControl = volume.current!
     const show = () => { if (!player.controlsVisible) player.toggleControls() }
-    const refresh = (event?: Event) => setState(previous =>
-      snapshot(video, stream, audio, previous.atLive && event?.type !== 'seeking'))
+    const refresh = (event?: Event) => setState(previous => snapshot(video, stream, audio, !previous.behind, event))
     const unsubscribe = stream.onChange?.(() => {
       refresh()
       refreshTracks()

@@ -69,6 +69,19 @@ export const movableClock = async (page: Page) => {
   })
 }
 
+/** The first part of the picture comes this many seconds late, while the live point of the stream moves on. */
+export const lateStart = (page: Page, seconds = 2.5) => page.addInitScript(seconds => {
+  const { fetch } = window
+  let late = true
+  window.fetch = async (...request) => {
+    if (late && String(request[0]).includes('/fixture/tiles.mp4')) {
+      late = false
+      await new Promise(resolve => setTimeout(resolve, seconds * 1000))
+    }
+    return fetch(...request)
+  }
+}, seconds)
+
 /** The viewer's own choices, as an earlier visit stored them. A frame the app adds later runs this as well, and must not bring them back. */
 export const choose = async (page: Page, choices: object) => {
   await page.addInitScript(choices => {

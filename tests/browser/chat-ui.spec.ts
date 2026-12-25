@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
-import { choose, serve } from './fixture'
+import { choose, lateStart, serve } from './fixture'
 
 const enter = async (page: Page, setup?: () => Promise<void>) => {
   await serve(page, 'dist')
@@ -108,6 +108,25 @@ test('alternating chat colors stay with messages through rollover, a read mark a
   await expect(log.locator('.normal').first()).toContainText('Line 301')
   expect(await color(299)).toBe(last)
   expect(await color(301)).toBe(last)
+})
+
+test('chat stays live when the picture starts a few seconds late', async ({ page }) => {
+  await lateStart(page)
+  await page.addInitScript(() => {
+    const said = new Set<string>()
+    Reflect.set(window, 'said', () => [...said])
+    new MutationObserver(() => {
+      for (const node of document.querySelectorAll('.player .edge, .room-sync')) said.add(node.textContent!)
+    }).observe(document, { childList: true, subtree: true, characterData: true })
+  })
+  await enter(page)
+  const video = page.locator('.player .main-video')
+  const delay = () => video.evaluate((v: HTMLVideoElement) => v.played.length &&
+    Number(document.querySelector<HTMLInputElement>('.player [aria-label="Playback position"]')!.max) - v.currentTime)
+  await expect.poll(delay).toBeGreaterThan(2)
+  const start = await video.evaluate((v: HTMLVideoElement) => v.currentTime)
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(start + 1)
+  expect(await page.evaluate(() => Reflect.get(window, 'said')())).toEqual(['LIVE'])
 })
 
 test('a GIF that finishes loading after its message keeps the last line in view', async ({ page }) => {

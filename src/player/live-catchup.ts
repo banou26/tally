@@ -1,6 +1,6 @@
 import type { Party } from '@banou/watch-together'
+import { LIVE_EDGE_MARGIN_SEC } from '../replay'
 import type { StreamControls } from './engine'
-import { LIVE_EDGE_MARGIN_SEC } from './speed-boost'
 
 /** Temporary speed for a short delay in either live feed. Never save it as the viewer's choice. */
 export const liveCatchUpRate = 1.05

@@ -1,9 +1,8 @@
-import { seekWindow } from '../replay'
+import { LIVE_EDGE_MARGIN_SEC, seekWindow } from '../replay'
 
 export const LONG_PRESS_DELAY_MS = 350
 export const LONG_PRESS_MOVE_SLOP_PX = 10
 export const LONG_PRESS_SPEED = 2
-export const LIVE_EDGE_MARGIN_SEC = 5
 export const LIVE_EDGE_STOP_SEC = 1.5
 export const CLICK_SUPPRESS_MS = 400
 
