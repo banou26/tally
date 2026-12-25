@@ -306,7 +306,8 @@ test('desktop search is centered in the compact header and notifications open be
   await bell.click()
   const popup = page.getByRole('dialog', { name: 'Notifications' })
   await expect(popup).toBeVisible()
-  for (const width of [1440, 1024, 760, 390]) {
+  // Narrower, a guest's bell is in the user menu.
+  for (const width of [1440, 1024, 760, 440]) {
     await page.setViewportSize({ width, height: 690 })
     const target = (await bell.boundingBox())!
     const box = (await popup.boundingBox())!
@@ -320,8 +321,48 @@ test('desktop search is centered in the compact header and notifications open be
   await expect(bell).toBeFocused()
 })
 
+/** The handle of FKN's folded bar, as large as it is on a phone. */
+const handle = (page: Page) => page.evaluate(() => {
+  const handle = document.createElement('div')
+  handle.id = 'folded-bar'
+  handle.style.cssText = 'position:fixed;top:0;left:50%;transform:translateX(-50%);width:56px;height:var(--fkn-cover-height,0px);z-index:999'
+  document.body.append(handle)
+})
+
 test.describe('phone search', () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 720 } })
+  test('no control of the header lies under FKN’s handle, for a guest or signed in', async ({ page }) => {
+    await directory(page)
+    await page.locator('html').evaluate(el => el.style.setProperty('--fkn-cover-height', '24px'))
+    await handle(page)
+    const covered = async () => {
+      const found: string[] = []
+      for (const width of [320, 360, 390, 411, 439, 440, 500, 739]) {
+        await page.setViewportSize({ width, height: 720 })
+        found.push(...await page.locator('.topbar').evaluate((header, width) => {
+          const bar = document.querySelector('#folded-bar')!.getBoundingClientRect()
+          return [...header.querySelectorAll('a, button')].filter(node => {
+            const { left, right, top, bottom } = node.getBoundingClientRect()
+            return node.checkVisibility() && left < bar.right && right > bar.left && top < bar.bottom && bottom > bar.top
+          }).map(node => width + ' ' + (node.ariaLabel ?? node.textContent))
+        }, width))
+      }
+      return found
+    }
+    const signIn = page.getByRole('button', { name: 'Sign in', exact: true })
+    await expect(signIn).toBeVisible()
+    expect(await covered()).toEqual([])
+    // The bell that made room is in the menu.
+    await page.setViewportSize({ width: 390, height: 720 })
+    await page.getByRole('button', { name: 'User menu' }).click()
+    await expect(page.getByRole('button', { name: 'My notifications' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await page.evaluate(() => Reflect.set(window, 'fixtureReturning', true))
+    await signIn.click()
+    await expect(page.locator('.topbar .login')).toHaveCount(0)
+    expect(await covered()).toEqual([])
+  })
+
   test('the folded FKN bar adds no header padding while search and the Docked bar stay usable', async ({ page }) => {
     await directory(page)
     await expect(page.locator('.streams .tile').first()).toBeVisible()
@@ -331,12 +372,7 @@ test.describe('phone search', () => {
     const button = search.getByRole('button', { name: 'Search', exact: true })
     const header = page.locator('.topbar')
     await expect(header).toHaveCSS('height', '48px')
-    await page.evaluate(() => {
-      const handle = document.createElement('div')
-      handle.id = 'folded-bar'
-      handle.style.cssText = 'position:fixed;top:0;left:50%;transform:translateX(-50%);width:56px;height:var(--fkn-cover-height,0px);z-index:999'
-      document.body.append(handle)
-    })
+    await handle(page)
     for (const [width, cover] of [[320, 24], [390, 24], [591, 24], [1024, 16], [1440, 18]] as const) {
       await page.setViewportSize({ width, height: 720 })
       await root.evaluate((el, height) => el.style.setProperty('--fkn-cover-height', height + 'px'), cover)

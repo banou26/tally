@@ -280,16 +280,16 @@ output { color: var(--accent); font-size: 24px; letter-spacing: 2px }
   .navigation .brand b { display: block; font-size: 21px }
   .navigation .brand svg { width: 25px; height: 27px }
   .topbar .nav-link { display: none }
-  .topbar > nav { gap: 6px; margin: 0 }
+  .topbar > nav { gap: 6px }
   .topbar .profile-menu { margin-left: 2px }
   .topbar .profile-menu .avatar { width: 29px !important; height: 29px !important }
-  .topbar .open { width: auto; margin-left: auto; flex: none }
+  .topbar .open { width: auto; flex: none }
   .topbar .open.searching {
     position: absolute; inset: 0 0 auto; height: max(var(--header), var(--fkn-cover-height, 0px) + 44px);
     padding: max(0px, var(--fkn-cover-height, 0px) - 7px) 6px 0; background: var(--base); z-index: 2;
   }
   .open:not(.searching) :is(.search-box,.search-submit) { display: none }
-  .open:not(.searching) .start-search { display: grid; margin-top: max(0px, var(--fkn-cover-height, 0px) - 19px) }
+  .open:not(.searching) .start-search { display: grid }
   .open.searching .cancel-search { display: grid; margin-right: 4px }
   .open.searching .search-submit { left: 41px }
   .suggestions { max-height: 55dvh; width: 100%; left: 0 }
@@ -341,6 +341,11 @@ output { color: var(--accent); font-size: 24px; letter-spacing: 2px }
   .watch.theater > article > .video-wrap { order: 0 }
   .watch.theater > article > .channel-about { width: auto; align-self: stretch; margin: 12px }
   .watch.theater .chat { order: 1; position: static; width: 100%; height: calc(var(--theater-height) - var(--picture-height)); min-height: 260px }
+}
+/* The handle of FKN's folded bar covers the middle, 56 px wide. Next to Sign in there is no room beside it for all of a guest's buttons. */
+@media (max-width: 439px) {
+  .topbar:has(.login) .notices { display: none }
+  .topbar:has(.login) .profile-menu .fallback-notices { display: flex }
 }
 @media (max-width: 360px) {
   .topbar { gap: 4px; padding-inline: 7px }
