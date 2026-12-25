@@ -55,7 +55,7 @@ const open = async (page, path) => {
   if (!path.includes('/')) return app
   const [kind, id] = path.split('/')
   const input = app.getByLabel('Channel or Twitch link')
-  await input.fill(kind === 'live' ? id : kind === 'video' ? 'twitch.tv/videos/' + id : 'clips.twitch.tv/' + id)
+  await input.fill(kind === 'live' ? '@' + id : kind === 'video' ? 'twitch.tv/videos/' + id : 'clips.twitch.tv/' + id)
   await input.press('Enter')
   return app
 }
@@ -433,7 +433,7 @@ const check = async (page, path) => {
     await search.getByRole('button', { name: 'Search', exact: true }).tap()
     const field = search.getByRole('combobox')
     await expect(field).toBeFocused()
-    await field.fill(id)
+    await field.fill('@' + id)
     await field.press('Enter')
   } else if (kind === 'direct') {
     const field = app.getByLabel('Channel or Twitch link')
