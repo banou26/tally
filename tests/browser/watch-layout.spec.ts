@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { serve, slowEnd, stored } from './fixture'
+import { lateStart, serve, slowEnd, stored } from './fixture'
 import { image, pages, side } from '../fixtures/following'
 
 const creator = 'studio'
@@ -293,6 +293,14 @@ test('chapters remain reachable at phone widths, in fullscreen and with chat hid
   await expect.poll(() => player(page).evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThanOrEqual(7.95)
   await expect(player(page)).toHaveJSProperty('paused', false)
   if (full) await expect(page.locator('.player:fullscreen')).toBeVisible()
+})
+
+test('a chapter chosen before the recording has loaded still plays from there', async ({ page }) => {
+  await lateStart(page)
+  await open(page, '#/video/401')
+  await tab(page, 'Moments').click()
+  await page.getByRole('button', { name: /Painting the cabin/ }).click()
+  await expect.poll(() => player(page).evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThanOrEqual(7.95)
 })
 
 test('a chapter seeks without a second decoder and a named bookmark reopens from Library', async ({ page }) => {
