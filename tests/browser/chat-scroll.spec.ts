@@ -2,9 +2,9 @@ import { expect, test, type Locator } from '@playwright/test'
 import { button, open } from './chat-fixture'
 import { choose, movableClock } from './fixture'
 
-const lines = (start: number, count: number) => Array.from({ length: count }, (_, index) => {
+const lines = (start: number, count: number, more = '') => Array.from({ length: count }, (_, index) => {
   const i = start + index
-  return '@id=row' + i + ';user-id=81 :sky!s PRIVMSG #lake :Line ' + i + (i === 30 ? ' longer'.repeat(30) : '')
+  return '@id=row' + i + ';user-id=81 :sky!s PRIVMSG #lake :Line ' + i + (i === 30 ? ' longer'.repeat(30) : more)
 }).join('\r\n')
 
 const offset = (line: Locator) => line.evaluate(el =>
@@ -106,6 +106,66 @@ test('chat keeps its lines from a press on the page to its click, a second at mo
   await page.mouse.up()
   await page.clock.runFor(1)
   await expect(log.getByText('Line 3', { exact: true })).toBeInViewport()
+})
+
+test('chat goes on when the browser hands back a place that Tally has just left, and stops when the viewer goes there', async ({ page }) => {
+  await movableClock(page)
+  const { log, push, arrived } = await open(page)
+  push(lines(0, 60))
+  await expect(log.getByText('Line 59', { exact: true })).toBeInViewport()
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
+  const place = await log.evaluate(list => list.scrollTop)
+  /** Gives how far the end is once Tally has heard of it. */
+  const goBack = () => log.evaluate((list, place) => new Promise<number>(resolve => {
+    list.addEventListener('scroll', () => resolve(list.scrollHeight - list.clientHeight - list.scrollTop), { once: true })
+    list.scrollTop = place
+  }), place)
+  const newest = log.getByText('Line 62', { exact: true })
+  const jump = button(page, 'Jump to latest')
+  push(lines(60, 3))
+  await arrived()
+  await page.clock.runFor(100)
+  await expect(newest).toBeInViewport()
+  expect(await goBack()).toBe(0)
+  await expect(newest).toBeInViewport()
+  await expect(jump).toHaveCount(0)
+  await log.dispatchEvent('wheel')
+  expect(await goBack()).toBeGreaterThan(30)
+  await jump.click()
+  await expect(newest).toBeInViewport()
+  await page.clock.runFor(1000)
+  expect(await goBack()).toBeGreaterThan(30)
+  await expect(jump).toBeVisible()
+})
+
+test('chat goes on at its limit when the browser lays it out between the line that goes and the one that comes', async ({ page }) => {
+  const { log, push } = await open(page)
+  const more = ' and more'.repeat(12)
+  push(lines(0, 300, more))
+  await expect(log.getByText('Line 299' + more, { exact: true })).toBeInViewport()
+  await expect(log.locator('.chat-text')).toHaveCount(300)
+  await log.evaluate(list => {
+    list.insertBefore = (node, next) => {
+      list.getBoundingClientRect()
+      return Node.prototype.insertBefore.call(list, node, next) as typeof node
+    }
+  })
+  push(lines(300, 1, more))
+  await expect(log.getByText('Line 300' + more, { exact: true })).toBeInViewport()
+  await expect(button(page, 'Jump to latest')).toHaveCount(0)
+})
+
+test('a new line does not move a viewer who has scrolled, also before the browser tells it', async ({ page }) => {
+  const { log, push } = await open(page)
+  push(lines(0, 60))
+  await expect(log.getByText('Line 59', { exact: true })).toBeInViewport()
+  await log.evaluate(list => {
+    window.addEventListener('scroll', event => event.stopImmediatePropagation(), { capture: true })
+    list.scrollTop = 500
+  })
+  push(lines(60, 1))
+  await expect(log.getByText('Line 60', { exact: true })).toBeAttached()
+  await expect(log).toHaveJSProperty('scrollTop', 500)
 })
 
 test('messages received with the room closed are marked on return and expire after catch-up', async ({ page }) => {

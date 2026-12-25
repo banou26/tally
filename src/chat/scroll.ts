@@ -29,23 +29,28 @@ export const useChatScroll = (reverse: boolean, pauseHover: boolean, paused = fa
   const held = paused || !follow || (pauseHover && hovering)
   const anchors = useRef<Anchor[]>([])
   const position = useRef({ top: 0, width: 0, height: 0 })
+  // Safari scrolls in a process of its own. When lines come close together, it first goes back to a place that Tally has left already. These
+  // are the places of the last second. The viewer can go to the same ones, so a wheel, a finger or a key on the list clears them.
+  const left = useRef<{ top: number, at: number }[]>([])
+  const handedBack = (top: number) => !held && left.current.some(place => Math.abs(place.top - top) < 1 && performance.now() - place.at < 1000)
+  // The viewer can have scrolled before the event for it has come. That is only seen before the lines change: inside a CSS container Safari
+  // lays the list out in between, still without the new line, and so moves it up by the height of the one that left.
+  const top = feed.current?.scrollTop
+  const scrolled = top != null && Math.abs(top - position.current.top) > 1 && !handedBack(top)
   const jump = () => {
     setHovering(false)
     setFollow(true)
   }
 
-  const sync = useCallback(() => {
+  const sync = useCallback((scrolled?: boolean) => {
     const list = feed.current
     if (!list?.clientHeight) return
     const { clientHeight: height, clientWidth: width, scrollTop: top } = list
     const previous = position.current
     const limit = list.scrollHeight - height
+    if (height === previous.height && width === previous.width && (scrolled ?? Math.abs(top - Math.min(previous.top, limit)) > 1)) return
     const anchor = held && anchors.current.find(item => item.row.parentElement === list)
     const shift = anchor ? anchor.row.getBoundingClientRect().top - list.getBoundingClientRect().top - anchor.offset : 0
-    // A pending wheel or key scroll moves the row too. Native anchoring during
-    // rollover can instead change scrollTop while leaving the row in place.
-    if (height === previous.height && width === previous.width && Math.abs(top - Math.min(previous.top, limit)) > 1 &&
-      (!anchor || Math.abs(shift) > 1)) return
     if (!held) {
       anchors.current = []
       list.scrollTop = reverse ? 0 : limit
@@ -54,19 +59,26 @@ export const useChatScroll = (reverse: boolean, pauseHover: boolean, paused = fa
       if (!anchor || anchor !== anchors.current[0]) anchors.current = readingPosition(list)
     }
     position.current = { top: list.scrollTop, width, height }
+    const now = performance.now()
+    if (list.scrollTop !== previous.top) left.current = [...left.current.filter(place => now - place.at < 1000), { top: previous.top, at: now }]
   }, [held, reverse])
 
   useLayoutEffect(jump, [reverse])
-  useLayoutEffect(sync)
+  useLayoutEffect(() => sync(scrolled))
   useLayoutEffect(() => {
     const list = feed.current!
-    const observer = new ResizeObserver(sync)
+    const settle = () => sync()
+    const observer = new ResizeObserver(settle)
     observer.observe(list)
+    const stop = new AbortController()
     // A GIF gets its height only once it has loaded, after its message.
-    list.addEventListener('load', sync, true)
+    list.addEventListener('load', settle, { capture: true, signal: stop.signal })
+    for (const type of ['wheel', 'pointerdown', 'keydown']) {
+      list.addEventListener(type, () => { left.current = [] }, { passive: true, signal: stop.signal })
+    }
     return () => {
       observer.disconnect()
-      list.removeEventListener('load', sync, true)
+      stop.abort()
     }
   }, [sync])
 
@@ -75,6 +87,7 @@ export const useChatScroll = (reverse: boolean, pauseHover: boolean, paused = fa
     const last = position.current
     // Ignore our own anchor adjustment and layout events that precede the resize observer.
     if (list.scrollTop === last.top || list.clientWidth !== last.width || list.clientHeight !== last.height) return
+    if (handedBack(list.scrollTop)) return sync(false)
     last.top = list.scrollTop
     const atEnd = reverse ? list.scrollTop < 30 : list.scrollHeight - list.scrollTop - list.clientHeight < 30
     anchors.current = paused || !atEnd || (pauseHover && hovering) ? readingPosition(list) : []
