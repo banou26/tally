@@ -3,6 +3,25 @@ import './picture-window.css'
 
 type DocumentPiP = { requestWindow: (options: { width: number, height: number }) => Promise<Window> }
 
+/** A document window is a page of its own. Until somebody presses something in it, nothing starts there with sound, and a video that gets its
+ * sound back or another volume stops. The tab has been pressed, so all this happens there, and what plays goes on in the window. */
+const borrowPress = (video: HTMLVideoElement) => {
+  const inTab = <T,>(act: () => T) => {
+    const { ownerDocument, parentNode, nextSibling } = video
+    if (ownerDocument === document || ownerDocument.defaultView?.navigator.userActivation.hasBeenActive) return act()
+    document.body.append(video)
+    try { return act() } finally { parentNode!.insertBefore(video, nextSibling) }
+  }
+  const { play, muted, volume } = Object.getOwnPropertyDescriptors(HTMLMediaElement.prototype)
+  const setInTab = ({ get, set }: PropertyDescriptor) =>
+    ({ configurable: true, get, set: (value: unknown) => inTab(() => set!.call(video, value)) })
+  Object.defineProperties(video, {
+    play: { configurable: true, value: () => inTab(() => play.value!.call(video)) },
+    muted: setInTab(muted),
+    volume: setInTab(volume),
+  })
+}
+
 /** A document window can carry the chat overlay with the original MediaSource.
  * Chromium also exposes the API inside frames, where opening it always fails. */
 export const usePictureWindow = (element: { current: HTMLVideoElement | null }, second: { current: HTMLVideoElement | null },
@@ -88,6 +107,7 @@ export const usePictureWindow = (element: { current: HTMLVideoElement | null }, 
           if (sheet.href) target.head.append(Object.assign(target.createElement('link'), { rel: 'stylesheet', href: sheet.href }))
         }
       }
+      for (const video of [element.current!, second.current!]) borrowPress(video)
       stage.before(back)
       target.body.append(stage)
       setChild(pip)
