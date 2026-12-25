@@ -32,8 +32,9 @@ const open = async (page: Page, feed: Feed) => {
         let batches = 0
         if (kind === 'clipped') {
           grid.style.cssText = 'display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:186px'
-          const observer = new doc.defaultView!.IntersectionObserver(([item]) => {
-            if (!item?.isIntersecting || !frame.isConnected) return
+          const observer = new doc.defaultView!.IntersectionObserver(entries => {
+            // A slow machine can report in one go that the card was hidden and that it is in view by now.
+            if (!entries.at(-1)!.isIntersecting || !frame.isConnected) return
             observer.disconnect()
             if (++batches === 26) grid.append(wanted)
             else {

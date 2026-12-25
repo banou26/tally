@@ -426,8 +426,8 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
       if (window.fixtureAvatar) doc.querySelector('[data-a-target="user-menu-toggle"] img').src = window.fixtureAvatar
       if (pathname === '/twitchdev/clips') {
         const image = doc.querySelector('main img')
-        const observer = new doc.defaultView.IntersectionObserver(([entry]) => {
-          if (!entry.isIntersecting) return
+        const observer = new doc.defaultView.IntersectionObserver(entries => {
+          if (!entries.at(-1).isIntersecting) return
           observer.disconnect()
           doc.defaultView.setTimeout(() => { image.src = 'https://static-cdn.jtvnw.net/portrait.jpg' }, 160)
         })
