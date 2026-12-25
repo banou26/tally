@@ -117,6 +117,21 @@ test('About text stays legible over a bright or dark full-page ambient frame', a
   }
 })
 
+test('About loads when a busy page hands over an old report of its place together with the new one', async ({ page }) => {
+  await page.setViewportSize({ width: 1380, height: 580 })
+  await page.addInitScript(() => {
+    const before = { isIntersecting: false, intersectionRatio: 0 } as IntersectionObserverEntry
+    window.IntersectionObserver = class extends IntersectionObserver {
+      constructor(report: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        super((entries, self) => report([before, ...entries], self), options)
+      }
+    }
+  })
+  const { about } = await open(page, login => ({ login, ...details }))
+  await about.scrollIntoViewIfNeeded()
+  await expect(about).toContainText('64K followers')
+})
+
 test('scrolling to About loads complete panels, markdown links and extension cards without upfront iframes', async ({ page }) => {
   await page.setViewportSize({ width: 1380, height: 580 })
   const { about, calls, images } = await open(page, login => ({ login, ...details }))

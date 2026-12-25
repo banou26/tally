@@ -194,8 +194,8 @@ export const ChannelAbout = ({ login, name, description, verified, session }: {
   useEffect(() => {
     if (!marker.current) return
     const controller = new AbortController()
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry?.isIntersecting || controller.signal.aborted) return
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.at(-1)?.isIntersecting || controller.signal.aborted) return
       observer.disconnect()
       const finish = (data?: About) => {
         if (!controller.signal.aborted) setResult({ login, data })
