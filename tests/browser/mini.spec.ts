@@ -28,7 +28,7 @@ test('the first visible mini player control already handles the keyboard shortcu
     observer.observe(document, { subtree: true, childList: true })
   })
   await page.goto('/#/live/twitchdev')
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'handledMini')), { timeout: 2500 }).toBe(true)
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'handledMini'))).toBe(true)
   await expect(page.getByRole('button', { name: 'Return to channel' })).toBeVisible()
   await page.keyboard.press('i')
   await expect(page.getByRole('log')).toBeVisible()

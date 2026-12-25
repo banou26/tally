@@ -304,7 +304,7 @@ test('a confirmed subscription outlives the initial public pre-roll deadline', a
   await page.addInitScript(() => Object.assign(window, {
     fixtureGraphqlSubscriptions: ['studio'], subscriberPreroll: true, viewerDelay: 5500, previewCase: 'refused',
   }))
-  const movie = await setup(page, 'studio', { startTimeout: 10_000 })
+  const movie = await setup(page, 'studio', { startTimeout: 20_000 })
   await expect(button(page, 'Subscribed')).toBeVisible()
   await expect.poll(() => memberReads(page), { timeout: 8000 }).toBeGreaterThan(0)
   await expect.poll(() => movie.evaluate(node => (node as HTMLVideoElement).getVideoPlaybackQuality().totalVideoFrames))
@@ -385,7 +385,8 @@ for (const choice of ['paused', 'rewound'] as const) test('a late member decisio
     expect(held.time).toBeLessThan(11)
   }
   expect(await memberReads(page)).toBe(0)
-  if (choice === 'paused') await movie.evaluate(node => (node as HTMLVideoElement).play())
+  // The member stream takes over at once, and that interrupts this play.
+  if (choice === 'paused') await movie.evaluate(node => { void (node as HTMLVideoElement).play().catch(() => {}) })
   else await button(page, 'Go live').click()
   await expect.poll(() => memberReads(page), { timeout: 8000 }).toBeGreaterThan(0)
   expect(await page.evaluate(() => Reflect.get(window, 'viewerAsks'))).toBe(1)

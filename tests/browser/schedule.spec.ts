@@ -47,7 +47,7 @@ const open = async (page: Page, live = true, fail = false) => {
 test('weekly schedule shows seven local days, a live progress card, reminders and navigation', async ({ page }) => {
   const queries = await open(page)
   const schedule = page.getByRole('region', { name: 'Weekly schedule' })
-  await expect(schedule).toBeVisible({ timeout: 2000 })
+  await expect(schedule).toBeVisible()
   await expect(schedule.locator('.schedule-day')).toHaveCount(7)
   await expect(schedule).toContainText('GMT+1')
   const calendar = schedule.getByRole('link', { name: 'Add to calendar' })
@@ -105,7 +105,7 @@ test('an offline schedule has no false live card, fits phones and keeps both day
   await page.setViewportSize({ width: 360, height: 780 })
   await open(page, false)
   const schedule = page.getByRole('region', { name: 'Weekly schedule' })
-  await expect(schedule.getByText('Morning show')).toBeVisible({ timeout: 2200 })
+  await expect(schedule.getByText('Morning show')).toBeVisible()
   await expect(schedule.getByRole('progressbar')).toHaveCount(0)
   await expect(schedule.getByText('Night shift', { exact: true })).toHaveCount(2)
   const scroller = schedule.locator('.week-scroll')

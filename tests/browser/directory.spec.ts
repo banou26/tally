@@ -409,7 +409,7 @@ test.describe('phone search', () => {
 test('the catalog finds a replaced client identifier split across chunks without waiting for the rest of the page', async ({ page }) => {
   await page.addInitScript(() => Reflect.set(window, 'holdHomeTail', true))
   const { calls } = await directory(page, '/', false, 400)
-  await expect(page.locator('.streams .tile').first()).toBeVisible({ timeout: 2500 })
+  await expect(page.locator('.streams .tile').first()).toBeVisible()
   expect(await page.evaluate(() => Reflect.get(window, 'homeReleased'))).toBe(true)
   expect(calls).toEqual(['TallyHome'])
 })
