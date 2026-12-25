@@ -386,20 +386,21 @@ test('a confirmed offline channel can come back online without changing its chat
   await serve(page, 'dist')
   await page.clock.install()
   await page.addInitScript(() => Object.assign(window, { channelPage: true, catalogPage: true, playlistStatus: 404 }))
-  let live = false
+  let user: object = { login: 'lake', displayName: 'Lake', stream: null, videos: { edges: [] } }
   await page.route('https://gql.twitch.tv/gql', route => {
     const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
-    const user = { login: 'lake', displayName: 'Lake', stream: live ? { type: 'live', title: 'Sunrise' } : null, videos: { edges: [] } }
     return route.fulfill({ headers, json: { data: { user } } })
   })
   await page.goto('/#/live/lake')
-  await expect(page.locator('.offline-hero')).toBeVisible()
+  // The time to the next check begins with the answer to the last one, so wait for the name in each answer.
+  await expect(page.locator('.offline-hero')).toContainText('Lake')
   const log = (await page.getByRole('log').elementHandle())!
+  user = { ...user, displayName: 'Lakeside' }
   await page.clock.fastForward(91_000)
-  await expect(page.locator('.offline-hero')).toBeVisible()
+  await expect(page.locator('.offline-hero')).toContainText('Lakeside')
   expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['lake'])
-  live = true
+  user = { ...user, stream: { type: 'live', title: 'Sunrise' } }
   await page.evaluate(() => Reflect.set(window, 'playlistStatus', 0))
   await page.clock.fastForward(91_000)
   await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
