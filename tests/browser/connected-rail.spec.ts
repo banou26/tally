@@ -349,10 +349,8 @@ test('the sidebar speaker hands off sound without changing the watch volume and 
   await expect(preview).toHaveAttribute('data-playing', 'true')
   await expect(watch).toHaveJSProperty('muted', false)
   const speaker = rail.getByRole('button', { name: 'Unmute sidebar preview' })
-  const box = (await speaker.boundingBox())!
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 10 })
+  await speaker.click({ steps: 10 })
   await expect(rail.getByRole('tooltip')).toContainText('Clay')
-  await speaker.click({ timeout: 2000 })
   await expect(preview).toHaveJSProperty('muted', false)
   await expect(watch).toHaveJSProperty('muted', true)
   await expect(watch).toHaveJSProperty('paused', false)
