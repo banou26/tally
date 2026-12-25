@@ -244,7 +244,12 @@ test('automatic listening stops the old capture and restores the saved service a
     const capture = player.captureStream.bind(player)
     player.captureStream = () => {
       const stream = capture()
-      if (!Reflect.has(window, 'autoTracks')) Reflect.set(window, 'autoTracks', stream.getTracks())
+      if (!Reflect.has(window, 'autoTracks')) {
+        const tracks = stream.getTracks()
+        Reflect.set(window, 'autoTracks', tracks)
+        stream.addEventListener('addtrack', ({ track }) => tracks.push(track))
+        Reflect.set(window, 'autoStream', stream)
+      }
       return stream
     }
   })
@@ -255,9 +260,12 @@ test('automatic listening stops the old capture and restores the saved service a
   expect(await page.evaluate(() => Reflect.has(window, 'autoTracks'))).toBe(false)
   await button(page, 'Unmute').click()
   await expect.poll(() => page.evaluate(() => Reflect.has(window, 'autoTracks'))).toBe(true)
+  const tracks = () => page.evaluate(() => (Reflect.get(window, 'autoTracks') as MediaStreamTrack[]).map(track => track.readyState))
+  const captured = (await tracks()).length
   await page.evaluate(() => { location.hash = '#/live/studio' })
-  await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'autoTracks') as MediaStreamTrack[])
-    .every(track => track.readyState === 'ended'))).toBe(true)
+  // The old capture gets new tracks from the next channel, which plays in the same video.
+  await expect.poll(async () => (await tracks()).length).toBeGreaterThan(captured)
+  expect(new Set(await tracks())).toEqual(new Set(['ended']))
   await expect(page.locator('.now-playing')).toHaveText('Auto')
   await button(page, 'Identify music').click()
   await expect(page.getByLabel('Auto-identify songs')).toBeChecked()
@@ -326,7 +334,6 @@ test('a late recognition result cannot reach a different channel', async ({ page
   // Start with the full audio fixture. A previous eight-second recording and
   // install flow should not consume the sample needed for this request.
   const video = await openChannel(page)
-  const original = (await video.elementHandle())!
   await page.evaluate(() => Reflect.set(window, 'magniHold', true))
   await button(page, 'Identify music').click()
   const panel = page.getByRole('group', { name: 'Identify music' })
@@ -335,7 +342,7 @@ test('a late recognition result cannot reach a different channel', async ({ page
   await expect(panel.getByText('Listening…')).toBeVisible()
   await expect.poll(() => page.evaluate(() => Reflect.has(window, 'magniRelease')), { timeout: 14_000 }).toBe(true)
   await page.evaluate(() => { location.hash = '#/live/lake' })
-  await expect.poll(() => original.evaluate(node => node.isConnected)).toBe(false)
+  await expect(panel).toHaveCount(0)
   await expect(video).toHaveJSProperty('paused', false)
   await page.evaluate(() => Reflect.get(window, 'magniRelease')())
   await button(page, 'Identify music').click()

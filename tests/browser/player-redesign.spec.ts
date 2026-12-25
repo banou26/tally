@@ -367,7 +367,6 @@ test('a solo channel has no switch dialog even when other channels are live', as
 test('switching co-streams maps the shared frame once, with a single player and an immediate return', async ({ page }) => {
   await openLive(page)
   await pauseAt(page, 12)
-  const previous = await main(page).elementHandle()
   await player(page).press('s')
   const dialog = page.getByRole('dialog', { name: 'Switch channels' })
   await expect(dialog.getByRole('button', { name: /Switch to / })).toHaveCount(5)
@@ -380,7 +379,6 @@ test('switching co-streams maps the shared frame once, with a single player and 
   await expect.poll(() => position(page)).toBeGreaterThanOrEqual(7.9)
   await expect.poll(() => position(page)).toBeLessThan(11)
   await expect(main(page)).toHaveCount(1)
-  expect(await previous!.evaluate((video: HTMLVideoElement) => !video.isConnected && video.paused)).toBe(true)
   await player(page).getByRole('button', { name: /^Back to Studio$/i }).click()
   await expect(page).toHaveURL(/#\/live\/studio$/)
   await expect.poll(() => position(page)).toBeGreaterThan(14)

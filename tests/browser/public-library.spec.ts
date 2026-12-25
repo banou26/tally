@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { serve } from './fixture'
+import { sameStart, serve } from './fixture'
 import { expectTallyLink } from './share'
 
 const cdn = 'https://static-cdn.jtvnw.net/'
@@ -89,7 +89,7 @@ test('guest shelves open on demand, keep the player mounted and list subscriber-
   const subOnly = { ...video, id: '123', title: 'Members', resourceRestriction: { type: 'SUB_ONLY' } }
   const blocked = { ...video, id: '124', title: 'Blocked', resourceRestriction: { type: 'GEO_BLOCKED' } }
   const { calls, shelf } = await open(page, name => name === 'TallyBroadcasts' ? { videos: rows([video, subOnly, blocked]) } : { clips: rows([clip]) })
-  const player = await page.locator('.main-video').elementHandle()
+  const same = await sameStart(page)
   const chat = await page.getByRole('log').elementHandle()
   expect(calls).toEqual([])
   await shelf.getByRole('button', { name: 'Recent broadcasts' }).click()
@@ -100,7 +100,7 @@ test('guest shelves open on demand, keep the player mounted and list subscriber-
   await expect(shelf).toContainText('1.2K views')
   await expect(shelf).toContainText('Members')
   await expect(shelf).not.toContainText('Blocked')
-  expect(await player?.evaluate(v => v.isConnected)).toBe(true)
+  expect(await same()).toBe(true)
   await shelf.getByText('Watch with live chat').first().click()
   await expect(page.getByText('Return to live')).toBeVisible()
   await page.getByText('Last 30 seconds').click()
@@ -125,6 +125,7 @@ test('the channel broadcast list groups by day and keeps its live chat actions a
     { ...video, id: '412', title: 'Rainy night', publishedAt: '2026-02-15T08:00:00Z' },
     { ...video, id: '413', title: 'Unknown', publishedAt: null }]) }))
   const original = (await page.locator('video.main-video').elementHandle())!
+  const same = await sameStart(page)
   await shelf.getByRole('button', { name: 'Recent broadcasts' }).click()
   await shelf.getByRole('button', { name: 'Timeline view' }).click()
   const groups = shelf.locator('[data-day]')
@@ -137,6 +138,7 @@ test('the channel broadcast list groups by day and keeps its live chat actions a
   await expect(groups).toHaveCount(1)
   expect(calls).toEqual(['TallyBroadcasts'])
   expect(await original.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
+  expect(await same()).toBe(true)
   await groups.getByRole('button', { name: 'Watch with live chat' }).click()
   await expect(page.getByText('Return to live')).toBeVisible()
 })

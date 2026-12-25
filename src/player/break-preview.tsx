@@ -268,9 +268,6 @@ export const BreakPreview = ({ main, video, stream, channel, audio, onPicture, r
     return () => {
       clearTimeout(timer)
       verify.current = undefined
-      if (document.pictureInPictureElement === video && main.isConnected) {
-        void main.requestPictureInPicture().catch(() => document.exitPictureInPicture()).catch(() => {})
-      }
       stop.abort()
       video.pause()
       video.removeAttribute('src')

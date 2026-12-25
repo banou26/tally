@@ -31,6 +31,11 @@ test('player settings switch real HLS tracks, show a caption and change playback
   await page.keyboard.press('Escape')
   await expect(settings).toBeFocused()
   await expect(settings).toHaveAttribute('aria-expanded', 'false')
+  // The next video plays on the same element.
+  await page.evaluate(() => { location.hash = '#/clip/Demo' })
+  await page.getByRole('button', { name: 'Play', exact: true }).click()
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0)
+  expect(await video.evaluate((v: HTMLVideoElement) => v.textTracks.length)).toBe(0)
 })
 
 test('small screens fit player settings, close on outside tap, and omit absent tracks', async ({ page }) => {

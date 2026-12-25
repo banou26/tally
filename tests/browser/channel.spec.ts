@@ -55,11 +55,9 @@ for (const dir of ['build', 'dist']) {
     expect(await page.evaluate(() => Reflect.get(window, 'scriptRan'))).toBeUndefined()
     expect(await page.evaluate(() => JSON.stringify([location.href, history.state, document.title, document.body.innerHTML,
       Object.entries(localStorage), Object.entries(sessionStorage)]))).not.toMatch(/signed-test|sample&|token=|\.m3u8\?/)
-    const old = await video(page).elementHandle()
     await channel(page, 'bobross').click()
     await expect.poll(() => lookups(page)).toEqual(['turtlesandchill', 'bobross'])
     await expect.poll(() => frames(page)).toBeGreaterThan(5)
-    expect(await old?.evaluate(v => !v.isConnected && !v.getAttribute('src') && (v as HTMLVideoElement).paused)).toBe(true)
   })
 }
 

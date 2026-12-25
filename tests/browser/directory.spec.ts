@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
-import { choose, expandSidebar, serve } from './fixture'
+import { choose, expandSidebar, sameStart, serve } from './fixture'
 
 const cdn = 'https://static-cdn.jtvnw.net/'
 const game = (name: string, slug: string, tag: string, viewersCount = 400) => ({
@@ -745,14 +745,14 @@ test('theme changes persist cleanly, support narrow screens and preserve video w
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(247, 247, 249)')
   await page.keyboard.press('Escape')
   await page.locator('.streams .tile').first().click()
-  const video = await page.locator('.main-video').elementHandle()
+  const same = await sameStart(page)
   await expandSidebar(page)
   await page.getByRole('button', { name: 'Collapse sidebar' }).click()
   for (const width of [280, 320, 390, 580, 820, 821, 1061, 1320]) {
     await page.setViewportSize({ width, height: 850 })
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   }
-  expect(await video?.evaluate(v => v.isConnected)).toBe(true)
+  expect(await same()).toBe(true)
   expect(await page.evaluate(() => [JSON.parse(localStorage.getItem('tally.prefs')!), sessionStorage.length])).toEqual([{ light: true }, 0])
   await page.reload()
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(247, 247, 249)')
@@ -766,11 +766,13 @@ test('phone shows chat before About and keeps the same player in view while read
   const chat = page.getByRole('complementary', { name: 'Stream chat' })
   const player = page.locator('.player')
   const video = await player.locator('.main-video').elementHandle()
+  const same = await sameStart(page)
   expect((await chat.boundingBox())!.y).toBeLessThan((await about.boundingBox())!.y)
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
   await expect(player).toBeInViewport({ ratio: 0.99 })
   await expect(about).toBeInViewport()
   expect(await video?.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
+  expect(await same()).toBe(true)
 })
 
 test('following without an attached session never presents the public list as follows', async ({ page }) => {

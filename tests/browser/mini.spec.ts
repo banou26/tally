@@ -78,7 +78,6 @@ test('mini player stays on one video through Browse and restore, and closes clea
 
 test('a new selection replaces the mini player, typing in chat cannot minimize playback', async ({ page }) => {
   const surface = await prepare(page)
-  const old = (await surface.locator('.main-video').elementHandle())!
   const input = page.getByLabel('Chat draft')
   await input.press('i')
   await expect(input).toHaveValue('i')
@@ -89,7 +88,6 @@ test('a new selection replaces the mini player, typing in chat cannot minimize p
   await expect.poll(() => lookups(page)).toEqual(['twitchdev', 'bobross'])
   await expect(page.locator('video:not([hidden])')).toHaveCount(1)
   await expect(page.getByRole('button', { name: 'Close mini player' })).toHaveCount(0)
-  expect(await old.evaluate(v => !v.isConnected)).toBe(true)
 })
 
 test('private links never enter the mini player or its browse history', async ({ page }) => {

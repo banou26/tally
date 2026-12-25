@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { choose, movableClock, serve } from './fixture'
+import { choose, movableClock, sameStart, serve } from './fixture'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
@@ -88,6 +88,7 @@ test('guests clicking Subscribe or Gift a Sub are prompted to sign in before mou
 
 test('signed-in Subscribe and Gift a Sub attach real Twitch /subs frames in-app without interrupting playback', async ({ page }) => {
   const video = await setup(page, 'studio')
+  const same = await sameStart(page)
   await expect(button(page, 'Unfollow')).toBeEnabled()
 
   await button(page, 'Subscribe').click()
@@ -100,6 +101,7 @@ test('signed-in Subscribe and Gift a Sub attach real Twitch /subs frames in-app 
   const subFrame = page.frameLocator('iframe[title="Twitch subscriptions"]')
   await expect(subFrame.getByRole('button', { name: 'Subscribe $5.99' })).toBeVisible()
   expect(await video.evaluate(node => node.isConnected && !(node as HTMLVideoElement).paused && !(node as HTMLVideoElement).muted)).toBe(true)
+  expect(await same()).toBe(true)
   expect(page.context().pages()).toHaveLength(1)
   await subDialog.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(subDialog).toHaveCount(0)

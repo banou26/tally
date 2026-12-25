@@ -40,11 +40,13 @@ const iphone = (page: Page, player = true) => page.addInitScript(player => {
       this.dispatchEvent(new Event('webkitbeginfullscreen'))
     } },
   })
-  Reflect.set(window, 'closePlayer', () => {
+  const close = () => {
     const video = shown!
     show()
     video.dispatchEvent(new Event('webkitendfullscreen'))
-  })
+  }
+  Reflect.set(HTMLVideoElement.prototype, 'webkitExitFullscreen', () => shown ? close() : document.exitPictureInPicture())
+  Reflect.set(window, 'closePlayer', close)
 }, player)
 
 const pauses = (page: Page) => page.evaluate(() => Reflect.get(window, 'pauses') as number ?? 0)
@@ -83,6 +85,54 @@ test('an iPhone has its own full screen for the video, while chat and the light 
   await page.keyboard.press('f')
   await filled(page)
   expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['twitchdev'])
+})
+
+test('an iPhone stays in full screen for the next channel, and leaves it for one that is offline', async ({ page }) => {
+  await iphone(page)
+  await watch(page, 'live/twitchdev')
+  await button(page, 'Fullscreen').click()
+  await filled(page)
+  await page.evaluate(() => { location.hash = '#/live/lake' })
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['twitchdev', 'lake'])
+  await expect(main(page)).toHaveJSProperty('paused', false)
+  await filled(page)
+  await page.evaluate(() => {
+    Reflect.set(window, 'playlistStatus', 404)
+    location.hash = '#/live/studio'
+  })
+  await expect(page.getByText('Channel is offline').filter({ visible: true })).toBeVisible()
+  await expect(main(page)).toHaveJSProperty('webkitDisplayingFullscreen', false)
+})
+
+for (const [refused, flags] of [['lookup', { forbidden: true }], ['playlist', { recordingStatus: 403 }]] as const) {
+  test('an iPhone stays in full screen for a recording that needs the viewer’s access after a refused ' + refused, async ({ page }) => {
+    await iphone(page)
+    await page.addInitScript(() => localStorage.setItem('tally.reconnect', '1'))
+    await watch(page, 'live/twitchdev', { fixtureReturning: true, recordingAllowed: true })
+    await button(page, 'Fullscreen').click()
+    await filled(page)
+    await page.evaluate(flags => {
+      Object.assign(window, flags)
+      location.hash = '#/video/2963177239'
+    }, flags)
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'recordingChecks')?.length)).toBe(1)
+    await expect(main(page)).toHaveJSProperty('paused', false)
+    await filled(page)
+  })
+}
+
+test('Safari’s picture in picture waits for a stream that breaks off', async ({ page }) => {
+  await iphone(page)
+  await watch(page, 'live/twitchdev')
+  await main(page).evaluate((v: HTMLVideoElement) => v.requestPictureInPicture())
+  await page.evaluate(() => {
+    Reflect.set(window, 'playlistStatus', 404)
+    location.hash = '#/live/studio'
+  })
+  await expect(page.getByText('Channel is offline').filter({ visible: true })).toBeVisible()
+  // It would leave with a delay.
+  await page.waitForTimeout(500)
+  expect(await main(page).evaluate(v => v === document.pictureInPictureElement)).toBe(true)
 })
 
 test('a double click with a mouse opens the full screen of an iPhone without a pause', async ({ page }) => {
@@ -186,7 +236,10 @@ const quietScripts = (page: Page) => page.addInitScript(() => {
   const [allowed, told] = [new WeakSet<HTMLMediaElement>(), new WeakSet<HTMLMediaElement>()]
   const allow = (media: HTMLMediaElement) => { if (navigator.userActivation.isActive) allowed.add(media) }
   const { play, load } = HTMLMediaElement.prototype
-  HTMLMediaElement.prototype.play = function () { allow(this); return play.call(this) }
+  HTMLMediaElement.prototype.play = function () {
+    allow(this)
+    return this.muted || allowed.has(this) ? play.call(this) : Promise.reject(new DOMException('No press', 'NotAllowedError'))
+  }
   HTMLMediaElement.prototype.load = function () { allow(this); load.call(this) }
   const muted = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'muted')!
   Object.defineProperty(HTMLMediaElement.prototype, 'muted', { ...muted, set(this: HTMLMediaElement, value: boolean) {
@@ -224,4 +277,19 @@ test('the press that opens a channel counts for its breaks too on an iPhone, how
   })
   await expect(main(page)).toHaveJSProperty('muted', false)
   await soundThroughBreak(page)
+})
+
+test('on an iPhone a guest hears the next channel too, without touching anything', async ({ page }) => {
+  await iphone(page)
+  await quietScripts(page)
+  await watch(page, 'live/twitchdev')
+  await expect(main(page)).toHaveJSProperty('muted', true)
+  await button(page, 'Unmute').click()
+  await expect(main(page)).toHaveJSProperty('muted', false)
+  await pressOver(page)
+  await page.evaluate(() => { location.hash = '#/live/studio' })
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['twitchdev', 'studio'])
+  await expect(button(page, 'Pause')).toBeAttached()
+  await expect(main(page)).toHaveJSProperty('paused', false)
+  await expect(main(page)).toHaveJSProperty('muted', false)
 })

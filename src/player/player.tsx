@@ -1,7 +1,7 @@
-import type { ComponentChildren, VideoHTMLAttributes } from 'preact'
+import type { ComponentChildren } from 'preact'
 import type { Party } from '@banou/watch-together'
 import { Player as SharedPlayer, usePlayer } from '@banou/media-player'
-import { fullscreenEnabled } from '@banou/ponyfill/fullscreen'
+import { exitFullscreen, fullscreenElement, fullscreenEnabled } from '@banou/ponyfill/fullscreen'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Play, Radio, Video } from 'lucide-preact'
 
@@ -75,15 +75,43 @@ type Props = PlayerSettings & {
 
 const load = async () => (await needed(import('../platform'))).default.fetch
 
-/** One shared playback store per watch target, including theater and mini player handoffs. */
-export const Player = (props: Props) => <SharedPlayer.Provider><WatchPlayer {...props} /></SharedPlayer.Provider>
-
-const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscription, recordingSession, signInForRecording, restoring, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
-  storyboardUrl, chapters, mediaMeta, onPhase, onVideo, onStream, onStoryboard, onPublished, watchTools, fullscreenChat, openOverlay, minimize, restore, handoff, onChatWindow,
-  lowLatency = true, onLowLatency, preferredQuality, onQuality, playbackRate = 1, onPlaybackRate, keepPlaying, onKeepPlaying,
-  autoMusic, onAutoMusic, backToLive, offline, again }: Props) => {
+/** Full screen, both kinds of floating window and, in Safari, the press that a video with sound needs belong to these elements.
+ * They stay while `page` changes, as the sleep timer does, and what plays in them starts anew. */
+export const Player = ({ page, ...props }: Props & { page?: string | number }) => {
   const element = useRef<HTMLVideoElement>(null)
   const second = useRef<HTMLVideoElement>(null)
+  const [picture, setPicture] = useState<HTMLVideoElement>()
+  const pip = usePictureWindow(element, second, picture, props.onChatWindow)
+  const [sleep, setSleep] = useState<Sleep>()
+  const large = picture ?? element.current
+  return <section class="player" tabIndex={0} aria-label="Tally player" hidden={props.offline}
+    data-current-recording={props.backToLive ? true : undefined}>
+    {large && props.ambient.enabled && !props.storiesOpen && <Ambient video={large} options={props.ambient} />}
+    <video ref={element} class="main-video" aria-label="Video" playsInline preload="metadata" />
+    {/* On an iPhone, Safari counts the press that opened the channel only for the videos that it finds then. The first break can come long after it. */}
+    <video ref={second} class="break-preview" aria-label="Live preview" playsInline muted hidden />
+    {/* One shared playback store per watch target, including theater and mini player handoffs. */}
+    <SharedPlayer.Provider key={page}>
+      <WatchPlayer {...props} element={element} second={second} picture={picture} onPicture={setPicture} pip={pip} sleep={sleep} onSleep={setSleep} />
+    </SharedPlayer.Provider>
+  </section>
+}
+
+type Sleep = { minutes: number, end: number }
+type Stage = {
+  element: { current: HTMLVideoElement | null }
+  second: { current: HTMLVideoElement | null }
+  picture?: HTMLVideoElement
+  onPicture: (video?: HTMLVideoElement) => void
+  pip: ReturnType<typeof usePictureWindow>
+  sleep?: Sleep
+  onSleep: (sleep?: Sleep) => void
+}
+
+const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscription, recordingSession, signInForRecording, restoring, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
+  storyboardUrl, chapters, mediaMeta, onPhase, onVideo, onStream, onStoryboard, onPublished, watchTools, fullscreenChat, openOverlay, minimize, restore, handoff,
+  lowLatency = true, onLowLatency, preferredQuality, onQuality, playbackRate = 1, onPlaybackRate, keepPlaying, onKeepPlaying,
+  autoMusic, onAutoMusic, backToLive, offline, again, element, second, picture, onPicture, pip, sleep, onSleep }: Props & Stage) => {
   const still = useRef<HTMLCanvasElement>(null)
   const pauseAfterSeek = useRef(false)
   // What was playing when it broke off. It comes back by itself, a recording at the same place, and paused if it was.
@@ -121,15 +149,12 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
   const [poster, setPoster] = useState<string>()
   const [stream, setStream] = useState<StreamControls>()
   const resumeAt = useRef<number | null | undefined>(watchTools?.resumeAt)
-  const [picture, setPicture] = useState<HTMLVideoElement>()
-  const pip = usePictureWindow(element, picture, onChatWindow)
   const [floating, setFloating] = useState(false)
   const [storyboard, setStoryboard] = useState<{ url: string, board: VodStoryboard }>()
   const [boosting, setBoosting] = useState(false)
   const boostRef = useRef<ReturnType<typeof createSpeedBoostController> | undefined>(undefined)
   const [seekBadge, setSeekBadge] = useState<{ delta: number, side: 'left' | 'right' }>()
   const [phase, setPhase] = useState<PlayerPhase>('resolving')
-  const [sleep, setSleep] = useState<{ minutes: number, end: number }>()
   const [restricted, setRestricted] = useState(false)
   const [refusal, setRefusal] = useState<'subscription' | 'account' | 'unknown'>()
   const [choosing, setChoosing] = useState(false)
@@ -151,6 +176,7 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
     }
     surface.addEventListener('enterpictureinpicture', sync, true)
     surface.addEventListener('leavepictureinpicture', leave, true)
+    sync()
     return () => {
       clearTimeout(timer)
       surface.removeEventListener('enterpictureinpicture', sync, true)
@@ -244,8 +270,8 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
         archiveHintRef.current = { hint: error.archiveHint, clientId: error.clientId }
       }
       setRestricted(error instanceof RecordingRestricted)
-      // The viewer's own access, or the archive, is asked next. What was lost stays until that has answered.
-      if (!lost.current || !(error instanceof RecordingRestricted)) setPhase('failed')
+      // The viewer's own access, or the archive, is asked next. It has not failed before that has answered.
+      if (!(error instanceof RecordingRestricted)) setPhase('failed')
     })
   }
   const retry = (media?: Source) => {
@@ -287,8 +313,8 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
       } else clearStill()
     } catch { clearStill() }
   }
-  // Only the live broadcast and its current recording share a mounted player.
-  // Keep the last public frame in memory while the same element changes source.
+  // Only the live broadcast and its current recording share a page.
+  // Keep the last public frame in memory while the video changes source.
   useLayoutEffect(() => {
     if (loaded.current === mediaKey) return
     loaded.current = mediaKey
@@ -314,6 +340,10 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
   useLayoutEffect(() => {
     if (phase === 'loading' || phase === 'resolving' || phase === 'active') return
     clearStill()
+    // An iPhone's full screen holds the video alone, without the words that the page has now.
+    // Safari calls picture in picture full screen too, and that window waits for the stream.
+    const video = element.current!
+    if (!document.pictureInPictureElement && fullscreenElement(document, video) === video) void exitFullscreen(document, video).catch(() => {})
     // A stream that is over can come back later.
     if (lost.current) pauseAfterSeek.current = lost.current.paused
     lost.current = undefined
@@ -323,7 +353,7 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
     if (!sleep || phase === 'active') return
     const timer = setTimeout(() => {
       pauseAfterSeek.current = true
-      setSleep(undefined)
+      onSleep(undefined)
     }, sleep.end - Date.now())
     return () => clearTimeout(timer)
   }, [sleep, phase === 'active'])
@@ -338,6 +368,8 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
       video.pause()
       video.removeAttribute('src')
       video.load()
+      // A jump made before anything had loaded would count for the next page.
+      video.currentTime = 0
     }
   }, [])
   useEffect(() => {
@@ -515,7 +547,7 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
         published.current = undefined
         setSource(undefined)
         setRestricted(true)
-        if (lost.current) return setPhase('resolving')
+        return setPhase('resolving')
       }
       if (reason === 'ended') return setPhase('ended')
       if (live && typeof reason === 'object') {
@@ -641,16 +673,17 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
       : phase === 'unavailable' ? 'No direct video available' : 'Couldn’t load video'
   const manual = !live && (phase === 'unavailable' || pasted)
   const clickable = phase === 'active' && prefs.clickVideo
-  const gestures: Pick<VideoHTMLAttributes<HTMLVideoElement>, 'onClick' | 'onPointerDown' | 'onDblClick'> = {
-    onPointerDown: event => {
+  const gestures: Pick<GlobalEventHandlers, 'onclick' | 'onpointerdown' | 'ondblclick'> = {
+    onpointerdown: event => {
+      const pressed = event.currentTarget as HTMLVideoElement
       if (event.pointerType !== 'touch') {
         gesture.current = 'pointer'
         if (!restore) boostRef.current?.pointerDown(event)
         return
       }
-      const quiet = !!event.currentTarget.parentElement?.querySelector('.controls[data-quiet]')
+      const quiet = !!pressed.parentElement?.querySelector('.controls[data-quiet]')
       if (phase === 'active' && !restore && stream) {
-        const rect = event.currentTarget.getBoundingClientRect()
+        const rect = pressed.getBoundingClientRect()
         const ratio = rect.width ? (event.clientX - rect.left) / rect.width : 0.5
         const side: 'left' | 'right' | 'center' = ratio < 0.35 ? 'left' : ratio > 0.65 ? 'right' : 'center'
         const now = event.timeStamp || performance.now()
@@ -674,13 +707,13 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
       }
       gesture.current = quiet ? 'wake' : 'tap'
     },
-    onDblClick: () => {
+    ondblclick: () => {
       clearTimeout(singleClick.current)
       if (boostRef.current?.shouldSuppressClick()) return
       if (restore || gesture.current !== 'pointer') return
       void player.toggleFullscreen().catch(() => {})
     },
-    onClick: clickable || restore ? event => {
+    onclick: clickable || restore ? event => {
       if (restore && matchMedia('(max-width: 739px), (max-height: 319px)').matches) return restore()
       if (!clickable) return
       if (boostRef.current?.shouldSuppressClick()) return
@@ -696,21 +729,24 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
       if (!fullscreenEnabled(document, video) && gesture.current === 'pointer') toggle()
       else if (!event.detail || gesture.current === 'tap') toggle()
       else if (event.detail === 1) singleClick.current = window.setTimeout(toggle, 240)
-    } : undefined,
+    } : null,
   }
-  return <section class="player" tabIndex={0} aria-label="Tally player" hidden={offline} data-current-recording={backToLive ? true : undefined}>
-    {phase === 'active' && ambient.enabled && !storiesOpen && <Ambient video={picture ?? element.current!} options={ambient} />}
-    <video ref={element} class="main-video" aria-label="Video" playsInline poster={poster} preload="metadata"
-      data-clickable={clickable || undefined} onLoadedData={clearStill} {...gestures} />
+  useLayoutEffect(() => {
+    const video = element.current!
+    for (const node of [video, second.current!]) Object.assign(node, gestures)
+    video.onloadeddata = clearStill
+    video.toggleAttribute('data-clickable', clickable)
+    if (poster) video.poster = poster
+    else video.removeAttribute('poster')
+  })
+  return <>
     {seekBadge && <span class={'seek-indicator ' + seekBadge.side} aria-hidden="true">
       {seekBadge.delta > 0 ? '+' : ''}{seekBadge.delta}s
     </span>}
     {boosting && <span class="speed-boost-pill" role="status" aria-live="polite">2× speed</span>}
-    {/* On an iPhone, Safari counts the press that opened the channel only for the videos that it finds then. The first break can come long after it. */}
-    <video ref={second} class="break-preview" aria-label="Live preview" playsInline muted hidden {...gestures} />
     {phase === 'active' && live && (!restore || floating || element.current?.ownerDocument !== document) && !storiesOpen && prefs.liveDuringBreaks && stream && source?.preview &&
       <BreakPreview main={element.current!} video={second.current!} stream={stream} resolve={source.preview} recorded={!!watchTools?.archive}
-        channel={target.id} audio={audio} onPicture={setPicture} />}
+        channel={target.id} audio={audio} onPicture={onPicture} />}
     <canvas class="handoff-frame" ref={still} width={0} height={0} hidden aria-hidden="true" />
     {backToLive && (phase !== 'active' || !stream || !share) &&
       <button type="button" class="back-to-live" onClick={backToLive}>Go live</button>}
@@ -727,7 +763,7 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
       storyboard={board} chapters={chapters}
       minimize={share ? minimize : undefined} restore={restore}
       onLowLatency={onLowLatency} onPlaybackRate={onPlaybackRate} keepPlaying={keepPlaying} onKeepPlaying={onKeepPlaying}
-      autoMusic={autoMusic} onAutoMusic={onAutoMusic} sleep={sleep} onSleep={setSleep}
+      autoMusic={autoMusic} onAutoMusic={onAutoMusic} sleep={sleep} onSleep={onSleep}
       prefs={prefs} change={change} ambient={ambient} onAmbient={onAmbient} />}
     {(phase === 'resolving' || phase === 'loading' || (restricted && restoring)) && <>
       <span class="buffering" />
@@ -760,5 +796,5 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
         <OriginalLink />
       </div>}
     </div>}
-  </section>
+  </>
 }

@@ -216,3 +216,23 @@ test('structured video data is inert, poster requests precede playback, and auxi
   await expect(page.locator('.main-video')).not.toHaveAttribute('poster', /^blob:/)
   expect(extra).toEqual([])
 })
+
+test('the picture that waits for Play does not stay on the next page', async ({ page }) => {
+  await serve(page)
+  await page.addInitScript(() => Reflect.set(window, 'structured', true))
+  await page.goto('/#/video/123')
+  await expect(page.locator('.main-video')).toHaveAttribute('poster', /^blob:/)
+  await page.evaluate(() => { location.hash = '#/live/studio' })
+  await expect(page.locator('.main-video')).not.toHaveAttribute('poster')
+})
+
+test('the last picture of a channel does not wait on the next one', async ({ page }) => {
+  await serve(page, 'dist')
+  await page.addInitScript(() => Reflect.set(window, 'mediaPage', true))
+  await page.goto('/#/live/lake')
+  await expect.poll(() => page.locator('.main-video').evaluate((v: HTMLVideoElement) => v.getVideoPlaybackQuality().totalVideoFrames)).toBeGreaterThan(4)
+  await page.route('**/fixture/tiles.m3u8', () => {})
+  await page.evaluate(() => { location.hash = '#/live/studio' })
+  await expect(page.locator('.player').getByText('Loading video')).toBeAttached()
+  await expect(page.locator('.handoff-frame')).toBeHidden()
+})

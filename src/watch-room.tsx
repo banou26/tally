@@ -69,10 +69,12 @@ export const useWatchRoom = ({ target, currentChannel, entry, details, session, 
     if (!video || !preview) return
     return previewSelection(video, preview, () => setPreview(undefined))
   }, [video, preview])
+  const page = useRef(key)
+  page.current = key
   const seek = (time: number): void => {
     if (!video || !stream) return
-    // The chapters are there before the recording has loaded anything.
-    if (video.readyState < 1) return video.addEventListener('loadedmetadata', () => seek(time), { once: true })
+    // The chapters are there before the recording has loaded anything. The next page can be the first to load something.
+    if (video.readyState < 1) return video.addEventListener('loadedmetadata', () => { if (page.current === key) seek(time) }, { once: true })
     const span = seekWindow(video, stream.live, stream.window())
     if (!span || time < span.start || time > span.end) return
     setPreview(undefined)

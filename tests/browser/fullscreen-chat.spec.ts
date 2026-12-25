@@ -106,6 +106,6 @@ test('the fullscreen composer remains above a phone keyboard and releases the ro
   await expect(draft).toHaveValue('Draft above keyboard')
   await page.evaluate(() => { location.hash = '#/live/leaves' })
   await expect(page.locator('aside.chat')).toHaveCount(1)
-  await expect(page.locator('.watch > aside.chat .compose input')).toHaveValue('')
+  await expect(page.locator('.player:fullscreen > aside.chat .compose input')).toHaveValue('')
   await expect(page.getByRole('log')).not.toContainText('My message')
 })

@@ -112,6 +112,12 @@ export const slowEnd = async (page: Page) => {
   }, true))
 }
 
+/** Tells later whether the player still plays what it began here. The video itself stays on every page. This canvas is new with each start. */
+export const sameStart = async (page: Page) => {
+  const canvas = await page.locator('.player .handoff-frame').elementHandle()
+  return () => canvas!.evaluate(node => node.isConnected)
+}
+
 /** The viewer's own choices, as an earlier visit stored them. A frame the app adds later runs this as well, and must not bring them back. */
 export const choose = async (page: Page, choices: object) => {
   await page.addInitScript(choices => {

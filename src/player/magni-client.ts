@@ -301,6 +301,12 @@ const mono = async (audio: AudioBuffer) => {
 export const canListen = (video: HTMLVideoElement): video is HTMLVideoElement & { captureStream: () => MediaStream } =>
   'captureStream' in video && typeof MediaRecorder !== 'undefined' && typeof OfflineAudioContext !== 'undefined'
 
+/** A captured stream belongs to its video for good, and gets new tracks from whatever plays there next. */
+export const endCapture = (stream: MediaStream) => {
+  stream.onaddtrack = ({ track }) => track.stop()
+  for (const track of stream.getTracks()) track.stop()
+}
+
 /** Capture one bounded sample from an active video element without rerouting its audio. */
 export const captureElement = async (video: HTMLVideoElement, signal: AbortSignal, seconds = LISTEN_SECONDS): Promise<Float32Array> => {
   signal.throwIfAborted()
@@ -346,9 +352,7 @@ export const captureElement = async (video: HTMLVideoElement, signal: AbortSigna
       stop()
       interrupted.abort()
     }
-  } finally {
-    for (const item of stream.getTracks()) item.stop()
-  }
+  } finally { endCapture(stream) }
 }
 
 const connect = async (packages: PackagesClient, uri: string, signal: AbortSignal, installedOnly = false) => {

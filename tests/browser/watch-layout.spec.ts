@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { lateStart, serve, slowEnd, stored } from './fixture'
+import { lateStart, sameStart, saved, serve, slowEnd, stored } from './fixture'
 import { image, pages, side } from '../fixtures/following'
 
 const creator = 'studio'
@@ -302,10 +302,28 @@ test('a chapter chosen before the recording has loaded still plays from there', 
   await expect.poll(() => player(page).evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThanOrEqual(7.95)
 })
 
+for (const [what, name] of [['a chapter', /Painting the cabin/], ['a saved selection', /^The brightest star/]] as const) {
+  test(what + ' chosen before the recording has loaded does not count for the next one', async ({ page }) => {
+    await lateStart(page, 60)
+    await saved(page, { 'moment/video/401/1': { at: 5, value: {
+      label: 'The brightest star', time: 9, end: 12, entry: { title: 'Light in the valley', thumbnail: '', name: 'Studio', channel: 'studio' },
+    } } })
+    await open(page, '#/video/401')
+    await tab(page, 'Moments').click()
+    await page.getByRole('button', { name }).click()
+    await player(page).evaluate((video: HTMLVideoElement) => {
+      video.addEventListener('playing', () => Reflect.set(window, 'began', video.currentTime), { once: true })
+      location.hash = '#/video/402'
+    })
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'began'))).toBeLessThan(1)
+    expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['401', '402'])
+  })
+}
+
 test('a chapter seeks without a second decoder and a named bookmark reopens from Library', async ({ page }) => {
   await open(page, '#/video/401')
   await expect(player(page)).toHaveJSProperty('paused', false)
-  const original = (await player(page).elementHandle())!
+  const same = await sameStart(page)
   await button(page, 'Pause').click()
   await tab(page, 'Moments').click()
   await page.getByRole('button', { name: /Painting the cabin/ }).click()
@@ -316,7 +334,7 @@ test('a chapter seeks without a second decoder and a named bookmark reopens from
   await editor.getByRole('button', { name: 'Save moment' }).click()
   await expect(page.locator('.saved-moments')).toContainText('Bring out the stars')
   await tab(page, 'Replay').click()
-  expect(await original.evaluate(element => element.isConnected)).toBe(true)
+  expect(await same()).toBe(true)
   await button(page, 'Play').click()
   await page.getByRole('link', { name: 'Library', exact: true }).click()
   await expect(page.getByRole('complementary', { name: 'Mini player' })).toBeVisible()
@@ -332,7 +350,7 @@ test('a chapter seeks without a second decoder and a named bookmark reopens from
   await page.getByRole('button', { name: /^Bring out the stars/ }).click()
   await expect(page).toHaveURL(/#\/video\/401\?t=8s$/)
   await expect.poll(() => player(page).evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThanOrEqual(7.95)
-  expect(await original.evaluate(element => element.isConnected)).toBe(true)
+  expect(await same()).toBe(true)
   await expect(player(page)).toHaveCount(1)
   expect(JSON.stringify(await stored(page))).not.toContain('Bring out the stars')
 })

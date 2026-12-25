@@ -385,6 +385,40 @@ test('two independent viewers follow a recording, a clip and a pause, then leave
   } finally { await guest.close() }
 })
 
+test('a guest stays in fullscreen and keeps the sleep timer while the host opens something else', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  try {
+    await rooms(page, guest, 'build')
+    for (const member of [page, guest]) await member.addInitScript(() => Reflect.set(window, 'mediaPage', true))
+    await page.goto('/#/video/123')
+    await open(page)
+    await page.getByText('Start a party').click()
+    await expect(page.getByText('Leave party')).toBeVisible()
+    await close(page)
+    await guest.goto('https://tally.test/party#' + code)
+    await expect.poll(() => state(guest)).toMatchObject({ paused: false })
+    const timer = guest.getByLabel('Sleep timer', { exact: true })
+    const settings = async () => {
+      await guest.locator('.player').hover()
+      await guest.getByRole('button', { name: 'Player settings' }).click()
+      await guest.getByRole('button', { name: 'Advanced' }).click()
+    }
+    await settings()
+    await timer.selectOption('15')
+    await guest.keyboard.press('Escape')
+    await guest.getByRole('button', { name: 'Fullscreen', exact: true }).click()
+    const full = () => guest.evaluate(() => !!document.fullscreenElement?.matches('.player'))
+    await expect.poll(full).toBe(true)
+    await visit(page, 'clips.twitch.tv/Demo')
+    await expect(guest).toHaveURL(/#\/clip\/Demo$/)
+    await expect(guest.locator('.player .controls')).toBeAttached()
+    await expect.poll(() => state(guest)).toMatchObject({ paused: false })
+    expect(await full()).toBe(true)
+    await settings()
+    await expect(timer).toHaveValue('15')
+  } finally { await guest.close() }
+})
+
 test('somebody joining does not pull a viewer who is looking around back to the leader\u2019s page', async ({ page, browser }) => {
   const guest = await browser.newPage()
   guest.setDefaultTimeout(4000)

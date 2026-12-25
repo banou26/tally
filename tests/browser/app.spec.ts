@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import origins from '../../src/origins.json' with { type: 'json' }
-import { expandSidebar, serve, serveChannels, stored } from './fixture'
+import { expandSidebar, sameStart, serve, serveChannels, stored } from './fixture'
 import { expectTallyLink } from './share'
 
 test('opens Twitch links and keeps the previous target in history', async ({ page }) => {
@@ -165,12 +165,12 @@ test('sign in, browse follows, search, disconnect and keep watching without an a
   expect(await visits(page)).toEqual(['/directory?no-mobile-redirect=true', '/login', '/directory/all?no-mobile-redirect=true',
     '/directory/following?no-mobile-redirect=true', '/search?term=dev&type=channels&no-mobile-redirect=true',
     '/twitchdev/videos?filter=archives&sort=time&no-mobile-redirect=true'].map(path => ['https://www.twitch.tv' + path, 'native']))
-  const player = await page.locator('.main-video').elementHandle()
+  const same = await sameStart(page)
   await page.getByRole('button', { name: 'User menu' }).click()
   await page.getByRole('button', { name: 'Log Out' }).click()
   await expect(page.getByText('Last broadcast')).toHaveCount(0)
   await expect(page.getByText('Following Dev')).toHaveCount(0)
-  expect(await player?.evaluate(node => node.isConnected)).toBe(true)
+  expect(await same()).toBe(true)
   expect(await stored(page)).toEqual({ local: {}, tab: {} })
   expect(requests).toEqual([])
 })
@@ -344,7 +344,6 @@ for (const source of ['sidebar', 'header']) {
     await page.getByRole('button', { name: 'Recent broadcasts' }).click()
     await page.getByText('Watch with live chat').click()
     await expect(page.getByLabel('Playback position')).toBeVisible()
-    const recording = await page.locator('.main-video').elementHandle()
     await expect(page).toHaveURL(/#\/live\/twitchdev$/)
     const current = page.locator('.rail-row[aria-current]')
     if (source === 'sidebar') {
@@ -363,7 +362,6 @@ for (const source of ['sidebar', 'header']) {
     await expect(page.locator('.edge')).toBeVisible()
     await expect(page.getByText('Return to live')).toHaveCount(0)
     await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
-    expect(await recording?.evaluate(node => !node.isConnected)).toBe(true)
     expect(await chat?.evaluate(node => node.isConnected)).toBe(true)
     expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['twitchdev', '400', 'twitchdev'])
     await page.goBack()

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
-import { choose, expandSidebar, saved, serve } from './fixture'
+import { choose, expandSidebar, sameStart, saved, serve } from './fixture'
 import { execFileSync } from 'node:child_process'
 
 const card = (login: string, name: string, viewers: string, game = 'Art') => `<article>
@@ -263,6 +263,7 @@ test('a sidebar can disappear completely and reopen over the same playing video'
   const main = page.locator('.main-video')
   await expect(main).toHaveJSProperty('paused', false)
   const before = await main.elementHandle()
+  const same = await sameStart(page)
   const cycle = page.getByRole('button', { name: /^(Hide|Show|Collapse) sidebar$/ })
   await expect(cycle).toHaveCount(1)
   await expect(cycle).toHaveAccessibleName('Hide sidebar')
@@ -293,6 +294,7 @@ test('a sidebar can disappear completely and reopen over the same playing video'
   await expect(rail).toHaveCSS('width', '219px')
   await expect(cycle).toHaveCount(1)
   expect(await before!.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
+  expect(await same()).toBe(true)
 })
 
 test('the player has no sidebar button when the rail is unavailable on a phone', async ({ page }) => {

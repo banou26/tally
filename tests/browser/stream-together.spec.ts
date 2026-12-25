@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { serve } from './fixture'
+import { sameStart, serve } from './fixture'
 
 const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
 const host = (id: string, displayName: string) => ({
@@ -121,7 +121,7 @@ test('a Shared Chat that ends does not end the video session', async ({ page }) 
   const change = page.getByRole('button', { name: 'Switch channels', exact: true })
   await expect(chat).toBeVisible()
   await expect(change).toBeVisible()
-  const video = await page.locator('.main-video').elementHandle()
+  const same = await sameStart(page)
   source.sharing = false
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
   await expect(chat).toHaveCount(0)
@@ -133,7 +133,7 @@ test('a Shared Chat that ends does not end the video session', async ({ page }) 
   await page.clock.fastForward(125_000)
   await expect(change).toHaveCount(0)
   await expect(page.locator('.channel-info.toolbar').getByRole('link', { name: 'Painter', exact: true })).toHaveCount(0)
-  expect(await video!.evaluate(node => node.isConnected)).toBe(true)
+  expect(await same()).toBe(true)
 })
 
 test('shared chat and a combined audience cannot by themselves authorize a new viewpoint', async ({ page }) => {

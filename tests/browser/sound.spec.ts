@@ -5,10 +5,11 @@ import { serveChannels } from './fixture'
 const video = (page: Page) => page.locator('.main-video')
 const player = (page: Page) => page.getByRole('region', { name: 'Tally player' })
 const volume = (page: Page) => page.getByLabel('Volume', { exact: true })
+const starts = (page: Page) => page.evaluate(() => Reflect.get(window, 'audioStarts') as { volume: number, muted: boolean }[])
 const choose = async (page: Page, login: string) => {
-  const old = await video(page).elementHandle()
+  const { length } = await starts(page)
   await page.locator('.rail-row[href="#/live/' + login + '"]').click()
-  await expect.poll(() => old?.evaluate(node => node.isConnected)).toBe(false)
+  await expect.poll(async () => (await starts(page)).length).toBe(length + 1)
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
 }
 
@@ -35,16 +36,15 @@ test('every new channel starts with the chosen volume and mute before its first 
   await choose(page, 'turtlesandchill')
   await expect(video(page)).toHaveJSProperty('muted', true)
   await expect(video(page)).toHaveJSProperty('volume', 0.06)
-  const starts = await page.evaluate(() => Reflect.get(window, 'audioStarts'))
-  expect(starts.slice(1)).toEqual([{ muted: true, volume: 0.06 }])
+  expect((await starts(page)).slice(1)).toEqual([{ muted: true, volume: 0.06 }])
   await player(page).press('m')
   await choose(page, 'bobross')
   await expect(video(page)).toHaveJSProperty('volume', 0.06)
   await expect(video(page)).toHaveJSProperty('muted', false)
   expect(await page.evaluate(() => [JSON.parse(localStorage.getItem('tally.prefs')!), sessionStorage.length])).toEqual([{ volume: 0.06, audible: 0.06 }, 0])
+  // Only a page that opens has a new video, with the sound of a new one.
   await page.reload()
-  await expect(video(page)).toHaveJSProperty('volume', 0.06)
-  await expect(video(page)).toHaveJSProperty('muted', false)
+  await expect.poll(() => starts(page)).toEqual([{ volume: 0.06, muted: false }])
 })
 
 test('unmuting after turning the slider to zero restores the previous level across Browse', async ({ page }) => {

@@ -296,7 +296,23 @@ test('fullscreen stays through the end of a stream, and behind it stands the off
   await expect(page.locator('.player')).toBeHidden()
 })
 
-test('the floating window stays through the end of a stream, and Go sends the tab', async ({ page }) => {
+for (const [name, label] of [['fullscreen', 'Fullscreen'], ['the small window', 'Picture in picture']] as const) {
+  test('Go takes ' + name + ' along', async ({ page }) => {
+    const { announce } = await watch(page)
+    // A video that has left the page can still have its window, black.
+    const kept = () => page.evaluate(() => !!(document.fullscreenElement ?? document.pictureInPictureElement)?.isConnected)
+    await video(page).hover()
+    await button(page, label).click()
+    await expect.poll(kept).toBe(true)
+    announce(raid('one'))
+    await card(page).getByRole('link', { name: 'Go to Lake' }).click()
+    await expect.poll(() => lookups(page)).toEqual(['studio', 'lake'])
+    await expect.poll(() => plays(page), { timeout: 15_000 }).toBe(true)
+    expect(await kept()).toBe(true)
+  })
+}
+
+test('the floating window stays through the end of a stream, and Go takes it along', async ({ page }) => {
   await choose(page, { overScreen: { enabled: true } })
   const { announce, end, stream } = await watch(page, 'build')
   await video(page).hover()
@@ -308,8 +324,8 @@ test('the floating window stays through the end of a stream, and Go sends the ta
   announce(raid('one'))
   await card(pip).getByRole('link', { name: 'Go to Lake' }).click()
   await expect(page).toHaveURL(/\/lake$/)
-  await expect.poll(() => plays(page), { timeout: 15_000 }).toBe(true)
-  expect(await lookups(page)).toEqual(['studio', 'studio', 'lake'])
+  await expect.poll(() => lookups(page)).toEqual(['studio', 'studio', 'lake'])
+  await expect.poll(() => plays(pip), { timeout: 15_000 }).toBe(true)
 })
 
 test('the card leaves out hidden viewer counts and is read in the light theme', async ({ page }) => {

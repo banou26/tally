@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { serveChannels, slowEnd } from './fixture'
+import { sameStart, serveChannels, slowEnd } from './fixture'
 import { open as openRoom, writes } from './chat-fixture'
 
 const dock = (page: Page) => page.getByRole('complementary', { name: 'Mini player' })
@@ -33,6 +33,7 @@ const drag = async (page: Page, element: Locator, dx: number, dy: number) => {
 
 test('the floating player keeps the title, time, volume and playback on one decoder', async ({ page }) => {
   const video = await open(page, 'video/123?t=2s')
+  const same = await sameStart(page)
   const mini = dock(page)
   const picture = mini.locator('.main-video')
   await expect(mini).toHaveCSS('width', '400px')
@@ -68,6 +69,7 @@ test('the floating player keeps the title, time, volume and playback on one deco
   await mini.locator('.dock-title').click()
   await expect(mini).toHaveCount(0)
   expect(await video.evaluate(v => v.isConnected && (v as HTMLVideoElement).paused)).toBe(true)
+  expect(await same()).toBe(true)
   await expect(page.locator('.main-video')).toHaveCount(1)
 })
 

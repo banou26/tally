@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { openWaiting, serve } from './fixture'
+import { openWaiting, sameStart, serve } from './fixture'
 
 const open = async (page: Page) => {
   await serve(page, 'dist')
@@ -24,11 +24,12 @@ const expose = async (page: Page) => {
 test('a delayed extension restores the connected tab without setup or interrupting live playback', async ({ page }) => {
   await open(page)
   const video = await page.locator('.main-video').elementHandle()
+  const same = await sameStart(page)
   await expose(page)
   await expect(page.getByRole('link', { name: 'Following', exact: true })).toBeVisible()
   expect(await page.evaluate(() => Reflect.get(window, 'twitchVisits'))).toEqual([['https://www.twitch.tv/directory?no-mobile-redirect=true', 'native']])
   await expect(page.getByTitle('Twitch sign-in')).toHaveCount(0)
-  expect(await video?.evaluate(v => v.isConnected)).toBe(true)
+  expect(await same()).toBe(true)
   await expect.poll(() => video?.evaluate(v => (v as HTMLVideoElement).getVideoPlaybackQuality().totalVideoFrames)).toBeGreaterThan(5)
 })
 

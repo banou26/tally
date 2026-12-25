@@ -5,11 +5,28 @@ type DocumentPiP = { requestWindow: (options: { width: number, height: number })
 
 /** A document window can carry the chat overlay with the original MediaSource.
  * Chromium also exposes the API inside frames, where opening it always fails. */
-export const usePictureWindow = (element: { current: HTMLVideoElement | null }, picture?: HTMLVideoElement,
-  changed?: (floating?: HTMLVideoElement) => void) => {
+export const usePictureWindow = (element: { current: HTMLVideoElement | null }, second: { current: HTMLVideoElement | null },
+  picture?: HTMLVideoElement, changed?: (floating?: HTMLVideoElement) => void) => {
   const [child, setChild] = useState<Window>()
   const pending = useRef<AbortController | undefined>(undefined)
-  useLayoutEffect(() => () => pending.current?.abort(), [])
+  useLayoutEffect(() => {
+    const main = element.current!
+    const other = second.current!
+    // After a break the small window goes back to the main video. That one has to load first when the stream broke off, or for another channel.
+    const giveBack = () => {
+      if (document.pictureInPictureElement !== other || !main.readyState) return
+      void main.requestPictureInPicture().catch(() => document.exitPictureInPicture()).catch(() => {})
+    }
+    other.addEventListener('emptied', giveBack)
+    main.addEventListener('loadedmetadata', giveBack)
+    return () => {
+      other.removeEventListener('emptied', giveBack)
+      main.removeEventListener('loadedmetadata', giveBack)
+      pending.current?.abort()
+      // A window does not close with the video that it shows. It would stay there, black.
+      if (main.parentElement?.contains(document.pictureInPictureElement)) void document.exitPictureInPicture().catch(() => {})
+    }
+  }, [])
   const api: DocumentPiP | undefined = changed && window.top === window ? Reflect.get(window, 'documentPictureInPicture') : undefined
   const toggle = () => {
     const video = element.current

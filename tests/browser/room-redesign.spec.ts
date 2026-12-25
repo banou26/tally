@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { button, open, writes } from './chat-fixture'
-import { choose, movableClock, serve } from './fixture'
+import { choose, movableClock, sameStart, serve } from './fixture'
 
 const start = Date.UTC(2026, 0, 1, 12)
 const tabs = (page: Page) => page.getByRole('tablist', { name: 'Watch panel' })
@@ -112,7 +112,7 @@ test('dragging either chat edge preserves playback and the draft, fits smaller w
   const handle = page.getByRole('separator', { name: 'Resize chat' })
   const width = () => chat.evaluate(node => Math.round(node.getBoundingClientRect().width))
   const originalWidth = await width()
-  const movie = (await page.locator('.main-video').elementHandle())!
+  const same = await sameStart(page)
   const originalLog = (await log.elementHandle())!
   await draft.fill('Local draft')
   const drag = async (dx: number, cancel = false) => {
@@ -149,7 +149,7 @@ test('dragging either chat edge preserves playback and the draft, fits smaller w
   await page.setViewportSize({ width: 1440, height: 820 })
   await expect.poll(width).toBe(originalWidth + 140)
   await expect(draft).toHaveValue('Local draft')
-  expect(await movie.evaluate(node => node.isConnected)).toBe(true)
+  expect(await same()).toBe(true)
   expect(await originalLog.evaluate(node => node.isConnected)).toBe(true)
   expect(await writes(page)).toEqual([])
   await page.reload()

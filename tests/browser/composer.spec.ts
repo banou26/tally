@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { serve } from './fixture'
+import { sameStart, serve } from './fixture'
 
 const original = 'A field of sunflowers 🌻'
 const post = (page: Page) => page.getByRole('button', { name: 'Chat', exact: true })
@@ -34,6 +34,7 @@ for (const backend of ['native', 'cloud']) {
   test(backend + ' sends once and keeps the player, feed and composer mounted', async ({ page }) => {
     const input = await connect(page, {}, backend)
     const video = await page.locator('.main-video').elementHandle()
+    const same = await sameStart(page)
     const log = await chat(page).getByRole('log').elementHandle()
     if (backend === 'native') await input.press('Enter')
     else await post(page).click()
@@ -48,6 +49,7 @@ for (const backend of ['native', 'cloud']) {
     await input.press('ArrowDown')
     await expect(input).toHaveValue('')
     expect(await video?.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
+    expect(await same()).toBe(true)
     expect(await log?.evaluate(node => node.isConnected)).toBe(true)
     await nativeOnly(page)
   })
@@ -214,13 +216,13 @@ test('a failed guest connection can be restarted without reloading the player', 
     })
   })
   await page.goto('/#/live/twitchdev')
-  const player = await page.locator('.main-video').elementHandle()
+  const same = await sameStart(page)
   await expect(page.getByText(/Guest chat unavailable/)).toBeVisible()
   expect(attempts).toBe(1)
   await page.getByRole('button', { name: 'Retry chat' }).click()
   await expect(page.getByRole('log')).toContainText('Connected')
   expect(attempts).toBe(2)
-  expect(await player?.evaluate(v => v.isConnected)).toBe(true)
+  expect(await same()).toBe(true)
 })
 
 test('a lifted follower restriction permits the next deliberate message without reloading chat', async ({ page }) => {

@@ -2,7 +2,7 @@ import type { PlayerPhase } from './player'
 
 import { useLayoutEffect, useState } from 'preact/hooks'
 
-import { canListen } from './magni-client'
+import { canListen, endCapture } from './magni-client'
 
 type ClipRequest = {
   port: MessagePort
@@ -44,9 +44,7 @@ const record = async (video: HTMLVideoElement, request: ClipRequest) => {
       clearTimeout(timer)
       stop()
     }
-  } finally {
-    for (const track of stream.getTracks()) track.stop()
-  }
+  } finally { endCapture(stream) }
 }
 
 /** One viewer-approved clip for the Magni website directly framing a public Tally player. */

@@ -216,17 +216,27 @@ test('a declined document window still allows ordinary video PiP with chat kept 
   await page.evaluate(() => document.exitPictureInPicture())
 })
 
-test('changing the channel closes the floating chat window and leaves only the new player', async ({ page, browserName }) => {
+test('the floating chat window goes on with the next channel and its chat, and returns to that page', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Document Picture-in-Picture needs desktop Chromium')
-  await open(page)
+  const { push } = await open(page)
   await button(page, 'Over-screen chat messages').click()
   const [pip] = await Promise.all([
     page.context().waitForEvent('page', { timeout: 4500 }),
     button(page, 'Picture in picture').click(),
   ])
   try {
-    await expect(pip.locator('.main-video')).toBeVisible()
+    push('@id=lake;user-id=8 :artist!s PRIVMSG #lake :From the lake')
+    await expect(messages(pip)).toContainText('From the lake')
     await page.evaluate(() => { location.hash = '#/live/studio' })
+    await expect(messages(pip)).toHaveCount(0)
+    await expect(pip.locator('.main-video')).toHaveJSProperty('paused', false)
+    let id = 0
+    await expect.poll(() => {
+      push('@id=studio' + ++id + ';user-id=8 :artist!s PRIVMSG #studio :From the studio')
+      return messages(pip).count()
+    }).toBeGreaterThan(0)
+    await expect(messages(pip).first()).toContainText('From the studio')
+    await page.locator('.picture-return').click()
     await expect.poll(() => pip.isClosed()).toBe(true)
     await expect(page.locator('.main-video')).toHaveCount(1)
     await expect(page.locator('.picture-return')).toHaveCount(0)

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { serve } from './fixture'
+import { sameStart, serve } from './fixture'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const following = (page: Page) => page.getByRole('link', { name: 'Following', exact: true })
@@ -27,6 +27,7 @@ const logOut = async (page: Page) => {
 test('Log Out ends the Twitch session, so the next sign-in shows Twitch’s form and keeps the player', async ({ page }) => {
   await connected(page)
   const player = await page.locator('.main-video').elementHandle()
+  const same = await sameStart(page)
   await logOut(page)
   await expect(button(page, 'Sign in')).toBeVisible()
   expect(await state(page)).toEqual({ logouts: 1, flag: null })
@@ -35,6 +36,7 @@ test('Log Out ends the Twitch session, so the next sign-in shows Twitch’s form
   await expect(form(page)).toBeVisible()
   await expect(following(page)).toHaveCount(0)
   expect(await player!.evaluate(node => node.isConnected && !(node as HTMLVideoElement).paused)).toBe(true)
+  expect(await same()).toBe(true)
 })
 
 test('Log Out and the next sign-in also work where Twitch’s page cannot remove its sign-in', async ({ page }) => {

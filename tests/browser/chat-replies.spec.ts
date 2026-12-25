@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { button, open, writes } from './chat-fixture'
-import { serve } from './fixture'
+import { sameStart, serve } from './fixture'
 
 test('opens a pasted chat link in Tally and preserves the current player and draft', async ({ page }) => {
   await serve(page)
@@ -13,7 +13,7 @@ test('opens a pasted chat link in Tally and preserves the current player and dra
   await page.goto('/#/live/lake')
   const draft = page.getByLabel('Chat draft', { exact: true })
   await draft.fill('Keep this in the current room')
-  const video = await page.locator('.main-video').elementHandle()
+  const same = await sameStart(page)
   const search = page.getByLabel('Channel or Twitch link')
   for (const [link, room] of [
     ['https://www.twitch.tv/popout/River/chat?popout=true', 'river'],
@@ -26,7 +26,7 @@ test('opens a pasted chat link in Tally and preserves the current player and dra
       href: 'https://tally.test/#/chat/' + room, target: '_blank', flags: expect.stringContaining('noopener,noreferrer'),
     })
     await expect(draft).toHaveValue('Keep this in the current room')
-    expect(await video!.evaluate(element => element.isConnected)).toBe(true)
+    expect(await same()).toBe(true)
   }
 })
 

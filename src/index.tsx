@@ -712,7 +712,7 @@ const App = () => {
                     target: { kind: 'video', id: replay.id, seconds },
                     title: details.title || label, thumbnail: '', duration: clock(replay.seconds),
                   }) } : undefined,
-                }} key={pageKey} backToLive={rewind ? returnLive : undefined}
+                }} page={pageKey} backToLive={rewind ? returnLive : undefined}
                 party={watch.party} audio={audio} storiesOpen={!!stories}
                 subscriber={actions.subscribed && playingChannel ? session : undefined}
                 checkingSubscription={!!playingChannel && (restoring || !!session && !actions.subChecked && details.subscribable !== false)}

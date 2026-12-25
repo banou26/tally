@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { serve } from './fixture'
+import { choose, serve } from './fixture'
 
 const playlist = readFileSync('tests/fixtures/media/tiles.m3u8', 'utf8')
 const at = (seconds: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, seconds)).toISOString()
@@ -335,6 +335,23 @@ test('native PiP opened in the mini player still follows the live picture when a
   await page.evaluate(() => document.exitPictureInPicture())
 })
 
+test('native PiP that came along from another channel follows the live picture from the mini player too', async ({ page }) => {
+  await openBreak(page, live)
+  await pipButton(page).click()
+  await expect.poll(() => floating(page)).toBe('main-video')
+  await page.route('**/fixture/tiles.m3u8', route => route.fulfill({ body: pod(20, 4) }))
+  await page.evaluate(() => { location.hash = '#/live/studio' })
+  await expect.poll(async () => (await requests(page)).watch).toEqual(['twitchdev', 'studio'])
+  await expect.poll(() => main(page).evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(17)
+  await main(page).evaluate((v: HTMLVideoElement) => { v.playbackRate = .25; v.currentTime = 18.5 })
+  await page.locator('.player').press('i')
+  await expect(page.locator('.watch.mini')).toBeVisible()
+  await expect.poll(() => companion(page).evaluate((v: HTMLVideoElement) => !v.seeking && v.readyState >= 3 && v.currentTime > 18.4)).toBe(true)
+  await main(page).evaluate((v: HTMLVideoElement) => { v.currentTime = 20.1 })
+  await expect.poll(() => floating(page), { timeout: 3000 }).toBe('break-preview')
+  await page.evaluate(() => document.exitPictureInPicture())
+})
+
 test('a browser PiP request that lands on the ad after handoff follows the live picture', async ({ page }) => {
   await openBreak(page, pod(0, 24))
   await expect(companion(page)).toHaveAttribute('data-size', 'large')
@@ -456,12 +473,28 @@ test('a short buffer refill keeps the live PiP window, a sustained stall goes ba
   await page.evaluate(() => document.exitPictureInPicture())
 })
 
-test('a stream that breaks off during a break leaves no empty PiP window behind', async ({ page }) => {
-  await openBreak(page, pod(0, 24))
-  await expect(swaps(page)).toBeVisible()
+for (const next of ['the same stream once it is back', 'another channel']) {
+  test('after a break that is cut short the PiP window goes on with ' + next, async ({ page }) => {
+    await openBreak(page, pod(0, 24))
+    await expect(swaps(page)).toBeVisible()
+    await pipButton(page).click()
+    await expect.poll(() => floating(page)).toBe('break-preview')
+    await page.route('**/fixture/tiles.m3u8', route => route.fulfill({ body: live }))
+    if (next === 'another channel') await page.evaluate(() => { location.hash = '#/live/studio' })
+    else await main(page).evaluate(video => { video.dispatchEvent(new Event('error')) })
+    await expect.poll(() => floating(page), { timeout: 15_000 }).toBe('main-video')
+    await expect(main(page)).toHaveJSProperty('paused', false)
+    await page.evaluate(() => document.exitPictureInPicture())
+  })
+}
+
+test('the PiP window closes with its player', async ({ page }) => {
+  await choose(page, { keepPlaying: false })
+  await openBreak(page, live)
   await pipButton(page).click()
-  await expect.poll(() => floating(page)).toBe('break-preview')
-  await main(page).evaluate(video => { video.dispatchEvent(new Event('error')) })
+  await expect.poll(() => floating(page)).toBe('main-video')
+  await page.getByRole('link', { name: 'Browse', exact: true }).click()
+  await expect(main(page)).toHaveCount(0)
   await expect.poll(() => floating(page)).toBe('')
 })
 
