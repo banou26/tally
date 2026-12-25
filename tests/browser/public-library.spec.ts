@@ -89,7 +89,7 @@ test('guest shelves open on demand, keep the player mounted and list subscriber-
   const subOnly = { ...video, id: '123', title: 'Members', resourceRestriction: { type: 'SUB_ONLY' } }
   const blocked = { ...video, id: '124', title: 'Blocked', resourceRestriction: { type: 'GEO_BLOCKED' } }
   const { calls, shelf } = await open(page, name => name === 'TallyBroadcasts' ? { videos: rows([video, subOnly, blocked]) } : { clips: rows([clip]) })
-  const player = await page.locator('.player video').elementHandle()
+  const player = await page.locator('.main-video').elementHandle()
   const chat = await page.getByRole('log').elementHandle()
   expect(calls).toEqual([])
   await shelf.getByRole('button', { name: 'Recent broadcasts' }).click()
@@ -117,7 +117,7 @@ test('guest shelves open on demand, keep the player mounted and list subscriber-
   await shelf.getByText('A moment at sunset').click()
   await expect(page).toHaveURL(/#\/clip\/LakeView$/)
   await expect(page.locator('.channel-info')).toContainText('A moment at sunset')
-  await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
 })
 
 test('the channel broadcast list groups by day and keeps its live chat actions and active player', async ({ page }) => {
@@ -144,7 +144,7 @@ test('the channel broadcast list groups by day and keeps its live chat actions a
 test('a guest library distinguishes missing data from an empty list and retries in place', async ({ page }) => {
   let count = 0
   const { shelf } = await open(page, () => ({ clips: count++ ? rows([]) : null }))
-  const player = await page.locator('.player video').elementHandle()
+  const player = await page.locator('.main-video').elementHandle()
   await shelf.getByRole('button', { name: 'Clips' }).click()
   await expect(shelf).not.toContainText('No clips.')
   await shelf.getByRole('button', { name: 'Retry' }).click()

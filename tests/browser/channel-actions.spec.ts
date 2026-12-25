@@ -12,8 +12,8 @@ const open = async (page: Page, login = 'lake', subscriptions: Record<string, st
   }, subscriptions)
   await page.goto('/#/live/' + login)
   await expect(page.getByRole('link', { name: 'Following', exact: true })).toBeVisible()
-  await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
-  return (await page.locator('.player video').elementHandle())!
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+  return (await page.locator('.main-video').elementHandle())!
 }
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -154,7 +154,7 @@ test('switching channels while an interaction is pending cancels it and discards
   await page.evaluate(() => Reflect.get(window, 'resumeWrite')())
   await expect(button(page, 'Unfollow')).toBeEnabled()
   await expect(page.getByTitle('Channel controls')).toHaveCount(0)
-  await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
   expect(await log(page)).toEqual([])
 })
 
@@ -234,7 +234,7 @@ test('signing in from a guest follow button checks existing membership without s
     Reflect.set(window, 'fixtureFollows', { lake: 'off' })
   })
   await page.goto('/#/live/lake')
-  const el = await page.locator('.player video').elementHandle()
+  const el = await page.locator('.main-video').elementHandle()
   await button(page, 'Follow').click()
   await expect(bell(page)).toHaveAccessibleName('Notifications: Off')
   await expect(page.locator('a[target="_blank"], iframe[title="Twitch sign-in"]')).toHaveCount(0)

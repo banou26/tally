@@ -68,7 +68,7 @@ test('the floating player keeps the title, time, volume and playback on one deco
   await mini.locator('.dock-title').click()
   await expect(mini).toHaveCount(0)
   expect(await video.evaluate(v => v.isConnected && (v as HTMLVideoElement).paused)).toBe(true)
-  await expect(page.locator('.player video')).toHaveCount(1)
+  await expect(page.locator('.main-video')).toHaveCount(1)
 })
 
 test('the logo can dismiss an open mini player without changing the browsing preference', async ({ page }) => {
@@ -158,7 +158,7 @@ test('dragging the picture or title moves the dock, stays below FKN and never na
   const before = await rect(mini)
   await button(page, 'Return to channel').click()
   await page.reload()
-  await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
   await page.locator('.player').press('i')
   await expect(mini).toBeVisible()
   expect(await rect(mini)).toEqual(before)

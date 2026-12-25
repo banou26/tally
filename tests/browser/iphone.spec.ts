@@ -110,7 +110,7 @@ test('the full screen of an iPhone keeps the sound of the picture it shows durin
   await expect(main(page)).toHaveJSProperty('muted', true)
   await page.keyboard.press('f')
   await filled(page)
-  await expect(page.locator('.break-preview')).toHaveCount(0)
+  await expect(page.locator('.break-preview')).toBeHidden()
   await expect(main(page)).toHaveJSProperty('muted', false)
   await closed(page)
   await expect(picture(page)).toBeVisible()

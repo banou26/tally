@@ -29,7 +29,7 @@ for (const moving of [true, false]) {
       await route.fulfill({ body: playlist(fresh ? 6 : 0) })
     })
     await page.goto('/#/live/twitchdev')
-    const video = page.locator('.player video')
+    const video = page.locator('.main-video')
     const chat = await page.getByRole('log').elementHandle()
     const loaded = () => video.evaluate((v: HTMLVideoElement) => v.readyState >= 2 && !v.paused && v.currentTime > 0)
     await expect.poll(loaded).toBe(true)
@@ -66,7 +66,7 @@ test('switching away from a frozen channel cancels its pending automatic recover
   await expect(page.locator('.edge')).toBeVisible()
   await page.evaluate(() => Reflect.set(window, 'waitingChannel', 'twitchdev'))
   const lookups = () => page.evaluate(() => Reflect.get(window, 'playbackLookups'))
-  const video = page.locator('.player video')
+  const video = page.locator('.main-video')
   // hls.js picks its own place once the first data is in.
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState >= 2 && !v.paused && v.currentTime > 0)).toBe(true)
   await video.evaluate((v: HTMLVideoElement) => { v.currentTime = 23.6 })
@@ -91,7 +91,7 @@ test('a paused live stream can hold its frame through many identical playlist re
     return route.fulfill({ body: playlist(0) })
   })
   await page.goto('/#/live/twitchdev')
-  const player = page.locator('.player video')
+  const player = page.locator('.main-video')
   await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(2)
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
   const before = await player.evaluate((v: HTMLVideoElement) => v.currentTime)
@@ -109,7 +109,7 @@ test('a pause across playlist updates allows going live, then the final window b
   let list = playlist(0)
   await page.route('**/fixture/tiles.m3u8', route => route.fulfill({ body: list }))
   await page.goto('/#/live/twitchdev', { waitUntil: 'domcontentloaded' })
-  const video = page.locator('.player video')
+  const video = page.locator('.main-video')
   const sample = () => video.evaluate((v: HTMLVideoElement) => ({
     time: v.currentTime, paused: v.paused, frames: v.getVideoPlaybackQuality().totalVideoFrames,
   }))
@@ -152,7 +152,7 @@ test('rewind stops after an HLS gap even when the browser advertises a continuou
   parts[4] = '#EXT-X-GAP\n' + parts[4]
   await page.route('**/fixture/tiles.m3u8', route => route.fulfill({ body: header + parts.join('') }))
   await page.goto('/#/live/twitchdev', { waitUntil: 'domcontentloaded' })
-  const video = page.locator('.player video')
+  const video = page.locator('.main-video')
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.getVideoPlaybackQuality().totalVideoFrames)).toBeGreaterThan(4)
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
   await page.getByRole('button', { name: 'Rewind up to 10 seconds' }).click()
@@ -164,7 +164,7 @@ test('Play after a long pause rejoins the earliest continuous part instead of st
   let list = playlist(0)
   await page.route('**/fixture/tiles.m3u8', route => route.fulfill({ body: list }))
   await page.goto('/#/live/twitchdev')
-  const video = page.locator('.player video')
+  const video = page.locator('.main-video')
   const sample = () => video.evaluate((v: HTMLVideoElement) => ({
     time: v.currentTime, frames: v.getVideoPlaybackQuality().totalVideoFrames, ready: v.readyState,
     end: v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0,

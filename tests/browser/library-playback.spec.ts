@@ -4,7 +4,7 @@ import { serve } from './fixture'
 
 const reads = (page: Page) => page.evaluate(() =>
   Reflect.get(window, 'mediaVisits') as { hostname: string, pathname: string, range: string | null }[])
-const clock = (page: Page) => page.locator('.player video').evaluate((v: HTMLVideoElement) => ({
+const clock = (page: Page) => page.locator('.main-video').evaluate((v: HTMLVideoElement) => ({
   time: v.currentTime, frames: v.getVideoPlaybackQuality().totalVideoFrames, width: v.videoWidth,
   playing: !v.paused && v.readyState > 1, local: v.currentSrc.startsWith('blob:'),
 }))
@@ -69,7 +69,7 @@ test('a channel removed from History stays out of it when its player closes', as
   await video.evaluate((v: HTMLVideoElement) => v.play())
   await expect(card).toHaveCount(0)
   await page.getByRole('button', { name: 'Close mini player' }).click()
-  await expect(page.locator('.player video')).toHaveCount(0)
+  await expect(page.locator('.main-video')).toHaveCount(0)
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
   await expect(card).toHaveCount(0)
 })

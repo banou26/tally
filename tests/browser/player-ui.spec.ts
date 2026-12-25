@@ -11,7 +11,7 @@ const start = async (page: Page, target = 'live/twitchdev') => {
   })
   await page.goto('/#/' + target)
   const player = page.getByRole('region', { name: 'Tally player' })
-  const video = player.locator('video')
+  const video = player.locator('.main-video')
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.getVideoPlaybackQuality().totalVideoFrames)).toBeGreaterThan(5)
   return { player, video }
 }

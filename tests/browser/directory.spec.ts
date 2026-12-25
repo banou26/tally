@@ -101,7 +101,7 @@ test('desktop shelves expand and carry channel details into watch, theater and t
   await expect(page.locator('.streams .tile')).toHaveCount(3)
   expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['studio0'])
   await page.getByRole('button', { name: 'Close mini player' }).click()
-  await expect(page.locator('.player video')).toHaveCount(0)
+  await expect(page.locator('.main-video')).toHaveCount(0)
 })
 
 test('a partial home response keeps real categories without adding unrelated channels', async ({ page }) => {
@@ -437,7 +437,7 @@ test.describe('phone search', () => {
     await expect(suggestion).toContainText('Studio7')
     await suggestion.tap()
     await expect(page).toHaveURL(/#\/live\/studio7$/)
-    await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
+    await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
     await page.keyboard.press('/')
     await expect(input).toBeFocused()
     await page.keyboard.press('Escape')
@@ -599,7 +599,7 @@ test('a stream menu opens the selected channel in Tally without a popup or redir
   await expect(menu.locator('a[target="_blank"],a[href^="http"]')).toHaveCount(0, { timeout: 1200 })
   await menu.getByRole('link', { name: 'Watch live' }).click()
   await expect(page).toHaveURL('https://tally.test/#/live/studio1')
-  await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
   expect(page.context().pages()).toHaveLength(1)
 })
 
@@ -708,7 +708,7 @@ test('search supports local keyboard suggestions, public results and a direct ch
   await expect(page.locator('.channel-match')).toHaveAttribute('href', '#/channel/studio7')
   await page.getByRole('link', { name: 'Watch Studio7', exact: true }).click()
   await expect(page).toHaveURL(/#\/live\/studio7$/)
-  await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
   expect(calls).toContain('TallySearch')
   await field.fill('@studio3')
   await expect(submit).toHaveAttribute('title', 'Open channel or link')
@@ -745,7 +745,7 @@ test('theme changes persist cleanly, support narrow screens and preserve video w
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(247, 247, 249)')
   await page.keyboard.press('Escape')
   await page.locator('.streams .tile').first().click()
-  const video = await page.locator('.player video').elementHandle()
+  const video = await page.locator('.main-video').elementHandle()
   await expandSidebar(page)
   await page.getByRole('button', { name: 'Collapse sidebar' }).click()
   for (const width of [280, 320, 390, 580, 820, 821, 1061, 1320]) {
@@ -765,7 +765,7 @@ test('phone shows chat before About and keeps the same player in view while read
   await expect(about).toContainText('Drawing on location')
   const chat = page.getByRole('complementary', { name: 'Stream chat' })
   const player = page.locator('.player')
-  const video = await player.locator('video').elementHandle()
+  const video = await player.locator('.main-video').elementHandle()
   expect((await chat.boundingBox())!.y).toBeLessThan((await about.boundingBox())!.y)
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
   await expect(player).toBeInViewport({ ratio: 0.99 })

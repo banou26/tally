@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test'
 
 const button = (app, name) => app.getByRole('button', { name, exact: true })
-const read = app => app.locator('.player video').evaluate(v => ({
+const read = app => app.locator('.main-video').evaluate(v => ({
   paused: v.paused, time: v.currentTime, duration: v.duration, rate: v.playbackRate,
   ready: v.readyState >= 2 && !v.seeking && v.videoWidth > 0,
 }), undefined, { timeout: 2000 })

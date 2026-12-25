@@ -5,7 +5,7 @@ test('a timestamp change on the same recording seeks in place and keeps player s
   await serve(page, 'dist')
   await page.goto('/#/video/123?t=2s')
   await page.getByRole('button', { name: 'Play', exact: true }).click()
-  const player = page.locator('.player video')
+  const player = page.locator('.main-video')
   const first = await player.elementHandle()
   const at = () => player.evaluate((v: HTMLVideoElement) => v.currentTime)
   await expect.poll(at).toBeGreaterThan(2)

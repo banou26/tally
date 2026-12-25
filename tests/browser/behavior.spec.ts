@@ -9,7 +9,7 @@ const open = async (page: Page) => {
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
 }
 const player = (page: Page) => page.getByRole('region', { name: 'Tally player' })
-const video = (page: Page) => page.locator('.player video')
+const video = (page: Page) => page.locator('.main-video')
 const settings = (page: Page) => page.getByRole('button', { name: 'Player settings' })
 type Scroll = Pick<WheelEventInit, 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'deltaX' | 'deltaY' | 'deltaMode'>
 const scroll = (page: Page, options: Scroll) => page.getByLabel('Volume', { exact: true }).evaluate((v, init) =>

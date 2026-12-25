@@ -17,7 +17,7 @@ for (const type of ['hls', 'hls with a queued seeked event', 'mp4']) {
       if (reads.length === 4 && hls) await hold.promise
       await request.fallback()
     })
-    const player = page.locator('video')
+    const player = page.locator('.main-video')
     const state = () => player.evaluate((v: HTMLVideoElement) => ({
       time: v.currentTime, ready: v.readyState, paused: v.paused, frames: v.getVideoPlaybackQuality().totalVideoFrames,
       end: v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0,

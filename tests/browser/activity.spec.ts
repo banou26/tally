@@ -29,8 +29,8 @@ for (const trigger of ['playback ending', 'permission withdrawal', 'navigation',
         preview.remove()
       })
       expect(await links()).toEqual(['https://clips.twitch.tv/Short'])
-      await page.locator('video').evaluate((v: HTMLVideoElement) => { v.currentTime = v.duration - 0.2 })
-      await expect(page.locator('video')).toHaveJSProperty('ended', true)
+      await page.locator('.main-video').evaluate((v: HTMLVideoElement) => { v.currentTime = v.duration - 0.2 })
+      await expect(page.locator('.main-video')).toHaveJSProperty('ended', true)
     } else if (trigger === 'permission withdrawal') {
       await tellSocial(page, { activity: false })
     } else if (trigger === 'navigation') {

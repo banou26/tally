@@ -320,5 +320,5 @@ test('an idle scrub stays visible until release and keyboard focus can always br
   await page.keyboard.press('ArrowLeft')
   await expect(range).toBeFocused()
   await expect(controls).toHaveCSS('opacity', '1')
-  await expect(player.locator('video')).toHaveJSProperty('paused', true)
+  await expect(player.locator('.main-video')).toHaveJSProperty('paused', true)
 })

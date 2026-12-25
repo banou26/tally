@@ -236,7 +236,7 @@ const soundLevel = element => element.evaluate(async video => {
 const checkPicture = async (player, video, measure) => {
   const original = await video.elementHandle()
   const inset = player.getByRole('button', { name: 'Swap pictures', exact: true })
-  const preview = player.locator('video[aria-label="Live preview"]')
+  const preview = player.locator('.break-preview:not([hidden])')
   const audio = () => video.evaluate(v => [v.muted, v.volume])
   await player.hover({ position: { x: 12, y: 72 } })
   await player.getByRole('button', { name: 'Picture in picture', exact: true }).click()
@@ -249,7 +249,7 @@ const checkPicture = async (player, video, measure) => {
   await player.getByLabel('Volume', { exact: true }).fill('0.32')
   await expect(preview).toHaveJSProperty('muted', false)
   await expect(video).toHaveJSProperty('muted', true)
-  const both = () => player.evaluate(surface => Array.from(surface.querySelectorAll('video'), v => ({
+  const both = () => player.evaluate(surface => Array.from(surface.querySelectorAll('video:not([hidden])'), v => ({
     width: v.videoWidth, height: v.videoHeight, full: v.clientWidth === surface.clientWidth,
     frames: v.getVideoPlaybackQuality().totalVideoFrames, playing: !v.paused, muted: v.muted,
     local: v.currentSrc.startsWith('blob:'),

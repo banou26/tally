@@ -52,12 +52,12 @@ const rooms = async (leader: Page, guest: Page, guestBuild = 'dist') => {
 
 const start = async (page: Page) => {
   await page.getByRole('button', { name: 'Play', exact: true }).click()
-  await expect.poll(() => page.locator('video').evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(2)
+  await expect.poll(() => page.locator('.main-video').evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(2)
 }
 
 const open = (page: Page) => page.getByRole('button', { name: 'Watch together' }).click()
 const close = (page: Page) => page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
-const state = (page: Page) => page.locator('video').evaluate((v: HTMLVideoElement) => ({
+const state = (page: Page) => page.locator('.main-video').evaluate((v: HTMLVideoElement) => ({
   time: v.currentTime, paused: v.paused, speed: v.playbackRate,
 }))
 const visit = async (page: Page, input: string) => {
@@ -509,8 +509,8 @@ test('live viewers follow broadcast timestamps across different local playlist o
     await page.goto('/#/live/twitchdev')
     await expect.poll(async () => (await state(page)).time).toBeGreaterThan(12)
     await page.getByRole('button', { name: 'Pause', exact: true }).click()
-    await page.locator('video').evaluate((v: HTMLVideoElement) => { v.currentTime = 12 })
-    await expect.poll(() => page.locator('video').evaluate((v: HTMLVideoElement) => !v.seeking && v.readyState >= 2)).toBe(true)
+    await page.locator('.main-video').evaluate((v: HTMLVideoElement) => { v.currentTime = 12 })
+    await expect.poll(() => page.locator('.main-video').evaluate((v: HTMLVideoElement) => !v.seeking && v.readyState >= 2)).toBe(true)
     await open(page)
     await page.getByText('Start a party').click()
     const code = await page.getByLabel('Invite link').inputValue()
@@ -564,7 +564,7 @@ test('ending a local break preview leaves the party on the primary video and its
     await primary.evaluate((v: HTMLVideoElement) => v.play())
     const preview = page.locator('video.break-preview[data-size]')
     await expect(preview).toBeVisible()
-    await expect(guest.locator('.break-preview')).toHaveCount(0)
+    await expect(guest.locator('.break-preview')).toBeHidden()
     await preview.evaluate(v => v.dispatchEvent(new Event('ended')))
     await expect(preview).toHaveCount(0)
     await expect(primary).toHaveJSProperty('paused', false)

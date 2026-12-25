@@ -33,7 +33,7 @@ const nativeOnly = async (page: Page) => {
 for (const backend of ['native', 'cloud']) {
   test(backend + ' sends once and keeps the player, feed and composer mounted', async ({ page }) => {
     const input = await connect(page, {}, backend)
-    const video = await page.locator('.player video').elementHandle()
+    const video = await page.locator('.main-video').elementHandle()
     const log = await chat(page).getByRole('log').elementHandle()
     if (backend === 'native') await input.press('Enter')
     else await post(page).click()
@@ -214,7 +214,7 @@ test('a failed guest connection can be restarted without reloading the player', 
     })
   })
   await page.goto('/#/live/twitchdev')
-  const player = await page.locator('.player video').elementHandle()
+  const player = await page.locator('.main-video').elementHandle()
   await expect(page.getByText(/Guest chat unavailable/)).toBeVisible()
   expect(attempts).toBe(1)
   await page.getByRole('button', { name: 'Retry chat' }).click()

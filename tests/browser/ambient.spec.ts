@@ -6,7 +6,7 @@ import { serve } from './fixture'
 const settings = (page: Page) => page.getByRole('button', { name: 'Player settings' })
 const layer = (page: Page) => page.locator('canvas.ambient-layer')
 const mode = (page: Page) => page.getByLabel('Ambient mode', { exact: true })
-const video = (page: Page) => page.locator('.player video')
+const video = (page: Page) => page.locator('.main-video')
 const reads = (page: Page) => page.evaluate(() => Reflect.get(window, 'ambientReads') as number)
 const frames = (page: Page) => video(page).evaluate((v: HTMLVideoElement) => v.getVideoPlaybackQuality().totalVideoFrames)
 

@@ -112,7 +112,7 @@ test('a viewer who comes back to the live point gets the simultaneous stream aga
   await expect(picture(page)).toBeVisible({ timeout: 9000 })
   const live = await position(page)
   await main(page).evaluate((v: HTMLVideoElement) => { v.currentTime = 8 })
-  await expect(page.locator('.break-preview')).toHaveCount(0)
+  await expect(page.locator('.break-preview')).toBeHidden()
   await main(page).evaluate((v: HTMLVideoElement, live) => { v.currentTime = live }, live)
   await expect(picture(page)).toBeVisible({ timeout: 7500 })
   await expect(status(page)).toHaveAttribute('data-break-state', 'alternate_playing')

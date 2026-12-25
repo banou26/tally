@@ -366,7 +366,7 @@ test('the five Following pages load only the selected page and separate recommen
     '/directory/following/games', '/directory/following/channels'])
   await main.getByRole('button', { name: 'More about bluehour' }).click()
   await main.getByRole('link', { name: 'Open stream' }).click()
-  await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
   await expect(page.getByRole('button', { name: 'Unfollow', exact: true })).toBeVisible()
   await page.goBack()
   await expect(nav.locator('[aria-current=page]')).toHaveText('Channels')
@@ -389,7 +389,7 @@ test('a partially played video resumes from the visible progress cue with no acc
   await expect(main.getByRole('link', { name: /Cloud study 102/ }).first()).toHaveAttribute('href', '#/video/102')
   await resume.click()
   await expect(page).toHaveURL(/#\/video\/100\?t=10s$/)
-  const videoElement = page.locator('.player video')
+  const videoElement = page.locator('.main-video')
   await expect(videoElement).toHaveJSProperty('paused', false)
   await expect.poll(() => videoElement.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThanOrEqual(9.9)
   await expect(page.locator('.channel-info')).toContainText('Cloud study 100')
@@ -607,8 +607,8 @@ test('only a pending account read substitutes the avatar and Following cards', a
 
 test('changing views abandons a pending list without losing the original mini player', async ({ page }) => {
   await setup(page, '/#/live/studio')
-  const video = await page.locator('.player video').elementHandle()
-  await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
+  const video = await page.locator('.main-video').elementHandle()
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
   await page.evaluate(() => Reflect.set(window, 'stalled', true))
   await page.getByRole('link', { name: 'Following' }).click()
   await expect(page.getByRole('status', { name: 'Loading Following' })).toBeVisible()
@@ -751,7 +751,7 @@ test('the same video can appear in both Twitch sections and shared links omit vi
   await page.keyboard.press('Escape')
   await first.locator('a.video-owner img').click()
   await expect(page).toHaveURL(/#\/channel\/studio$/)
-  await expect(page.locator('.player video')).toHaveCount(0)
+  await expect(page.locator('.main-video')).toHaveCount(0)
 })
 
 test('a video menu near the bottom opens above its button and stays reachable after resizing', async ({ page }) => {

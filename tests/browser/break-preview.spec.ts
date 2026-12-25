@@ -16,7 +16,7 @@ const pod = (start: number, duration: number, broadcast = false) => {
 }
 
 const main = (page: Page) => page.locator('video[aria-label="Video"]')
-const companion = (page: Page) => page.locator('video[aria-label="Live preview"]')
+const companion = (page: Page) => page.locator('.break-preview:not([hidden])')
 const swaps = (page: Page) => page.getByRole('button', { name: 'Swap pictures', exact: true })
 const requests = (page: Page) => page.evaluate(() => ({
   watch: Reflect.get(window, 'playbackLookups'),

@@ -23,7 +23,7 @@ const expose = async (page: Page) => {
 
 test('a delayed extension restores the connected tab without setup or interrupting live playback', async ({ page }) => {
   await open(page)
-  const video = await page.locator('.player video').elementHandle()
+  const video = await page.locator('.main-video').elementHandle()
   await expose(page)
   await expect(page.getByRole('link', { name: 'Following', exact: true })).toBeVisible()
   expect(await page.evaluate(() => Reflect.get(window, 'twitchVisits'))).toEqual([['https://www.twitch.tv/directory?no-mobile-redirect=true', 'native']])
@@ -47,5 +47,5 @@ test('a missing extension quietly returns to the guest view', async ({ page }) =
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
   expect(await page.evaluate(() => Reflect.get(window, 'twitchVisits'))).toBeUndefined()
   await expect(page.locator('iframe')).toHaveCount(0)
-  await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
 })

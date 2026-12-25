@@ -7,7 +7,7 @@ const start = async (page: Page, path = 'live/twitchdev') => {
   await serveChannels(page, 'dist')
   await page.addInitScript(() => Reflect.set(window, 'mediaPage', true))
   await page.goto('/#/' + path)
-  const video = page.locator('.player video')
+  const video = page.locator('.main-video')
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.getVideoPlaybackQuality().totalVideoFrames)).toBeGreaterThan(4)
   return video
 }
@@ -198,7 +198,7 @@ test('a moving playlist uses the selected Go live target and stats stay attached
   }))
   await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
   await page.goto('/#/live/twitchdev')
-  const video = page.locator('.player video')
+  const video = page.locator('.main-video')
   const time = () => video.evaluate((v: HTMLVideoElement) => v.currentTime)
   const range = page.getByLabel('Playback position')
   await expect.poll(time).toBeGreaterThan(11)
@@ -268,7 +268,7 @@ test('live latency follows the real segment cadence when the playlist advertises
   await page.route('**/fixture/tiles.m3u8', r => r.fulfill({ contentType: 'application/vnd.apple.mpegurl', body: playlist }))
   await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
   await page.goto('/#/live/twitchdev')
-  const video = page.locator('.player video')
+  const video = page.locator('.main-video')
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.getVideoPlaybackQuality().totalVideoFrames)).toBeGreaterThan(3)
   const slider = page.getByLabel('Playback position')
   await expect.poll(async () => Number(await slider.getAttribute('max')), { timeout: 2200 }).toBeGreaterThanOrEqual(17.9)

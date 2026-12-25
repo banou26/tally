@@ -10,7 +10,7 @@ test('opens a direct video from the header without a channel or public link', as
     await field.press('Enter')
   }
   const player = page.getByRole('region', { name: 'Tally player' })
-  const video = player.locator('video')
+  const video = player.locator('.main-video')
   const frames = () => video.evaluate((v: HTMLVideoElement) => v.getVideoPlaybackQuality().totalVideoFrames)
   await open('https://media.test/tiles.mp4?example=unsaved')
   await expect(player).toBeVisible()

@@ -60,7 +60,7 @@ const openRecording = async (page: Page) => {
   })
 
   await page.goto('/#/video/321')
-  const video = page.locator('.player video')
+  const video = page.locator('.main-video')
   await expect(video).toBeVisible()
   await expect.poll(() => video.evaluate(v => (v as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2)
 

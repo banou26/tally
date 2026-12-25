@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { serve } from './fixture'
 
-const sample = (page: Page) => page.locator('.player video').evaluate((video: HTMLVideoElement) => ({
+const sample = (page: Page) => page.locator('.main-video').evaluate((video: HTMLVideoElement) => ({
   seconds: video.currentTime, frames: video.getVideoPlaybackQuality().totalVideoFrames,
   width: video.videoWidth, paused: video.paused, local: video.currentSrc.startsWith('blob:'),
 }))
@@ -52,13 +52,13 @@ test('decodes HLS through FKN, including playlists, initialization and byte-rang
   await page.getByRole('button', { name: 'Theater mode' }).click()
   await expect(page.getByRole('main')).toHaveClass(/theater/)
   await page.getByRole('button', { name: 'Mute', exact: true }).click()
-  await expect(page.locator('.player video')).toHaveJSProperty('muted', true)
+  await expect(page.locator('.main-video')).toHaveJSProperty('muted', true)
   await page.getByLabel('Volume', { exact: true }).fill('0.4')
-  await expect(page.locator('.player video')).toHaveJSProperty('volume', 0.4)
+  await expect(page.locator('.main-video')).toHaveJSProperty('volume', 0.4)
   await page.getByLabel('Volume', { exact: true }).fill('0')
   await page.getByRole('region', { name: 'Tally player' }).press('m')
-  await expect(page.locator('.player video')).toHaveJSProperty('muted', false)
-  await expect(page.locator('.player video')).toHaveJSProperty('volume', 0.4)
+  await expect(page.locator('.main-video')).toHaveJSProperty('muted', false)
+  await expect(page.locator('.main-video')).toHaveJSProperty('volume', 0.4)
   await page.getByRole('region', { name: 'Tally player' }).press('k')
   await expect.poll(async () => (await sample(page)).paused).toBe(false)
   expect(errors).toEqual([])
@@ -68,13 +68,13 @@ test('decodes a short MP4 in the native video and releases its URL when leaving'
   await serve(page, 'dist')
   await page.goto('/#/clip/Example')
   await start(page)
-  const video = await page.locator('.player video').elementHandle()
+  const video = await page.locator('.main-video').elementHandle()
   const hls = await page.evaluate(() => performance.getEntriesByType('resource').some(r => /assets\/hls[.-]/.test(r.name)))
   expect(hls).toBe(false)
   const log = await requests(page)
   expect(log.at(-1)?.pathname).toBe('/demo/tiles.mp4')
   await page.getByRole('link', { name: 'Tally home' }).click()
-  await expect(page.locator('.player video')).toHaveCount(0)
+  await expect(page.locator('.main-video')).toHaveCount(0)
   await expect.poll(() => video?.evaluate(v => (v as HTMLVideoElement).paused && !v.getAttribute('src'))).toBe(true)
 })
 
@@ -84,7 +84,7 @@ test('a large MP4 starts on partial data and supports forward and backward seeks
   await page.goto('/#/video/123')
   await start(page)
   // Only an iPhone has to give up playing on a television for this.
-  await expect(page.locator('.player video')).toHaveJSProperty('disableRemotePlayback', false)
+  await expect(page.locator('.main-video')).toHaveJSProperty('disableRemotePlayback', false)
   const reads = (await requests(page)).filter(item => item.pathname.endsWith('seek.mp4'))
   expect(reads.length).toBeGreaterThan(1)
   expect(reads.length).toBeLessThan(7)
@@ -145,7 +145,7 @@ test('an unavailable VOD never embeds its HTML and accepts an explicit media lin
   await field.fill('https://media.test/tiles.mp4')
   await start(page)
   // When it breaks off, the same link goes on. The recording itself still has no video.
-  await page.locator('.player video').evaluate(video => { video.dispatchEvent(new Event('error')) })
+  await page.locator('.main-video').evaluate(video => { video.dispatchEvent(new Event('error')) })
   await expect(page.getByRole('status').filter({ hasText: 'Reconnecting' })).toBeVisible()
   await expect.poll(async () => (await sample(page)).width).toBeGreaterThan(0)
   await expect(page.locator('.player-message')).toHaveCount(0)
@@ -171,7 +171,7 @@ test('Retry refreshes an expired published address and uses the new media withou
   await expect.poll(async () => (await sample(page)).frames).toBeGreaterThan(4)
   expect((await sample(page)).seconds).toBeGreaterThanOrEqual(6)
   expect((await requests(page)).slice(failed.length).map(row => row.pathname)).toEqual(['/gql', '/videos/123', '/replacement/tiles.mp4'])
-  await expect(page.locator('.player video')).toHaveCount(1)
+  await expect(page.locator('.main-video')).toHaveCount(1)
 })
 
 test('Retry for a supplied video uses that link alone and never calls a public watch page', async ({ page }) => {
@@ -209,10 +209,10 @@ test('structured video data is inert, poster requests precede playback, and auxi
   })
   await page.addInitScript(() => Reflect.set(window, 'structured', true))
   await page.goto('/#/video/123')
-  await expect(page.locator('.player video')).toHaveAttribute('poster', /^blob:/)
+  await expect(page.locator('.main-video')).toHaveAttribute('poster', /^blob:/)
   expect((await requests(page)).map(row => row.pathname)).toEqual(['/gql', '/videos/123', '/cover.png'])
   expect(extra).toEqual([])
   await start(page)
-  await expect(page.locator('.player video')).not.toHaveAttribute('poster', /^blob:/)
+  await expect(page.locator('.main-video')).not.toHaveAttribute('poster', /^blob:/)
   expect(extra).toEqual([])
 })

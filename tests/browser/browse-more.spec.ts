@@ -195,7 +195,7 @@ test('guest channel shelves support video type, sort, clip period filters and Sh
 
   await page.goto('/#/live/twitchdev')
   await expect(page.locator('.edge')).toBeVisible()
-  const videoEl = await page.locator('.player video').elementHandle()
+  const videoEl = await page.locator('.main-video').elementHandle()
   const shelf = page.locator('.library')
 
   await shelf.getByRole('button', { name: 'Recent broadcasts' }).click()

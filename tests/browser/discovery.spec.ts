@@ -24,7 +24,7 @@ for (const [name, markup, header, type] of [
     await page.addInitScript(data => Reflect.set(window, 'published', data), { markup, header })
     await page.goto('/#/video/123')
     await page.getByRole('button', { name: 'Play', exact: true }).click()
-    const video = page.locator('.player video')
+    const video = page.locator('.main-video')
     await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.getVideoPlaybackQuality().totalVideoFrames)).toBeGreaterThan(4)
     expect((await visits(page))[1]).toBe(type === 'hls' ? '/demo/delivery' : '/demo/movie/clip42')
     await expect(page.locator('iframe')).toHaveCount(0)

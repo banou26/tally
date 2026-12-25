@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { serveChannels } from './fixture'
 
-const video = (page: Page) => page.locator('.player video')
+const video = (page: Page) => page.locator('.main-video')
 const player = (page: Page) => page.getByRole('region', { name: 'Tally player' })
 const volume = (page: Page) => page.getByLabel('Volume', { exact: true })
 const choose = async (page: Page, login: string) => {

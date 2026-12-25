@@ -60,7 +60,7 @@ test('Log Out keeps the Library, and a play that ends afterwards still notes its
   await expect(button(page, 'Sign in')).toBeVisible()
   await expect(card).toHaveAttribute('href', '/lake')
   await button(page, 'Close mini player').click()
-  await expect(page.locator('.player video')).toHaveCount(0)
+  await expect(page.locator('.main-video')).toHaveCount(0)
   await page.reload()
   await expect(card).toHaveAttribute('href', '/lake')
 })

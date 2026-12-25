@@ -8,7 +8,7 @@ test('keyboard shortcuts seek with J/L, jump 0-9 on VODs only, and toggle captio
   await page.getByRole('button', { name: 'Play', exact: true }).click()
 
   const player = page.getByRole('region', { name: 'Tally player' })
-  const video = player.locator('video')
+  const video = player.locator('.main-video')
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(2)
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.duration)).toBeGreaterThan(20)
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.textTracks.length)).toBeGreaterThan(0)
@@ -54,7 +54,7 @@ test('Media Session exposes metadata on public Twitch targets and clears it for 
   await serve(page, 'dist')
   await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
   await page.goto('/#/live/twitchdev')
-  const video = page.locator('.player video')
+  const video = page.locator('.main-video')
   await expect(video).toHaveJSProperty('paused', false)
   await expect.poll(() => page.evaluate(() => navigator.mediaSession.metadata?.title ?? null)).toBe('twitchdev')
 
@@ -72,7 +72,7 @@ test.describe('touch double-tap seek', () => {
     await serve(page, 'dist')
     await page.addInitScript(() => Reflect.set(window, 'mediaPage', true))
     await page.goto('/#/video/123')
-    const video = page.locator('.player video')
+    const video = page.locator('.main-video')
     await expect(video).toHaveJSProperty('paused', false)
     await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(2)
     await video.evaluate((v: HTMLVideoElement) => { v.currentTime = 12 })

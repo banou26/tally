@@ -51,7 +51,7 @@ test('viewer preferences persist across reloads, sync across tabs, and delete wh
 
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
-  await expect(page.locator('.player video')).toHaveJSProperty('volume', 0.35)
+  await expect(page.locator('.main-video')).toHaveJSProperty('volume', 0.35)
   await expect(page.getByRole('button', { name: 'Show chat', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Show chat', exact: true }).click()
 

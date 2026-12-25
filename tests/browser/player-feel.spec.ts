@@ -8,7 +8,7 @@ test('VOD playback speed persists across reloads, syncs across tabs, leaves live
     Reflect.set(window, 'channelPage', true)
   })
   await page.goto('/#/video/123')
-  const video = page.locator('.player video')
+  const video = page.locator('.main-video')
   await expect(video).toHaveJSProperty('paused', false)
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(2)
 
@@ -16,12 +16,12 @@ test('VOD playback speed persists across reloads, syncs across tabs, leaves live
   await serve(tab, 'dist')
   await tab.addInitScript(() => Reflect.set(window, 'mediaPage', true))
   await tab.goto('/#/video/123')
-  await expect(tab.locator('.player video')).toHaveJSProperty('paused', false)
+  await expect(tab.locator('.main-video')).toHaveJSProperty('paused', false)
 
   await page.getByRole('button', { name: 'Player settings' }).click()
   await page.getByLabel('Playback speed', { exact: true }).selectOption('1.5')
   await expect(video).toHaveJSProperty('playbackRate', 1.5)
-  await expect(tab.locator('.player video')).toHaveJSProperty('playbackRate', 1.5)
+  await expect(tab.locator('.main-video')).toHaveJSProperty('playbackRate', 1.5)
 
   await page.reload()
   await expect(video).toHaveJSProperty('paused', false)
@@ -48,7 +48,7 @@ test('holding the video boosts to 2x speed without pausing on release, and keybo
   await page.addInitScript(() => Reflect.set(window, 'mediaPage', true))
   await page.goto('/#/video/123')
   const player = page.getByRole('region', { name: 'Tally player' })
-  const video = player.locator('video')
+  const video = player.locator('.main-video')
   await expect(video).toHaveJSProperty('paused', false)
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(2)
 
@@ -88,7 +88,7 @@ test('sleep timer shows a live countdown in Advanced settings and pauses playbac
   await serve(page, 'dist')
   await page.addInitScript(() => Reflect.set(window, 'mediaPage', true))
   await page.goto('/#/video/123')
-  const video = page.locator('.player video')
+  const video = page.locator('.main-video')
   await expect(video).toHaveJSProperty('paused', false)
 
   await page.getByRole('button', { name: 'Player settings' }).click()

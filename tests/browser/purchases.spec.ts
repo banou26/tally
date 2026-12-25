@@ -332,7 +332,7 @@ test('interrupted subscriber playlist reads recover without switching to the pub
   expect(paths).not.toContain('/live/public-break.mp4')
   expect(await frames()).toBeGreaterThan(before + 5)
   expect(await page.evaluate(() => Reflect.get(window, 'viewerAsks'))).toBe(1)
-  await expect(page.locator('.player-message, .break-preview')).toHaveCount(0)
+  await expect(page.locator('.player-message, .break-preview:not([hidden])')).toHaveCount(0)
 })
 
 test('a late subscriber grant replaces an already buffered break even when both feeds reuse segment numbers', async ({ page }) => {
@@ -352,7 +352,7 @@ test('a late subscriber grant replaces an already buffered break even when both 
   })).toBe(true)
   expect(await page.evaluate(() => Reflect.get(window, 'viewerAsks'))).toBe(1)
   expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['studio'])
-  await expect(page.locator('.player-message, .break-preview')).toHaveCount(0)
+  await expect(page.locator('.player-message, .break-preview:not([hidden])')).toHaveCount(0)
 })
 
 for (const choice of ['paused', 'rewound'] as const) test('a late member decision preserves a ' + choice + ' player until it returns to live', async ({ page }) => {

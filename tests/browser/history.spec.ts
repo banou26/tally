@@ -22,7 +22,7 @@ test('rewind uses retained video beyond a moving playlist and keeps loading new 
     .map((visit: { pathname: string, range: string }) => visit.pathname + visit.range) as string[])
   await page.goto('/#/live/twitchdev')
   const player = page.getByRole('region', { name: 'Tally player' })
-  const video = player.locator('video')
+  const video = player.locator('.main-video')
   const position = page.getByLabel('Playback position')
   const chat = await page.getByRole('log').elementHandle()
   const sample = () => video.evaluate((v: HTMLVideoElement) => ({

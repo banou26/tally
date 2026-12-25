@@ -5,7 +5,7 @@ import { serve, serveChannels } from './fixture'
 
 const channel = (page: Page, login: string) =>
   page.getByRole('navigation', { name: 'Channels' }).locator('a[href="/' + login + '"], a[href="#/live/' + login + '"]')
-const video = (page: Page) => page.locator('.player video')
+const video = (page: Page) => page.locator('.main-video')
 const frames = (page: Page) => video(page).evaluate((v: HTMLVideoElement) => {
   const stats = v.getVideoPlaybackQuality()
   return stats.totalVideoFrames - stats.droppedVideoFrames

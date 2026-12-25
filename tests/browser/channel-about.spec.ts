@@ -135,7 +135,7 @@ test('About loads when a busy page hands over an old report of its place togethe
 test('scrolling to About loads complete panels, markdown links and extension cards without upfront iframes', async ({ page }) => {
   await page.setViewportSize({ width: 1380, height: 580 })
   const { about, calls, images } = await open(page, login => ({ login, ...details }))
-  const video = page.locator('.player video')
+  const video = page.locator('.main-video')
   await expect(video).toHaveJSProperty('paused', false)
   const mounted = await video.elementHandle()
   expect(calls).toEqual([])
@@ -266,7 +266,7 @@ test('a channel change ignores late panels and a missing profile keeps the origi
   await expect(about).not.toContainText('Hello from lake')
   await expect(about.getByRole('link')).toHaveCount(0)
   await expect(about).toContainText('Hello from river')
-  await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
 })
 
 test('a panel link to a channel, video or clip opens in Tally, and Twitch keeps its other pages', async ({ page }) => {

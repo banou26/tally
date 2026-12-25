@@ -88,7 +88,7 @@ test('VOD pages load rich metadata, sync chat replay with seeks, and jump on tim
   await expect(info).toContainText('Art')
   await expect(info.getByRole('link', { name: 'Studio', exact: true })).toHaveAttribute('href', '#/channel/studio')
 
-  const video = page.locator('.player video')
+  const video = page.locator('.main-video')
   await expect(video).toHaveJSProperty('paused', false)
   await expect(page.getByRole('button', { name: 'Chapters' })).toHaveCount(0)
   await expect(page.locator('.chapter-break')).toHaveCount(0)

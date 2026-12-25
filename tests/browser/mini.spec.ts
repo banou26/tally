@@ -42,9 +42,9 @@ test('Browse keeps scrolling keys until the mini player itself has focus', async
   const keys = await page.evaluate(() => ['ArrowDown', 'ArrowRight', ' '].map(key =>
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))))
   expect(keys).toEqual([true, true, true])
-  await expect(surface.locator('video')).toHaveJSProperty('paused', false)
+  await expect(surface.locator('.main-video')).toHaveJSProperty('paused', false)
   await surface.press('Space')
-  await expect(surface.locator('video')).toHaveJSProperty('paused', true)
+  await expect(surface.locator('.main-video')).toHaveJSProperty('paused', true)
   await page.evaluate(() => (document.activeElement as HTMLElement)?.blur())
   await page.keyboard.press('i')
   await expect(page.getByRole('log')).toBeVisible()
@@ -53,7 +53,7 @@ test('Browse keeps scrolling keys until the mini player itself has focus', async
 
 test('mini player stays on one video through Browse and restore, and closes cleanly', async ({ page }) => {
   const surface = await prepare(page)
-  const video = (await surface.locator('video').elementHandle())!
+  const video = (await surface.locator('.main-video').elementHandle())!
   await surface.getByRole('button', { name: 'Mini player' }).click()
   const restore = page.getByRole('button', { name: 'Return to channel' })
   await expect(restore).toBeVisible()
@@ -78,7 +78,7 @@ test('mini player stays on one video through Browse and restore, and closes clea
 
 test('a new selection replaces the mini player, typing in chat cannot minimize playback', async ({ page }) => {
   const surface = await prepare(page)
-  const old = (await surface.locator('video').elementHandle())!
+  const old = (await surface.locator('.main-video').elementHandle())!
   const input = page.getByLabel('Chat draft')
   await input.press('i')
   await expect(input).toHaveValue('i')
@@ -87,7 +87,7 @@ test('a new selection replaces the mini player, typing in chat cannot minimize p
   await expect(page.getByRole('button', { name: 'Close mini player' })).toBeVisible()
   await page.locator('.rail-row[href="#/live/bobross"]').click()
   await expect.poll(() => lookups(page)).toEqual(['twitchdev', 'bobross'])
-  await expect(page.locator('video')).toHaveCount(1)
+  await expect(page.locator('video:not([hidden])')).toHaveCount(1)
   await expect(page.getByRole('button', { name: 'Close mini player' })).toHaveCount(0)
   expect(await old.evaluate(v => !v.isConnected)).toBe(true)
 })
@@ -101,13 +101,13 @@ test('private links never enter the mini player or its browse history', async ({
   await expect(surface.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
   await expect(surface.getByRole('button', { name: 'Mini player' })).toHaveCount(0)
   await surface.press('i')
-  await expect(page.locator('.player video')).toHaveCount(1)
+  await expect(page.locator('.main-video')).toHaveCount(1)
   expect(page.url()).toBe('https://tally.test/')
 })
 
 test('opening Browse carries the playing channel, but a pause or a disabled preference stops the handoff', async ({ page }) => {
   const surface = await prepare(page)
-  const video = (await surface.locator('video').elementHandle())!
+  const video = (await surface.locator('.main-video').elementHandle())!
   const browse = page.getByRole('link', { name: 'Browse', exact: true })
   const close = page.getByRole('button', { name: 'Close mini player' })
   await browse.click()

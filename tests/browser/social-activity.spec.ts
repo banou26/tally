@@ -326,7 +326,7 @@ test('Share via Social loads lazily on menu open, sends timestamped VOD URL, and
   await mockVodGql(page)
 
   await page.goto('/#/video/321')
-  const video = page.locator('.player video')
+  const video = page.locator('.main-video')
   await expect(video).toHaveJSProperty('paused', false)
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(2)
   await expect(page.locator('h1')).toHaveText('Morning Sketch')
