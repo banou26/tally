@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test'
 import { open } from './chat-fixture'
 
 test('messages that left a busy chat also leave memory', async ({ page }) => {
+  // Three minutes of the page's timers, with a stream that plays, take GitHub's machines 25 seconds.
+  test.setTimeout(75_000)
   await page.clock.install()
   const { log, push } = await open(page)
   const cdp = await page.context().newCDPSession(page)
