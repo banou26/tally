@@ -201,7 +201,8 @@ test.describe('touch filmstrip', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
   test('a phone can pick a time without exposing any horizontal page overflow', async ({ page }) => {
     const { slider, video } = await openRecording(page)
-    await page.getByRole('button', { name: 'Pause', exact: true }).tap()
+    // A tap on Pause only wakes the controls when they have hidden themselves by now.
+    await video.evaluate((v: HTMLVideoElement) => v.pause())
     await slider.press('ArrowUp')
     const strip = page.getByRole('group', { name: 'Fine scrubbing filmstrip' })
     await expect(strip).toBeInViewport({ ratio: 1 })
