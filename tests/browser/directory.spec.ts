@@ -432,7 +432,10 @@ test.describe('phone search', () => {
     await search.getByRole('button', { name: 'Clear search' }).tap()
     await expect(input).toHaveValue('')
     await input.fill('Studio')
-    await page.getByRole('option').first().tap()
+    // Channels that Tally knows already stand there until Twitch has answered.
+    const suggestion = page.getByRole('option').first()
+    await expect(suggestion).toContainText('Studio7')
+    await suggestion.tap()
     await expect(page).toHaveURL(/#\/live\/studio7$/)
     await expect(page.locator('.player video')).toHaveJSProperty('paused', false)
     await page.keyboard.press('/')
