@@ -186,6 +186,8 @@ test('a hand that is not quite still does not hold the card back', async ({ page
 
 test('the card stays whole in the window, beside the name or else under or above it, and below the FKN bar', async ({ page }) => {
   await open(page, '/#/directory/all')
+  // The name below is the test's own. Tally only notices the mouse on it once it has started.
+  await expect(name(page, 'Studio')).toBeVisible()
   await page.evaluate(() => {
     document.documentElement.style.setProperty('--fkn-inset-top', '48px')
     document.body.insertAdjacentHTML('beforeend', '<b id="name" data-channel="studio" style="position: fixed; z-index: 99; width: 50px; height: 16px"></b>')
