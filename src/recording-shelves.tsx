@@ -101,7 +101,7 @@ export const RecordingView = <T extends LibraryEntry,>({ entries, cards, grid, c
     {!timeline ? grid ?? cards(entries) :
       invalid ? <p role="alert">Choose an end date on or after the start date.</p> :
         days.length ? days.map(group => <section class="recording-shelf" key={group.day} data-day={group.day || 'unknown'}>
-          <div class="section-heading"><h2>{group.label}</h2>{group.estimated && <small>Estimated</small>}</div>
+          <div class="section-heading"><h2><bdi>{group.label}</bdi></h2></div>
           {cards(group.entries)}
         </section>) :
           filtering && <div class="no-results"><p role="status">No matching recordings.</p>

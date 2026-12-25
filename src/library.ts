@@ -1,5 +1,5 @@
 import type { Library, Recording } from './twitch'
-import { chapterFields, chaptersOf, compactCount, eligible, publicQuery, type ChapterList } from './catalog'
+import { chapterFields, chaptersOf, eligible, publicQuery, viewsCount, type ChapterList } from './catalog'
 import { clock } from './replay'
 import { targetOf } from './routes'
 
@@ -79,14 +79,12 @@ export const publicRecordingsPage = async (
     const title = typeof node.title === 'string' ? node.title.trim() : ''
     const seconds = videos ? node.lengthSeconds : node.durationSeconds
     const date = videos ? node.publishedAt : node.createdAt
-    const count = node.viewCount
     cards.set(id, {
       target: videos ? { kind: 'video', id, seconds: 0 } : { kind: 'clip', id },
       title: title.slice(0, 200), thumbnail: thumbnail(videos ? node.previewThumbnailURL : node.thumbnailURL),
       duration: seconds && Number.isFinite(seconds) && seconds > 0 ? clock(seconds) : '',
       ...(videos && { chapters: chaptersOf(node.moments?.edges, seconds) ?? [] }),
-      views: count != null && Number.isSafeInteger(count) && count >= 0
-        ? compactCount(String(count)) + (count === 1 ? ' view' : ' views') : '',
+      views: viewsCount(node.viewCount),
       date: typeof date === 'string' && Number.isFinite(Date.parse(date)) ? date : undefined,
       game: typeof node.game?.displayName === 'string' ? node.game.displayName.slice(0, 100) : undefined,
     })

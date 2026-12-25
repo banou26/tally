@@ -173,7 +173,7 @@ export const ChannelInfo = ({ target, details, label, live, coStream, together, 
             return <a key={member.login} href={channelHref(member.login)} data-channel={overlay ? undefined : member.login}>{content}</a>
           })}{partners.length > 2 && <small>+{partners.length - 2}</small>}</span>}
           {!overlay && (live && login ? <>
-            {!settings.hideCounts && <StreamAudience login={login} viewers={info ?? ''} game={details.game} title={details.title}
+            {!settings.hideCounts && <StreamAudience login={login} viewers={details.viewers ?? ''} game={details.game} title={details.title}
               coStream={coStream} />}
             {details.startedAt && <Uptime startedAt={details.startedAt} />}
           </> : target && target.kind !== 'live' && <small>{target.kind === 'video' ? 'Recording' : 'Clip'}</small>)}

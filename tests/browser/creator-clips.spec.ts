@@ -21,6 +21,8 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 const options = (page: Page) => button(page, 'Download options for River at dawn')
 const clipActions = (page: Page) => page.evaluate(() => Reflect.get(window, 'clipActions') ?? [])
 const pick = (page: Page) => button(page, 'Download Landscape')
+/** The button that Tally presses for it, on a Japanese dashboard. */
+const landscape = '横画面バージョンをダウンロード'
 
 test('My clips checks the selected row and only uses an offered native download after confirmation', async ({ page }) => {
   await setup(page, 'open', '/#/live/lake', 'build')
@@ -31,7 +33,7 @@ test('My clips checks the selected row and only uses an offered native download 
   await page.getByRole('link', { name: 'My clips' }).click()
   await expect(page.getByRole('heading', { name: 'Clips', exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'River at dawn' })).toHaveAttribute('href', '#/clip/RiverAtDawn')
-  await expect(page.getByText('Unrelated')).toHaveCount(0)
+  await expect(page.locator('.clip-rows strong')).toHaveText(['Quiet field', 'River at dawn'])
   await expect(page.locator('iframe[title="My clips"]')).toHaveCount(0)
   expect(await clipActions(page)).toEqual(['open created'])
   await options(page).click()
@@ -49,7 +51,7 @@ test('My clips checks the selected row and only uses an offered native download 
   }
   await pick(page).click()
   await expect(page.locator('iframe[title="My clips"]')).toHaveCount(0)
-  expect(await clipActions(page)).toEqual(['open created', 'open created', 'Share River at dawn', 'Download Landscape Version'])
+  expect(await clipActions(page)).toEqual(['open created', 'open created', 'Share River at dawn', landscape])
   expect(await video!.evaluate(node => node.isConnected && !(node as HTMLVideoElement).paused)).toBe(true)
   expect(await stored(page)).toEqual({ local: { 'tally.reconnect': '1' }, tab: {} })
 })
@@ -117,7 +119,15 @@ test('an empty hidden dashboard dialog leaves the selected format available', as
   await options(page).click()
   await expect(pick(page)).toBeVisible()
   await pick(page).click()
-  await expect.poll(() => clipActions(page)).toEqual(['open created', 'open created', 'Share River at dawn', 'Download Landscape Version'])
+  await expect.poll(() => clipActions(page)).toEqual(['open created', 'open created', 'Share River at dawn', landscape])
+})
+
+test('a clip with a portrait version offers both, and the chosen one is downloaded', async ({ page }) => {
+  await setup(page, 'portrait')
+  await options(page).click()
+  await expect(pick(page)).toBeVisible()
+  await button(page, 'Download Portrait').click()
+  await expect.poll(() => clipActions(page)).toEqual(['open created', 'open created', 'Share River at dawn', '縦画面バージョンをダウンロード'])
 })
 
 for (const mode of ['wrong-host', 'ambiguous', 'two-dialogs', 'denied-interaction']) {

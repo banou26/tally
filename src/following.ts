@@ -4,11 +4,11 @@ import type { Channel, FollowingTab, Recording } from './twitch'
 import type { Category } from './catalog'
 import type { Card } from './card-fields'
 import { accountRequest } from './account-requests'
-import { eligible, followedQuery, parseFollowed } from './catalog'
-import { attribute, avatar, batch, channelLabel, gameSlug, hasVerifiedBadge, image, isFatalFrameError, preview, readOptions, recordingStats, target, text } from './card-fields'
+import { count, eligible, followedQuery, parseFollowed, viewerCount } from './catalog'
+import { attribute, avatar, batch, channelLabel, gameSlug, hasVerifiedBadge, image, isFatalFrameError, preview, readOptions, target, text } from './card-fields'
 import { durationSeconds } from './media'
 import { delay } from './delay'
-import { directoryPage, streams } from './twitch'
+import { directoryPage, recordingStats, streams } from './twitch'
 import { storyHint, type StoryHint } from './stories'
 
 /** After this long, who is live is worth another look. */
@@ -26,7 +26,6 @@ export type FollowedVideo = Recording & {
   game: string
   gameSlug?: string
   views: string
-  date: string
   progress?: number
   continueWatching: boolean
 }
@@ -49,12 +48,18 @@ const recommended = 'main .tw-transition-group .tw-tower ' + online
 const resumeRows = 'main header:has([data-a-target="followed-videos-continue-watching-header"]) + * article'
 const latestRows = 'main header:has([data-a-target="followed-videos-header"]) + * article'
 
+/** What Twitch shows in a tab without anything to list. A page with neither this nor a card has not loaded. */
+const nothing: Record<FollowingTab, string> = {
+  // An Overview has this text from the start, with placeholders beside it until it has loaded.
+  overview: 'main:not(:has(.tw-placeholder)) [data-a-target="no-videos-text"]', videos: '[data-a-target="no-videos-text"]',
+  // The list and its loading cards are a tower. In its place is a sentence when nobody is live.
+  live: 'header:has([data-a-target="live-channels-header"]) + :not(:has(.tw-tower))',
+  games: '[data-a-target="find-out-more-button"]', channels: '[data-test-selector="no-follow-users"]',
+}
+
 const unique = <T>(rows: T[], key: (row: T) => string) => [...new Map(rows.map(row => [key(row), row])).values()]
 // Twitch can list a recording in both shelves. Only merge repeats within the same shelf.
 const videoKey = (row: FollowedVideo) => (row.continueWatching ? 'resume/' : 'latest/') + row.target.id
-
-/** Twitch counts viewers in the account's own language, such as "1,2 k" or "1.2万". An offline row has a word without digits. */
-export const sidebarCount = (status: string) => /\p{Nd}/u.test(status) ? status.replace(/\s+/g, '\u00a0') : ''
 
 const channelCard = async (card: Card, sidebar = false): Promise<Channel | undefined> => {
   const link = target(await card.getAttribute('href', readOptions))
@@ -69,9 +74,10 @@ const channelCard = async (card: Card, sidebar = false): Promise<Channel | undef
   const verified = label.verified || (sidebar
     ? await card.locator('.side-nav-card__title').count() > 0 && await hasVerifiedBadge(card.locator('.side-nav-card__title').first())
     : await hasVerifiedBadge(card))
-  const count = sidebarCount(number)
+  // An offline row has a word there.
+  const viewers = count(viewerCount(number))
   return { login: link.id, name: label.name || link.id, avatar: avatar(src), thumbnail: '', game, title: '',
-    live: !!count, viewers: count ? count + ' viewers' : '', ...(verified && { verified: true }) }
+    live: !!viewers, viewers, ...(verified && { verified: true }) }
 }
 
 /** Reuse only the marked following rows in the page the viewer has already permitted. */
@@ -107,7 +113,7 @@ const category = async (card: Card): Promise<Category | undefined> => {
   ])
   const cover = image(art)
   if (!name || !cover) return
-  return { name, slug, cover, viewers, tags: [] }
+  return { name, slug, cover, viewers: count(viewerCount(viewers)), tags: [] }
 }
 
 /** A proportional cue is approximate. Missing, invalid and completed cues start at the beginning. */
@@ -119,7 +125,7 @@ export const resumeCue = (duration: string, position: string | null, max: string
   if (seconds > 0 && seconds < size) return { seconds, progress: value }
 }
 
-const recording = async (card: Card): Promise<FollowedVideo | undefined> => {
+const recording = async (card: Card, lang: string | null): Promise<FollowedVideo | undefined> => {
   const link = card.locator(preview).first()
   const dest = target(await link.getAttribute('href', readOptions))
   if (dest?.kind !== 'video') return
@@ -132,7 +138,7 @@ const recording = async (card: Card): Promise<FollowedVideo | undefined> => {
   const [label, login, photo, picture, position, total, { duration, views, date }] = await Promise.all([
     channelLabel(card, author, 60), attribute(card, author, 'href'), attribute(card, '.preview-card-avatar img', 'src'),
     attribute(link, 'img', 'src'), attribute(link, bar, 'aria-valuenow'), attribute(link, bar, 'aria-valuemax'),
-    recordingStats(card, link),
+    recordingStats(link, lang),
   ])
   const owner = target(login)
   const cue = resumeCue(duration, position, total)
@@ -178,14 +184,13 @@ export const followingPage = (session: Session, tab: FollowingTab, signal: Abort
     const [count, hasVideos, hasRecommendations] = await Promise.all([
       cards.count(), overview && frame.locator(videoCards).count(), overview && frame.locator(recommended).count(),
     ])
-    if (!count && !hasVideos && !hasRecommendations) {
-      // Accounts following zero categories always render find-out-more-button on Overview before shelves finish hydrating.
-      const emptySelector = overview
-        ? 'main [data-test-selector="no-results"]'
-        : 'main [data-a-target="find-out-more-button"], main [data-test-selector="no-results"]'
-      const empty = await frame.locator(emptySelector).count()
-      if (!empty && (attempt < 12 || !await frame.locator('main').count())) return
-      page.failed = !empty
+    // Continue watching has a request of its own, and nothing shows that it is still on its way.
+    const early = attempt < 12 && (overview || tab === 'videos')
+    if (!count && !hasVideos && !hasRecommendations && (early || !await frame.locator(nothing[tab]).count())) {
+      // Look again until the last time, or until Twitch shows an error. After one it does not try again by itself.
+      if (attempt < 30 && !await frame.locator('main [data-a-target="core-error-message"]').count()) return
+      onSidebar?.(await accountRail(frame, active))
+      throw Error('Twitch did not load the list.')
     }
     // These sections come from the same already authorized page. Publish the
     // first usable group without waiting for recommendations or the sidebar.
@@ -233,11 +238,11 @@ export const followingPage = (session: Session, tab: FollowingTab, signal: Abort
       const videos = frame.locator(videoCards)
       // A progress bar on a recently published recording does not by itself
       // put it on Twitch's Continue Watching shelf.
-      const [resume, latest, total] = await Promise.all([
-        frame.locator(resumeRows).count(), frame.locator(latestRows).count(), videos.count(),
+      const [resume, latest, total, lang] = await Promise.all([
+        frame.locator(resumeRows).count(), frame.locator(latestRows).count(), videos.count(), attribute(frame, 'html', 'lang'),
       ])
       const result = await batch(videos, active, async (card, index) => {
-        const row = await recording(card)
+        const row = await recording(card, lang)
         if (row && resume + latest === total) row.continueWatching = index < resume
         return row
       }, offset, overview ? 8 : 24, rows => show({ videos: unique(rows, videoKey) }))

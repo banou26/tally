@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vite-plus/test'
 import * as auth from '../../src/auth'
 import { managedClips } from '../../src/creator'
 import { subscriptionStatus } from '../../src/relationship'
-import { address, readCards, recordings } from '../../src/twitch'
+import { address, readCards, recordings, writtenDay } from '../../src/twitch'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -36,7 +36,9 @@ const directory = (hrefs: string[], image = 'https://static-cdn.jtvnw.net/stream
     }) }
     return row
   })
-  const frame = { locator: () => ({ count: () => hrefs.length, nth }) } as unknown as Frame
+  const frame = { locator: (selector: string) => selector === 'html'
+    ? { count: () => 1, first: () => ({ getAttribute: async () => 'en-US' }) }
+    : { count: () => hrefs.length, nth } } as unknown as Frame
   return { frame, nth }
 }
 
@@ -44,7 +46,7 @@ it('uses only channel destinations and expected CDN thumbnails from directory ca
   const { frame } = directory(['/studio', '/studio', '/videos/22', '//twitch.tv.invalid/name', '/settings'])
   expect(await readCards(frame, { kind: 'following' }, new AbortController().signal)).toEqual([{
     login: 'studio', name: 'Art', thumbnail: 'https://static-cdn.jtvnw.net/stream.jpg', title: 'Studio',
-    live: true, game: 'Art', viewers: 'Art',
+    live: true, game: 'Art', viewers: '',
   }])
   const bad = directory(['/studio'], 'https://static-cdn.jtvnw.net.invalid/stream.jpg')
   expect(await readCards(bad.frame, { kind: 'live' }, new AbortController().signal)).toMatchObject([{ thumbnail: '' }])
@@ -55,6 +57,30 @@ it('separates recordings and clips from other links on a channel', async () => {
   const signal = new AbortController().signal
   expect(await readCards(frame, { kind: 'clips', login: 'studio' }, signal)).toMatchObject([{ target: { kind: 'clip', id: 'Demo' } }])
   expect(await readCards(frame, { kind: 'videos', login: 'studio' }, signal)).toMatchObject([{ target: { kind: 'video', id: '123' } }])
+})
+
+// The title of a recording's picture on Twitch's own pages, in the language that its html element names.
+it.each([
+  ['en-US', 'Dec 25, 2026'], ['en-GB', '25 Dec 2026'], ['de-DE', '25. Dez. 2026'], ['fr-FR', '25 déc. 2026'], ['es-ES', '25 dic 2026'],
+  ['es-MX', '25 dic 2026'], ['it-IT', '25 dic 2026'], ['pt-PT', '25/12/2026'], ['pt-BR', '25 de dez. de 2026'], ['nl-NL', '25 dec 2026'],
+  ['da-DK', '25. dec. 2026'], ['sv-SE', '25 dec. 2026'], ['no-NO', '25. des. 2026'], ['fi-FI', '25.12.2026'], ['pl-PL', '25 gru 2026'],
+  ['cs-CZ', '25. 12. 2026'], ['sk-SK', '25. 12. 2026'], ['hu-HU', '2026. dec. 25.'], ['ro-RO', '25 dec. 2026'], ['bg-BG', '25.12.2026 г.'],
+  ['el-GR', '25 Δεκ 2026'], ['ru-RU', '25 дек. 2026 г.'], ['uk-UA', '25 груд. 2026 р.'], ['tr-TR', '25 Ara 2026'], ['vi-VN', '25 thg 12, 2026'],
+  ['th-TH', '25 ธ.ค. 2569'], ['ar-SA', '25 ديسمبر 2026'], ['ja-JP', '2026年12月25日'], ['ko-KR', '2026년 12월 25일'], ['zh-CN', '2026年12月25日'],
+  ['zh-TW', '2026年12月25日'],
+])('finds the day of a recording on a page in %s', (lang, title) => {
+  vi.useFakeTimers()
+  for (const now of [new Date(2026, 11, 25, 0, 5), new Date(2027, 5, 1, 23, 55)]) {
+    vi.setSystemTime(now)
+    expect(writtenDay(title, lang)).toBe(new Date(2026, 11, 25, 12).toISOString())
+  }
+})
+
+it('finds a day of many years ago, reads a page without a language as the browser would, and takes no other text for a day', () => {
+  const day = new Date(2011, 5, 6, 12)
+  expect(writtenDay('6. Juni 2011', 'de-DE')).toBe(day.toISOString())
+  expect(writtenDay(new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric' }).format(day), null)).toBe(day.toISOString())
+  for (const title of ['A walk', '25. Dez.', 'Dec 25, 2026']) expect(writtenDay(title, 'de-DE')).toBeUndefined()
 })
 
 it('stops on disconnect, before requesting more card data', async () => {

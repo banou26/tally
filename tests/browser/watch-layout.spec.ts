@@ -122,7 +122,6 @@ test('channel Videos shares Timeline with saved recordings without reloading the
   await button(page, 'Timeline view').click()
   await expect(day.locator('.tile')).toHaveAttribute('href', '#/video/401')
   await expect(main.getByLabel('Sort videos')).toHaveCount(0)
-  await expect(day).not.toContainText('Estimated')
   await main.getByLabel('Search recordings').fill('Art valley')
   await expect(day).toBeVisible()
   await button(page, 'Date range').click()

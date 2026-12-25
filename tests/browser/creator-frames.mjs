@@ -1,10 +1,14 @@
 import base from './twitch-frames.mjs'
 
 const dashboard = 'https://dashboard.twitch.tv'
-const clip = (name, slug) => `<div role="row">
-  <a href="https://www.twitch.tv/lake/clip/${slug}">${name}</a>
-  <button aria-label="Share clip: ${name}">Share</button>
+// The labels of a Japanese page. The arrow only begins like Twitch's.
+const clip = (name, slug, state = '') => `<div role="row">
+  <h5 title="${name}">${name}</h5><a href="https://www.twitch.tv/lake/clip/${slug}">0</a>
+  <button aria-label="クリップ ${name} を削除"><svg viewBox="0 0 24 24"><path d="M12 2a5 5 0 0 0-5 5h10Z"></path></svg></button>
+  <button ${state} aria-label="クリップ ${name} を共有"><svg viewBox="0 0 24 24"><path d="M13 6v10h-2V6L7 9Z"></path></svg></button>
 </div>`
+const offer = (label, version, host = 'd1ndex63qxojbr.cloudfront.net') => '<a href="https://' + host + '/fixture.mp4?delivery=fixture&' +
+  'response-content-disposition=attachment%3B%20filename%3D%2220261224_RiverAtDawn_' + version + '.mp4%22">' + label + '</a>'
 
 const attachFrame = async options => {
   const { iframe, domains, cookies } = options
@@ -35,13 +39,14 @@ const attachFrame = async options => {
           if (!grants.has('interaction') || !reason) throw Error('Missing interaction consent')
           if (!iframe.isConnected) throw Error('Detached')
           const el = element()
-          if (el.matches('button[aria-label^="Share clip:"]')) {
-            actions.push(el.textContent + ' ' + el.closest('[role=row]').querySelector('a').textContent)
-            const host = mode === 'wrong-host' ? 'd1ndex63qxojbr.cloudfront.net.example.org' : 'd1ndex63qxojbr.cloudfront.net'
-            const offer = '<a href="https://' + host + '/fixture.mp4?delivery=fixture">Download Landscape Version</a>'
-            doc.body.insertAdjacentHTML('beforeend', '<div role="dialog">' + offer +
-              (mode === 'ambiguous' ? offer : '') +
-              '<button disabled>Download Portrait Version</button><a href="https://example.org/post">Share</a></div>')
+          if (el.matches('[aria-label$="を共有"]')) {
+            actions.push('Share ' + el.closest('[role=row]').querySelector('h5').title)
+            const landscape = offer('横画面バージョンをダウンロード', 'source', mode === 'wrong-host' ? 'd1ndex63qxojbr.cloudfront.net.example.org' : undefined)
+            const portrait = '縦画面バージョンをダウンロード'
+            doc.body.insertAdjacentHTML('beforeend', '<div role="dialog">' + landscape +
+              (mode === 'ambiguous' ? landscape : '') +
+              (mode === 'portrait' ? offer(portrait, 'portrait') : '<button disabled>' + portrait + '</button>') +
+              '<a href="https://example.org/post">共有</a></div>')
             if (mode === 'two-dialogs') doc.body.insertAdjacentHTML('beforeend', '<div role="dialog">Other action</div>')
             window.expireOffer = () => { address = dashboard + '/u/fixture/content/clips/channel' }
             window.removeOffer = () => doc.querySelector('[role=dialog] a').remove()
@@ -73,8 +78,9 @@ const attachFrame = async options => {
       const path = '/u/fixture/content/clips/' + tab
       address = dashboard + path
       doc.body.innerHTML = '<a role="tab" aria-selected="true" href="' + path + '">Clips</a><div role="grid">' +
-        (tab === 'channel' ? '<img width="300" height="225" alt="No clips">' :
+        (tab === 'channel' ? '<img src="https://assets.twitch.tv/assets/clips-no-search-results-3ee42b3d61e8417d1ee7.png">' :
           clip('Quiet field', 'QuietField') + clip('River at dawn', 'RiverAtDawn') +
+          clip('Closed gate', 'ClosedGate', 'disabled') + clip('Locked gate', 'LockedGate', 'aria-disabled="true"') +
           clip('Unrelated', 'wrong?not=accepted').replace('www.twitch.tv', 'wrong.test')) + '</div>'
       if (mode === 'hidden-dialog') doc.body.insertAdjacentHTML('afterbegin', '<div hidden role="dialog"></div>')
     },

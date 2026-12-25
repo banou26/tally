@@ -1,9 +1,57 @@
 import { expect, it } from 'vite-plus/test'
-import { compactCount, mergeCatalog, parseCatalog, parseClipDetails, parseFollowed, parseVideoDetails, viewerCount } from '../../src/catalog'
+import { compactCount, count, mergeCatalog, parseCatalog, parseClipDetails, parseFollowed, parseVideoDetails, viewerCount, viewsCount } from '../../src/catalog'
 
-it('orders audience values from public data, sidebar counts and Twitch card labels numerically', () => {
-  expect(['12 viewers', '1.8K', '1,137 viewers', '2.4M viewers', '1 230', 'Live', '', '1,5 k'].map(viewerCount))
-    .toEqual([12, 1800, 1137, 2400000, 1230, 0, 0, 1500])
+// Copied from Twitch's pages in each of its languages, for a guest on 2026-12-25.
+it.each<[language: string, ...counts: [text: string, number: number][]]>([
+  ['English', ['275K viewers', 275_000], ['0 viewers', 0], ['3.6K', 3600]],
+  ['German', ['269.287 Zuschauer', 269_287], ['1 Zuschauer', 1], ['48.018', 48_018], ['18.492 Aufrufe', 18_492]],
+  ['French', ['50,8 k spectateurs', 50_800], ['998 spectateurs', 998], ['2,3 k', 2300]],
+  ['Spanish', ['1696 espectadores', 1696], ['50.785 espectadores', 50_785]],
+  ['Mexican Spanish', ['1.7 k espectadores', 1700], ['959 espectadores', 959]],
+  ['Italian', ['273.721 spettatori', 273_721], ['3652 spettatori', 3652]],
+  ['Portuguese', ['9,6 mil espetadores', 9600], ['1,2 mil', 1200], ['361', 361]],
+  ['Brazilian Portuguese', ['273,1 mil espectadores', 273_100], ['0 espectador', 0]],
+  ['Dutch', ['12,4K kijkers', 12_400], ['58', 58], ['0 kijkers', 0], ['29 keer bekeken', 29]],
+  ['Danish', ['50,8 t seere', 50_800], ['40 seere', 40]],
+  ['Swedish', ['3,3 tn tittare', 3300], ['93 tittare', 93]],
+  ['Norwegian', ['51,4k seere', 51_400], ['1 seer', 1]],
+  ['Finnish', ['12,4 t.', 12_400], ['114 katsojaa', 114]],
+  ['Polish', ['272 810 widzów', 272_810], ['4203', 4203], ['776 widzów', 776]],
+  ['Czech', ['51,4 tis. diváků', 51_400], ['78 diváků', 78]],
+  ['Slovak', ['2,2 tis.', 2200], ['3 diváci', 3]],
+  ['Hungarian', ['54 E néző', 54_000], ['29 megtekintés', 29]],
+  ['Romanian', ['3,5 K vizualizatori', 3500], ['51.411 vizualizatori', 51_411]],
+  ['Bulgarian', ['4,2 хил.', 4200], ['43 зрители', 43]],
+  ['Greek', ['273,6 χιλ. θεατές', 273_600], ['29 προβολές', 29]],
+  ['Russian', ['2,7 тыс. зритель', 2700], ['51 411 зрителей', 51_411], ['1 628', 1628]],
+  ['Ukrainian', ['12,3 тис. глядач', 12_300], ['3 154 глядачі', 3154]],
+  ['Turkish', ['274,3 B izleyici', 274_300], ['677', 677]],
+  ['Vietnamese', ['7,4 N người xem', 7400], ['0 người xem', 0]],
+  ['Thai', ['ผู้ชม 51.4K คน', 51_400], ['ผู้ชม 138 คน', 138], ['ยอดชม 29 ครั้ง', 29]],
+  ['Arabic', ['274.7 ألف مشاهدًا', 274_700], ['4.2 آلاف', 4200], ['0 مشاهد', 0], ['مشاهد واحد', 1], ['مشاهدان', 2], ['مشاهدة واحدة', 1], ['مشاهدتان', 2]],
+  ['Japanese', ['27.6万人の視聴者', 276_000], ['3,635人の視聴者', 3635], ['1.8万回の視聴数', 18_000]],
+  ['Korean', ['시청자 5.1만명', 51_000], ['시청자 3,427명', 3427], ['29회 시청', 29]],
+  ['Chinese', ['5.1万 名观众', 51_000], ['3,224 名观众', 3224]],
+  ['Taiwanese Chinese', ['觀眾人數：27.6萬', 276_000], ['觀眾人數：3,224', 3224]],
+  // Nobody had a million that day. Twitch's own list of short forms has these.
+  ['millions', ['2.4M viewers', 2_400_000], ['1,2 Mio. Zuschauer', 1_200_000], ['1,2 mi espectadores', 1_200_000], ['1,2 mil. diváků', 1_200_000],
+    ['1,2 Mn izleyici', 1_200_000], ['1,2 млн зрителей', 1_200_000], ['1,2 Tr người xem', 1_200_000], ['120万人の視聴者', 1_200_000], ['1.2億人の視聴者', 120_000_000]],
+])('reads the counts of a page in %s', (_language, ...counts) => {
+  for (const [text, number] of counts) {
+    expect(viewerCount(text), text).toBe(number)
+    // Twitch keeps the parts of a number together with spaces that do not break.
+    expect(viewerCount(text.replaceAll(' ', '\u00a0')), text).toBe(number)
+  }
+})
+
+it('says a count in Tally’s own words, and nothing when there is no number', () => {
+  expect(['1 Zuschauer', '0 kijkers', '950 тыс. зрителей', '1,137 viewers'].map(text => count(viewerCount(text))))
+    .toEqual(['1 viewer', '0 viewers', '950000 viewers', '1137 viewers'])
+  expect(['1 Aufruf', '18,5 k vues', '1,2 Mio. Aufrufe'].map(text => viewsCount(viewerCount(text)))).toEqual(['1 view', '18.5K views', '1.2M views'])
+  for (const text of ['', 'Live', 'Offline', 'Hors ligne', 'Не в сети', 'オフライン', 'غير متصل']) {
+    expect(viewerCount(text)).toBeUndefined()
+    expect(count(viewerCount(text)) + viewsCount(viewerCount(text))).toBe('')
+  }
 })
 
 it('keeps live audience and uptime on an unlisted watch page without promoting its content', () => {

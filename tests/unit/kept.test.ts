@@ -146,18 +146,6 @@ test('with the history off a play changes nothing that is kept', () => {
   expect(state.kept()).toBe(kept)
 })
 
-test('a date that Twitch only gives as "2 days ago" is a day, and in a language Tally cannot read it is none', () => {
-  vi.useFakeTimers()
-  vi.setSystemTime(now)
-  const state = createCollection()
-  for (const [id, date] of ['2 days ago', 'vor 2 Tagen', recording.date].entries()) state.toggleSaved({ ...video(id), date })
-  vi.setSystemTime(now + 30 * 24 * 3_600_000)
-  const [exact, unknown, relative] = reopened(state.kept()).read().saved.map(entry => entry.date)
-  expect(new Date(relative!).toDateString()).toBe(new Date(2026, 11, 22).toDateString())
-  expect(unknown).toBeUndefined()
-  expect(exact).toBe(recording.date)
-})
-
 test('the newest 200 moments stay', () => {
   const state = createCollection()
   for (let time = 0; time < 205; time++) state.saveMoment({ label: 'Moment ' + time, entry: recording, time })

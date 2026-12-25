@@ -1,6 +1,5 @@
 import type { Category } from './catalog'
 import type { LibraryEntry, Reminder } from './collection'
-import { recordingTime } from './recording-timeline'
 import { fromRoute } from './routes'
 
 type Item = { at: number, value?: unknown }
@@ -50,15 +49,9 @@ const text = (value: unknown) => typeof value === 'string' ? value.slice(0, 300)
 const picture = (value: unknown) => typeof value === 'string' && value.startsWith('https://') ? value : undefined
 const amount = (value: unknown, most: number) => typeof value === 'number' && value >= 0 && value <= most ? value : undefined
 
-/** A label such as "2 days ago" is only true today. */
-const dayOf = (date?: string) => {
-  const found = recordingTime(date, Date.now())
-  return found?.estimated ? new Date(new Date(found.time).setHours(12, 0, 0, 0)).toISOString() : found && date
-}
-
 /** What a card shows on another day. Chapters and view counts are read anew, and the place is the history's. */
 export const packEntry = ({ title, thumbnail, name, channel, avatar, verified, verifiedAt, duration, game, date }: LibraryEntry) => ({
-  title, thumbnail, name, channel, avatar, verified, verifiedAt, duration, game, date: dayOf(date),
+  title, thumbnail, name, channel, avatar, verified, verifiedAt, duration, game, date,
 })
 
 export const readEntry = (name: string, value: unknown): LibraryEntry | undefined => {

@@ -12,9 +12,11 @@ const siteData = 'Show clips you manage'
 const openOptions = 'Open download options for this clip'
 const rows = '[role="grid"] [role="row"]'
 const link = 'a:is([href*="/clip/"], [href^="https://clips.twitch.tv/"])'
-const share = 'button:is([aria-label^="Share clip:" i], [aria-label^="Partager le clip" i]):not(:disabled):not([aria-disabled="true"])'
-const media = 'a[href^="https://d1ndex63qxojbr.cloudfront.net/"]' +
-  ':is([href$=".mp4"],[href*=".mp4?"]):not([aria-disabled="true"]):not([target="_blank"])'
+// The labels are in the viewer's language. The arrow of the Share button and the names of the files are not.
+const enabled = 'button:not(:disabled):not([aria-disabled="true"])'
+const arrow = 'path[d^="M13 6v10h-2V6"]'
+const media = 'a[href^="https://d1ndex63qxojbr.cloudfront.net/"]:not([aria-disabled="true"]):not([target="_blank"])'
+const formats = { 'Download Landscape': '_source.mp4', 'Download Portrait': '_portrait.mp4' }
 
 const permitted = async (frame: Frame, category: 'storage' | 'interaction', signal: AbortSignal) => {
   const allow = await allowed(frame, signal, category, category === 'storage' ? siteData : openOptions)
@@ -45,7 +47,7 @@ const withClips = async <T>(session: Session, tab: ClipTab, cancel: AbortSignal,
       for (let i = 0; i < 40; i++) {
         await delay(250, signal)
         if (await frame.locator('[role="grid"]').count() && await onTab(frame, tab)) {
-          const empty = '[role="grid"]:not(:has([role="row"])) img:is([width="300"][height="225"], [alt="No clips" i])'
+          const empty = '[role="grid"] img[src*="/clips-no-search-results"]'
           if (await frame.locator(rows + ':has(' + link + ')').count() || await frame.locator(empty).count()) {
             signal.throwIfAborted()
             return read(frame, signal)
@@ -61,13 +63,11 @@ const withClips = async <T>(session: Session, tab: ClipTab, cancel: AbortSignal,
 }
 
 const rowInfo = async (card: Card): Promise<ManagedClip | undefined> => {
-  const [href, name, src] = await Promise.all([
-    attribute(card, link, 'href'), attribute(card, share, 'aria-label'), attribute(card, 'img', 'src'),
+  const [href, title, src] = await Promise.all([
+    attribute(card, link, 'href'), attribute(card, 'h5', 'title'), attribute(card, 'img', 'src'),
   ])
   const item = target(href)
-  if (!href || item?.kind !== 'clip' || !name) return
-  const title = name.replace(/^(?:share clip|partager le clip)\s*:\s*/i, '').trim().slice(0, 160)
-  if (!title || name === title) return
+  if (!href || item?.kind !== 'clip' || !title) return
   const channel = /^\/([a-z0-9_]+)\/clip\//i.exec(new URL(href, 'https://www.twitch.tv').pathname)?.[1] ?? ''
   return { id: item.id, title, thumbnail: image(src), channel }
 }
@@ -75,7 +75,7 @@ const rowInfo = async (card: Card): Promise<ManagedClip | undefined> => {
 /** Only dashboard rows with a public clip link and their own Share button are eligible. */
 export const managedClips = (session: Session, tab: ClipTab, cancel: AbortSignal) =>
   withClips(session, tab, cancel, async (frame, signal) => {
-    const results = await batch(frame.locator(rows + ':has(' + link + '):has(' + share + ')'), signal, rowInfo)
+    const results = await batch(frame.locator(rows + ':has(' + link + '):has(' + enabled + ' ' + arrow + ')'), signal, rowInfo)
     return [...new Map(results.rows.map(clip => [clip.id, clip])).values()]
   })
 
@@ -85,7 +85,7 @@ const selectedRow = async (frame: Frame, tab: ClipTab, clip: ManagedClip) => {
   if (!await onTab(frame, tab) || await match.count() !== 1) throw Error('Clip changed')
   const item = await rowInfo(match.first())
   if (item?.id !== clip.id || item.title !== clip.title || item.channel !== clip.channel) throw Error('Clip changed')
-  return match.first().locator(share)
+  return match.first().locator(enabled + ':has(' + arrow + ')')
 }
 
 // The dashboard keeps an empty, hidden dialog mounted even before Share opens.
@@ -105,18 +105,11 @@ const offers = async (frame: Frame) => {
   const available = new Map<string, Card>()
   const dialogs = await visibleDialogs(frame)
   if (dialogs.length !== 1) return available
-  const links = dialogs[0]!.locator(media)
-  const count = await links.count()
-  if (count > 2) return available
-  for (let i = 0; i < count; i++) {
-    const item = links.nth(i)
-    if (!await item.isVisible({ timeout: 1000 })) continue
-    const label = (await item.textContent({ reason: openOptions, timeout: 1200 })).trim()
-    // The dashboard says "Download Landscape Version" now. It used to leave out the last word.
-    if (!/^Download (Landscape|Portrait)( Version)?$/i.test(label)) continue
-    const key = /portrait/i.test(label) ? 'Download Portrait' : 'Download Landscape'
-    if (available.has(key)) throw Error('Ambiguous clip format')
-    available.set(key, item)
+  for (const [name, file] of Object.entries(formats)) {
+    const links = dialogs[0]!.locator(media + '[href*="' + file + '"]')
+    const count = await links.count()
+    if (count > 1) throw Error('Ambiguous clip format')
+    if (count) available.set(name, links.first())
   }
   return available
 }

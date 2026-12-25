@@ -1,5 +1,6 @@
 import type { Channel } from './twitch'
 import { readBytes, responseHead } from './player/request'
+import { languageCodes } from './collection'
 import { desktopTwitch, targetOf } from './routes'
 import { coStreamFields, readCoStream, type CoStream } from './co-stream'
 import type { BroadcastRef } from './stream-together'
@@ -144,19 +145,36 @@ const image = (value?: string) => {
   return url?.origin === 'https://static-cdn.jtvnw.net' && !url.username && !url.password ? url.href : ''
 }
 
-const count = (value?: number) => value != null && Number.isSafeInteger(value) && value >= 0
+/** "1 viewer" or "1200 viewers". Empty while the number is unknown. */
+export const count = (value?: number) => value != null && Number.isSafeInteger(value) && value >= 0
   ? value + (value === 1 ? ' viewer' : ' viewers') : ''
 /** Exclude age-restricted wagering categories from public recommendations and library lists. */
 export const eligible = (category?: Pick<Game, 'slug'>) => !/casino|gambling|slots|poker|sports[- ]betting/i.test(category?.slug ?? '')
 
-/** Twitch uses both compact counts and grouped digits on the same page. */
-export const viewerCount = (value: string): number => {
-  const match = /^(\d[\d.,]*)\s*([km])?\b/i.exec(value.trim().replace(/(\d)\s+(?=\d)/g, '$1'))
-  if (!match) return 0
-  const scale = match[2]?.toLowerCase()
-  const digits = scale ? match[1]!.replace(',', '.') : match[1]!.replace(/[.,]/g, '')
-  const result = Math.round(Number(digits) * (scale === 'm' ? 1e6 : scale === 'k' ? 1e3 : 1))
-  return Number.isSafeInteger(result) ? result : 0
+// Twitch shortens a number the way the browser does, each language with words of its own: "mil", "тыс.", "万".
+// Below a billion no word has two sizes, so the language of a page does not matter. The longest comes first:
+// Spanish "mil", a thousand, also begins Czech "mil.", a million.
+let units: { word: string, size: number }[] | undefined
+const readUnits = () => [...languageCodes, 'ZH_TW'].flatMap(code => {
+  const short = new Intl.NumberFormat(code.replace('_', '-'), { notation: 'compact' })
+  // Arabic has one word for 3,000 and another for 20,000.
+  return [3e3, 2e4, 2e8].flatMap(size => {
+    const [, number, word] = /(\d+)\s*(\D+)$/.exec(short.format(size)) ?? []
+    return word ? { word, size: size / Number(number) } : []
+  })
+}).sort((a, b) => b.word.length - a.word.length)
+
+/** Reads "1.2K viewers", "1,2 mil espectadores", "51 411 зрителей" or "5.1万人の視聴者". Undefined for a text without a number. */
+export const viewerCount = (value: string) => {
+  const match = /(\d[\d.,\s]*)(.*)/.exec(value)
+  // Arabic has words for one and for two.
+  if (!match) return /واحد/.test(value) ? 1 : /مشاهدت?ان/.test(value) ? 2 : undefined
+  const digits = match[1]!.trim().replace(/\D(?=\d{3}(?!\d))/g, '').replace(/\D/, '.')
+  const rest = match[2]!
+  units ??= readUnits()
+  // "k" also begins "kijkers".
+  const unit = units.find(({ word }) => rest.startsWith(word) && !/^\p{Ll}/u.test(rest.slice(word.length)))
+  return Math.round(Number(digits) * (unit?.size ?? 1))
 }
 
 /** Short counts in cards, with the original upstream text available to assistive technology. */
@@ -544,7 +562,7 @@ export const availableSearch = async (query: string, home: Catalog | undefined, 
   }
 }
 
-const viewsCount = (value?: number) => value != null && Number.isSafeInteger(value) && value >= 0
+export const viewsCount = (value?: number) => value != null && Number.isSafeInteger(value) && value >= 0
   ? compactCount(String(value)) + (value === 1 ? ' view' : ' views') : ''
 
 const ownerDetails = (owner?: Broadcaster): Pick<MediaDetails, 'login' | 'name' | 'ownerId' | 'avatar' | 'color' | 'verified' | 'subscribable'> => {

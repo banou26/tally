@@ -20,7 +20,7 @@ export const video = (id: number, percent: string, title = 'Cloud study ' + id, 
   <a data-a-target="preview-card-game-link" href="/directory/category/art">Art</a>
   <a class="preview-card-avatar" href="/studio"><img src="${image('studio')}"></a>
   <a data-a-target="preview-card-image-link" href="/videos/${id}">
-    <img src="${cdn}/recording.jpg">
+    <img src="${cdn}/recording.jpg" title="Dec 19, 2026">
     ${percent ? '<div role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + percent + '"></div>' : ''}
     <div class="tw-media-card-stat">0:20</div>
     <div class="tw-media-card-stat">56 views</div><div class="tw-media-card-stat">2 days ago</div>
@@ -36,10 +36,21 @@ export const side = `<nav><a data-test-selector="followed-channel" href="/studio
   <div data-a-target="side-nav-live-status"><span>1.8K</span></div></a>
   <a data-test-selector="recommended-channel" href="/other"><p>Other</p></a></nav>`
 export const cover = live('studio', '18+ Plein air', 'Studio', true)
+const liveShelf = (title: string, rows: string) => '<div><header><div><h3 data-a-target="live-channels-header">' + title + '</h3></div></header>' + rows + '</div>'
+/** What Twitch shows in each tab without anything to list, here on a German page. */
+export const nothing = {
+  live: liveShelf('Live-Kanäle', '<div><p>Keine Kanäle live</p></div>'),
+  videos: '<p data-a-target="no-videos-text">Keine neuen Videos von Kanälen, denen du folgst.</p>',
+  games: '<button data-a-target="find-out-more-button">Mehr erfahren</button>',
+  channels: '<div data-test-selector="no-follow-users"><h4>Keine Benutzer gefunden.</h4></div>',
+}
+export const loading = liveShelf('Live-Kanäle', '<div><div class="tw-tower"><div class="tw-placeholder"></div></div></div>')
+/** Twitch puts this in the place of a list that it could not load. */
+export const broken = '<div class="core-error"><p data-a-target="core-error-message">Fehler beim Laden der Daten.</p></div>'
 export const pages = {
   '/directory/all': live('openart', 'Drawing outdoors', 'OpenArt', true),
-  '/directory/following': '<div><header><div><h3 data-a-target="live-channels-header">Live channels</h3></div></header>' + cover +
-    '</div><div><header>Recommended channels</header><div class="tw-transition-group"><div class="tw-tower">' +
+  '/directory/following': liveShelf('Live channels', cover) +
+    '<div><header>Recommended channels</header><div class="tw-transition-group"><div class="tw-tower">' +
     live('other', 'A recommendation', 'Other') + '</div></div></div>' + video(100, '50', undefined, true) + video(101, ''),
   '/directory/following/live': cover,
   '/directory/following/videos': video(100, '50', undefined, true) + video(101, '') + video(102, 'bad') + video(103, '100', '18+ Cloud study 103'),

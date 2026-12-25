@@ -17,7 +17,6 @@
 .recording-dates input { font-size: 13px; color: var(--text); min-height: 36px; font-variant-numeric: tabular-nums }
 .recording-shelf[data-day] .section-heading { justify-content: start; gap: 12px; flex-wrap: nowrap }
 .recording-shelf[data-day] .section-heading::after { content: ''; height: 1px; flex: 1; background: var(--line) }
-.recording-shelf[data-day] .section-heading small { color: var(--muted); font-size: 12px }
 .recording-shelf .section-heading .icon-button { border-radius: 8px; color: var(--muted) }
 .following .resume-open { padding: 7px 9px; color: var(--accent); background: transparent }
 .library { container-type: inline-size }

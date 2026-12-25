@@ -35,7 +35,7 @@ type Props = {
   reselect?: () => void
 }
 
-const audience = (channel: Channel) => channel.live ? viewerCount(channel.viewers) : -1
+const audience = (channel: Channel) => channel.live ? viewerCount(channel.viewers) ?? 0 : -1
 const recommended = 'Recommended for You'
 const orders = {
   [recommended]: { icon: Sparkles, compare: undefined },

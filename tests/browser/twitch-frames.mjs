@@ -409,7 +409,11 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
       if (window.stalled) return new Promise(() => {})
       const content = window.fixturePages?.[pathname] ?? pages[pathname]
       if (typeof content !== 'string') throw Error('Unexpected Twitch page')
+      doc.documentElement.lang = window.fixtureLanguage ?? 'en-US'
       doc.body.innerHTML = loggedIn + (window.fixtureRail ?? '') + '<main>' + content + '</main>'
+      // Each shelf of a page has a request of its own.
+      const late = window.lateShelves?.[pathname]
+      if (late) setTimeout(() => doc.querySelector('main')?.insertAdjacentHTML('beforeend', late), 900)
       const batches = window.followingBatches?.[pathname]
       if (batches) {
         let revealed = 0

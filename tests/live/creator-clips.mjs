@@ -3,19 +3,20 @@ import { existsSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import { text } from 'node:stream/consumers'
 
-const media = 'https://d1ndex63qxojbr.cloudfront.net/fixture.mp4'
+const media = 'https://d1ndex63qxojbr.cloudfront.net/fixture.mp4?response-content-disposition=' +
+  encodeURIComponent('attachment; filename="20261224_RiverAtDawn_source.mp4"')
 const bytes = 'Tally local clip fixture'
-const dashboard = `<!doctype html>
+const dashboard = `<!doctype html><meta charset="utf-8">
   <script>history.replaceState(null, '', '/u/fixture/content/clips/created')</script>
-  <a role="tab" aria-selected="true" href="/u/fixture/content/clips/created">Clips I’ve Created</a>
+  <a role="tab" aria-selected="true" href="/u/fixture/content/clips/created">あなたが作成したクリップ</a>
   <div hidden role="dialog"></div>
   <div role="grid"><div role="row">
-    <a href="https://www.twitch.tv/lake/clip/RiverAtDawn">River at dawn</a>
-    <button aria-label="Share clip: River at dawn">Share</button>
+    <h5 title="River at dawn">River at dawn</h5><a href="https://www.twitch.tv/lake/clip/RiverAtDawn">0</a>
+    <button aria-label="クリップ River at dawn を共有"><svg viewBox="0 0 24 24" width="20"><path d="M13 6v10h-2V6L7 9Z"></path></svg></button>
   </div></div>
   <template><div role="dialog">
-    <a href="${media}">Download Landscape Version</a>
-    <button disabled>Download Portrait Version</button>
+    <a href="${media}">横画面バージョンをダウンロード</a>
+    <button disabled>縦画面バージョンをダウンロード</button>
   </div></template>
   <script>
     document.querySelector('button').onclick = () =>

@@ -84,13 +84,8 @@ export const Sort = ({ order, choose, categories = false, icon = false }: {
   </label>
 }
 
-const count = (text: string) => {
-  const number = viewerCount(text)
-  return number || /^0(?:\s|$)/.test(text.trim()) ? number : undefined
-}
-
 /** Missing counts do not imply an audience of zero. */
-export const smallRoom = (row: Channel) => row.live && (count(row.viewers) ?? Infinity) < 2500
+export const smallRoom = (row: Channel) => row.live && (viewerCount(row.viewers) ?? Infinity) < 2500
 
 /** A stable sort keeps an equal audience or an unknown count in provider order. */
 export const ordered = <T extends { name: string, viewers: string, login?: string }>(rows: T[], sort: SortOrder, pins: string[] = []) => {
@@ -102,8 +97,8 @@ export const ordered = <T extends { name: string, viewers: string, login?: strin
   return rows.toSorted((a, b) => {
     if (sort === 'name') return a.name.localeCompare(b.name, undefined, { numeric: true })
     if (!sort) return position(a) - position(b)
-    const first = count(a.viewers)
-    const second = count(b.viewers)
+    const first = viewerCount(a.viewers)
+    const second = viewerCount(b.viewers)
     if (first == null || second == null) return Number(first == null) - Number(second == null)
     return (second - first) * (sort === 'high' ? 1 : -1)
   })

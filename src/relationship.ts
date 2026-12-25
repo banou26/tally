@@ -25,11 +25,12 @@ export type SubscriptionSignals = {
 
 const site = 'https://www.twitch.tv'
 const modes = Object.keys(levels) as NotificationLevel[]
-const labels: Record<NotificationLevel, string> = {
-  personalized: 'Receive personalized notifications',
-  always: 'Always receive notifications',
-  live: 'Only receive Go Live notifications',
-  off: 'Turn notifications off',
+/** Every level has a bell of its own, on the channel's button and in its menu. Only their labels change with the language. */
+const bells: Record<NotificationLevel, string> = {
+  personalized: 'path[d^="M15 19a3 3"]',
+  always: 'path[d^="M3 17h18v-2a4.619"][d$="3 15v2Z"]',
+  live: 'path[d^="M3 17h18v-2a4.619"][d*="3 15v2Zm13.586"]',
+  off: 'path[d^="M21 15v2h-2.586"]',
 }
 const reads = { reason: 'Show your follow and channel notification settings, subscription status, balances and recent chat', timeout: 1600 }
 
@@ -138,39 +139,18 @@ const waitFor = async <T>(signal: AbortSignal, times: number, read: () => Promis
   }
 }
 
-/** Read accessible labels first. Some Twitch cards render only a bell icon until the menu opens. */
-export const bellState = (title: string | null, path: string | null): NotificationLevel | undefined => {
-  for (const key of modes) {
-    if (title === labels[key] || title === levels[key]) return key
-  }
-  if (!path) return
-  // Treat changed artwork as unknown. A user-opened menu supplies authoritative aria-pressed values.
-  if (path.length === 237 && path.startsWith('M21 15v2h-2.586')) return 'off'
-  if (path.length === 442 && path.startsWith('M15 19a3 3')) return 'personalized'
-  if (path.startsWith('M3 17h18v-2a4.619 ')) {
-    if (path.length === 119) return 'always'
-    if (path.length === 245) return 'live'
-  }
-}
-
-const readBell = async (frame: Frame, selector: string) => {
-  if (!await visible(frame, selector)) return
-  const title = await frame.locator(selector).first().getAttribute('title', reads)
-  const path = frame.locator(selector + ' svg path')
-  const shape = await path.count() ? await path.first().getAttribute('d', reads) : null
-  return bellState(title, shape)
-}
-
-const option = (mode: NotificationLevel) => 'button[aria-pressed][aria-label="' + labels[mode] + '" i]'
-const selectedMode = async (frame: Frame) => {
-  const selected = await Promise.all(modes.map(mode => visible(frame, option(mode) + '[aria-pressed="true"]')))
-  return selected.filter(Boolean).length === 1 ? modes[selected.indexOf(true)] : undefined
+/** Changed artwork leaves the level unknown. */
+const levelOf = async (frame: Frame, button: string) => {
+  const drawn = await Promise.all(modes.map(mode => visible(frame, button + ':has(' + bells[mode] + ')')))
+  return modes[drawn.indexOf(true)]
 }
 
 const selectNotifications = async (frame: Frame, selector: string, action: 'notifications' | NotificationLevel, signal: AbortSignal) => {
   const reason = action === 'notifications' ? 'Show your notification setting' : 'Update notifications for this channel'
   await grant(frame, signal, 'interaction', reason)
   const expanded = selector + '[aria-expanded="true"]'
+  // Twitch mounts this menu at the document root. Only act while the exact channel's trigger is open.
+  const chosen = 'button[aria-pressed="true"]'
   const open = async () => {
     await checkPage(frame, listPath, signal)
     if (!await visible(frame, expanded)) {
@@ -179,13 +159,12 @@ const selectNotifications = async (frame: Frame, selector: string, action: 'noti
       signal.throwIfAborted()
       await frame.locator(trigger).first().click({ reason, timeout: 2400 })
     }
-    return waitFor(signal, 10, async () => await visible(frame, expanded) ? selectedMode(frame) : undefined)
+    return waitFor(signal, 10, async () => await visible(frame, expanded) ? levelOf(frame, chosen) : undefined)
   }
   const before = await open()
   if (!before) throw Error('No confirmed selection.')
   if (action === 'notifications' || before === action) return before
-  // Twitch mounts this menu at the document root. Only act while the exact channel's trigger is open.
-  const choice = option(action) + '[aria-pressed="false"]'
+  const choice = 'button[aria-pressed="false"]:has(' + bells[action] + ')'
   await checkPage(frame, listPath, signal)
   if (!await visible(frame, expanded) || !await visible(frame, choice)) throw Error('Option unavailable.')
   signal.throwIfAborted()
@@ -193,8 +172,8 @@ const selectNotifications = async (frame: Frame, selector: string, action: 'noti
   // Twitch can change the icon optimistically, then roll it back when the request fails.
   await delay(600, signal)
   const verified = await waitFor(signal, 8, async () => {
-    if (await visible(frame, expanded)) return await selectedMode(frame) === action ? action : undefined
-    return await readBell(frame, selector) === action ? action : undefined
+    if (await visible(frame, expanded)) return await levelOf(frame, chosen) === action ? action : undefined
+    return await levelOf(frame, selector) === action ? action : undefined
   })
   if (!verified && await open() !== action) throw Error('Update not confirmed.')
   return action
@@ -318,7 +297,7 @@ export const channelAction = async (
   const path = '/popout/' + login + '/viewercard/' + login
   const scope = ':has(a[href="/' + login + '" i])'
   const root = '[data-a-target="viewer-card"]' + scope
-  const bell = 'main .user-card' + scope + ' button[aria-expanded][aria-label*="channel notification" i]'
+  const bell = 'main .user-card' + scope + ' button[aria-expanded]'
   let deferred = false
   const loadChat = async (frame: Frame, signal: AbortSignal): Promise<{ ok: true, following?: boolean, subscribed?: boolean } | { ok: false }> => {
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -375,7 +354,7 @@ export const channelAction = async (
         if (followed) return { following: true }
         throw Error('No channel notification control.')
       }
-      const notifications = action === 'follow' ? await readBell(frame, bell)
+      const notifications = action === 'follow' ? await levelOf(frame, bell)
         : await selectNotifications(frame, bell, action, signal)
       await checkPage(frame, listPath, signal)
       return { following: true, notifications }
@@ -455,7 +434,7 @@ export const channelAction = async (
     await ensureList()
     if (document.hidden && !await visible(frame, bell)) return finish({ following: true })
     if (!await findBell(frame, iframe, bell, signal)) return finish({ following: true })
-    const notifications = await readBell(frame, bell)
+    const notifications = await levelOf(frame, bell)
     await checkPage(frame, listPath, signal)
     return finish({ following: true, notifications })
   }

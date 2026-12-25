@@ -8,10 +8,14 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
     parent.append(b)
     return b
   }
+  // The labels of a German page. The drawings only begin and end like Twitch's.
   const modes = {
-    personalized: 'Receive personalized notifications', always: 'Always receive notifications',
-    live: 'Only receive Go Live notifications', off: 'Turn notifications off',
+    personalized: ['Personalisierte Benachrichtigungen erhalten', 'M15 19a3 3 0 1 1-6 0h6Z'],
+    always: ['Immer Benachrichtigungen erhalten', 'M3 17h18v-2a4.619 4 0 0 1-3-4H6L3 15v2Z'],
+    live: ['Nur Live-Benachrichtigungen erhalten', 'M3 17h18v-2a4.619 4 0 0 1-3-4H6L3 15v2Zm13.586-2H7.414Z'],
+    off: ['Benachrichtigungen deaktivieren', 'M21 15v2h-2.586L5 4Z'],
   }
+  const draw = (b, shape) => { b.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20"><path d="' + shape + '"></path></svg>' }
   doc.body.replaceChildren()
   const container = doc.createElement('main')
   doc.body.append(container)
@@ -83,30 +87,27 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
       div.innerHTML = '<a href="/' + name + '"><strong>' + name + '</strong></a>'
       container.append(div)
       button(div, { 'data-a-target': 'unfollow-button' }, 'Unfollow', () => { throw Error('Wrong follow target') })
-      const bell = button(div, { 'aria-expanded': 'false', 'aria-label': 'Modify channel notification preferences' }, '', () => {
+      const bell = button(div, { 'aria-expanded': 'false', 'aria-label': 'Benachrichtigungseinstellungen des Kanals ändern' }, '', () => {
         const popup = doc.createElement('div')
         doc.body.append(popup)
         bell.setAttribute('aria-expanded', 'true')
-        for (const [id, label] of Object.entries(modes)) {
-          button(popup, { 'aria-pressed': String(account[name] === id), 'aria-label': label }, id, () => {
+        for (const [id, [label, shape]] of Object.entries(modes)) {
+          draw(button(popup, { 'aria-pressed': String(account[name] === id), 'aria-label': label }, '', () => {
             record(name + ' ' + id)
             const prior = account[name]
             if (!options.ignoreChange) account[name] = id
             popup.remove()
             bell.setAttribute('aria-expanded', 'false')
-            draw()
+            show()
             if (options.rollback) doc.defaultView.setTimeout(() => {
               account[name] = prior
-              draw()
+              show()
             }, 300)
-          })
+          }), shape)
         }
       })
-      const draw = () => {
-        // Use a semantic label instead of bundling an image from another site.
-        bell.title = options.noIcon ? 'Notifications' : modes[account[name]]
-      }
-      draw()
+      const show = () => draw(bell, options.noIcon ? 'M4 4h16v16H4Z' : modes[account[name]][1])
+      show()
     }
   }
   container.innerHTML = (options.delayedNav ? '' : '<nav><button data-a-target="user-menu-toggle"><img alt="Account" width="30" height="30"></button></nav>') +

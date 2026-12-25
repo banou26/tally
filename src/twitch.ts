@@ -5,8 +5,8 @@ import type { Target } from './routes'
 import { accountStatus, allowed, bounded, directoryFrame } from './auth'
 import { delay } from './delay'
 import type { Card } from './card-fields'
-import { attribute, avatar, batch, channelLabel, gameSlug, image, isFatalFrameError, preview, readOptions, recordingStats, site, target, text } from './card-fields'
-import { eligible, type Chapter } from './catalog'
+import { attribute, avatar, batch, channelLabel, gameSlug, image, isFatalFrameError, preview, readOptions, site, target, text } from './card-fields'
+import { count, eligible, viewerCount, viewsCount, type Chapter } from './catalog'
 import { desktopTwitch, targetOf } from './routes'
 
 /** A single card from the directory, the viewer's follows or a search result. */
@@ -100,7 +100,29 @@ const tags = async (card: Card) => {
   return [...new Set(values.map(value => value.trim()).filter(value => /^[^:/?&=]{1,34}$/.test(value)))]
 }
 
-const readCard = async (card: Card, view: Listing | Library): Promise<Channel | Recording | undefined> => {
+/** Finds the day in "25. Dez. 2026". Twitch writes it the way the browser does, in the language of its page. */
+export const writtenDay = (text: string, lang?: string | null) => {
+  // An Arabic page says ar-SA, which has digits and a calendar of its own, but its dates are in plain Arabic.
+  const { format } = new Intl.DateTimeFormat(lang?.replace('ar-SA', 'ar'), { year: 'numeric', month: 'short', day: 'numeric' })
+  const day = new Date()
+  day.setHours(12, 0, 0, 0)
+  // Far enough back for the first recordings on Twitch.
+  for (let i = 0; i < 6000; i++) {
+    if (format(day) === text) return day.toISOString()
+    day.setDate(day.getDate() - 1)
+  }
+}
+
+/** Following and channel video cards show the same length and view count, and the title of their picture is the day. */
+export const recordingStats = async (link: Card, lang: string | null) => {
+  const stats = link.locator('.tw-media-card-stat')
+  const [day, count] = await Promise.all([attribute(link, 'img', 'title'), stats.count()])
+  const [duration = '', views = ''] = await Promise.all(
+    Array.from({ length: Math.min(2, count) }, (_, i) => stats.nth(i).textContent(readOptions)))
+  return { duration: duration.trim(), views: viewsCount(viewerCount(views)), date: day ? writtenDay(day, lang) : undefined }
+}
+
+const readCard = async (card: Card, view: Listing | Library, lang: string | null = null): Promise<Channel | Recording | undefined> => {
   const anchor = view.kind === 'search' ? card.locator('a[href]').first() : view.kind === 'clips' ? card : card.locator(preview).first()
   const destination = target(await anchor.getAttribute('href', readOptions))
   if (!destination) return
@@ -119,7 +141,7 @@ const readCard = async (card: Card, view: Listing | Library): Promise<Channel | 
     const [src, title, stats] = await Promise.all([
       attribute(anchor, 'img', 'src'),
       view.kind === 'clips' ? attribute(anchor, 'img', 'alt') : attribute(card, 'h4', 'title'),
-      view.kind === 'videos' ? recordingStats(card, anchor) : text(anchor, '.tw-media-card-stat').then(duration => ({ duration })),
+      view.kind === 'videos' ? recordingStats(anchor, lang) : text(anchor, '.tw-media-card-stat').then(duration => ({ duration })),
     ])
     return { title: title || '', thumbnail: image(src), target: destination, ...stats }
   }
@@ -133,7 +155,7 @@ const readCard = async (card: Card, view: Listing | Library): Promise<Channel | 
   const base = { title: title || '', thumbnail: image(src) }
   const slug = gameSlug(href)
   if (!eligible({ slug: slug || game })) return
-  return { ...base, login: destination.id, name: label.name || destination.id, viewers: stat, game, live: true,
+  return { ...base, login: destination.id, name: label.name || destination.id, viewers: count(viewerCount(stat)), game, live: true,
     ...(label.verified && { verified: true, verifiedAt: label.verifiedAt }), ...(slug && { gameSlug: slug }), ...(labels.length && { tags: labels }), avatar: avatar(pictureURL) }
 }
 
@@ -149,7 +171,8 @@ export const readCards = async (frame: Frame, view: Listing | Library, signal: A
     }
   }
   const cards = frame.locator(cardSelector(view))
-  const { rows } = await batch(cards, signal, card => readCard(card, view), 0, 24, first && (items => {
+  const lang = view.kind === 'videos' ? await attribute(frame, 'html', 'lang') : null
+  const { rows } = await batch(cards, signal, card => readCard(card, view, lang), 0, 24, first && (items => {
     const channels = items.filter(row => 'login' in row)
     if (channels.length) first([...new Map(channels.map(row => [row.login, row])).values()])
   }))

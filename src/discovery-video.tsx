@@ -138,7 +138,7 @@ export const VideoCard = ({ entry: listed, row, compact, remember, onDownload, o
     {!compact && <Avatar name={name} src={avatar} size={33} />}
     <CardName name={name} channel={channel} verified={verified} verifiedAt={entry.verifiedAt} />
   </>
-  const detail = [left, dateLabel(date), !settings.hideCounts && views].filter(Boolean).join(' · ')
+  const detail = [left, dateLabel(date), !settings.hideCounts && views].filter(Boolean)
   return <article class={'media-card ' + (row ? 'stream-card' : 'following-video') + (compact ? ' resume-card' : '')}>
     <div class="media-art">
       <a class="tile" href={targetLink} onClick={open} {...preview.events}>
@@ -163,7 +163,9 @@ export const VideoCard = ({ entry: listed, row, compact, remember, onDownload, o
         <a class="media-title" href={targetLink} onClick={open} title={title} {...preview.events}><strong>{title}</strong></a>
         {byline && (publisher ? <a class="video-owner" href={publisher}>{byline}</a> : <span class="video-owner">{byline}</span>)}
         {(category || game) && !compact && <div class="card-meta">{category || game}</div>}
-        {compact ? left && <small>{left}</small> : detail && <small>{detail}</small>}
+        {/* A day in Arabic or Hebrew would mix with the count beside it. */}
+        {compact ? left && <small>{left}</small> : !!detail.length && <small>
+          {detail.map((part, i) => <>{!!i && ' · '}<bdi>{part}</bdi></>)}</small>}
         {target.kind === 'video' && !compact && <CardChapters key={target.id} entry={entry} remember={remember} />}
       </div>
       <Menu name={row ? 'More about ' + row.name : 'Options for ' + title} icon={<EllipsisVertical size={17} />} className="card-more">

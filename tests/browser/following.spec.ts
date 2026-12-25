@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { played, saved, serve } from './fixture'
-import { image, live, video, portrait, side, pages } from '../fixtures/following'
+import { image, live, nothing, video, portrait, side, pages } from '../fixtures/following'
 
 const setup = async (page: Page, start = '/#/following', overrides: Record<string, string> = {}, rail = side) => {
   await serve(page, 'dist')
@@ -39,13 +39,13 @@ test('the sidebar keeps followed channels live when Twitch counts viewers in ano
   await page.addInitScript(() => Reflect.set(window, 'fixtureFollows', { lune: 'off', hoshi: 'off', nuit: 'off' }))
   await setup(page, '/#/following', {}, followed('lune', '1,2\u00a0k') + followed('hoshi', '1.2万') + followed('nuit', 'Hors ligne'))
   const count = (login: string) => page.locator('.rail-row[href="#/live/' + login + '"] .rail-count')
-  await expect(count('lune')).toHaveText('1,2 k')
-  await expect(count('hoshi')).toHaveText('1.2万')
+  await expect(count('lune')).toHaveText('1.2K')
+  await expect(count('hoshi')).toHaveText('12K')
   await expect(page.locator('.rail-row[href="#/live/nuit"]')).toBeVisible()
   await expect(count('nuit')).toHaveCount(0)
-  // The watch page starts with the same count. Its comma is a decimal point, never a thousands separator.
+  // The watch page starts with the same count.
   await page.locator('.rail-row[href="#/live/lune"]').click()
-  await expect(page.locator('.channel-info .viewers')).toHaveText('1,2 k')
+  await expect(page.locator('.channel-info .viewers')).toHaveText('1.2K')
 })
 
 test('connected recording cards read chapters only on demand and leave the original resume point alone', async ({ page }) => {
@@ -177,11 +177,11 @@ test('recordings open where the viewer left them in Tally, or on Twitch if they 
 
 test('the recording timeline groups local dates, keeps undated entries and filters without another account read', async ({ page }) => {
   await page.clock.setFixedTime(new Date(2026, 11, 21, 15, 0))
-  const dated = (id: number, when: string, title: string) => video(id, '', title).replace('2 days ago', when)
+  const dated = (id: number, day: string, title: string) => video(id, '', title).replace('Dec 19, 2026', day)
   const cards = [
-    dated(12, 'hier', 'Evening sky'), dated(13, 'il y a 5 heures', 'Clouds'),
-    dated(14, 'il y a 2 minutes', 'Blue sky'), dated(15, 'date unknown', 'Winter'),
-    dated(16, '2026-12-17T08:00:00Z', 'Riverbank'), dated(17, 'avant-hier', 'Night sky'),
+    dated(12, 'Dec 20, 2026', 'Evening sky'), dated(13, 'Dec 21, 2026', 'Clouds'),
+    dated(14, 'Dec 21, 2026', 'Blue sky'), dated(15, 'Winter', 'Winter'),
+    dated(16, 'Dec 17, 2026', 'Riverbank'), dated(17, 'Dec 19, 2026', 'Night sky'),
   ]
   await setup(page, '/#/following/videos', { '/directory/following/videos': cards.join('') })
   const main = page.locator('main')
@@ -193,13 +193,12 @@ test('the recording timeline groups local dates, keeps undated entries and filte
   const groups = main.locator('[data-day]')
   await expect(groups).toHaveCount(5)
   await expect(groups.first().getByRole('heading')).toHaveText('Today')
-  await expect(groups.first()).toContainText('Estimated')
-  await expect(groups.first().locator('.media-title')).toHaveText(['Blue sky', 'Clouds'])
+  await expect(groups.first().locator('.media-title')).toHaveText(['Clouds', 'Blue sky'])
   await expect(groups.nth(1).getByRole('heading')).toHaveText('Yesterday')
   await expect(groups.last()).toContainText('Date unavailable')
   await main.getByLabel('Sort recordings').selectOption('oldest')
   await expect(groups.first()).toContainText('Riverbank')
-  await expect(groups.first()).not.toContainText('Estimated')
+  await expect(groups.nth(3).locator('.media-title')).toHaveText(['Blue sky', 'Clouds'])
   await expect(groups.last()).toContainText('Winter')
   const search = main.getByLabel('Search recordings')
   await search.fill('sky')
@@ -230,36 +229,31 @@ test('the recording timeline groups local dates, keeps undated entries and filte
 
 test('connected channel recordings reuse the dates on Twitch cards and keep the selected view in Library', async ({ page }) => {
   await page.clock.setFixedTime(new Date(2026, 11, 21, 15))
-  const exact = video(501, '').replace('</article>', '<time datetime="2026-11-05T12:00:00Z">Old</time></article>')
+  await page.addInitScript(() => Reflect.set(window, 'fixtureLanguage', 'de-DE'))
   await setup(page, '/#/live/studio', {
-    '/studio/videos': '<div data-a-target="video-tower-card-0">' + exact + video(502, '') + '</div>',
+    '/studio/videos': '<div data-a-target="video-tower-card-0">' + video(501, '').replace('Dec 19, 2026', '5. Nov. 2026') +
+      video(502, '').replace('Dec 19, 2026', '19. Dez. 2026') + '</div>',
   })
   const shelf = page.getByRole('region', { name: 'Channel videos' })
   await shelf.getByRole('button', { name: 'Recent broadcasts' }).click()
   await shelf.getByRole('button', { name: 'Timeline view' }).click()
   const days = shelf.locator('[data-day]')
   await expect(days.first()).toHaveAttribute('data-day', '2026-12-19')
-  await expect(days.first()).toContainText('Estimated')
-  await expect(days.first()).toContainText('2 days ago')
   await expect(days.last()).toHaveAttribute('data-day', '2026-11-05')
-  await expect(days.last()).not.toContainText('Estimated')
   expect((await visits(page)).filter((path: string) => path === '/studio/videos')).toHaveLength(1)
   await page.getByRole('link', { name: 'Library', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Timeline view' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('main [data-day] .tile').first()).toHaveAttribute('href', '#/video/100?t=10s')
 })
 
-test('the timeline merges a replay from both shelves and prefers its exact publication time', async ({ page }) => {
-  const date = '<time datetime="2026-11-05T12:00:00.000Z">Yesterday</time>'
-  const item = video(304, '').replace('</article>', date + '</article>')
+test('the timeline merges a replay from both shelves', async ({ page }) => {
   const source = '<section><header><h3 data-a-target="followed-videos-continue-watching-header">Continue Watching</h3></header>' +
     '<div>' + video(304, '50') + '</div><header><h3 data-a-target="followed-videos-header">Latest</h3></header>' +
-    '<div>' + item + video(305, '') + '</div></section>'
+    '<div>' + video(304, '') + video(305, '').replace('Dec 19', 'Dec 18') + '</div></section>'
   await setup(page, '/#/following/videos', { '/directory/following/videos': source })
   await page.getByRole('button', { name: 'Timeline view' }).click()
   await page.getByRole('button', { name: 'Hide Continue watching' }).click()
-  const day = page.locator('[data-day="2026-11-05"]')
-  await expect(day).not.toContainText('Estimated')
+  const day = page.locator('[data-day="2026-12-19"]')
   await expect(day.locator('.tile')).toHaveAttribute('href', '#/video/304?t=10s')
   await expect(day.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50')
   await expect(page.locator('.media-title').filter({ hasText: 'Cloud study 304' })).toHaveCount(1)
@@ -324,7 +318,7 @@ test('the connected directory reads the actual name, avatar, tag, category and s
   await expect(card.getByRole('link', { name: 'Painting' })).toBeVisible()
   await page.keyboard.press('Escape')
   const rail = page.getByRole('navigation', { name: 'Channels' })
-  await expect(rail.locator('a[href="#/live/studio"]')).toHaveAccessibleName(/Studio.*Art.*1.8K/)
+  await expect(rail.locator('a[href="#/live/studio"]')).toHaveAccessibleName(/Studio.*Art.*1800 viewers/)
   await expect(rail.locator('a[href="#/live/other"]')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'User menu' }).locator('img')).toHaveAttribute('src', image('me'))
   expect(await visits(page)).toEqual(['/directory', '/directory/all'])
@@ -385,7 +379,7 @@ test('a partially played video resumes from the visible progress cue with no acc
   await expect(resume).toHaveAttribute('href', '#/video/100?t=10s', { timeout: 2200 })
   await expect(main.locator('[role=progressbar]')).toHaveCount(1)
   await expect(main).toContainText('56 views')
-  await expect(main).toContainText('2 days ago')
+  await expect(main).toContainText('Dec 19, 2026')
   const owner = main.locator('.following-video').first().locator('a.video-owner')
   await expect(owner.locator(':scope > span').last()).toHaveText('Studio')
   await expect(owner.getByRole('img', { name: 'Verified' })).toBeVisible()
@@ -570,25 +564,27 @@ test('loading more channels uses the same page, removes overlap and keeps visibl
 })
 
 test('an empty category list stays empty, never borrowing the public catalog', async ({ page }) => {
-  await setup(page, '/#/following/games', { '/directory/following/games': '<button data-a-target="find-out-more-button">Find Out More</button>' })
+  await setup(page, '/#/following/games', { '/directory/following/games': nothing.games })
   await expect(page.getByText('No followed categories.')).toBeVisible()
   await expect(page.locator('.category')).toHaveCount(0)
   expect(await visits(page)).toEqual(['/directory', '/directory/following/games'])
 })
 
-test('Overview waits for live and video shelves even when the empty categories button renders first', async ({ page }) => {
-  await setup(page, '/#/following', { '/directory/following': '<button data-a-target="find-out-more-button">Find Out More</button>' })
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'twitchVisits').some(([url]: string[]) => new URL(url!).pathname === '/directory/following'))).toBe(true)
-  await page.waitForTimeout(500)
-  await page.evaluate(html => {
-    const frame = document.querySelector<HTMLIFrameElement>('iframe.catalog-source')
-    if (frame?.contentDocument?.querySelector('main')) {
-      frame.contentDocument.querySelector('main')!.insertAdjacentHTML('beforeend', html)
-    }
-  }, pages['/directory/following'])
-  await expect(page.locator('main .featured')).toContainText('Studio', { timeout: 3000 })
+test('Overview waits for its shelves even when Twitch says first that there are no videos and categories', async ({ page }) => {
+  await page.addInitScript(late => Reflect.set(window, 'lateShelves', late), { '/directory/following': pages['/directory/following'] })
+  await setup(page, '/#/following', { '/directory/following': nothing.videos + nothing.games })
+  await expect(page.locator('main .featured')).toContainText('Studio')
   await expect(page.locator('main .following-video').first()).toContainText('Cloud study 100')
 })
+
+for (const start of ['/#/following/videos', '/#/library']) {
+  test('Continue watching can come after the text that there are no videos, on ' + start, async ({ page }) => {
+    const path = '/directory/following/videos'
+    await page.addInitScript(late => Reflect.set(window, 'lateShelves', late), { [path]: video(100, '50') })
+    await setup(page, start, { [path]: nothing.videos })
+    await expect(page.locator('main .tile[href="#/video/100?t=10s"]')).toBeVisible()
+  })
+}
 
 test('only a pending account read substitutes the avatar and Following cards', async ({ page }) => {
   await page.addInitScript(() => Reflect.set(window, 'stalled', true))

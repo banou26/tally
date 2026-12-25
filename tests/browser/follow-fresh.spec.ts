@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { button, open } from './chat-fixture'
 import { saved, serve } from './fixture'
-import { live, pages, portrait, side } from '../fixtures/following'
+import { broken, live, loading, nothing, pages, portrait, side } from '../fixtures/following'
 
 /** Followed channels with their viewers, 0 for one that is offline. */
 type Followed = Record<string, number>
@@ -16,7 +16,7 @@ const twitch = (rows: Followed) => {
   return {
     fixtureRail: rail, accountRail: rail, fixtureLive: Object.fromEntries(on), fixtureFollows: Object.fromEntries(all.map(([login]) => [login, 'off'])),
     fixturePages: { ...pages, '/directory/following/channels': all.map(([login]) => portrait(login)).join(''), [livePage]: on.map(([login, viewers]) =>
-      live(login, login + ' paints', login).replace('1.8K', String(viewers))).join('') || '<p data-test-selector="no-results">Nobody</p>' },
+      live(login, login + ' paints', login).replace('1.8K', String(viewers))).join('') || nothing.live },
   }
 }
 const later = (page: Page, state: object) => page.evaluate(state => { Object.assign(window, state) }, state)
@@ -63,7 +63,7 @@ const comeBack = async (page: Page) => {
   await page.clock.runFor(151_000)
   await leave(page)
   await expect.poll(() => looks(page)).toBe(before + 1)
-  await page.clock.runFor(8000)
+  await page.clock.runFor(14_000)
   await expect(page.locator('iframe.catalog-source')).toHaveCount(0)
 }
 
@@ -191,7 +191,8 @@ test('among more live channels than Twitch’s sidebar lists, one that ends and 
 
 for (const [name, state, left] of [
   ['a card that gives no answer ends no stream', { brokenCard: '/lake13' }, 14],
-  ['a Live page that does not finish loading ends no stream', { fixturePages: { [livePage]: '<p>Loading</p>' } }, 14],
+  ['a Live page that does not finish loading ends no stream', { fixturePages: { [livePage]: loading } }, 14],
+  ['a Live page that Twitch could not load ends no stream', { fixturePages: { [livePage]: broken } }, 14],
   ['a Live page that says nobody is live ends every stream', twitch({}), 0],
 ] as const) test(name, async ({ page }) => {
   await home(page, twitch(lakes(14)))
