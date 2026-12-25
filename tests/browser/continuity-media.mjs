@@ -6,7 +6,10 @@ const media = async (address, init) => {
   const url = new URL(address)
   if (window.previewDelay && url.hostname === 'gql.twitch.tv' &&
     JSON.parse(init.body).variables.playerType === 'picture-by-picture') {
-    window.previewRequestTime = document.querySelector('.main-video').currentTime
+    const main = document.querySelector('.main-video')
+    window.previewRequestTime = main.currentTime
+    // Tally asks before the main picture plays, and has no sound to hold until then. A slow machine can take longer than the delay to get there.
+    if (!main.played.length) await new Promise(resolve => main.addEventListener('playing', resolve, { once: true }))
     await new Promise(resolve => setTimeout(resolve, window.previewDelay))
   }
   if (window.clockChoices && url.hostname === 'usher.ttvnw.net') {
