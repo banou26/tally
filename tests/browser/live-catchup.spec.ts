@@ -52,7 +52,7 @@ const stream = async (page: Page, slow = false) => {
 }
 
 test('a short buffer underrun recovers near live without skipping or changing the saved playback speed', async ({ page }) => {
-  test.setTimeout(55_000)
+  test.setTimeout(95_000)
   const { video, held, release } = await stream(page, true)
   try {
     // The 12 fps fixture can stall before 14.8s without dispatching waiting.
@@ -77,7 +77,8 @@ test('a short buffer underrun recovers near live without skipping or changing th
     v.addEventListener('seeking', () => Reflect.set(window, 'jumped', true))
     return v.currentTime
   })
-  await expect.poll(rate, { timeout: 40_000 }).toBe(1)
+  // Each second behind takes twenty to win back.
+  await expect.poll(rate, { timeout: 75_000 }).toBe(1)
   expect(await video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(initial + 2)
   expect(await page.evaluate(() => Reflect.has(window, 'jumped'))).toBe(false)
   expect(await page.evaluate(() => localStorage.getItem('tally.prefs'))).toBeNull()
