@@ -6,6 +6,15 @@ import { mountStoryView } from './story-view.mjs'
 const loggedIn = '<button data-a-target="user-menu-toggle"><img alt="Account" width="24" height="24"></button>'
 const login = '<button data-a-target="user-menu-toggle"><svg></svg></button><button data-a-target="passport-login-button">Continue</button>'
 let connected = false
+// The browser still holds the sign-in of a session that has ended.
+let ended = false
+// With `copyStays`, a page cannot remove the extension's copy of it, so Twitch's page loads itself again and again.
+const loadAgain = (iframe, doc) => {
+  doc.body.innerHTML = ''
+  const next = () => setTimeout(() => { if (iframe.isConnected) iframe.srcdoc = 'Loading' }, 60)
+  iframe.addEventListener('load', next)
+  next()
+}
 
 const tile = (href, title, name, stat) => `<article>
   <a data-a-target="preview-card-image-link" href="${href}">
@@ -248,6 +257,14 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
       const { pathname } = new URL(url)
       window.framePaths ??= []
       window.framePaths.push(pathname)
+      // The extension copies Twitch's sign-in only for a navigation that names twitch.tv. Any other page is a guest's.
+      const signedIn = desktop || cloud || options.domains?.includes('twitch.tv')
+      if (signedIn && ended && !window.fixtureReturning) return loadAgain(iframe, doc)
+      if (!signedIn && !extPanel && pathname !== '/login' && pathname !== '/signup') {
+        current = url
+        doc.body.innerHTML = login
+        return
+      }
       if (accountAPI) {
         if (pathname !== '/directory/following/channels' || !connected) throw Error('Unexpected account page')
         current = url
@@ -283,7 +300,9 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
           window.twitchLogouts = (window.twitchLogouts ?? 0) + 1
           connected = false
           window.fixtureReturning = false
-          doc.body.innerHTML = login
+          ended = window.copyStays
+          if (ended) loadAgain(iframe, doc)
+          else doc.body.innerHTML = login
         }
         return
       }
@@ -402,6 +421,7 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
       }
       if (!connected) throw Error('Account not connected')
       if (window.expired) {
+        if (window.copyStays) return loadAgain(iframe, doc)
         current = 'https://www.twitch.tv/login'
         doc.body.innerHTML = login
         return

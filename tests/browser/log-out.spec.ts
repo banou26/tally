@@ -37,6 +37,20 @@ test('Log Out ends the Twitch session, so the next sign-in shows Twitch’s form
   expect(await player!.evaluate(node => node.isConnected && !(node as HTMLVideoElement).paused)).toBe(true)
 })
 
+test('Log Out and the next sign-in also work where Twitch’s page cannot remove its sign-in', async ({ page }) => {
+  await connected(page, { copyStays: true })
+  await logOut(page)
+  await expect(button(page, 'Sign in')).toBeVisible()
+  expect(await state(page)).toEqual({ logouts: 1, flag: null })
+  await button(page, 'Sign in').click()
+  await expect(form(page)).toBeVisible()
+  await button(page, 'Check sign-in').click()
+  await expect(page.getByRole('link', { name: 'Log in on Twitch' })).toBeVisible()
+  await page.evaluate(() => Reflect.set(window, 'fixtureReturning', true))
+  await button(page, 'Check sign-in').click()
+  await expect(following(page)).toBeVisible()
+})
+
 test('Log Out keeps the Library, and a play that ends afterwards still notes its place', async ({ page }) => {
   await connected(page)
   await page.evaluate(() => { location.hash = '#/library/history' })

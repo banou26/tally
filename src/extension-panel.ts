@@ -84,7 +84,7 @@ export const openExtensionPanel = async ({
     const reason = 'Display the ' + panel.name.slice(0, 60) + ' Twitch extension widget'
     if (!await permitted(client, active, hosts, reason)) return 'denied'
     active.throwIfAborted()
-    const frame = await attach(client, iframe, close, hosts)
+    const frame = await attach(client, iframe, close, hosts, !session)
     // Tally's code only runs in Twitch's own page. In FKN Desktop the frame would ask for every host of the attachment.
     const code = { category: 'evaluation' as const, reason }
     const [permission] = await ask(asksForHosts(client)

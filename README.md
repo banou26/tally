@@ -37,7 +37,7 @@ Channel links, recordings with timestamps and clip links keep their original pat
 
 ## Connect Twitch
 
-Choose **Log In**, **Sign Up** or **Sign in to chat**. With the FKN extension, Tally uses [`attachFrame`](https://docs.fkn.dev/guides/frames/) with `cookies: 'native'` to check for an existing Twitch session in your browser. If **Check sign-in** still shows you as signed out, finish in Twitch’s form or, on the website, choose **Log in on Twitch** and return to Tally after signing in. Tally checks again and closes its dialog when it sees your account.
+Choose **Log In**, **Sign Up** or **Sign in to chat**. With the FKN extension, Tally uses [`attachFrame`](https://docs.fkn.dev/guides/frames/) with `cookies: 'native'` to check for an existing Twitch session in your browser. If **Check sign-in** still shows you as signed out, finish in Twitch’s form or, on the website, choose **Log in on Twitch** and return to Tally after signing in. Tally checks again and closes its dialog when it sees your account. It also finds your session in Firefox and in Chrome with third-party cookies blocked. With that setting, Chrome does not keep a sign-in from the form inside Tally, so sign in on twitch.tv first.
 
 FKN Desktop 0.1.0-alpha.3 or later works the same way with the Twitch session you have there. It first asks whether Tally may open Twitch as you. If you decline, nothing opens, and FKN Desktop may only ask again after a restart.
 

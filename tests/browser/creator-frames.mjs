@@ -69,7 +69,8 @@ const attachFrame = async options => {
       grants.add(key)
       return [{ allow: true }]
     },
-    goto: async url => {
+    goto: async (url, { domains }) => {
+      if (!domains?.includes('twitch.tv')) throw Error('A guest has no clip manager')
       if (!grants.has('storage') || ![dashboard + '/content/clips/created', dashboard + '/content/clips/channel'].includes(url)) {
         throw Error('Expected a consented clip manager request')
       }

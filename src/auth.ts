@@ -56,10 +56,12 @@ const visible = async (frame: Frame, selector: string) => {
 export const lacksCurrentUrl = (error: unknown) => error instanceof Error &&
   error.name === 'ExtensionOperationUnsupportedError' && 'operation' in error && error.operation === 'currentUrl'
 
+type AccountFrame = Frame & { ended?: () => boolean }
+
 /** The menu exists for guests too. Only Twitch's signed-in avatar can confirm an account. */
-export const accountStatus = async (frame: Frame) => {
+export const accountStatus = async (frame: AccountFrame) => {
   if (await visible(frame, signedOut)) return 'guest'
-  if (!await visible(frame, avatar)) return 'pending'
+  if (!await visible(frame, avatar)) return frame.ended?.() ? 'guest' : 'pending'
   try {
     const url = URL.parse(await frame.currentUrl())
     return url?.origin === twitch && !/^\/(login|signup)(\/|$)/.test(url.pathname) ? 'connected' : 'pending'
@@ -126,12 +128,29 @@ export const allowed = async (frame: Frame, signal: AbortSignal, category: 'stor
 /** FKN Desktop keeps a no until it closes, and asks no more after three questions in a row without a yes. */
 export const refusal = (text = 'Twitch access declined.') => desktop ? text + ' If FKN Desktop no longer asks, restart it.' : text
 
-/** Twitch sign-in and account requests must stay on the same attached browser session. */
-export const attach = (client: Client, iframe: HTMLIFrameElement, onClose?: () => void, hosts = mainSite) => {
+/** Twitch sign-in and account requests must stay on the same attached browser session.
+ * A `guest` has not signed in to Tally, so the page gets no copy of a sign-in. */
+export const attach = async (
+  client: Client, iframe: HTMLIFrameElement, onClose?: () => void, hosts = mainSite, guest = false,
+): Promise<AccountFrame> => {
   const options = { iframe, domains: hosts, onClose }
-  return client.backend === 'cloud'
-    ? client.cloudLogin({ ...options, cookies: 'persistent' })
-    : client.attachFrame({ ...options, cookies: 'native' })
+  if (client.backend === 'cloud') return client.cloudLogin({ ...options, cookies: 'persistent' })
+  const frame = await client.attachFrame({ ...options, cookies: 'native' })
+  if (guest || asksForHosts(client)) return frame
+  let loads = 0
+  iframe.onload = () => { loads++ }
+  return {
+    ...frame,
+    // Twitch's sign-in belongs to twitch.tv. A browser that keeps cookies per site sends only the extension's copy, which
+    // covers the hosts named for this navigation, never their parent. Named for the attachment, it would be a new question.
+    goto: (url, to) => {
+      loads = 0
+      return frame.goto(url, { ...to, domains: [...to?.domains ?? [], 'twitch.tv'] })
+    },
+    // Twitch's page removes the cookies of an ended session and loads itself again. It cannot remove the copy, so a third load
+    // without an account means a guest.
+    ended: () => loads > 2,
+  }
 }
 
 /** Give Twitch desktop dimensions for a short read. The caller removes this document on completion. */
@@ -178,15 +197,10 @@ export const connect = async (client: Client, iframe: HTMLIFrameElement, signal:
   const closed = new AbortController()
   const active = AbortSignal.any([signal, closed.signal, AbortSignal.timeout(reconnect ? 18_000 : 600_000)])
   return frameTask(active, async () => {
-    const frame = await attach(client, iframe, () => closed.abort())
+    const frame = await attach(client, iframe, () => closed.abort(), mainSite, !reconnect)
     active.throwIfAborted()
     const destination = reconnect ? desktopTwitch(twitch + '/directory') : signup ? twitch + '/signup' : login
-    // The extension copies children of a named host, never its parent. A first-party
-    // sign-in can belong to twitch.tv even though the directory is on www.twitch.tv.
-    await frame.goto(destination, {
-      waitUntil: 'commit', timeout: 15_000,
-      ...(client.backend === 'native' && { domains: ['twitch.tv'] }),
-    })
+    await frame.goto(destination, { waitUntil: 'commit', timeout: 15_000 })
     while (true) {
       const state = await nextStatus(client, frame, active, reconnect ? 250 : 600)
       if (state === 'connected') {

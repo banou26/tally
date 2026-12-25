@@ -624,10 +624,11 @@ test('changing views abandons a pending list without losing the original mini pl
   expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['studio'])
 })
 
-test('an expired Twitch session clears Following and its account menu in place', async ({ page }) => {
+for (const copyStays of [false, true]) test('an expired Twitch session clears Following and its account menu in place' +
+  (copyStays ? ', also where Twitch’s page cannot remove its sign-in' : ''), async ({ page }) => {
   await setup(page, '/#/following/channels')
   await expect(page.locator('.person').first()).toBeVisible()
-  await page.evaluate(() => Reflect.set(window, 'expired', true))
+  await page.evaluate(copyStays => Object.assign(window, { expired: true, copyStays }), copyStays)
   await tabs(page).getByText('Videos').click()
   await expect(page.getByText('Sign in to see followed channels')).toBeVisible()
   await expect(page.locator('img[src*="me.png"], .person, .following-video')).toHaveCount(0)

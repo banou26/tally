@@ -52,6 +52,19 @@ for (const desktop of [false, true]) it('with ' + (desktop ? 'FKN Desktop' : 'th
   expect(frame.requestPermissions).toHaveBeenCalledTimes(desktop ? 0 : 1)
 })
 
+it('names the widget’s hosts, and Twitch’s sign-in only for a viewer who signed in to Tally', async () => {
+  fkn.requiresNetworkForFrameSignIn.mockReturnValue(false)
+  const widget = ['supervisor.ext-twitch.tv', 'fixture.ext-twitch.tv']
+  for (const session of [undefined, { signal: new AbortController().signal, backend: 'native' } as Session]) {
+    const frame = { requestPermissions: async () => [{ allow: true }], goto: vi.fn(async () => {}), evaluate: async () => 'missing' }
+    fkn.attachFrame.mockResolvedValueOnce(frame)
+    expect(await open(session)).toBe('unavailable')
+    expect(fkn.attachFrame).toHaveBeenLastCalledWith(expect.objectContaining({ domains: ['www.twitch.tv'] }))
+    expect(frame.goto).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('/lake/about'),
+      expect.objectContaining({ domains: session ? [...widget, 'twitch.tv'] : widget }))
+  }
+})
+
 it('a viewer who signed in through FKN’s cloud gets the widget there too, also with FKN Desktop', async () => {
   fkn.requiresNetworkForFrameSignIn.mockReturnValue(true)
   fkn.cloudLogin.mockResolvedValueOnce({ requestPermissions: async () => [{ allow: false }] })

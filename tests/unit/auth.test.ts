@@ -101,14 +101,12 @@ it('waits for confirmation, then attaches account pages on the same browser sess
   const result = connect(lib, iframe, new AbortController().signal)
   expect(attach).toHaveBeenCalledWith({ iframe, cookies: 'native', domains: ['www.twitch.tv'], onClose: expect.any(Function) })
   await vi.advanceTimersByTimeAsync(650)
-  expect(frame.goto).toHaveBeenCalledWith('https://www.twitch.tv/login', expect.objectContaining({
-    waitUntil: 'commit', domains: ['twitch.tv'],
-  }))
+  expect(frame.goto).toHaveBeenCalledWith('https://www.twitch.tv/login', expect.objectContaining({ waitUntil: 'commit' }))
   show('account')
   await vi.advanceTimersByTimeAsync(650)
   const session = (await result)!
   const next = {} as HTMLIFrameElement
-  expect(await session.attach(next)).toBe(frame)
+  await session.attach(next)
   expect(attach).toHaveBeenLastCalledWith(expect.objectContaining({ iframe: next, cookies: 'native', domains: ['www.twitch.tv'] }))
   await session.attach(next, undefined, ['dashboard.twitch.tv'])
   expect(attach).toHaveBeenLastCalledWith(expect.objectContaining({ iframe: next, cookies: 'native', domains: ['dashboard.twitch.tv'] }))
@@ -116,6 +114,65 @@ it('waits for confirmation, then attaches account pages on the same browser sess
   expect(attach).toHaveBeenLastCalledWith(expect.objectContaining({ domains: ['www.twitch.tv'] }))
   expect(Object.keys(session).sort()).toEqual(['attach', 'backend', 'disconnect', 'signOut', 'signal'])
   expect(ask).not.toHaveBeenCalled()
+})
+
+it('names twitch.tv for each page of an account, with the navigation and never with the attachment', async () => {
+  const { lib, frame, attach, iframe, signedIn } = fixture()
+  const session = await signedIn()
+  for (const host of ['www.twitch.tv', 'dashboard.twitch.tv']) {
+    const page = await session.attach(iframe, undefined, [host])
+    expect(attach.mock.lastCall![0].domains).toEqual([host])
+    await page.goto('https://' + host + '/', { waitUntil: 'commit', timeout: 9000 })
+    expect(frame.goto).toHaveBeenLastCalledWith('https://' + host + '/', { waitUntil: 'commit', timeout: 9000, domains: ['twitch.tv'] })
+    await page.goto('https://' + host + '/', { domains: ['panel.example.org'] })
+    expect(frame.goto).toHaveBeenLastCalledWith('https://' + host + '/', { domains: ['panel.example.org', 'twitch.tv'] })
+  }
+  void session.signOut(iframe).catch(() => {})
+  void connect(lib, iframe, session.signal, true).catch(() => {})
+  await vi.advanceTimersByTimeAsync(0)
+  expect(vi.mocked(frame.goto).mock.calls.slice(-2).map(([, options]) => options!.domains)).toEqual([['twitch.tv'], ['twitch.tv']])
+  session.disconnect()
+})
+
+it('names nothing more for Twitch’s own form, and nothing at all in FKN Desktop', async () => {
+  const form = fixture()
+  await form.signedIn()
+  void connect(form.lib, form.iframe, new AbortController().signal).catch(() => {})
+  await vi.advanceTimersByTimeAsync(0)
+  expect(form.frame.goto).toHaveBeenCalledExactlyOnceWith('https://www.twitch.tv/login', { waitUntil: 'commit', timeout: 15_000 })
+  const { lib, frame, iframe, signedIn } = fixture('native', true)
+  const session = await signedIn()
+  await (await session.attach(iframe)).goto('https://www.twitch.tv/bits')
+  void session.signOut(iframe).catch(() => {})
+  void connect(lib, iframe, session.signal, true).catch(() => {})
+  await vi.advanceTimersByTimeAsync(0)
+  expect(frame.goto).toHaveBeenCalledTimes(3)
+  for (const [, options] of vi.mocked(frame.goto).mock.calls) expect(options?.domains).toBeUndefined()
+  session.disconnect()
+})
+
+it('takes a page that keeps loading itself without an account for a guest’s', async () => {
+  const { lib, iframe, show, signedIn } = fixture()
+  const session = await signedIn()
+  const page = await session.attach(iframe)
+  const load = () => iframe.onload!(new Event('load'))
+  await page.goto('https://www.twitch.tv/directory')
+  show('loading')
+  load()
+  load()
+  expect(await accountStatus(page)).toBe('pending')
+  load()
+  expect(await accountStatus(page)).toBe('guest')
+  show('account')
+  expect(await accountStatus(page)).toBe('connected')
+  show('loading')
+  await page.goto('https://www.twitch.tv/directory')
+  expect(await accountStatus(page)).toBe('pending')
+  const checked = connect(lib, iframe, new AbortController().signal, true)
+  await vi.advanceTimersByTimeAsync(5000)
+  for (let i = 0; i < 3; i++) load()
+  await vi.advanceTimersByTimeAsync(300)
+  expect(await checked).toBeUndefined()
 })
 
 it('asks FKN Desktop for each site before attaching it, and a refused one opens nothing', async () => {
