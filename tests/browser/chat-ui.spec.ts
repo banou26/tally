@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { choose, lateStart, serve } from './fixture'
 
-const enter = async (page: Page, setup?: () => Promise<void>) => {
+const enter = async (page: Page, setup?: () => Promise<void>, view = 'live') => {
   await serve(page, 'dist')
   await setup?.()
   await page.addInitScript(() => {
@@ -17,7 +17,7 @@ const enter = async (page: Page, setup?: () => Promise<void>) => {
       if (String(command).startsWith('JOIN')) push('@room-id=1 :tmi.twitch.tv ROOMSTATE #twitchdev')
     })
   })
-  await page.goto('/#/live/twitchdev')
+  await page.goto('/#/' + view + '/twitchdev')
   await expect(page.getByText('Sign in to chat', { exact: true })).toBeVisible()
   return (line: string) => push(line)
 }
@@ -129,8 +129,9 @@ test('chat stays live when the picture starts a few seconds late', async ({ page
   expect(await page.evaluate(() => Reflect.get(window, 'said')())).toEqual(['LIVE'])
 })
 
-test('a GIF that finishes loading after its message keeps the last line in view', async ({ page }) => {
-  const push = await enter(page)
+// Nothing but the GIF itself redraws the chat in a window of its own.
+for (const view of ['live', 'chat']) test('a GIF that finishes loading after its message keeps the last line in view, ' + view, async ({ page }) => {
+  const push = await enter(page, undefined, view)
   const log = page.getByRole('log')
   const behind = () => log.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)
   const ready = Promise.withResolvers<void>()

@@ -62,7 +62,12 @@ export const useChatScroll = (reverse: boolean, pauseHover: boolean, paused = fa
     const list = feed.current!
     const observer = new ResizeObserver(sync)
     observer.observe(list)
-    return () => observer.disconnect()
+    // A GIF gets its height only once it has loaded, after its message.
+    list.addEventListener('load', sync, true)
+    return () => {
+      observer.disconnect()
+      list.removeEventListener('load', sync, true)
+    }
   }, [sync])
 
   const onScroll = () => {
