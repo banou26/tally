@@ -281,7 +281,7 @@ test('a channel opened by its address has its viewer count and uptime, also on a
   await directory(page, '/#/live/studio6')
   const toolbar = page.locator('.channel-info.toolbar')
   await expect(toolbar.locator('.game-link')).toHaveText('Art')
-  await expect(toolbar.locator('.viewers')).toHaveText('1.2K', { timeout: 1800 })
+  await expect(toolbar.locator('.viewers')).toHaveText('1.2K')
   await expect(toolbar.locator('time')).toHaveAttribute('datetime', '2026-10-23T00:00:00Z')
   await page.setViewportSize({ width: 360, height: 780 })
   await expect(toolbar.locator('.viewers')).toBeVisible()
