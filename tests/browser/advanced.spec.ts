@@ -28,10 +28,11 @@ test('changing low latency adjusts the live target without replacing the stream 
   const position = page.getByLabel('Playback position')
   const time = () => video.evaluate((v: HTMLVideoElement) => v.currentTime)
   const livePoint = async () => Number(await position.getAttribute('max'))
-  const before = await livePoint()
   const menu = await advanced(page)
   await expect(menu).toBeVisible()
   await expect(low(page)).toBeChecked()
+  // These lists never grow, so their live point moves on with the date.
+  const before = await livePoint()
   await low(page).uncheck()
   await expect.poll(livePoint).toBeLessThan(before - 2)
   await expect.poll(time).toBeLessThan(before - 1)
@@ -54,7 +55,7 @@ test('changing low latency adjusts the live target without replacing the stream 
   await expect.poll(time).toBeGreaterThan(10)
   await advanced(page)
   await expect(low(page)).not.toBeChecked()
-  // This channel's list never grows, so its live point moves on with the date. The picture began at the first one.
+  // The live point has moved on since, but the picture began at the first one.
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.played.length ? v.played.start(0) : Infinity)).toBeLessThan(17)
   expect(await lookups(page)).toEqual(['twitchdev', 'bobross'])
 })
