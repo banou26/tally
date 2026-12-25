@@ -15,14 +15,14 @@ export const openFromButton = (open: () => void) => (event: { currentTarget: HTM
 const panels: HTMLElement[] = []
 /** What is inert because of them. */
 const held: HTMLElement[] = []
-/** Leave presses and keys to the panel on top, and to what can come above it: FKN's questions and the sign-in form.
+/** Leave presses and keys to the panel on top and to FKN's questions. The sign-in form stays free as a modal dialog of the browser.
  * In full screen its neighbors are enough: browsers themselves shut off all that lies outside the full screen element. */
 const hold = () => {
   for (const node of held.splice(0)) node.inert = false
   const top = panels.at(-1)
   for (const node of top?.parentElement?.children ?? []) {
     // A hidden page of Twitch is inert by itself, and has to stay so.
-    if (node === top || !(node instanceof HTMLElement) || node.inert || node.matches('iframe[title="FKN"], dialog')) continue
+    if (node === top || !(node instanceof HTMLElement) || node.inert || node.matches('iframe[title="FKN"]')) continue
     node.inert = true
     held.push(node)
   }
