@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { serve } from './fixture'
+import { holdClock, serve } from './fixture'
 
 test('an older Desktop keeps sign-in and Following in one persistent session, since its own frames cannot read Twitch', async ({ page }) => {
   await serve(page, 'dist')
@@ -163,7 +163,7 @@ test('the cloud form opens without a directory preload or periodic copies of Twi
 test('a fresh page waits for the extension first, and a page open for two seconds opens the cloud form at once', async ({ page }) => {
   await serve(page)
   // With the page clock stopped from the start, only a wait that needs no timer can complete, and a slow start uses up nothing of it.
-  await page.clock.pauseAt(new Date())
+  await holdClock(page)
   await page.addInitScript(() => Reflect.set(window, 'extensionMissing', true))
   await page.goto('/')
   const start = page.getByRole('button', { name: 'Sign in', exact: true })

@@ -82,10 +82,21 @@ export const lateStart = (page: Page, seconds = 2.5) => page.addInitScript(secon
   }
 }, seconds)
 
+/** Stop the clock of a page before it opens. Playwright begins it with the time the browser took to get there, a second or more
+ * on a slow machine, so count from the page's own beginning. */
+export const holdClock = async (page: Page) => {
+  await page.clock.pauseAt(new Date())
+  await page.addInitScript(() => {
+    const { now } = performance
+    const start = now()
+    performance.now = () => now() - start
+  })
+}
+
 /** Open a page that still waits for the extension. Tally does so until two seconds after the page started. Its clock stands still here,
  * so a slow start uses up nothing of them. It goes on with `page.clock.resume()`. */
 export const openWaiting = async (page: Page, address: string) => {
-  await page.clock.pauseAt(new Date())
+  await holdClock(page)
   await page.goto(address)
   await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible()
   await page.clock.runFor(1000)
