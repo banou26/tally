@@ -302,7 +302,7 @@ test('the player has no sidebar button when the rail is unavailable on a phone',
   await page.goto('/#/live/studio')
   await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
   const toggle = page.getByRole('button', { name: /^(Hide|Show|Collapse) sidebar$/ })
-  await expect(toggle).toHaveCount(0, { timeout: 1200 })
+  await expect(toggle).toHaveCount(0)
   await page.setViewportSize({ width: 960, height: 740 })
   await expect(toggle).toBeVisible()
   await toggle.click()

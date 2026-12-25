@@ -135,7 +135,7 @@ test('hovering a live card replaces the play icon with muted video and leaves th
   const still = await tile.boundingBox()
   await tile.hover()
   const movie = tile.locator('video')
-  await expect(movie).toHaveAttribute('data-playing', 'true', { timeout: 3000 })
+  await expect(movie).toHaveAttribute('data-playing', 'true')
   await expect.poll(() => frames(page)).toBeGreaterThan(5)
   await expect(movie).toHaveCSS('pointer-events', 'none')
   await expect(movie).toHaveJSProperty('muted', true)

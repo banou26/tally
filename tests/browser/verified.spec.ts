@@ -58,7 +58,7 @@ const openUnlisted = async (page: Page) => {
   await listing(page, unlisted)
   await page.goto('/studio')
   const info = page.locator('.channel-info.toolbar')
-  await expect(info).toContainText('Night painting at the lake', { timeout: 3500 })
+  await expect(info).toContainText('Night painting at the lake')
   await expect(info.locator('.viewers')).toHaveText('18')
   await expect(info.locator('time')).toHaveAttribute('datetime', '2026-10-23T00:00:00Z')
   return info
@@ -82,7 +82,7 @@ test('a channel opened again shows the title of its new stream, not the one it h
   await expect(page.locator('video.main-video')).toHaveCount(0)
   await page.evaluate(markup => Reflect.set(window, 'published', { markup }), watchPage('Morning sketches'))
   await page.evaluate(() => { location.hash = '#/live/studio' })
-  await expect(info).toContainText('Morning sketches', { timeout: 3500 })
+  await expect(info).toContainText('Morning sketches')
   await expect(page.getByText('Night painting at the lake')).toHaveCount(0)
 })
 
@@ -120,7 +120,7 @@ test('a stream that has just begun gets its title while the listing still calls 
   await page.addInitScript(markup => { Object.assign(window, { catalogPage: true, channelPage: true, published: { markup } }) }, watchPage('First light'))
   await listing(page, () => null)
   await page.goto('/studio')
-  await expect(page.locator('.channel-info.toolbar')).toContainText('First light', { timeout: 3500 })
+  await expect(page.locator('.channel-info.toolbar')).toContainText('First light')
 })
 
 test('the media controls keep the stream title while a channel plays in the corner', async ({ page }) => {

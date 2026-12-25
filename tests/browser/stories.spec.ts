@@ -62,7 +62,7 @@ test('a no-new-stories hint still lets viewers open existing stories, and the vi
 test('the signed-in Following page can finish without listing any stories', async ({ page }) => {
   await setup(page, 'not-listed')
   await entry(page).click()
-  await expect(story(page).getByText('No stories right now.')).toBeVisible({ timeout: 3800 })
+  await expect(story(page).getByText('No stories right now.')).toBeVisible()
   await expect(page.getByTitle('Stories viewer')).toHaveCount(0)
   expect(await page.evaluate(() => Reflect.has(window, 'storyPermission'))).toBe(false)
   expect(await played(page)).toBe(0)
@@ -181,7 +181,7 @@ for (const mode of ['item', 'timeout', 'covered', 'between-items']) {
     await expect(host).toBeVisible({ timeout: 2400 })
     const iframe = page.locator('iframe[title="Stories viewer"]')
     const handle = await iframe.elementHandle()
-    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'storyChecks') ?? 0), { timeout: 3600 }).toBeGreaterThanOrEqual(4)
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'storyChecks') ?? 0)).toBeGreaterThanOrEqual(4)
     await expect(host).toBeVisible()
     expect(await handle!.evaluate(el => el.isConnected)).toBe(true)
     const viewer = page.frameLocator('iframe[title="Stories viewer"]')

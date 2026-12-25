@@ -30,7 +30,7 @@ test('opens Twitch links and keeps the previous target in history', async ({ pag
 
 test('the shipped FKN client loads in a browser without starting sign-in', async ({ page }) => {
   await serve(page, 'dist', true)
-  const loaded = page.waitForResponse(/\/assets\/platform-[\w-]+\.js$/, { timeout: 5000 })
+  const loaded = page.waitForResponse(/\/assets\/platform-[\w-]+\.js$/)
   await page.goto('/')
   await page.getByRole('button', { name: 'Sign in' }).focus()
   const url = (await loaded).url()

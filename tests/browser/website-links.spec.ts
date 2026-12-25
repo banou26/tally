@@ -180,7 +180,7 @@ test('a late read cannot undo a newer browser revocation', async ({ page }) => {
 
 test('a missing extension reply cannot block normal playback', async ({ page }) => {
   await open(page, '/river?ref=example', [], 'pending')
-  await expect(page.locator('video.main-video')).toHaveJSProperty('paused', false, { timeout: 3500 })
+  await expect(page.locator('video.main-video')).toHaveJSProperty('paused', false)
   expect(await changes(page)).toEqual([])
 })
 

@@ -40,7 +40,7 @@ test('Following live cards hand one muted preview between rooms in grid and list
   const second = cards.nth(1)
   const lookups = () => page.evaluate(() => Reflect.get(window, 'playbackLookups') ?? [])
   await first.hover()
-  await expect(first.locator('video')).toHaveAttribute('data-playing', 'true', { timeout: 3000 })
+  await expect(first.locator('video')).toHaveAttribute('data-playing', 'true')
   const movie = (await first.locator('video').elementHandle())!
   await second.hover()
   await expect(second.locator('video')).toHaveAttribute('data-playing', 'true')

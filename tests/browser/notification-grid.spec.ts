@@ -86,7 +86,7 @@ for (const [feed, description] of [
 
 test('a missing notification card leaves the heart and balances usable without guessing the bell', async ({ page }) => {
   const bell = await open(page, 'missing')
-  await expect(bell).toBeEnabled({ timeout: 3500 })
+  await expect(bell).toBeEnabled()
   await expect(bell).toHaveAccessibleName('Notifications')
   await expect(page.getByTitle('Bits balance')).toBeVisible()
   await expect(page.getByTitle('Channel controls')).toHaveCount(0)

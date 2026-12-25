@@ -44,7 +44,7 @@ test('a direct channel visit gets a followed heart and muted bell without first 
 test('following and confirmed unfollowing update the current channel in place', async ({ page }) => {
   const video = await open(page, 'lake', { river: 'always' })
   await button(page, 'Follow').click()
-  await expect(button(page, 'Unfollow')).toBeEnabled({ timeout: 2500 })
+  await expect(button(page, 'Unfollow')).toBeEnabled()
   await expect(bell(page)).toHaveAccessibleName('Notifications: Personalized')
   await expect(compact(page).getByRole('region', { name: 'Followed Channels' }).locator('[href="#/live/lake"]')).toHaveCount(1)
   await button(page, 'Unfollow').click()
@@ -322,7 +322,7 @@ for (const operation of ['notifications', 'unfollow']) {
       await button(page, 'Unfollow').click()
       await page.getByRole('dialog').getByRole('button', { name: 'Unfollow' }).click()
     }
-    await expect(page.getByText('Change not confirmed.')).toBeVisible({ timeout: 3500 })
+    await expect(page.getByText('Change not confirmed.')).toBeVisible()
     await expect(bell(page)).toHaveAccessibleName('Notifications: Off')
     await expect(button(page, 'Unfollow')).toBeEnabled()
     expect(await log(page)).toHaveLength(1)

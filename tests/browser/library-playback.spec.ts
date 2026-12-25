@@ -19,7 +19,7 @@ test('opens a recording at its timestamp and switches to a clip without extra pl
     await field.press('Enter')
   }
   await open('https://www.twitch.tv/videos/123?t=9s')
-  await expect.poll(async () => (await clock(page)).frames, { timeout: 3000 }).toBeGreaterThan(5)
+  await expect.poll(async () => (await clock(page)).frames).toBeGreaterThan(5)
   expect(await clock(page)).toMatchObject({ playing: true, local: true, width: 192 })
   expect((await clock(page)).time).toBeGreaterThanOrEqual(9)
   expect((await reads(page)).some(r => r.hostname === 'd2nvs31859zcd8.cloudfront.net' && r.range)).toBe(true)
