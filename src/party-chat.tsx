@@ -1,6 +1,6 @@
 import type { Chat } from '@banou/watch-together/chat'
 import { CHAT_MAX_CHARS } from '@banou/watch-together/chat'
-import { MessageCircle, Send, X } from 'lucide-preact'
+import { CornerUpLeft, MessageCircle, Send, X } from 'lucide-preact'
 import { createPortal } from 'preact/compat'
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { OverScreen } from './chat/over-screen'
@@ -14,14 +14,18 @@ type Props = {
   open: boolean
   visible: boolean
   toggle: (open: boolean) => void
+  /** Where the picture stands on the watch page, also while nothing plays. In Browse there is none. */
+  surface: Element | null
   video?: HTMLVideoElement
   settings: OverlayOptions
+  /** For a guest on another page than the leader's. */
+  back?: () => void
 }
 
 const noEmotes = new Map()
 
 /** Party messages use the FKN room only. Leaving the room unmounts the draft and clears the library's history. */
-export const PartyChat = ({ chat, name, revision, open, visible, toggle, video, settings }: Props) => {
+export const PartyChat = ({ chat, name, revision, open, visible, toggle, surface, video, settings, back }: Props) => {
   const [lines, setLines] = useState(chat.lines)
   const [draft, setDraft] = useState('')
   const [failed, setFailed] = useState(false)
@@ -52,7 +56,8 @@ export const PartyChat = ({ chat, name, revision, open, visible, toggle, video, 
     id: 'party-' + line.seq, login: '', userId: '', displayName: name(line.from), color: '#8ededa',
     text: line.text, first: false, emotes: [],
   })) : []
-  const host = document.fullscreenElement ?? video?.closest('.watch:not(.mini)') ?? document.body
+  const host = document.fullscreenElement ?? surface?.closest('.watch') ?? document.body
+  const toLeader = back && <button type="button" class="party-back" onClick={back}><CornerUpLeft size={16} />Back to party</button>
   return <>
     {visible && createPortal(showing ?
       <section class="party-chat" aria-label="Party chat" onKeyDown={event => {
@@ -62,7 +67,7 @@ export const PartyChat = ({ chat, name, revision, open, visible, toggle, video, 
           toggle(false)
         }
       }}>
-        <div class="party-chat-head"><MessageCircle size={18} /><strong>Party chat</strong>
+        <div class="party-chat-head"><MessageCircle size={18} /><strong>Party chat</strong>{toLeader}
           <button type="button" class="icon-button" aria-label="Close party chat" onClick={() => toggle(false)}><X size={17} /></button>
         </div>
         <div class="party-lines" role="log" aria-label="Party messages" ref={log} onScroll={event => {
@@ -94,8 +99,9 @@ export const PartyChat = ({ chat, name, revision, open, visible, toggle, video, 
         {failed && <p role="alert">Couldn’t send. Try again.</p>}
         <label><input type="checkbox" checked={project} onChange={event => setProject(event.currentTarget.checked)} />
           Show party messages over video</label>
-      </section> : <button type="button" class="party-chat-open" aria-label="Open party chat" title="Party chat"
-        onClick={() => toggle(true)}><MessageCircle size={20} />{unread > 0 && <span>{unread}</span>}</button>, host)}
+      </section> : <div class="party-tools">{toLeader}
+        <button type="button" class="party-chat-open" aria-label="Open party chat" title="Party chat"
+          onClick={() => toggle(true)}><MessageCircle size={20} />{unread > 0 && <span>{unread}</span>}</button></div>, host)}
     {project && video && <OverScreen key={revision} party projection={{ video, settings: screen }}
       timeline={rows} visible={rows} held={false} emotes={noEmotes} hideEmotes />}
   </>

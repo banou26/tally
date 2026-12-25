@@ -85,7 +85,7 @@ test('a press closes a panel only if it begins and ends beside it, and so does A
   await draft.press('Enter')
   await expect(hidden).toHaveJSProperty('inert', true)
   const panel = page.getByRole('dialog', { name: 'Watch together' })
-  const code = panel.getByLabel('Invite code')
+  const code = panel.getByLabel('Invite link or code')
   await button(page, 'Watch together').click()
   await code.fill('Half of a code')
   const field = (await code.boundingBox())!

@@ -84,9 +84,11 @@ test('viewer preferences persist across reloads, sync across tabs, and delete wh
   await tab.close()
 })
 
-test('blocked localStorage still allows changing preferences in memory', async ({ page }) => {
+test('blocked browser storage still allows changing preferences in memory', async ({ page }) => {
   await serve(page, 'dist')
-  await page.addInitScript(() => Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Blocked') } }))
+  await page.addInitScript(() => {
+    for (const name of ['localStorage', 'sessionStorage']) Object.defineProperty(window, name, { get() { throw new DOMException('Blocked') } })
+  })
   await page.goto('/')
   await page.getByRole('button', { name: 'User menu' }).click()
   await page.getByRole('button', { name: 'Dark Theme' }).click()

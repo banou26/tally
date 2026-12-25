@@ -31,6 +31,9 @@ const loadRooms = (bind: (room: Room) => () => void): RoomsLoader => async () =>
   }
 }
 
+/** A jump inside a recording stays on its page. */
+export const pageOf = (hash: string) => hash.split('?')[0]
+
 // The player owns the current clock. The party outlives that player when the viewer changes channels.
 const clocks = new WeakMap<Party, () => boolean>()
 
@@ -113,6 +116,34 @@ export const syncPlayback = (party: Party, hash: string, video: HTMLVideoElement
   }
 }
 
+const here = () => pageOf(location.href)
+
+/** What this tab needs to come back to its party after a reload, with the page it was on. A copy of the tab would get it too and
+ * lead the party beside this page, so the browser holds it only once this page is hidden, which is also the last a page hears.
+ * A frame keeps it all the time: Firefox loses what one of another site writes that late. */
+const tabMemory = () => {
+  const name = 'tally.party'
+  let kept: Record<string, string> = {}
+  try { kept = JSON.parse(sessionStorage.getItem(name) ?? '{}') } catch { /* Browser storage is optional. */ }
+  const save = () => {
+    try {
+      if (kept.invite && (document.hidden || window.top !== window)) sessionStorage.setItem(name, JSON.stringify({ ...kept, page: here() }))
+      else sessionStorage.removeItem(name)
+    } catch { /* As above. */ }
+  }
+  document.addEventListener('visibilitychange', save)
+  window.addEventListener('hashchange', save)
+  return {
+    getItem: (key: string) => kept[key] ?? null,
+    setItem: (key: string, value: string) => { kept[key] = value; save() },
+    removeItem: (key: string) => {
+      if (key === 'invite') kept = {}
+      else delete kept[key]
+      save()
+    },
+  }
+}
+
 /** A party follows the leader's public selection. Every viewer resolves and starts media locally. */
 export const watchParty = (follow: (hash: string) => void, rooms?: RoomsLoader) => {
   let currentRoom: Room | undefined
@@ -120,11 +151,12 @@ export const watchParty = (follow: (hash: string) => void, rooms?: RoomsLoader) 
     currentRoom = room
     return () => { if (currentRoom === room) currentRoom = undefined }
   })
-  const party = createParty({ rooms: transport, storage: null, onOwnerLeave: 'end', clock: { samples: 3 } })
+  const memory = tabMemory()
+  const party = createParty({ rooms: transport, storage: memory, sessionKey: 'invite', onOwnerLeave: 'end', clock: { samples: 3 } })
   const { api: chat } = party.use(chatFeature())
   // The leader repeats its choice for everyone who joins. Whoever followed it before may be looking around by now.
   let followed: string | false | undefined
-  let told = () => {}
+  const listeners = new Set<() => void>()
   const { api: select } = party.use(defineFeature('tally', ({ onEnd, onLeaderChange, onMessage, send }) => {
     let current: string | undefined
     // false says that the leader left the shared page, so choosing it again counts. Older versions ignore that.
@@ -142,8 +174,11 @@ export const watchParty = (follow: (hash: string) => void, rooms?: RoomsLoader) 
     onMessage(value => {
       if (value !== false && (typeof value !== 'string' || !fromRoute(value)) || value === followed) return
       followed = value
-      if (value) follow(value)
-      told()
+      // A reload leads to the leader's page. Whoever typed an address or opened a link in this tab stays there.
+      const left = memory.getItem('page')
+      memory.removeItem('page')
+      if (value && (!left || left === here())) follow(value)
+      for (const listener of listeners) listener()
     }, { leaderOnly: true, ignoreSelf: true, ignoreReplayed: true })
     return (hash: string | undefined) => {
       current = hash && fromRoute(hash) ? hash : undefined
@@ -151,14 +186,21 @@ export const watchParty = (follow: (hash: string) => void, rooms?: RoomsLoader) 
     }
   }))
   return {
-    party, chat, select,
+    party, chat, select, memory,
     get room() { return currentRoom },
     /** The page the leader led to last, or false once they left it. Undefined for the leader, and until there is one. */
     get followed() { return followed },
-    /** One listener hears of each page the leader leads to, and that they left it. */
+    /** Tells of each page the leader leads to, and that they left it. */
     onFollowed: (listener: () => void) => {
-      told = listener
-      return () => { told = () => {} }
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
+    /** For a guest who opened another page. */
+    back: () => { if (followed) follow(followed) },
+    /** The viewer opened the link of a party in which nobody is any more. The library remembers whose party it is, for the host too. */
+    get deserted() {
+      const state = party.getState()
+      return state.status === 'active' && state.members.length === 1 && !memory.getItem('invite:owner')
     },
     sync: () => clocks.get(party)?.() ?? false,
   }
@@ -242,33 +284,28 @@ export type Shared = { target?: Target, info?: ActivityInfo, ended?: boolean, in
 
 /** As long as Social shows a paused activity. */
 const pausedFor = 120_000
-
-/** A jump inside a recording stays on its page. */
-const pageOf = (hash: string) => hash.split('?')[0]
+const byShare = 'sharing'
 
 /** Show what plays on Social until stopped. Nothing is sent, and no party is opened, before Social allows it.
  * With `invite` the link leads to the viewer's party, and a selection that starts without a party opens one. */
 export const shareActivity = (
   social: Pick<Social, 'activity' | 'onAccess'>,
-  watch: Pick<ReturnType<typeof watchParty>, 'party' | 'followed' | 'onFollowed'>,
+  watch: Pick<ReturnType<typeof watchParty>, 'party' | 'memory' | 'followed' | 'onFollowed'>,
   read: () => Shared,
   changed: (shown: boolean) => void,
 ) => {
-  const { party } = watch
+  const { party, memory } = watch
   const session = social.activity()
-  let allowed = false
+  // Undefined until Social has answered.
+  let allowed: boolean | undefined
   let shown: string | undefined
   let sent = ''
   let pause: ReturnType<typeof setTimeout> | undefined
   let selection: string | undefined
-  // Only a party opened here closes with sharing. One that is over is not opened again for the same selection.
-  let opened = false
+  // One that is over is not opened again for the same selection.
   let over = false
-  const close = () => {
-    if (!opened) return
-    opened = false
-    void party.leave()
-  }
+  // Only a party that sharing opened closes with it, also after a reload.
+  const close = () => { if (memory.getItem(byShare)) void party.leave() }
   const hide = () => {
     if (shown === undefined) return
     shown = undefined
@@ -279,7 +316,7 @@ export const shareActivity = (
   const refresh = () => {
     const { target, info, ended, invite } = read()
     const page = target && pageOf(route(target))
-    if (!allowed || !invite) close()
+    if (allowed === false || !invite) close()
     if (!allowed || !invite || page !== selection) over = false
     selection = page
     const paused = info?.playback?.paused
@@ -299,8 +336,9 @@ export const shareActivity = (
           next.buttons = [{ label: 'Join Watch together', url: next.link }]
         }
       } else if (!over && room.status !== 'joining') {
-        opened = true
         void party.create()
+        // In this order, since a new party begins with an empty memory.
+        memory.setItem(byShare, '1')
       }
     }
     shown = page
@@ -311,10 +349,7 @@ export const shareActivity = (
     changed(true)
   }
   const offParty = party.subscribe(({ status }) => {
-    if (status !== 'active' && status !== 'joining') {
-      opened = false
-      over = true
-    }
+    if (status !== 'active' && status !== 'joining') over = true
     refresh()
   })
   const offFollowed = watch.onFollowed(() => {

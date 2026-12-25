@@ -5,6 +5,7 @@ import { choose, serve, slowEnd } from './fixture'
 import { allow, calls, flip, partySwitch, shareSwitch, sharingIcon, showing, shown, stubSocial, tellSocial } from './social'
 
 // Only the FKN room transport is simulated. Each page has its own app, Watch Together and decoder.
+// `present` says who has a place in the room, and the first one opened it.
 const rooms = async (leader: Page, guest: Page, guestBuild = 'dist') => {
   const traffic: { from: string, text: string }[] = []
   let seq = 0
@@ -21,9 +22,10 @@ const rooms = async (leader: Page, guest: Page, guestBuild = 'dist') => {
       body: `
         const member = id => ({ id, maxMessageBytes: 4096, permissions: {} })
         const listeners = new Set()
+        const present = window.present || ['host', 'guest']
         window.receive = event => { for (const listen of listeners) listen(event) }
         const room = {
-          id: 'test', self: member('${id}'), owner: 'host',
+          id: 'test', self: member('${id}'), owner: present[0],
           invite: 'k'.repeat(43) + '.https://tally.test/studio',
           on: async listener => { listeners.add(listener); return () => listeners.delete(listener) },
           send: window.broadcast, leave: async () => { window.left = true }, closed: new Promise(() => {}),
@@ -32,10 +34,14 @@ const rooms = async (leader: Page, guest: Page, guestBuild = 'dist') => {
             window.removals = (window.removals || 0) + 1
             window.receive({ type: 'left', id: memberId })
           },
-          members: async () => [member('host'), member('guest')],
+          members: async () => present.map(member),
         }
         export const create = async () => { window.created = (window.created || 0) + 1; return room }
-        export const join = async code => { if (code === room.invite) return room; throw Error() }
+        export const join = async code => {
+          window.joined = code
+          if (code === room.invite) return room
+          throw Error()
+        }
       `,
     }))
   }
@@ -54,6 +60,10 @@ const close = (page: Page) => page.getByRole('dialog').getByRole('button', { nam
 const state = (page: Page) => page.locator('video').evaluate((v: HTMLVideoElement) => ({
   time: v.currentTime, paused: v.paused, speed: v.playbackRate,
 }))
+const visit = async (page: Page, input: string) => {
+  await page.getByLabel('Channel or Twitch link').fill(input)
+  await page.getByLabel('Channel or Twitch link').press('Enter')
+}
 
 test('party chat uses verified Social names, stays separate from Twitch and clears on leaving', async ({ page, browser }) => {
   const guest = await browser.newPage()
@@ -78,8 +88,8 @@ test('party chat uses verified Social names, stays separate from Twitch and clea
       await open(member)
     }
     await page.getByText('Start a party').click()
-    const code = await page.getByLabel('Invite code').inputValue()
-    await guest.getByLabel('Invite code').fill(code)
+    const code = await page.getByLabel('Invite link').inputValue()
+    await guest.getByLabel('Invite link').fill(code)
     await guest.getByText('Join party').click()
     const roster = guest.getByRole('list', { name: 'Who controls playback?' })
     await expect(roster).toContainText('River Sky', { timeout: 2200 })
@@ -218,10 +228,10 @@ test('a guest shares the friend\u2019s party with the switch on and only the rec
     await page.goto('/#/video/123')
     await open(page)
     await page.getByText('Start a party').click()
-    await expect(page.getByLabel('Invite code')).toHaveValue(code)
+    await expect(page.getByLabel('Invite link')).toHaveValue(invitation)
     await guest.goto('https://tally.test/')
     await open(guest)
-    await guest.getByLabel('Invite code').fill(code)
+    await guest.getByLabel('Invite link').fill(code)
     await guest.getByText('Join party').click()
     await expect(guest).toHaveURL(/#\/video\/123$/)
     await flip(shareSwitch(guest), true)
@@ -284,7 +294,9 @@ test('a party that sharing opened moves on with the host, and one left by hand w
     await expect(sharingIcon(page)).toHaveCount(0)
     await page.evaluate(() => { window.dispatchEvent(new Event('pageshow')) })
     await expect.poll(() => showing(page)).toMatchObject({ title: 'Video 123', ...invited })
-    expect(await created(page)).toBe(3)
+    await page.reload()
+    await expect.poll(() => showing(page)).toMatchObject({ title: 'Video 123', ...invited })
+    expect(await created(page)).toBe(0)
     // Playing it once more is no new choice.
     await open(page)
     await page.getByText('Leave party').click()
@@ -335,10 +347,10 @@ test('two independent viewers follow a recording, a clip and a pause, then leave
     await page.keyboard.press('Escape')
     await open(page)
     await page.getByText('Start a party').click()
-    const code = await page.getByLabel('Invite code').inputValue()
+    const code = await page.getByLabel('Invite link').inputValue()
     await close(page)
     await open(guest)
-    await guest.getByLabel('Invite code').fill(code)
+    await guest.getByLabel('Invite link').fill(code)
     await guest.getByText('Join party').click()
     await expect(guest).toHaveURL(/#\/video\/123$/)
     await close(guest)
@@ -380,10 +392,10 @@ test('somebody joining does not pull a viewer who is looking around back to the 
     await start(page)
     await open(page)
     await page.getByText('Start a party').click()
-    const code = await page.getByLabel('Invite code').inputValue()
+    const code = await page.getByLabel('Invite link').inputValue()
     await close(page)
     await open(guest)
-    await guest.getByLabel('Invite code').fill(code)
+    await guest.getByLabel('Invite link').fill(code)
     await guest.getByText('Join party').click()
     await expect(guest).toHaveURL(/#\/video\/123$/)
     await close(guest)
@@ -431,7 +443,7 @@ test('joining a party on the same live channel leaves the guest recording withou
     await open(page)
     await page.getByText('Start a party').click()
     await open(guest)
-    await guest.getByLabel('Invite code').fill(await page.getByLabel('Invite code').inputValue())
+    await guest.getByLabel('Invite link').fill(await page.getByLabel('Invite link').inputValue())
     await guest.getByText('Join party').click()
     await expect(guest.locator('.edge')).toBeVisible()
     expect(await guest.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['twitchdev', '400', 'twitchdev'])
@@ -498,10 +510,10 @@ test('live viewers follow broadcast timestamps across different local playlist o
     await expect.poll(() => page.locator('video').evaluate((v: HTMLVideoElement) => !v.seeking && v.readyState >= 2)).toBe(true)
     await open(page)
     await page.getByText('Start a party').click()
-    const code = await page.getByLabel('Invite code').inputValue()
+    const code = await page.getByLabel('Invite link').inputValue()
     await close(page)
     await open(guest)
-    await guest.getByLabel('Invite code').fill(code)
+    await guest.getByLabel('Invite link').fill(code)
     await guest.getByText('Join party').click()
     await expect(guest).toHaveURL(/#\/live\/twitchdev$/)
     await close(guest)
@@ -538,10 +550,10 @@ test('ending a local break preview leaves the party on the primary video and its
     await primary.evaluate((v: HTMLVideoElement) => { v.pause(); v.currentTime = 17 })
     await open(page)
     await page.getByText('Start a party').click()
-    const code = await page.getByLabel('Invite code').inputValue()
+    const code = await page.getByLabel('Invite link').inputValue()
     await close(page)
     await open(guest)
-    await guest.getByLabel('Invite code').fill(code)
+    await guest.getByLabel('Invite link').fill(code)
     await guest.getByText('Join party').click()
     await expect(guest).toHaveURL(/#\/live\/twitchdev$/)
     await close(guest)
@@ -575,9 +587,9 @@ test('a handoff preserves the recording clock and only the owner can reclaim con
     await page.keyboard.press('Escape')
     await open(page)
     await page.getByText('Start a party').click()
-    const code = await page.getByLabel('Invite code').inputValue()
+    const code = await page.getByLabel('Invite link').inputValue()
     await open(guest)
-    await guest.getByLabel('Invite code').fill(code)
+    await guest.getByLabel('Invite link').fill(code)
     await guest.getByText('Join party').click()
     const held = { time: expect.closeTo(10, 1), paused: true, speed: 1.5 }
     await expect.poll(() => state(guest)).toMatchObject(held)
@@ -661,10 +673,13 @@ test('the roster uses live membership, announces local arrivals and confirms rem
     await expect(roster.getByRole('listitem')).toHaveCount(2)
     await expect(roster.getByText('Leading')).toHaveCount(1)
     expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
-    const code = await panel.getByLabel('Invite code').inputValue()
+    await expect(panel.getByLabel('Invite link')).toHaveValue(invitation)
     await panel.getByRole('button', { name: 'Copy invite' }).click()
     await expect(panel.getByRole('button', { name: 'Copied' })).toBeVisible()
-    expect(await page.evaluate(() => Reflect.get(window, 'copiedInvite'))).toBe(code)
+    expect(await page.evaluate(() => Reflect.get(window, 'copiedInvite'))).toBe(invitation)
+    await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject() })
+    await panel.getByRole('button', { name: 'Copied' }).click()
+    await expect(panel.getByRole('status')).toHaveText('Select and copy the link.')
     expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(code)
     await panel.getByLabel('Announce joins').check()
     await close(page)
@@ -676,7 +691,7 @@ test('the roster uses live membership, announces local arrivals and confirms rem
     await expect(roster.getByRole('listitem')).toHaveCount(3)
     await expect(panel.getByLabel('Announce joins')).toBeChecked()
     await open(guest)
-    await guest.getByLabel('Invite code').fill(code)
+    await guest.getByLabel('Invite link').fill(code)
     await guest.getByText('Join party').click()
     await expect(guest.getByText('Leave party')).toBeVisible()
     await expect(guest.getByRole('button', { name: /^Remove / })).toHaveCount(0)
@@ -691,6 +706,235 @@ test('the roster uses live membership, announces local arrivals and confirms rem
     expect(await page.evaluate(() => Reflect.get(window, 'removals'))).toBe(1)
     await panel.getByText('Leave party').click()
     await expect(badge).toHaveCount(0)
+  } finally { await guest.close() }
+})
+
+test('host and guest are back in the party after a reload, at the leader’s page and place', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  try {
+    const traffic = await rooms(page, guest, 'build')
+    for (const member of [page, guest]) await member.addInitScript(() => Reflect.set(window, 'mediaPage', true))
+    const hold = async (time: number) => {
+      const video = page.locator('.main-video')
+      await expect.poll(() => video.evaluate((node: HTMLVideoElement) => node.readyState)).toBeGreaterThanOrEqual(2)
+      await video.evaluate((node: HTMLVideoElement, time) => { node.pause(); node.currentTime = time }, time)
+    }
+    const follows = (time: number) =>
+      expect.poll(() => state(guest)).toMatchObject({ paused: true, time: expect.closeTo(time, 1) })
+    const inParty = (viewer: Page) =>
+      expect(viewer.getByRole('button', { name: 'Open party', exact: true })).toContainText('2')
+    await page.goto('/#/video/123')
+    await hold(11)
+    await open(page)
+    await page.getByText('Start a party').click()
+    await expect(page.getByText('Leave party')).toBeVisible()
+    await guest.goto('https://tally.test/party#' + code)
+    await follows(11)
+
+    await page.reload()
+    await inParty(page)
+    await expect.poll(async () => (await state(page)).time).toBeGreaterThanOrEqual(11)
+    await expect(page).toHaveURL(/#\/video\/123$/)
+    await hold(6)
+    await follows(6)
+
+    await visit(guest, 'clips.twitch.tv/Demo')
+    await expect(guest).toHaveURL(/#\/clip\/Demo$/)
+    const before = traffic.length
+    await page.reload()
+    // What the host says again after a reload moves nobody. Whatever was sent has reached the guest before this question does.
+    await expect.poll(() => traffic.slice(before).some(({ from, text }) => from === 'host' && text.includes('"tally"'))).toBe(true)
+    expect(await guest.evaluate(() => location.hash)).toBe('#/clip/Demo')
+    await hold(8)
+    await guest.reload()
+    await expect(guest).toHaveURL(/#\/video\/123$/)
+    await follows(8)
+    await inParty(guest)
+    expect([await left(page), await left(guest)]).toEqual([false, false])
+  } finally { await guest.close() }
+})
+
+test('a host back from another site leads on from the same place, and a guest who asked for another page stays there', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  try {
+    const traffic = await rooms(page, guest, 'build')
+    for (const member of [page, guest]) await member.addInitScript(() => Reflect.set(window, 'mediaPage', true))
+    await page.goto('/#/video/123')
+    await expect.poll(() => state(page)).toMatchObject({ paused: false })
+    await page.locator('.main-video').evaluate((node: HTMLVideoElement) => { node.pause(); node.currentTime = 11 })
+    await open(page)
+    await page.getByText('Start a party').click()
+    await guest.goto('https://tally.test/party#' + code)
+    await expect.poll(() => state(guest)).toMatchObject({ paused: true, time: expect.closeTo(11, 1) })
+
+    await page.goto('https://example.org/')
+    const before = traffic.length
+    await page.goBack()
+    const places = () => traffic.slice(before).filter(({ from }) => from === 'host').map(({ text }) => JSON.parse(text))
+      .flatMap(({ f, d }) => f === 'tally-clock' && d ? [d.time] : [])
+    await expect.poll(places).not.toEqual([])
+    expect(Math.min(...places())).toBeGreaterThanOrEqual(11)
+
+    await guest.goto('https://tally.test/videos/456')
+    const back = guest.getByRole('button', { name: 'Back to party' })
+    await expect(back).toBeVisible()
+    await expect(guest).toHaveURL(/#\/video\/456$/)
+    await back.click()
+    await expect(guest).toHaveURL(/#\/video\/123$/)
+    await expect(back).toHaveCount(0)
+  } finally { await guest.close() }
+})
+
+test('the link of another party counts more than the party before, and a chat in its own window has none', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  try {
+    await rooms(page, guest, 'build')
+    await guest.goto('https://tally.test/party#' + code)
+    await expect(guest.getByRole('button', { name: 'Watch together' })).toContainText('2')
+    const other = 'm'.repeat(43) + '.https://tally.test/kitchen'
+    await guest.goto('https://tally.test/party#' + other)
+    await expect(guest.getByRole('alert')).toHaveText('Could not connect. Try again.')
+    expect(await guest.evaluate(() => Reflect.get(window, 'joined'))).toBe(other)
+    await guest.reload()
+    await open(guest)
+    await expect(guest.getByText('Start a party')).toBeVisible()
+
+    await page.goto('/')
+    await open(page)
+    await page.getByText('Start a party').click()
+    await expect(page.getByText('Leave party')).toBeVisible()
+    await page.goto('/#/chat/lake')
+    await expect.poll(() => left(page)).toBe(true)
+  } finally { await guest.close() }
+})
+
+test('the link of a party in which nobody is any more says so until somebody comes, and a host alone is not told', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  try {
+    await rooms(page, guest, 'build')
+    await guest.addInitScript(() => Reflect.set(window, 'present', ['guest']))
+    const panel = guest.getByRole('dialog', { name: 'Watch together' })
+    const alone = panel.getByText('Nobody else is here.')
+    await guest.goto('https://tally.test/party#' + code)
+    await expect(alone).toBeVisible()
+    await guest.reload()
+    await expect(alone).toBeVisible()
+    await guest.evaluate(() => Reflect.get(window, 'receive')({ type: 'joined', member: { id: 'host' } }))
+    await expect(panel).toContainText('2 in party')
+    await expect(alone).toHaveCount(0)
+
+    await page.addInitScript(() => Reflect.set(window, 'present', ['host']))
+    await page.goto('/')
+    await open(page)
+    await page.getByText('Start a party').click()
+    await expect(page.getByText('You lead · 1 in party')).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('button', { name: 'Watch together' })).toContainText('1')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  } finally { await guest.close() }
+})
+
+test('a guest on another page gets back to the leader’s with one press, also from the party chat', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  try {
+    await rooms(page, guest)
+    for (const member of [page, guest]) await member.addInitScript(() => Reflect.set(window, 'mediaPage', true))
+    await guest.goto('https://tally.test/')
+    await page.goto('/#/video/123?t=3s')
+    await open(page)
+    await page.getByText('Start a party').click()
+    await close(page)
+    await open(guest)
+    await guest.getByLabel('Invite link').fill(code)
+    await guest.getByText('Join party').click()
+    await expect(guest).toHaveURL(/#\/video\/123\?t=3s$/)
+    await close(guest)
+    const chat = guest.getByRole('button', { name: 'Open party chat' })
+    const back = guest.getByRole('button', { name: 'Back to party' })
+    await expect(chat).toBeVisible()
+    await expect(back).toHaveCount(0)
+    await visit(page, 'clips.twitch.tv/Demo')
+    await expect(guest).toHaveURL(/#\/clip\/Demo$/)
+    await expect(back).toHaveCount(0)
+
+    await visit(guest, 'twitch.tv/videos/456')
+    await expect(back).toBeVisible()
+    // Side by side, also once they have moved on to the player of the new page.
+    await expect.poll(() => guest.evaluate(() =>
+      new Set(Array.from(document.querySelectorAll('.party-tools > button'), button => button.getBoundingClientRect().y)).size)).toBe(1)
+    await back.click()
+    await expect(guest).toHaveURL(/#\/clip\/Demo$/)
+    await expect(back).toHaveCount(0)
+    await visit(guest, 'twitch.tv/videos/456')
+    await chat.click()
+    await guest.getByRole('region', { name: 'Party chat' }).getByRole('button', { name: 'Back to party' }).click()
+    await expect(guest).toHaveURL(/#\/clip\/Demo$/)
+    await expect(back).toHaveCount(0)
+    await guest.getByRole('button', { name: 'Close party chat' }).click()
+
+    // The mini player with the leader's video is a way back of its own.
+    await expect.poll(() => state(guest)).toMatchObject({ paused: false })
+    await guest.getByRole('link', { name: 'Browse', exact: true }).first().click()
+    await expect(guest.locator('.watch.mini')).toBeVisible()
+    await expect(back).toHaveCount(0)
+    await guest.getByRole('button', { name: 'Close mini player' }).click()
+    await expect(back).toBeVisible()
+    // The leader has no page to lead back to any more.
+    await expect(page.getByRole('button', { name: 'Back to party' })).toHaveCount(0)
+    await page.getByRole('link', { name: 'Browse', exact: true }).first().click()
+    await page.getByRole('button', { name: 'Close mini player' }).click()
+    await expect(back).toHaveCount(0)
+  } finally { await guest.close() }
+})
+
+test('the button of the party chat covers neither the controls, the chat nor the mini player', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  try {
+    await rooms(page, guest)
+    await slowEnd(page)
+    await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
+    await page.goto('/#/live/lake')
+    await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+    await open(page)
+    await page.getByText('Start a party').click()
+    await close(page)
+    // The parts of the page move one after the other, so it has to last.
+    const clearOf = (other: string) => expect.poll(() => page.evaluate(async other => {
+      for (let frame = 0; frame < 10; frame++) {
+        await new Promise(requestAnimationFrame)
+        const [button, box] = ['.party-chat-open', other].map(name => document.querySelector(name)?.getBoundingClientRect())
+        if (!button || !box || button.left < 0 || button.right > box.left && button.bottom > box.top && button.top < box.bottom) return false
+      }
+      return true
+    }, other)).toBe(true)
+    // No higher than the picture, so that its controls are at the bottom as well.
+    await page.setViewportSize({ width: 1280, height: 540 })
+    for (const [key, view] of [['t', '.watch.theater'], ['f', '.player:fullscreen']] as const) {
+      await page.keyboard.press(key)
+      await expect(page.locator(view)).toBeVisible()
+      await clearOf('.control-row')
+      await page.keyboard.press(key)
+      await expect(page.locator(view)).toHaveCount(0)
+    }
+    const phone = { width: 390, height: 844 }
+    await page.setViewportSize(phone)
+    await clearOf('[aria-label="Chat draft"]')
+    await page.getByRole('link', { name: 'Browse', exact: true }).first().click()
+    for (const size of [phone, { width: 1280, height: 720 }]) {
+      await page.setViewportSize(size)
+      await clearOf('.watch.mini')
+    }
+    // Nothing plays on the page of a channel that is offline.
+    await page.evaluate(() => Reflect.set(window, 'playlistStatus', 404))
+    await visit(page, '@studio')
+    await expect(page.getByText('Channel is offline')).toBeVisible()
+    await clearOf('aside.chat')
+    await page.setViewportSize(phone)
+    await page.getByRole('button', { name: 'Hide chat' }).click()
+    await expect.poll(() => page.evaluate(() => {
+      const [button, menu] = ['.party-chat-open', '.phone-nav'].map(name => document.querySelector(name)!.getBoundingClientRect())
+      return menu!.top - button!.bottom
+    })).toBe(16)
   } finally { await guest.close() }
 })
 
@@ -740,7 +984,7 @@ test('Sync playback requests a fresh pause from the leader and keeps each viewer
     await open(page)
     await page.getByText('Start a party').click()
     await open(guest)
-    await guest.getByLabel('Invite code').fill(await page.getByLabel('Invite code').inputValue())
+    await guest.getByLabel('Invite link').fill(await page.getByLabel('Invite link').inputValue())
     await guest.getByText('Join party').click()
     await expect.poll(() => state(guest)).toMatchObject({ paused: true, time: expect.closeTo(11, 1) })
     const media = await guest.locator('.main-video').elementHandle()

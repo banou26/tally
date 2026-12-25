@@ -6,8 +6,10 @@ import type { StreamControls } from './player/engine'
 import { viewpointPosition } from './player/viewpoint'
 import { browserRoute, fromRoute } from './routes'
 
-/** Only a reload can override the time in a link. Fresh links, the mini
- * player and history navigation continue to use the requested destination. */
+const place = 'tally.place'
+
+/** Where this visit left the recording counts more than the time in its link: after a reload, on the way back from another site and
+ * in a tab that the browser had dropped. Fresh links, the mini player and history navigation inside Tally go where they say. */
 export const initialRoute = (): { hash: string, seconds?: number, invite?: string } => {
   if (location.pathname === DEFAULT_PARTY_PATH && location.hash && !location.hash.startsWith('#/')) {
     const invite = inviteFromHash(location.hash, location.origin)
@@ -15,11 +17,12 @@ export const initialRoute = (): { hash: string, seconds?: number, invite?: strin
     return { hash: invite ? '' : '#/unavailable', invite }
   }
   const hash = browserRoute()
-  const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
-  if (navigation?.type === 'reload' && fromRoute(hash)?.kind === 'video') {
-    const seconds = history.state?.tallySeconds
-    if (Number.isSafeInteger(seconds) && seconds >= 0 && seconds < 1e8) return { hash, seconds }
-  }
+  let seconds = history.state?.tallySeconds
+  try {
+    const [page, kept] = JSON.parse(sessionStorage.getItem(place) ?? '[]')
+    if (page === hash) seconds = kept
+  } catch { /* Browser storage is optional. */ }
+  if (Number.isSafeInteger(seconds) && seconds >= 0 && seconds < 1e8) return { hash, seconds }
   return { hash }
 }
 
@@ -40,6 +43,8 @@ export const useRecordingProgress = (hash: string, video?: HTMLVideoElement) => 
         const state = history.state
         if (state != null && (typeof state !== 'object' || Array.isArray(state))) return
         history.replaceState({ ...state, tallySeconds: seconds }, '')
+        // A reload of FKN gives the app a new frame, and that one an empty history.
+        if (window.top !== window) sessionStorage.setItem(place, JSON.stringify([hash, seconds]))
       } catch { /* A host can restrict history writes. Playback still works. */ }
     }
     video.addEventListener('timeupdate', () => {

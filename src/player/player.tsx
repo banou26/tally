@@ -43,6 +43,8 @@ export type DirectVideo = { kind: 'direct', source: Source, sequence: number }
 
 type Props = PlayerSettings & {
   target: Target | DirectVideo
+  /** Where a page that comes back goes on. Its address, which is also what a party hears, stays as it was. */
+  resume?: number
   backToLive?: () => void
   /** The channel's offline page stands in its place. */
   offline?: boolean
@@ -76,7 +78,7 @@ const load = async () => (await needed(import('../platform'))).default.fetch
 /** One shared playback store per watch target, including theater and mini player handoffs. */
 export const Player = (props: Props) => <SharedPlayer.Provider><WatchPlayer {...props} /></SharedPlayer.Provider>
 
-const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, recordingSession, signInForRecording, restoring, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
+const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscription, recordingSession, signInForRecording, restoring, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
   storyboardUrl, chapters, mediaMeta, onPhase, onVideo, onStream, onStoryboard, onPublished, watchTools, fullscreenChat, openOverlay, minimize, restore, handoff, onChatWindow,
   lowLatency = true, onLowLatency, preferredQuality, onQuality, playbackRate = 1, onPlaybackRate, keepPlaying, onKeepPlaying,
   autoMusic, onAutoMusic, backToLive, offline, again }: Props) => {
@@ -527,7 +529,7 @@ const WatchPlayer = ({ target, party, audio, subscriber, checkingSubscription, r
       // The current recording grows at a stable playlist URL. A cached copy
       // can end long before a recent rewind, even with a fresh master.
       const growing = backToLive && media.url.startsWith(recordingRoot)
-      const start = live ? position : lost.current?.time ?? position
+      const start = live ? position : lost.current?.time ?? resume ?? position
       await startPlayback(video, media, growing ? liveRequest(send) : send, start, signal, current => {
         if (signal.aborted) return
         opened = true

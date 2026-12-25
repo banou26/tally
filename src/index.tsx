@@ -77,14 +77,14 @@ const Privacy = () => <main class="privacy">
   <p>If you enable earlier guest messages, Tally sends the channel name to recent-messages.robotty.de without cookies. You can turn this off in Chat settings.</p>
   <p>With an FKN account, Tally syncs your theme, playback, previews, chat preferences and filters, sidebar and feed layout through encrypted FKN storage. The first sync can use settings saved in this browser. Signed-out preferences stay on this device.</p>
   <p>Tally keeps your Library: your bookmarks and saved clips, what you played and your place in recordings, which recordings you removed from Continue watching, moments you saved in recordings, reminders, pinned and hidden channels and the categories you follow in Tally. For each item it keeps the public title, channel, picture and category, the name and times you gave a moment, when you changed it, and, after you remove it, that it was removed. The newest 100 recordings and 50 live channels and clips stay in History, and newer ones replace them. Without an FKN account the Library is in this browser only, until you remove it or clear this site’s data. When you connect an FKN account, it moves there, encrypted in your browser before it is sent, and every device with Tally and that account shows it. FKN sees the size of the file and when it changes, not what is in it. A copy stays in this browser, and Tally removes it when it sees that you signed out of FKN. You can remove each item, clear your history, or turn off Save watch history, after which new plays stay in the open tab. What you removed from Continue watching stays removed after you clear your history. Deleting Tally’s data in FKN or your FKN account deletes the Library there.</p>
-  <p>When you watch a recording, the current browser history entry also keeps your position in seconds for a refresh. Moments saved on a live stream, pictures of moments, tracked chat names and activity stay in this tab and clear on reload.</p>
+  <p>When you watch a recording, this tab also keeps its page and your position in seconds for a refresh. Moments saved on a live stream, pictures of moments, tracked chat names and activity stay in this tab and clear on reload.</p>
   <p>This browser remembers whether to check Twitch when you open Tally. Log Out clears that choice and the lists that came from your Twitch account across Tally tabs. Your Library stays. After a sign-in with your browser’s or FKN Desktop’s own Twitch session, it also logs you out of Twitch there. After a sign-in through FKN, it removes Twitch’s cookies from FKN, which signs other fkn.app apps out of Twitch too. That does not tell Twitch and leaves twitch.tv in your browser as it was.</p>
   <p>My clips reads titles, thumbnails and clip links from your Creator Dashboard. Choosing a download uses Twitch’s own control for the selected format. Download links stay in the dashboard. When you make a Twitch clip, Tally asks Twitch for the last seconds of the stream with your account. Twitch publishes the part and the title you choose, under your name.</p>
   <p>Tally requests public playback data, playlists and video segments through FKN. With your permission, Tally checks live playback options on subscribed channels and uses your signed-in Twitch account for recordings that require access. When Twitch declines a recording playback token, Tally may read public archive playlists and video segments from Twitch’s CloudFront hosts through FKN. If Twitch keeps a recording on a server that is not listed above, Tally loads it from there. Playback links stay out of the address bar and room messages.</p>
   <p>Chat reads public messages over a guest connection. With your permission, Tally uses your Twitch session in the account directory for earlier messages, chat identity, emotes, the people you blocked, room permissions, balances and rewards. Twitch receives the messages, actions, votes, predictions and redemptions you confirm. Tally checks for and claims free Channel Points bonuses by default during visible live playback. Turn off Auto-claim in Chat settings to stop. Chat history, drafts and muted names stay in this tab until you leave the room. Claim history stays in this Twitch session.</p>
   <p>When you open Tally inside magni.fkn.app, choosing Share 8 seconds sends a short audio clip from the current player to Magni for one song search. Identify music starts with All services selected. When you choose Listen, Magni sends an 8-second fingerprint to Shazam and audio clips to Google and AudD. You can select a single service first.</p>
   <p>Auto-identify starts on public videos if Magni is already installed for Tally, unless you turn it off. Tally checks the player’s audio locally and sends likely songs through Magni to your selected services at most once every 90 seconds. A sample can include speech or other sounds. Muting, pausing or hiding the tab suspends these checks. Changing videos discards the current sample. Tally syncs only your automatic recognition choice and service. Tally does not use your microphone or save samples or song history.</p>
-  <p>Watch Together shares the leader’s Twitch link, position, speed and pause state with the room through FKN. Party messages go to room participants. Social provides the names and pictures people share with the room. If you choose Show friends from Social and allow it there, Tally also marks your friends in the room and shows the names and pictures you see for them in Social. Party chat and drafts clear when you leave. Live streams use broadcast timestamps when available. Entered media links and their timing stay private. If you turn on Share live activity, Social can show the public videos you play to your Social friends, if you turn that on in Social, and on Discord, if you connected it there: title, channel, category, picture, link, position, speed and pause state. For a live stream, Discord also shows how long you have had it open. If you turn on invites too, the link opens your party, or the friend’s party you joined, and anyone with it can join. <a href="https://social.fkn.app/privacy" target="_blank" rel="noopener noreferrer">Social’s privacy page</a> says what Social keeps and who can read it.</p>
+  <p>Watch Together shares the leader’s Twitch link, position, speed and pause state with the room through FKN. Party messages go to room participants. Social provides the names and pictures people share with the room. If you choose Show friends from Social and allow it there, Tally also marks your friends in the room and shows the names and pictures you see for them in Social. Party chat and drafts clear when you leave or reload, and this tab remembers the party, its host and the page you had open until you leave it or close the tab. Live streams use broadcast timestamps when available. Entered media links and their timing stay private. If you turn on Share live activity, Social can show the public videos you play to your Social friends, if you turn that on in Social, and on Discord, if you connected it there: title, channel, category, picture, link, position, speed and pause state. For a live stream, Discord also shows how long you have had it open. If you turn on invites too, the link opens your party, or the friend’s party you joined, and anyone with it can join. <a href="https://social.fkn.app/privacy" target="_blank" rel="noopener noreferrer">Social’s privacy page</a> says what Social keeps and who can read it.</p>
   <a href="#/">Back to Tally</a>
 </main>
 
@@ -240,7 +240,6 @@ const App = () => {
   }, [session, hash])
   const [error, setError] = useState('')
   const target = fromRoute(hash)
-  if (target?.kind === 'video' && seconds !== undefined) target.seconds = seconds
   const chatOnly = chatRoute(hash)
   const view = direct ? undefined : viewOf(hash)
   const section = direct ? undefined : sectionOf(hash)
@@ -630,7 +629,7 @@ const App = () => {
       known={[...directory.known, ...current?.channels ?? []]} games={directory.games} open={open}
       keepPlaying={keepPlaying} togglePlaying={() => updateKeepPlaying(!keepPlaying)}
       light={light} toggleTheme={toggleTheme}>
-      <Together target={publicTarget} page={pasted ? undefined : publicPage} watch={watch} invite={invite}
+      <Together target={publicTarget} page={pasted ? undefined : publicPage} here={pageKey} surface={compact ? null : videoWrap} watch={watch} invite={invite}
         activity={activity} settled={settled} setActivity={updateActivity}
         messages={overScreen} allowOverlay={!!(active && (!compact || inChatWindow) && !stories && !purchase && !leaving)}
         sharing={setSharing}
@@ -706,7 +705,7 @@ const App = () => {
               {offline && <OfflineHero key={selected.id} login={selected.id} name={details.name || selected.id}
                 banner={extra?.banner} fallback={offlineImage} latest={offlinePage?.items[0]}
                 remember={setArchiveLabel} retry={() => lookAgain.current?.(true)} raid={raid} />}
-              <Player target={selected} offline={offline} again={lookAgain} onPublished={setPublished} onStream={setStream} onStoryboard={setBoard}
+              <Player target={selected} resume={seconds} offline={offline} again={lookAgain} onPublished={setPublished} onStream={setStream} onStoryboard={setBoard}
                 watchTools={extras.tools && { ...extras.tools,
                   archive: live && replay ? { ...replay, open: seconds => setRecording({
                     currentBroadcast: true,
@@ -791,7 +790,7 @@ const App = () => {
             byline={entry?.name || info?.name || (mini.kind === 'live' ? mini.id : mini.kind === 'clip' ? 'Clip' : 'Past broadcast')} />}
           {!channel && vodChat && (!compact || inChatWindow) && <VodChat key={selected.id} videoId={selected.id} ownerId={media?.ownerId}
             login={details.login} room={room} stream={playingStream}
-            initialOffset={target?.kind === 'video' ? target.seconds : 0}
+            initialOffset={seconds ?? (target?.kind === 'video' ? target.seconds : 0)}
             video={playerVideo} badges={media?.badges} hide={() => showRoom(false)} prefs={prefs} blocked={actions.blocked} change={updateChat} />}
         </div>}
         {hash === '#/privacy' && <Privacy />}

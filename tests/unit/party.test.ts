@@ -1,9 +1,29 @@
 import type { Access } from '@banou/social'
 import type { RoomEventLike, RoomLike, RoomsApi } from '@banou/watch-together'
 
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 
 import { buildActivity, shareActivity, syncPlayback, watchParty, type Shared } from '../../src/party'
+
+/** What the browser keeps for the tab. It outlives a reload. */
+const kept = new Map<string, string>()
+const nextPage = (path = '', framed = false) => {
+  const page = new EventTarget()
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false }))
+  vi.stubGlobal('location', { href: 'https://tally.fkn.app/' + path })
+  vi.stubGlobal('window', Object.assign(page, { top: framed ? {} : page }))
+}
+/** The last that a page hears before a reload, and before a phone drops it. */
+const hide = () => { Object.assign(document, { hidden: true }).dispatchEvent(new Event('visibilitychange')) }
+beforeEach(() => {
+  kept.clear()
+  vi.stubGlobal('sessionStorage', {
+    getItem: (name: string) => kept.get(name) ?? null,
+    setItem: (name: string, value: string) => kept.set(name, value),
+    removeItem: (name: string) => kept.delete(name),
+  })
+  nextPage()
+})
 
 /** `tellsOwner`: from `@fkn/lib` 0.9.105 on, a member that comes back hears who owns the room by then. */
 const roomPair = (tellsOwner = true) => {
@@ -26,7 +46,8 @@ const roomPair = (tellsOwner = true) => {
       owner ||= id
       const known = owner
       selves.set(id, member(id))
-      emit({ type: 'joined', member: member(id) })
+      // The room holds the place of somebody who reloads, and nobody hears of it.
+      if (!subscribers.has(id)) emit({ type: 'joined', member: member(id) })
       return {
         id: 'studio', get self() { return selves.get(id)! }, invite, get owner() { return tellsOwner ? owner : known },
         members: async () => Array.from(subscribers.keys()).filter(other => !away.has(other)).map(member),
@@ -107,6 +128,188 @@ it('follows only current leader selections, including a viewer joining after the
     expect(follow).toHaveBeenCalledTimes(3)
   } finally {
     await Promise.all([host.party.leave(), guest.party.leave()])
+  }
+})
+
+it('brings the host back after a reload, and the guests to the page the host has open now', async () => {
+  const { rooms } = roomPair()
+  const lead = vi.fn()
+  const follow = vi.fn()
+  const guest = watchParty(follow, rooms('guest'))
+  nextPage()
+  const before = watchParty(lead, rooms('host'))
+  before.select('#/live/maker')
+  await before.party.create()
+  await guest.party.join(before.party.invite()!)
+  await vi.waitFor(() => expect(follow.mock.calls).toEqual([['#/live/maker']]))
+  // A copy of the tab gets what the browser holds, and must not lead the party as well.
+  expect(kept.size).toBe(0)
+  hide()
+  expect(kept.size).toBe(1)
+  nextPage()
+  const host = watchParty(lead, rooms('host'))
+  try {
+    host.select('#/live/other')
+    await host.party.resume()
+    expect(kept.size).toBe(0)
+    await vi.waitFor(() => expect(follow.mock.calls).toEqual([['#/live/maker'], ['#/live/other']]))
+    expect(guest.party.getState()).toMatchObject({ leader: 'host', members: ['guest', 'host'] })
+    expect(host.party.getState()).toMatchObject({ isOwner: true, isLeader: true, members: ['guest', 'host'] })
+    expect(lead).not.toHaveBeenCalled()
+    // Whoever left is not brought back.
+    hide()
+    await host.party.leave()
+    expect(kept.size).toBe(0)
+    nextPage()
+    const later = watchParty(lead, rooms('host'))
+    await later.party.resume()
+    expect(later.party.getState()).toEqual({ status: 'idle' })
+  } finally {
+    await Promise.all([before, host, guest].map(viewer => viewer.party.leave()))
+  }
+})
+
+it('brings a guest back after a reload, to the page of the leader', async () => {
+  const { rooms } = roomPair()
+  const follow = vi.fn()
+  const host = watchParty(vi.fn(), rooms('host'))
+  nextPage()
+  const before = watchParty(vi.fn(), rooms('guest'))
+  host.select('#/live/maker')
+  await host.party.create()
+  await before.party.join(host.party.invite()!)
+  hide()
+  nextPage()
+  const guest = watchParty(follow, rooms('guest'))
+  try {
+    guest.select('#/live/other')
+    await guest.party.resume()
+    await vi.waitFor(() => expect(follow.mock.calls).toEqual([['#/live/maker']]))
+    expect(guest.party.getState()).toMatchObject({ owner: 'host', leader: 'host', isLeader: false })
+  } finally {
+    await Promise.all([before, guest, host].map(viewer => viewer.party.leave()))
+  }
+})
+
+for (const framed of [false, true]) it('leaves a guest on the page they asked for ' + (framed ? 'in a frame' : 'on the website') + ', until the next choice', async () => {
+  const { rooms } = roomPair()
+  const host = watchParty(vi.fn(), rooms('host'))
+  host.select('#/live/maker')
+  await host.party.create()
+  const invite = host.party.invite()!
+  nextPage('', framed)
+  const viewers = [host, watchParty(vi.fn(), rooms('guest'))]
+  await viewers[1]!.party.join(invite)
+  location.href += 'maker?tracking=example'
+  window.dispatchEvent(new Event('hashchange'))
+  /** Another page of the same tab, once the leader has told it where to go. */
+  const next = async (path: string, link?: string) => {
+    if (!framed) hide()
+    nextPage(path, framed)
+    const follow = vi.fn()
+    const viewer = watchParty(follow, rooms('guest'))
+    viewers.push(viewer)
+    await (link ? viewer.party.join(link) : viewer.party.resume())
+    await vi.waitFor(() => expect(viewer.followed).toBeTruthy())
+    return follow.mock.calls
+  }
+  expect(await next('maker')).toEqual([['#/live/maker']])
+  const asked = await next('other')
+  expect(asked).toEqual([])
+  host.select('#/live/studio')
+  expect(asked).toEqual([['#/live/studio']])
+  // The link of the party leads to what it watches.
+  expect(await next('', invite)).toEqual([['#/live/studio']])
+  await Promise.all(viewers.map(({ party }) => party.leave()))
+})
+
+it('keeps the party in a frame all the time, since Firefox loses what a frame writes at its end', async () => {
+  nextPage('', true)
+  const { party } = watchParty(vi.fn(), roomPair().rooms('host'))
+  await party.create()
+  expect(kept.size).toBe(1)
+  await party.leave()
+  expect(kept.size).toBe(0)
+})
+
+it('forgets one thing by its name, and all of them with the party', async () => {
+  const { party, memory } = watchParty(vi.fn(), roomPair().rooms('host'))
+  await party.create()
+  for (const name of ['one', 'two']) memory.setItem(name, name)
+  memory.removeItem('one')
+  expect(['one', 'two'].map(memory.getItem)).toEqual([null, 'two'])
+  await party.leave()
+  expect(memory.getItem('two')).toBe(null)
+})
+
+it('opens a party without browser storage', async () => {
+  vi.stubGlobal('sessionStorage', undefined)
+  const watch = watchParty(vi.fn(), roomPair().rooms('host'))
+  await watch.party.create()
+  hide()
+  expect(watch.party.getState().status).toBe('active')
+  expect(watch.deserted).toBe(false)
+  await watch.party.leave()
+})
+
+it('tells who is alone by the link of a friend from a host who is alone, also after a reload', async () => {
+  const { rooms, sleep, comeBack } = roomPair()
+  const opened = watchParty(vi.fn(), rooms('host'))
+  await opened.party.create()
+  const invite = opened.party.invite()!
+  hide()
+  nextPage()
+  const host = watchParty(vi.fn(), rooms('host'))
+  await host.party.resume()
+  expect(host.party.getState()).toMatchObject({ members: ['host'] })
+  expect([opened, host].map(viewer => viewer.deserted)).toEqual([false, false])
+  sleep()
+  nextPage()
+  const first = watchParty(vi.fn(), rooms('friend'))
+  expect(first.deserted).toBe(false)
+  await first.party.join(invite)
+  expect(first.deserted).toBe(true)
+  hide()
+  nextPage()
+  const friend = watchParty(vi.fn(), rooms('friend'))
+  try {
+    await friend.party.resume()
+    expect(friend.deserted).toBe(true)
+    comeBack('host')
+    expect(friend.party.getState()).toMatchObject({ members: ['friend', 'host'] })
+    expect(friend.deserted).toBe(false)
+  } finally {
+    await Promise.all([first, friend, opened, host].map(viewer => viewer.party.leave()))
+  }
+})
+
+it('leads a guest back to the page of the leader on request, as long as there is one', async () => {
+  const { rooms } = roomPair()
+  const follow = vi.fn()
+  const host = watchParty(vi.fn(), rooms('host'))
+  const guest = watchParty(follow, rooms('guest'))
+  const listeners = [vi.fn(), vi.fn()]
+  const [off] = listeners.map(listener => guest.onFollowed(listener))
+  const heard = () => listeners.map(listener => listener.mock.calls.length)
+  try {
+    host.select('#/video/55?t=9s')
+    await host.party.create()
+    guest.back()
+    await guest.party.join(host.party.invite()!)
+    await vi.waitFor(() => expect(follow.mock.calls).toEqual([['#/video/55?t=9s']]))
+    guest.back()
+    expect(follow.mock.calls).toEqual(Array(2).fill(['#/video/55?t=9s']))
+    expect(heard()).toEqual([1, 1])
+    host.select(undefined)
+    expect(heard()).toEqual([2, 2])
+    guest.back()
+    expect(follow).toHaveBeenCalledTimes(2)
+    off!()
+    host.select('#/video/55')
+    expect(follow).toHaveBeenCalledTimes(3)
+    expect(heard()).toEqual([2, 3])
+  } finally {
+    await Promise.all([guest.party.leave(), host.party.leave()])
   }
 })
 
@@ -558,20 +761,35 @@ it('stays on the page of a recording when somebody jumps inside it', async () =>
 })
 
 it('closes the party it opened with either switch or without permission, and never one opened by hand since', async () => {
-  for (const end of ['invite', 'access', 'stop'] as const) for (const byHand of [false, true]) {
-    const watch = watchParty(vi.fn(), roomPair().rooms('host'))
-    const { party } = watch
-    const { stop, show, tell } = share(watch, { invite: true })
-    tell(allowed)
-    await vi.waitFor(() => expect(party.getState().status).toBe('active'))
+  for (const end of ['invite', 'access', 'stop'] as const) for (const byHand of [false, true]) for (const reload of [false, true]) {
+    nextPage()
+    const { rooms } = roomPair()
+    let watch = watchParty(vi.fn(), rooms('host'))
+    let shared = share(watch, { invite: true })
+    shared.tell(allowed)
+    await vi.waitFor(() => expect(watch.party.getState().status).toBe('active'))
     if (byHand) {
-      await party.leave()
-      await party.create()
+      await watch.party.leave()
+      await watch.party.create()
     }
+    if (reload) {
+      hide()
+      nextPage()
+      const create = vi.fn(rooms('host').create)
+      watch = watchParty(vi.fn(), { ...rooms('host'), create })
+      shared = share(watch, { invite: true })
+      const back = watch.party.resume()
+      shared.tell(allowed)
+      await back
+      expect(create).not.toHaveBeenCalled()
+      expect(shared.session.set).toHaveBeenLastCalledWith(invitation(watch.party.invite()))
+    }
+    const { party } = watch
+    const { stop, show, tell } = shared
     if (end === 'invite') show({ invite: false })
     else if (end === 'access') tell({ ready: true, activity: false, posts: [], asked: [] })
     else stop()
-    expect(party.getState().status, `${end}, ${byHand ? 'by hand' : 'opened here'}`).toBe(byHand ? 'active' : 'ended')
+    expect(party.getState().status, `${end}, ${byHand ? 'by hand' : 'opened here'}, ${reload}`).toBe(byHand ? 'active' : 'ended')
     if (end !== 'stop') {
       // The same video can share a party again.
       show({ invite: true })
@@ -581,6 +799,26 @@ it('closes the party it opened with either switch or without permission, and nev
     stop()
     await party.leave()
   }
+})
+
+it('keeps the party it opened after a reload until Social has said whether it may share', async () => {
+  const { rooms } = roomPair()
+  const before = share(watchParty(vi.fn(), rooms('host')), { invite: true })
+  before.tell(allowed)
+  await vi.waitFor(() => expect(before.session.set).toHaveBeenLastCalledWith(invitation('k'.repeat(43) + '.https://example.org/studio')))
+  hide()
+  nextPage()
+  const watch = watchParty(vi.fn(), rooms('host'))
+  const { show, tell, stop } = share(watch, { invite: true })
+  await watch.party.resume()
+  show({})
+  tell({ ready: false, reason: 'unavailable' })
+  show({ info: paused })
+  expect(watch.party.getState().status).toBe('active')
+  tell({ ready: false, reason: 'signed-out' })
+  expect(watch.party.getState().status).toBe('ended')
+  stop()
+  before.stop()
 })
 
 it('shows the normal link while a party opens and when none can, and drops a room that comes too late', async () => {

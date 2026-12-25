@@ -6,11 +6,11 @@ import { Check, Copy, MessageCircle, Radio, RefreshCw, UserMinus, UsersRound } f
 import type { Party, PartyState } from '@banou/watch-together'
 import { createPortal } from 'preact/compat'
 import { defaultName } from '@banou/social/names'
-import { DEFAULT_PARTY_PATH, inviteFromHash } from '@banou/watch-together/invite'
+import { DEFAULT_PARTY_PATH, inviteFromHash, partyLink } from '@banou/watch-together/invite'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { ActivityChoices, useSocial, type ActivityOptions } from './activity-choices'
-import { buildActivity, shareActivity, type ActivityInfo, type Shared, type watchParty } from './party'
+import { buildActivity, pageOf, shareActivity, type ActivityInfo, type Shared, type watchParty } from './party'
 import { Avatar } from './ui'
 import { PartyChat } from './party-chat'
 import { clock } from './replay'
@@ -114,7 +114,8 @@ const Roster = ({ watch, state, presence, announce, toggle, error }: {
 
   return <>
     <div class="party-summary">
-      <p>{state.isLeader ? 'You lead' : 'Following ' + displayName(party, state.leader, presence)} · {state.members.length} in party</p>
+      {watch.deserted ? <p role="status">Nobody else is here.</p> :
+        <p>{state.isLeader ? 'You lead' : 'Following ' + displayName(party, state.leader, presence)} · {state.members.length} in party</p>}
       <Friends />
     </div>
     <ul class="party-roster" aria-label="Who controls playback?">
@@ -157,13 +158,14 @@ const Roster = ({ watch, state, presence, announce, toggle, error }: {
 }
 
 const Invite = ({ party, invite }: { party: Party, invite: string }) => {
+  const link = partyLink(site, invite)
   const field = useRef<HTMLInputElement>(null)
   const [copied, setCopied] = useState(false)
   const [failed, setFailed] = useState(false)
   const copy = async () => {
     if (party.invite() !== invite) return
     try {
-      await navigator.clipboard.writeText(invite)
+      await navigator.clipboard.writeText(link)
       setCopied(true)
       setFailed(false)
     } catch {
@@ -172,21 +174,23 @@ const Invite = ({ party, invite }: { party: Party, invite: string }) => {
     }
   }
   return <div class="party-invite">
-    <label>Invite code<input ref={field} autoComplete="off" readOnly value={invite}
+    <label>Invite link<input ref={field} autoComplete="off" readOnly value={link}
       onFocus={event => event.currentTarget.select()} /></label>
     <button type="button" onClick={() => void copy()}>
       {copied ? <><Check size={16} />Copied</> : <><Copy size={16} />Copy invite</>}
     </button>
-    {failed && <p role="status">Select and copy the code.</p>}
+    {failed && <p role="status">Select and copy the link.</p>}
   </div>
 }
 
 /** Keep the party across navigation, and share what plays for as long as the viewer's switch is on.
  * A rewound live stream leads the party into its recording, the `target`, and is shared as its channel, the `page`.
  * Until the account's settings are read (`settled`), the switch may be an old copy, and nothing is shared. */
-export const Together = ({ target, page, watch, activityInfo, video, invite, activity, settled, setActivity, sharing, messages, allowOverlay }: {
+export const Together = ({ target, page, here, surface, watch, activityInfo, video, invite, activity, settled, setActivity, sharing, messages, allowOverlay }: {
   target: Target | undefined
   page: Target | undefined
+  here: string | number | undefined
+  surface: Element | null
   watch: Watch
   invite?: string
   activity: ActivityOptions
@@ -242,6 +246,9 @@ export const Together = ({ target, page, watch, activityInfo, video, invite, act
   const update = () => share.current?.refresh()
 
   const on = settled && activity.shareActivity
+  const [, redraw] = useState(0)
+  useLayoutEffect(() => watch.onFollowed(() => redraw(n => n + 1)), [watch])
+  const away = !!watch.followed && pageOf(watch.followed) !== '#/' + here
   useLayoutEffect(() => { watch.select(hash) }, [hash])
   useEffect(() => {
     if (!on) return
@@ -263,7 +270,7 @@ export const Together = ({ target, page, watch, activityInfo, video, invite, act
     return () => { for (const name of events) video?.removeEventListener(name, update) }
   }, [video])
   useEffect(() => {
-    // The browser can bring the page back as it was, without the party.
+    // The browser can bring the page back as it was. The room holds the viewer's place for 20 seconds, also for a reload.
     const back = () => {
       left.current = false
       update()
@@ -271,11 +278,10 @@ export const Together = ({ target, page, watch, activityInfo, video, invite, act
     const leave = () => {
       left.current = true
       update()
-      void party.leave()
     }
     const off = party.subscribe(setState)
-    if (invite) void party.join(invite).then(() => {
-      if (party.getState().status === 'failed') dialogs.get(party)?.()
+    void (invite ? party.join(invite) : party.resume()).then(() => {
+      if (party.getState().status === 'failed' || watch.deserted) dialogs.get(party)?.()
     })
     window.addEventListener('pagehide', leave)
     window.addEventListener('pageshow', back)
@@ -284,6 +290,7 @@ export const Together = ({ target, page, watch, activityInfo, video, invite, act
       window.removeEventListener('pageshow', back)
       off()
       leave()
+      void party.leave()
     }
   }, [party])
   useEffect(() => {
@@ -320,7 +327,7 @@ export const Together = ({ target, page, watch, activityInfo, video, invite, act
     const link = URL.parse(code)
     const invite = link?.origin === site && link.pathname === DEFAULT_PARTY_PATH
       ? inviteFromHash(link.hash, site) : inviteFromHash(code, location.origin)
-    if (!invite) return setError('Check the invite code.')
+    if (!invite) return setError('Check the invite.')
     setError('')
     void party.join(invite)
   }
@@ -354,7 +361,7 @@ export const Together = ({ target, page, watch, activityInfo, video, invite, act
               void party.create()
             }}><UsersRound size={17} />Start a party</button>
             <div class="party-invite">
-              <label>Invite code<input name="invite" autoComplete="off" spellcheck={false} maxLength={384} required /></label>
+              <label>Invite link or code<input name="invite" autoComplete="off" spellcheck={false} maxLength={384} required /></label>
               <button>Join party</button>
             </div>
             {state.status === 'failed' && <p role="alert">Could not connect. Try again.</p>}
@@ -365,7 +372,7 @@ export const Together = ({ target, page, watch, activityInfo, video, invite, act
       </form>
     </Sheet>}
     {state.status === 'active' && <PartyChat key={state.roomId} chat={watch.chat} open={chatOpen}
-      toggle={setChatOpen} visible={!viewing} video={allowOverlay ? video : undefined}
-      settings={messages} name={id => displayName(party, id, presence)} revision={revision} />}
+      toggle={setChatOpen} visible={!viewing} surface={surface} video={allowOverlay ? video : undefined}
+      settings={messages} name={id => displayName(party, id, presence)} revision={revision} back={away ? watch.back : undefined} />}
   </>
 }
