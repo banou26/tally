@@ -101,6 +101,10 @@ test('small side bars clear the chat edge without cropping the video or shifting
 
 test('over-screen chat projects only new, visible messages and removes them on moderation or pause', async ({ page }) => {
   const { push, draft, log } = await open(page)
+  const video = page.locator('.main-video')
+  // Chat goes on during a pause only if the picture stands at the live point.
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThan(2)
+  await video.evaluate((v: HTMLVideoElement) => { v.currentTime = 21.6 })
   await page.route('https://static-cdn.jtvnw.net/emoticons/**', route => route.fulfill({
     contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30"><circle cx="15" cy="15" r="12"/></svg>',
   }))
@@ -126,12 +130,12 @@ test('over-screen chat projects only new, visible messages and removes them on m
   await expect(messages(page)).toHaveCount(0)
   push('@id=hey;user-id=10 :fern!f PRIVMSG #lake :Still here?')
   await expect(first).toHaveAttribute('data-effect', 'bounce')
-  await page.locator('.main-video').evaluate((video: HTMLVideoElement) => video.pause())
+  await video.evaluate((v: HTMLVideoElement) => v.pause())
   await expect(messages(page)).toHaveCount(0)
   await button(page, 'Show chat').click()
   push('@id=later;user-id=11 :river!r PRIVMSG #lake :While paused')
   await expect(log).toContainText('While paused')
-  await page.locator('.main-video').evaluate((video: HTMLVideoElement) => video.play())
+  await video.evaluate((v: HTMLVideoElement) => v.play())
   await expect(messages(page)).toHaveCount(0)
   await expect(draft).toHaveValue('Unsent draft')
   await button(page, 'Over-screen chat messages').click()
