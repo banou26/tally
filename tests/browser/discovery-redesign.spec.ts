@@ -97,7 +97,7 @@ test('recording cards preview at the saved point without changing progress, the 
   await title.click()
   await expect(page).toHaveURL(/#\/video\/100\?t=10s$/)
   await expect(page.locator('video.main-video')).toHaveJSProperty('paused', false)
-  await expect(page.locator('video')).toHaveCount(1)
+  await expect(page.locator('video:not([hidden])')).toHaveCount(1)
 })
 
 for (const scenario of ['refused', 'only HD', 'pending'] as const) {

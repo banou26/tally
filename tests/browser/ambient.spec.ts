@@ -79,7 +79,7 @@ test('ambient light samples the current player only by request and keeps choices
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['123', 'Demo'])
   await expect(layer(page)).toBeVisible()
   await expect(layer(page)).toHaveCount(1)
-  await expect(page.locator('video')).toHaveCount(1)
+  await expect(page.locator('video:not([hidden])')).toHaveCount(1)
   await settings(page).click()
   await expect(page.getByLabel('Ambient area')).toHaveValue('full-page')
   await expect(page.getByLabel('Ambient color')).toHaveValue('vivid')

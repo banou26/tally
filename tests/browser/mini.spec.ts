@@ -62,7 +62,7 @@ test('mini player stays on one video through Browse and restore, and closes clea
   await page.getByRole('link', { name: 'Browse', exact: true }).click()
   await expect(page).toHaveURL(/#\/directory$/)
   await expect(page.getByRole('heading', { name: 'Browse' })).toBeVisible()
-  await expect(page.locator('video')).toHaveCount(1)
+  await expect(page.locator('video:not([hidden])')).toHaveCount(1)
   expect(await video.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
   expect(await lookups(page)).toEqual(['twitchdev'])
   await restore.click()

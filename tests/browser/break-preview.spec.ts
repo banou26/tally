@@ -86,7 +86,7 @@ test('a smaller rendition works on its own, and hiding the tab releases only the
     document.dispatchEvent(new Event('visibilitychange'))
   })
   await expect(companion(page)).toHaveCount(0)
-  expect(await preview?.evaluate(v => !v.isConnected && (v as HTMLVideoElement).paused && !v.getAttribute('src'))).toBe(true)
+  expect(await preview?.evaluate(v => (v as HTMLVideoElement).hidden && (v as HTMLVideoElement).paused && !v.getAttribute('src'))).toBe(true)
   expect(await primary?.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
   await page.evaluate(() => {
     Reflect.deleteProperty(document, 'hidden')
@@ -454,6 +454,15 @@ test('a short buffer refill keeps the live PiP window, a sustained stall goes ba
   await expect.poll(() => floating(page), { timeout: 1800 }).toBe('main-video')
   await expect(companion(page)).toHaveCount(0)
   await page.evaluate(() => document.exitPictureInPicture())
+})
+
+test('a stream that breaks off during a break leaves no empty PiP window behind', async ({ page }) => {
+  await openBreak(page, pod(0, 24))
+  await expect(swaps(page)).toBeVisible()
+  await pipButton(page).click()
+  await expect.poll(() => floating(page)).toBe('break-preview')
+  await main(page).evaluate(video => { video.dispatchEvent(new Event('error')) })
+  await expect.poll(() => floating(page)).toBe('')
 })
 
 test('a browser that refuses the PiP switch keeps the primary picture and sound selected', async ({ page }) => {

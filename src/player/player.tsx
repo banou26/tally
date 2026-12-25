@@ -1,4 +1,4 @@
-import type { ComponentChildren } from 'preact'
+import type { ComponentChildren, VideoHTMLAttributes } from 'preact'
 import type { Party } from '@banou/watch-together'
 import { Player as SharedPlayer, usePlayer } from '@banou/media-player'
 import { fullscreenEnabled } from '@banou/ponyfill/fullscreen'
@@ -28,7 +28,7 @@ import { Controls, type PlayerSettings } from './controls'
 import { viewpointPosition } from './viewpoint'
 import { Ambient } from './ambient'
 import { usePictureWindow } from './picture-window'
-import { BreakPreview, type VideoGestures } from './break-preview'
+import { BreakPreview } from './break-preview'
 import { OriginalLink } from '../website-links'
 import { resolveCdnArchive, type ArchiveLocation } from './cdn-archive'
 import { subscriberPlaylist, ViewerPlayback } from './subscriber'
@@ -83,6 +83,7 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
   lowLatency = true, onLowLatency, preferredQuality, onQuality, playbackRate = 1, onPlaybackRate, keepPlaying, onKeepPlaying,
   autoMusic, onAutoMusic, backToLive, offline, again }: Props) => {
   const element = useRef<HTMLVideoElement>(null)
+  const second = useRef<HTMLVideoElement>(null)
   const still = useRef<HTMLCanvasElement>(null)
   const pauseAfterSeek = useRef(false)
   // What was playing when it broke off. It comes back by itself, a recording at the same place, and paused if it was.
@@ -640,7 +641,7 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
       : phase === 'unavailable' ? 'No direct video available' : 'Couldn’t load video'
   const manual = !live && (phase === 'unavailable' || pasted)
   const clickable = phase === 'active' && prefs.clickVideo
-  const gestures: VideoGestures = {
+  const gestures: Pick<VideoHTMLAttributes<HTMLVideoElement>, 'onClick' | 'onPointerDown' | 'onDblClick'> = {
     onPointerDown: event => {
       if (event.pointerType !== 'touch') {
         gesture.current = 'pointer'
@@ -705,9 +706,11 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
       {seekBadge.delta > 0 ? '+' : ''}{seekBadge.delta}s
     </span>}
     {boosting && <span class="speed-boost-pill" role="status" aria-live="polite">2× speed</span>}
+    {/* On an iPhone, Safari counts the press that opened the channel only for the videos that it finds then. The first break can come long after it. */}
+    <video ref={second} class="break-preview" aria-label="Live preview" playsInline muted hidden {...gestures} />
     {phase === 'active' && live && (!restore || floating || element.current?.ownerDocument !== document) && !storiesOpen && prefs.liveDuringBreaks && stream && source?.preview &&
-      <BreakPreview main={element.current!} stream={stream} resolve={source.preview} recorded={!!watchTools?.archive} channel={target.id}
-        audio={audio} onPicture={setPicture} gestures={gestures} />}
+      <BreakPreview main={element.current!} video={second.current!} stream={stream} resolve={source.preview} recorded={!!watchTools?.archive}
+        channel={target.id} audio={audio} onPicture={setPicture} />}
     <canvas class="handoff-frame" ref={still} width={0} height={0} hidden aria-hidden="true" />
     {backToLive && (phase !== 'active' || !stream || !share) &&
       <button type="button" class="back-to-live" onClick={backToLive}>Go live</button>}

@@ -25,7 +25,7 @@ type Scenario = {
 export const play = async (page: Page, {
   start = 0, end = 26, again, skew = 0, failure, missingClock, anotherBreak, rejectFirst, pending, windowSegments, lateClock,
   omitMarker, firstEnd, liveParts, resumePrimary, nextLive, shiftLiveTarget, lateTail, refresh, recording,
-}: Scenario = {}) => {
+}: Scenario = {}, open: () => Promise<unknown> = () => page.goto('/#/live/twitchdev')) => {
   await serve(page)
   await page.route(/\/assets\/platform-[\w-]+\.js$/, r => r.fulfill({
     path: 'tests/browser/continuity-media.mjs', contentType: 'text/javascript',
@@ -194,7 +194,7 @@ export const play = async (page: Page, {
       } })
     })
   }
-  await page.goto('/#/live/twitchdev')
+  await open()
   await expect(main(page)).toHaveJSProperty('paused', false)
   await expect.poll(() => position(page), { timeout: 8000 }).toBeGreaterThan(8)
 }

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { button, main, picture, play } from './continuity'
+import { button, main, picture, play, status } from './continuity'
 import { choose, serve } from './fixture'
 
 /**
@@ -173,4 +173,55 @@ test('a small window on a computer keeps the channel in view', async ({ page }) 
   await page.setViewportSize({ width: 756, height: 352 })
   await watch(page, 'live/twitchdev')
   expect(await layout(page)).toMatchObject({ picture: 384, below: 82, beside: true })
+})
+
+/**
+ * Safari on an iPhone pauses a video as soon as a script turns its sound on. A press allows that for five seconds, and from then on for each video
+ * that is played, loaded, turned up or down, or told for the first time whether it is muted meanwhile (iPhone 17, iOS 26.5, and WebKit's source).
+ * Here a press lasts until the test says that it is over.
+ */
+const quietScripts = (page: Page) => page.addInitScript(() => {
+  for (const type of ['pointerup', 'keydown']) addEventListener(type, () => Reflect.set(window, 'pressed', true), true)
+  Object.defineProperty(Navigator.prototype, 'userActivation', { get: () => ({ isActive: !!Reflect.get(window, 'pressed') }) })
+  const [allowed, told] = [new WeakSet<HTMLMediaElement>(), new WeakSet<HTMLMediaElement>()]
+  const allow = (media: HTMLMediaElement) => { if (navigator.userActivation.isActive) allowed.add(media) }
+  const { play, load } = HTMLMediaElement.prototype
+  HTMLMediaElement.prototype.play = function () { allow(this); return play.call(this) }
+  HTMLMediaElement.prototype.load = function () { allow(this); load.call(this) }
+  const muted = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'muted')!
+  Object.defineProperty(HTMLMediaElement.prototype, 'muted', { ...muted, set(this: HTMLMediaElement, value: boolean) {
+    if (value !== this.muted || !told.has(this)) allow(this)
+    told.add(this)
+    muted.set!.call(this, value)
+    if (!value && !this.paused && !allowed.has(this)) this.pause()
+  } })
+})
+const pressOver = (page: Page) => page.evaluate(() => Reflect.set(window, 'pressed', false))
+
+const soundThroughBreak = async (page: Page) => {
+  await expect(picture(page)).toBeVisible({ timeout: 8000 })
+  await expect(picture(page)).toHaveJSProperty('muted', false)
+  await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 12_000 })
+  await expect(main(page)).toHaveJSProperty('muted', false)
+  await expect(main(page)).toHaveJSProperty('paused', false)
+}
+
+test('the press that opens a channel counts for its breaks too on an iPhone, however long the stream takes to start', async ({ page }) => {
+  await iphone(page)
+  await quietScripts(page)
+  const late = Promise.withResolvers<void>()
+  await play(page, { start: 14, end: 20 }, async () => {
+    await page.route('**/fixture/clock/primary.m3u8*', async route => {
+      await late.promise
+      return route.fallback()
+    })
+    await page.goto('/')
+    await page.getByRole('combobox', { name: 'Channel or Twitch link' }).fill('@twitchdev')
+    await page.keyboard.press('Enter')
+    await expect(main(page)).toBeVisible()
+    await pressOver(page)
+    late.resolve()
+  })
+  await expect(main(page)).toHaveJSProperty('muted', false)
+  await soundThroughBreak(page)
 })

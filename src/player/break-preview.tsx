@@ -1,4 +1,3 @@
-import type { VideoHTMLAttributes } from 'preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ArrowRightLeft } from 'lucide-preact'
 import { fullscreenElement } from '@banou/ponyfill/fullscreen'
@@ -8,9 +7,10 @@ import type { PlayerAudio } from './audio'
 import { hasStreamAudio, keepBreakChoice, previewRequest, type BreakReport } from './breaks'
 import { MediaError } from './request'
 
-export type VideoGestures = Pick<VideoHTMLAttributes<HTMLVideoElement>, 'onClick' | 'onPointerDown' | 'onDblClick'>
 type Props = {
   main: HTMLVideoElement
+  /** Shows the stream during a break. */
+  video: HTMLVideoElement
   stream: StreamControls
   channel: string
   audio: PlayerAudio
@@ -18,7 +18,6 @@ type Props = {
   resolve: NonNullable<Source['preview']>
   /** The page knows a recording of this broadcast, which reaches as far back as the viewer does. */
   recorded?: boolean
-  gestures: VideoGestures
 }
 
 const needsPreview = (main: HTMLVideoElement, stream: StreamControls, audio: PlayerAudio) => {
@@ -70,8 +69,7 @@ const followPicture = (inset: HTMLVideoElement, large: HTMLVideoElement, refused
 }
 
 /** The main clock, quality controls and rewind history run continuously, including during a handoff. */
-export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve, recorded, gestures }: Props) => {
-  const element = useRef<HTMLVideoElement>(null)
+export const BreakPreview = ({ main, video, stream, channel, audio, onPicture, resolve, recorded }: Props) => {
   const reachable = useRef(recorded)
   reachable.current = recorded
   const refused = useRef(false)
@@ -83,6 +81,7 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
   const [stage, setStage] = useState<'idle' | 'preparing' | 'break'>('idle')
   const active = stage !== 'idle'
   const [ready, setReady] = useState(false)
+  const shown = active && ready
   const [large, setLarge] = useState(true)
   const [sound, setSound] = useState(false)
   const report = (value: BreakReport) => {
@@ -216,8 +215,17 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
   }, [main, stream, audio])
 
   useLayoutEffect(() => {
-    const video = element.current
-    if (!active || !video) return
+    video.hidden = !active
+    video.ariaHidden = String(!shown)
+    if (shown) video.dataset.size = large ? 'large' : 'small'
+    return () => {
+      video.hidden = true
+      delete video.dataset.size
+    }
+  }, [video, active, shown, large])
+
+  useLayoutEffect(() => {
+    if (!active) return
     const stop = new AbortController()
     const { signal } = stop
     const recording = !unrecorded.current
@@ -260,7 +268,9 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
     return () => {
       clearTimeout(timer)
       verify.current = undefined
-      if (document.pictureInPictureElement === video && main.isConnected) void main.requestPictureInPicture().catch(() => {})
+      if (document.pictureInPictureElement === video && main.isConnected) {
+        void main.requestPictureInPicture().catch(() => document.exitPictureInPicture()).catch(() => {})
+      }
       stop.abort()
       video.pause()
       video.removeAttribute('src')
@@ -268,7 +278,7 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       setReady(false)
       setSound(false)
     }
-  }, [active, attempt, resolve, stream, main, channel, audio])
+  }, [active, attempt, resolve, stream, main, video, channel, audio])
 
   // A swap lasts for the whole break, also when another picture takes over in it.
   useLayoutEffect(() => () => setLarge(true), [active])
@@ -278,8 +288,7 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
   }, [stage, large, ready, audio, main])
 
   useLayoutEffect(() => {
-    const video = element.current
-    if (!active || !ready || !video) return
+    if (!shown) return
     if (!large) return followPicture(video, main, () => setLarge(true))
     const stopFollowing = followPicture(main, video, () => setLarge(false))
     onPicture(video)
@@ -289,15 +298,10 @@ export const BreakPreview = ({ main, stream, channel, audio, onPicture, resolve,
       restore?.()
       onPicture(undefined)
     }
-  }, [active, ready, large, sound, audio, main, onPicture])
+  }, [shown, large, sound, audio, main, video, onPicture])
 
-  if (!active) return null
-  return <>
-    <video ref={element} class="break-preview" aria-label="Live preview" muted playsInline {...gestures}
-      aria-hidden={!ready} data-size={ready ? large ? 'large' : 'small' : undefined} />
-    {ready && <button type="button" class="swap-pictures" aria-label="Swap pictures" title="Swap pictures"
-      aria-pressed={large} onClick={() => setLarge(!large)}>
-      <span>{large ? 'Ad' : 'Live'} <ArrowRightLeft size={14} /></span>
-    </button>}
-  </>
+  return shown && <button type="button" class="swap-pictures" aria-label="Swap pictures" title="Swap pictures"
+    aria-pressed={large} onClick={() => setLarge(!large)}>
+    <span>{large ? 'Ad' : 'Live'} <ArrowRightLeft size={14} /></span>
+  </button>
 }

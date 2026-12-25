@@ -420,7 +420,7 @@ test('a card never competes with a manual featured preview or an open mini playe
   await card(page, 'lake').hover()
   await page.clock.fastForward(1000)
   expect(await lookups(page)).toEqual(['studio', 'studio'])
-  await expect(page.locator('video')).toHaveCount(1)
+  await expect(page.locator('video:not([hidden])')).toHaveCount(1)
 })
 
 test('a refused card stays usable, and hovering its title retries only after leaving it', async ({ page }) => {
