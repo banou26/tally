@@ -1,17 +1,19 @@
 import { expect, it, vi } from 'vite-plus/test'
 import { attachLiveCatchUp, shouldCatchUp } from '../../../src/player/live-catchup'
 
-it('limits recovery to short delays and settles without chasing every small change', () => {
-  for (const lag of [-1, 0, 0.15, 5, 8, Infinity, NaN]) {
-    expect(shouldCatchUp(lag, 3, false)).toBe(false)
-    expect(shouldCatchUp(lag, 3, true)).toBe(false)
+it('limits recovery to delays worth it and settles without chasing every small change', () => {
+  for (const lag of [-1, 0, 0.15, 30, 600, Infinity, NaN]) {
+    expect(shouldCatchUp(lag, 3, false, false)).toBe(false)
+    expect(shouldCatchUp(lag, 3, true, false)).toBe(false)
   }
-  expect(shouldCatchUp(0.4, 3, false)).toBe(false)
-  expect(shouldCatchUp(0.4, 3, true)).toBe(true)
-  expect(shouldCatchUp(4.99, 3, false)).toBe(true)
-  expect(shouldCatchUp(2, 1.2, false)).toBe(false)
-  expect(shouldCatchUp(2, 1.2, true)).toBe(true)
-  expect(shouldCatchUp(2, 0.99, true)).toBe(false)
+  expect(shouldCatchUp(0.4, 3, false, false)).toBe(false)
+  expect(shouldCatchUp(0.4, 3, true, false)).toBe(true)
+  expect(shouldCatchUp(29.9, 3, false, false)).toBe(true)
+  expect(shouldCatchUp(2, 1.2, false, false)).toBe(false)
+  expect(shouldCatchUp(2, 1.2, true, false)).toBe(true)
+  expect(shouldCatchUp(2, 0.99, true, false)).toBe(false)
+  expect(shouldCatchUp(4.99, 3, false, true)).toBe(true)
+  expect(shouldCatchUp(5, 3, true, true)).toBe(false)
 })
 
 const setup = () => {
@@ -71,6 +73,32 @@ it('drops its own speed on a stall, seek, pause, lost clock or end and cleans up
   dispose()
   expect(update()).toBe(1)
   expect(release).toHaveBeenCalledOnce()
+})
+
+it('makes up for a longer hiccup, and leaves whoever paused or went back where they are', () => {
+  const { video, update, dispose } = setup()
+  video.buffered = { length: 1, start: () => 0, end: () => 60 }
+  const jump = (time: number) => {
+    video.currentTime = time
+    video.dispatchEvent(new Event('seeking'))
+  }
+  // Put there by a player that started again far from live.
+  expect(update(12)).toBe(1)
+  expect(update(2)).toBe(1.05)
+  video.dispatchEvent(new Event('waiting'))
+  expect(update(12)).toBe(1.05)
+  // Over a hole, by the player itself.
+  jump(11)
+  expect(update(11)).toBe(1.05)
+  jump(4)
+  expect(update(18)).toBe(1)
+  jump(9)
+  expect(update(13)).toBe(1)
+  expect(update(0)).toBe(1)
+  expect(update(13)).toBe(1.05)
+  video.dispatchEvent(new Event('pause'))
+  expect(update(14)).toBe(1)
+  dispose()
 })
 
 it('requires contiguous playable video and leaves hold-to-2x and party corrections alone', () => {

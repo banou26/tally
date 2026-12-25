@@ -33,7 +33,8 @@ const stream = async (page: Page, slow = false) => {
   }
   await page.goto('/#/live/twitchdev')
   const video = page.locator('.main-video')
-  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(11)
+  // The list begins with the first question for it, so a slow start costs nothing.
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 15_000 }).toBeGreaterThan(11)
   const finish = async () => {
     await page.evaluate(() => Reflect.set(window, 'broadcastEnded', true))
     end = true
@@ -83,6 +84,26 @@ test('a short buffer underrun recovers near live without skipping or changing th
   expect(await page.evaluate(() => Reflect.has(window, 'jumped'))).toBe(false)
   expect(await page.evaluate(() => localStorage.getItem('tally.prefs'))).toBeNull()
   await expect(page.getByRole('button', { name: 'Live', exact: true })).toBeVisible()
+})
+
+test('a hiccup of more than five seconds is made up for too, and a step back ends that', async ({ page }) => {
+  const { video, hold, held, release } = await stream(page, true)
+  const rate = () => video.evaluate((v: HTMLVideoElement) => v.playbackRate)
+  const late = () => page.getByRole('slider', { name: 'Playback position' }).evaluate((bar: HTMLInputElement) => Number(bar.max) - bar.valueAsNumber)
+  try {
+    await expect.poll(held, { timeout: 10_000 }).toBe(true)
+    await expect.poll(late, { timeout: 15_000 }).toBeGreaterThan(7)
+    expect(await rate()).toBe(1)
+    // A list that goes on would soon leave the place behind, and the player with it.
+    await hold(true)
+  } finally { release() }
+  await expect.poll(rate, { timeout: 5000 }).toBeCloseTo(1.05, 4)
+  expect(await late()).toBeGreaterThan(5)
+  await expect(page.getByRole('button', { name: 'Go live', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Rewind up to 10 seconds' }).click()
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.seeking && v.readyState >= 3)).toBe(true)
+  await page.waitForTimeout(1000)
+  expect(await rate()).toBe(1)
 })
 
 test('catch-up yields to a pause, a rewind, Go live and the end of the broadcast', async ({ page }) => {
