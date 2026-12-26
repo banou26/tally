@@ -591,7 +591,8 @@ button.reply-preview:hover { color: var(--text); text-decoration: underline }
   scrollbar-width: thin;
   overscroll-behavior: contain;
 }
-.quick-emotes .emote-grid { max-height: 83px; margin-top: 2px }
+.quick-emotes .emote-grid { max-height: min(52cqh, 334px); margin-top: 2px }
+.quick-emotes .emote-grid img { max-width: 36px; max-height: 36px }
 .quick-emotes input { border: 0; padding: 6px 4px; background: transparent; font-size: 14px }
 .quick-emotes input:focus-visible { outline: none; box-shadow: inset 0 -1px var(--accent); border-radius: 0 }
 .quick-emotes input::placeholder { color: var(--text); font-weight: 650 }
@@ -599,10 +600,9 @@ button.reply-preview:hover { color: var(--text); text-decoration: underline }
 .emote-grid-window {
   display: grid;
   gap: 3px;
-  grid-auto-rows: 36px;
   will-change: transform;
 }
-.chat .emote-grid-window button.chat-icon { width: 100%; height: 36px }
+.chat .emote-grid-window button.chat-icon { width: 100%; height: 100% }
 .emote-grid img { max-width: 30px; max-height: 28px }
 .emote-grid > span[role=status] { display: block; font-size: 13px; color: var(--muted); padding: 2px }
 .chat-body { display: flex; flex: 1; flex-direction: column; min-height: 0 }

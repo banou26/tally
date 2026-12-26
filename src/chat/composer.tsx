@@ -56,8 +56,8 @@ const EmotePicker = ({ emotes, select, close, loading, recent }: {
     return () => observer.disconnect()
   }, [search, provider, compact])
 
-  const range = virtualGridRange({ width: box.width, height: box.height, scrollTop, total: matches.length,
-    cellSize: compact ? Math.max(32, Math.floor((box.width - 23) / 6)) : 36 })
+  const size = compact ? 44 : 36
+  const range = virtualGridRange({ ...box, scrollTop, total: matches.length, cellSize: size, rowHeight: size })
   // Returning to the same offset within a frame can coalesce away the scroll event on the old grid.
   const resultsKey = Number(compact) + ':' + provider + ':' + search
 
@@ -83,6 +83,7 @@ const EmotePicker = ({ emotes, select, close, loading, recent }: {
       {matches.length ? <div class="emote-grid-spacer" style={{ height: range.totalHeight + 'px' }}>
         <div class="emote-grid-window" style={{
           transform: 'translateY(' + range.offsetTop + 'px)',
+          gridAutoRows: size + 'px',
           gridTemplateColumns: 'repeat(' + range.cols + ', minmax(0, 1fr))',
         }}>
           {matches.slice(range.startIndex, range.endIndex).map(({ code, provider, url }) =>

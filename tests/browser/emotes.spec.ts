@@ -91,7 +91,7 @@ test('removing a signed-in chat row drops its emote but keeps account emotes in 
   await expect(input).toHaveValue('RoomWave Kappa ')
 })
 
-test('emote picker uses virtual infinite scroll instead of More emotes', async ({ page }) => {
+const manyEmotes = async (page: Page) => {
   await serve(page, 'dist')
   await page.addInitScript(() => Reflect.set(window, 'fixtureReturning', true))
   const list = Array.from({ length: 400 }, (_, i) => ({ id: 'id' + i, code: 'Emote' + String(i).padStart(3, '0') }))
@@ -99,6 +99,52 @@ test('emote picker uses virtual infinite scroll instead of More emotes', async (
     headers: { 'Access-Control-Allow-Origin': '*' },
     json: list,
   }))
+}
+
+test('quick emotes show several rows above the draft and keep the full picker compact', async ({ page }) => {
+  await manyEmotes(page)
+  await page.route('https://cdn.betterttv.net/**', route => route.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56"><circle cx="28" cy="28" r="26" fill="gold"/></svg>',
+  }))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/#/live/twitchdev')
+  const draft = page.getByLabel('Chat draft', { exact: true })
+  const drawer = page.getByRole('group', { name: 'Emotes', exact: true })
+  const grid = drawer.locator('.emote-grid')
+  const open = () => page.getByRole('button', { name: 'Choose emote' }).click()
+  const check = async (minimum: number) => {
+    await expect(drawer).toBeInViewport({ ratio: 1 })
+    await expect(draft).toBeInViewport({ ratio: 1 })
+    await expect.poll(() => grid.evaluate(node => {
+      const bounds = node.getBoundingClientRect()
+      const buttons = [...node.querySelectorAll('button')].map(b => b.getBoundingClientRect())
+      return new Set(buttons.filter(b => b.top >= bounds.top && b.bottom <= bounds.bottom).map(b => b.top)).size
+    })).toBeGreaterThanOrEqual(minimum)
+    expect(await drawer.evaluate(node => node.scrollWidth <= node.clientWidth &&
+      node.getBoundingClientRect().bottom <= document.querySelector('.draft')!.getBoundingClientRect().top)).toBe(true)
+  }
+  await open()
+  await check(6)
+  const first = drawer.getByAltText('Emote000')
+  await expect.poll(() => first.evaluate(img => img.clientHeight)).toBeGreaterThanOrEqual(34)
+  await drawer.getByRole('button', { name: 'All emotes' }).click()
+  await expect.poll(() => first.evaluate(img => img.clientHeight)).toBe(28)
+  await drawer.getByRole('button', { name: 'Close emotes' }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await open()
+  await check(3)
+  await page.setViewportSize({ width: 320, height: 620 })
+  await check(2)
+  await page.goto('/#/chat/twitchdev')
+  await open()
+  await check(5)
+  await grid.evaluate(node => { node.scrollTop = node.scrollHeight })
+  await drawer.getByRole('button', { name: 'Emote399' }).click()
+  await expect(draft).toHaveValue('Emote399 ')
+})
+
+test('emote picker uses virtual infinite scroll instead of More emotes', async ({ page }) => {
+  await manyEmotes(page)
   await page.goto('/#/live/twitchdev')
   await page.getByText('Sign in to chat', { exact: true }).click()
   const input = page.getByLabel('Message', { exact: true })
