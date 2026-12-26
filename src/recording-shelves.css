@@ -36,12 +36,11 @@
   .recording-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px }
   .recording-toolbar .recording-view { width: max-content }
   .recording-toolbar .filter-field { width: 100%; grid-column: 1; grid-row: 2 }
-  .recording-toolbar .filter-field input { font-size: 16px }
   .recording-toolbar :is(.feed-button, .sorting) { margin: 0; justify-content: center; padding-inline: 8px }
   .recording-toolbar .feed-button { grid-column: 2; grid-row: 2 }
   .recording-dates { justify-content: flex-start; gap: 9px }
   .recording-dates label { flex-direction: column; flex: 1 1 115px; align-items: flex-start; gap: 3px }
-  .recording-dates input { width: 100%; padding: 5px; font-size: 12px }
+  .recording-dates input { width: 100%; padding: 5px }
   .recording-shelf[data-day] .section-heading { gap: 8px }
   .recording-shelf[data-day] h2 { font-size: 17px }
 }
@@ -49,6 +48,5 @@
   .recording-view button { padding-inline: 8px }
   .recording-view svg, .recording-toolbar .sorting svg:first-child, .recording-toolbar .feed-button svg { display: none }
   .recording-toolbar .filter-field { gap: 4px; padding-inline: 7px }
-  .recording-toolbar .filter-field input { font-size: 14px }
   .recording-toolbar .feed-button { font-size: 12px }
 }

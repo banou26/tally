@@ -65,7 +65,6 @@
 }
 @container (width < 575px) { .party-badge .party-title { display: none } }
 @media (width < 740px) {
-  .party-sheet .party-invite input:not([readonly]) { font-size: 16px }
   .party-badge .party-title { display: none }
 }
 .party-tools, .party-chat { position: fixed; right: 16px; bottom: calc(var(--bottom, 0px) + 16px); z-index: 20 }

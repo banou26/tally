@@ -198,7 +198,6 @@
   .directory .directory-heading, .directory > h1 { margin-bottom: 15px }
   .directory h1 { font-size: 25px }
   .directory-heading .filter-field { width: min(100%, 206px) }
-  .directory-heading .filter-field input { font-size: 16px }
   .directory-heading .directory-actions { gap: 3px }
   .directory-tabs { gap: 19px; margin-bottom: 17px }
   .directory-tabs :is(a,button) { font-size: 13px; padding-bottom: 11px }

@@ -691,6 +691,3 @@ button.reply-preview:hover { color: var(--text); text-decoration: underline }
   .chat button.jump-chat { padding: 6px 8px }
   .moderator-tools { padding-block: 2px }
 }
-@media (max-width: 740px), (pointer: coarse) {
-  .chat .draft input, .chat-search input { font-size: 16px }
-}

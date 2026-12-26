@@ -56,6 +56,8 @@
   --live: #bf1227;
   --shadow: 0 12px 56px #16142524, 0 0 0 1px #1818200b;
 }
+/* Safari on an iPhone otherwise enlarges long texts when the phone is turned on its side. */
+:root { -webkit-text-size-adjust: 100% }
 :root body {
   background: inherit; color: inherit; font: inherit; letter-spacing: inherit;
   font-synthesis: none; -webkit-font-smoothing: antialiased;
@@ -76,6 +78,8 @@ button, input, select {
   letter-spacing: inherit;
   min-width: 0;
 }
+/* Safari on an iPhone enlarges the page for a field with smaller letters, and leaves it so. */
+@media (pointer: coarse) { input { font-size: 16px !important } }
 button, select { cursor: pointer }
 button { touch-action: manipulation; font-weight: 580; font-size: 13px; line-height: 1.3; border: 0 }
 button:hover:not(:disabled) { background-color: var(--hover) }
