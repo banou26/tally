@@ -39,7 +39,7 @@ const messages = {
 }
 
 /** Reveal only the story viewer. No channel player or account page is offered as an alternative. */
-export const StoryViewer = ({ session, close }: { session: Session, close: () => void }) => {
+export const StoryViewer = ({ session, main, close }: { session: Session, main?: HTMLVideoElement, close: () => void }) => {
   const host = useRef<HTMLDivElement>(null)
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<'loading' | 'open' | 'denied' | keyof typeof messages>('loading')
@@ -53,7 +53,6 @@ export const StoryViewer = ({ session, close }: { session: Session, close: () =>
     iframe.title = 'Stories viewer'
     iframe.referrerPolicy = 'no-referrer'
     iframe.inert = true
-    const main = document.querySelector<HTMLVideoElement>('.player .main-video')
     let resumeAudio = false
     setState('loading')
     host.current!.append(iframe)

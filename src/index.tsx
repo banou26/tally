@@ -656,7 +656,7 @@ const App = () => {
       channels={followed.filter(row => !hidden.includes(row.login))} connected={!!session} />}
     {editingOverlay && openOverlay && <OverlaySettings settings={overScreen} update={updateOverlay} close={() => setEditingOverlay(false)} />}
     {prompt}
-    {session && stories === session && <StoryViewer session={session} close={() => {
+    {session && stories === session && <StoryViewer session={session} main={playerVideo} close={() => {
       setStories(undefined)
       directory.clearStoryHint()
     }} />}

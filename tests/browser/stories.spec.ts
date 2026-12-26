@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { movableClock, serve } from './fixture'
+import { choose, movableClock, serve } from './fixture'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const story = (page: Page) => page.getByRole('dialog', { name: 'Stories', exact: true })
@@ -45,6 +45,21 @@ test('stories are opt-in, open once inside Tally and close back onto the same li
   await expect(page.locator('.main-video')).toHaveJSProperty('muted', before)
   expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['studio'])
   expect(page.context().pages()).toHaveLength(1)
+})
+
+test('the stream is silent while a story plays, also in the floating chat window', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Document Picture-in-Picture needs desktop Chromium')
+  await choose(page, { overScreen: { enabled: true } })
+  await setup(page)
+  await page.locator('.player').hover()
+  const [pip] = await Promise.all([page.context().waitForEvent('page'), button(page, 'Picture in picture').click()])
+  const main = pip.locator('.main-video')
+  await expect(main).toHaveJSProperty('muted', false)
+  await entry(page).click()
+  await expect(page.frameLocator('iframe[title="Stories viewer"]').getByText('Painting day')).toBeVisible()
+  await expect(main).toHaveJSProperty('muted', true)
+  await button(page, 'Close stories').click()
+  await expect(main).toHaveJSProperty('muted', false)
 })
 
 test('a no-new-stories hint still lets viewers open existing stories, and the viewer close dismisses Tally', async ({ page }) => {
