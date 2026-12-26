@@ -95,8 +95,9 @@ const linkText = (text: string, viewer?: string) => {
     const address = part.replace(/[.,!?;:]+$/, '')
     const url = URL.parse(address)
     if (!url || url.username || url.password || !['https:', 'http:'].includes(url.protocol)) return part
-    const drops = dropsLink(url)
-    if (drops) return <><a href={dropsRoute(drops)} dir="ltr">{address}</a>{part.slice(address.length)}</>
+    const dropAddress = address.replace(/[)\]}]+$/, '')
+    const drops = dropsLink(dropAddress === address ? url : dropAddress)
+    if (drops) return <><a href={dropsRoute(drops)} dir="ltr">{dropAddress}</a>{part.slice(dropAddress.length)}</>
     const target = targetOf(address)
     return <><a href={target ? shareLink(target) : chatDestination(url) ?? url.href} target="_blank" rel="noopener noreferrer nofollow ugc"
       dir="ltr">{address}</a>{part.slice(address.length)}</>

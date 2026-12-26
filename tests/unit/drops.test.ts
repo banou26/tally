@@ -58,9 +58,10 @@ it('accepts Twitch inventory and campaign links without carrying other parameter
   const id = 'a4c78771-96ba-4ab4-83c9-830129320e4e'
   expect(dropsLink(url + '?dropID=' + id + '&lang=en')).toEqual({ id })
   expect(dropsLink('https://www.twitch.tv/drops/inventory')).toBe('inventory')
+  expect(dropsLink('https://twitch.tv/drops/')).toBe('inventory')
   expect(dropsLink(url)).toBe('campaigns')
   for (const bad of ['?dropID=', '?dropID=abc&dropID=def', '?dropID=abc%2Fdef', '?dropID=' + 'x'.repeat(129)]) {
-    expect(dropsLink(url + bad)).toBeUndefined()
+    expect(dropsLink(url + bad)).toBe('campaigns')
   }
   expect(dropsLink('https://www.twitch.tv.example/drops/campaigns')).toBeUndefined()
   expect(dropsLink('https://viewer@www.twitch.tv/drops/inventory')).toBeUndefined()

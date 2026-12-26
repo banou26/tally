@@ -273,7 +273,7 @@ test('panel links to channels, videos, clips and Drops open in Tally', async ({ 
   const { about } = await open(page, login => ({ login, followers: { totalCount: 1 }, panels: [{
     type: 'DEFAULT', title: 'A friend', imageURL: image, linkURL: 'http://twitch.tv/River?tt_medium=panel',
     description: '[Best clip](https://www.twitch.tv/river/clip/Demo) [Last show](https://www.twitch.tv/videos/400?t=1h) ' +
-      '[Campaigns](https://www.twitch.tv/drops/campaigns) [Inventory](https://www.twitch.tv/drops/inventory) [Subscribe](https://www.twitch.tv/subs/river)',
+      '[Campaigns](https://www.twitch.tv/drops/campaigns?dropID=river&dropID=lake) [Inventory](https://www.twitch.tv/drops/inventory) [Subscribe](https://www.twitch.tv/subs/river)',
   }] }))
   await about.scrollIntoViewIfNeeded()
   await expect(about.getByRole('link', { name: 'Best clip' })).toHaveAttribute('href', '#/clip/Demo')

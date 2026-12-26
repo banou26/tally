@@ -552,6 +552,12 @@ test('Drops links in chat stay in Tally and keep only the public campaign identi
   await expect(campaign).toHaveAttribute('href', '#/drops/campaigns/drawing')
   const inventory = log.getByRole('link', { name: /drops\/inventory/ })
   await expect(inventory).toHaveAttribute('href', '#/drops/inventory')
+  const link = 'https://twitch.tv/drops/campaigns?dropID=river'
+  push('@id=more;user-id=81 :sky!s PRIVMSG #lake :(' + link + ') ' + link + '&dropID=lake')
+  await expect(log.getByRole('link', { name: /river/ }).first()).toHaveAttribute('href', '#/drops/campaigns/river')
+  await expect(log.getByRole('link', { name: /river/ }).first()).toHaveText(link)
+  await expect(log.getByRole('link', { name: /dropID=lake/ })).toHaveAttribute('href', '#/drops/campaigns')
+  await expect(log.locator('a[href*="twitch.tv/drops"]')).toHaveCount(0)
   await inventory.click()
   await expect(page).toHaveURL(/#\/drops\/inventory$/)
   await expect(page.getByRole('main')).toContainText('Sketchbook')

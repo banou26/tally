@@ -17,11 +17,10 @@ export type DropsTarget = 'inventory' | 'campaigns' | { id: string }
 
 /** Only the public campaign ID goes into a Drops route. No link can select a reward to claim. */
 export const dropsPath = (url: URL): DropsTarget | undefined => {
-  if (/^\/drops\/inventory\/?$/.test(url.pathname)) return 'inventory'
-  if (!/^\/drops\/campaigns\/?$/.test(url.pathname)) return
+  if (/^\/drops(?:\/inventory)?\/?$/i.test(url.pathname)) return 'inventory'
+  if (!/^\/drops\/campaigns\/?$/i.test(url.pathname)) return
   const [id, extra] = url.searchParams.getAll('dropID')
-  if (id === undefined) return 'campaigns'
-  if (extra === undefined && /^[\w-]{1,128}$/.test(id)) return { id }
+  return id && extra === undefined && /^[\w-]{1,128}$/.test(id) ? { id } : 'campaigns'
 }
 
 export const dropsLink = (input: string | URL) => {
