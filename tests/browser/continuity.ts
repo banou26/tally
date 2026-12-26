@@ -19,7 +19,7 @@ type Scenario = {
   start?: number, end?: number, again?: [number, number], lateTail?: boolean, skew?: number, failure?: number, missingClock?: boolean, anotherBreak?: boolean,
   rejectFirst?: boolean, pending?: boolean, windowSegments?: 13 | 15, lateClock?: boolean, refresh?: 'normal' | 'late',
   omitMarker?: number[], firstEnd?: number, liveParts?: number[], resumePrimary?: Promise<void>, nextLive?: Promise<void>, shiftLiveTarget?: boolean,
-  recording?: 'public' | 'refused' | 'limited' | 'finished' | 'interrupted' | 'silent',
+  recording?: 'public' | 'refused' | 'limited' | 'finished' | 'interrupted' | 'silent' | 'muted',
 }
 
 export const play = async (page: Page, {
@@ -109,8 +109,10 @@ export const play = async (page: Page, {
         const group = ranges.slice(i * 5, i * 5 + 5)
         return '#EXTINF:10.000,\n#EXT-X-BYTERANGE:' + group.reduce((sum, [length]) => sum + length!, 0) + '@' + group[0]![1] + '\nlive.mp4\n'
       })
+      const files = segments.join('')
       return route.fulfill({ body: header!.replace('TARGETDURATION:2', 'TARGETDURATION:12\n#EXT-X-PLAYLIST-TYPE:EVENT') +
-        segments.join('') + (recording === 'finished' ? '#EXT-X-ENDLIST\n' : '') })
+        (recording === 'muted' ? files.replaceAll('live.mp4', 'live-muted.mp4') : files) +
+        (recording === 'finished' ? '#EXT-X-ENDLIST\n' : '') })
     })
   }
   for (const which of ['primary', 'live']) {

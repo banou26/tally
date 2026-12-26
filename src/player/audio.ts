@@ -11,12 +11,12 @@ export const playerAudio = (initial?: Partial<AudioPreference>, onChange?: (stat
   let audible = typeof saved === 'number' && Number.isFinite(saved) && saved > 0 ? Math.min(1, Math.round(saved * 100) / 100) : (volume || 1)
   let muted = volume === 0 ? true : !!initial?.muted
   let alternate: { main: HTMLVideoElement, picture: HTMLVideoElement } | undefined
-  let held: HTMLVideoElement | undefined
+  let held: { main: HTMLVideoElement } | undefined
   let preview: { main: HTMLVideoElement, muted: boolean } | undefined
   const target = (video: HTMLVideoElement) => alternate?.main === video ? alternate.picture : video
   const output = (video: HTMLVideoElement) => preview?.main === video
     ? { volume: target(video).volume, muted: preview.muted }
-    : held === video ? { volume: video.volume, muted } : target(video)
+    : held?.main === video ? { volume: video.volume, muted } : target(video)
   const notify = () => onChange?.({ volume, audible, muted })
   // Restore the actual mute, including browser policy. The audible picture can
   // change while the pointer stays on one channel in the sidebar.
@@ -27,23 +27,24 @@ export const playerAudio = (initial?: Partial<AudioPreference>, onChange?: (stat
     return () => {
       if (preview !== next) return
       preview = undefined
-      target(main).muted = held === main || next.muted
+      target(main).muted = held?.main === main || next.muted
     }
   }
   // Leave autoplay policy alone. Once playing, silence only the first moments
   // of a confirmed break while its live picture loads. Never persist this mute.
   const hold = (main: HTMLVideoElement) => {
+    const current = { main }
     let timer: ReturnType<typeof setTimeout> | undefined
     const quiet = () => {
       if (main.paused || output(main).muted || alternate || held) return
-      held = main
+      held = current
       main.muted = true
       timer = setTimeout(release, 1500)
     }
     const release = () => {
       clearTimeout(timer)
       main.removeEventListener('playing', quiet)
-      if (held !== main) return
+      if (held !== current) return
       held = undefined
       main.muted = muted || preview?.main === main
     }
@@ -55,12 +56,15 @@ export const playerAudio = (initial?: Partial<AudioPreference>, onChange?: (stat
   // but keep the viewer's persistent volume and mute choices independent of a handoff.
   const transfer = (main: HTMLVideoElement, picture: HTMLVideoElement) => {
     const next = { main, picture }
-    const silent = main.muted
+    // The opening hold can still own the mute. Hand off the viewer's setting and retire that hold
+    // before its timer can turn the smaller picture's sound back on.
+    const silent = preview?.main === main || output(main).muted
+    if (held?.main === main) held = undefined
     const changed = () => main.dispatchEvent(new Event('volumechange'))
     alternate = next
     picture.volume = main.volume
     main.muted = true
-    picture.muted = silent
+    setMuted(picture, silent)
     picture.addEventListener('volumechange', changed)
     changed()
     return () => {
@@ -78,8 +82,9 @@ export const playerAudio = (initial?: Partial<AudioPreference>, onChange?: (stat
     const current = target(video)
     if (preview?.main === video) preview.muted = muted
     current.volume = volume
-    setMuted(current, held === video || preview?.main === video || muted)
-    if (held === video || preview?.main === video) video.dispatchEvent(new Event('volumechange'))
+    const quiet = held?.main === video || preview?.main === video
+    setMuted(current, quiet || muted)
+    if (quiet) video.dispatchEvent(new Event('volumechange'))
   }
   const sync = (next: AudioPreference, video?: HTMLVideoElement) => {
     volume = Math.max(0, Math.min(1, Math.round(next.volume * 100) / 100))

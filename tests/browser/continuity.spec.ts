@@ -15,15 +15,30 @@ const sample = (page: Page) => page.locator('.player').evaluate(root =>
     muted: video.muted, paused: video.paused, ready: video.readyState, width: video.videoWidth,
   })))
 
+const startMeter = async (page: Page) => {
+  // Firefox and WebKit require a trusted gesture to start an audio context.
+  await page.evaluate(() => document.addEventListener('click', () => {
+    const context = new AudioContext()
+    Reflect.set(window, 'testMeter', context)
+    void context.resume()
+  }, { once: true }))
+  await page.getByLabel('Volume', { exact: true }).click()
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'testMeter')?.state)).toBe('running')
+}
+
 // Sample the generated corner and strongest tone. Prefer a passive capture. A routed element
 // stays connected at unity gain to the muted test device for the rest of its lifetime.
 const tone = (locator: ReturnType<typeof main>) => locator.evaluate(async (video: HTMLVideoElement) => {
   const context = Reflect.get(window, 'testMeter') as AudioContext
-  const meter = context.createAnalyser()
   const capture = (video as HTMLVideoElement & { captureStream?: () => MediaStream }).captureStream?.()
-  const source = capture ? context.createMediaStreamSource(capture) : context.createMediaElementSource(video)
+  const routed = Reflect.get(video, 'meterSource') as MediaElementAudioSourceNode | undefined
+  const source = capture ? context.createMediaStreamSource(capture) : routed ?? context.createMediaElementSource(video)
+  if (!capture && !routed) {
+    source.connect(context.destination)
+    Reflect.set(video, 'meterSource', source)
+  }
+  const meter = context.createAnalyser()
   source.connect(meter)
-  if (!capture) meter.connect(context.destination)
   try {
     meter.fftSize = 4096
     const bins = new Float32Array(meter.frequencyBinCount)
@@ -44,10 +59,8 @@ const tone = (locator: ReturnType<typeof main>) => locator.evaluate(async (video
     return { color: pixel[0]! > pixel[2]! ? 'red' : 'blue', hz: Math.round(hz), muted: video.muted,
       context: context.state, clock: context.currentTime, volume: video.volume }
   } finally {
-    if (capture) {
-      source.disconnect()
-      capture.getTracks().forEach(track => track.stop())
-    }
+    source.disconnect(meter)
+    capture?.getTracks().forEach(track => track.stop())
   }
 }, undefined, { timeout: 2800 })
 
@@ -282,14 +295,7 @@ test('a timed-out cold preview restores sound without saving an automatic mute',
 test('a moving mid-roll plays the blue 880 Hz programme and returns to the red 440 Hz source', async ({ page }) => {
   await play(page, { start: 14, end: 20 })
   const original = await main(page).elementHandle()
-  // Firefox and WebKit require a trusted gesture to start an audio context.
-  await page.evaluate(() => document.addEventListener('click', () => {
-    const context = new AudioContext()
-    Reflect.set(window, 'testMeter', context)
-    void context.resume()
-  }, { once: true }))
-  await page.getByLabel('Volume', { exact: true }).click()
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'testMeter')?.state)).toBe('running')
+  await startMeter(page)
   await page.getByLabel('Volume', { exact: true }).fill('0.65')
   await expect(picture(page)).toBeVisible({ timeout: 7500 })
   // Tally asks two and a half seconds before the break, never earlier.
@@ -320,6 +326,26 @@ test('a moving mid-roll plays the blue 880 Hz programme and returns to the red 4
   expect(metrics.wait).toBe(0)
   expect(metrics.presented).toBeGreaterThan(30)
   expect(metrics.longestGap).toBeLessThan(1000)
+  await page.evaluate(() => Reflect.get(window, 'testMeter').close())
+})
+
+test('sound follows the large picture through two breaks and a change of source', async ({ page }) => {
+  test.setTimeout(38_000)
+  await play(page, { start: 12, end: 16, again: [26, 32], recording: 'refused' })
+  await startMeter(page)
+  const volume = page.getByLabel('Volume', { exact: true })
+  await volume.fill('0.45')
+  await expect(picture(page)).toBeVisible({ timeout: 7000 })
+  expect(Math.abs((await tone(picture(page))).hz - 880)).toBeLessThan(24)
+  await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 10_000 })
+  expect(Math.abs((await tone(main(page))).hz - 440)).toBeLessThan(24)
+  await page.evaluate(() => Reflect.set(window, 'recordingStatus', 0))
+  await expect(picture(page)).toBeVisible({ timeout: 12_000 })
+  const again = await tone(picture(page))
+  expect(again).toMatchObject({ color: 'blue', muted: false, volume: expect.closeTo(0.45, 3) })
+  expect(Math.abs(again.hz - 880)).toBeLessThan(24)
+  await expect(main(page)).toHaveJSProperty('muted', true)
+  expect(await reads(page)).toEqual(['twitchdev'])
   await page.evaluate(() => Reflect.get(window, 'testMeter').close())
 })
 

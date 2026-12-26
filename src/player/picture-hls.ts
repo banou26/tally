@@ -307,6 +307,10 @@ export const startRecording = (
     hls.startLoad(-1)
   })
   hls.on(Hls.Events.BUFFER_CODECS, (_, data) => { sound ||= !!bufferCodecs(data).audio })
+  // A muted part of a recording still declares an audio codec. Try the simultaneous stream at that part.
+  hls.on(Hls.Events.FRAG_CHANGED, (_, { frag }) => {
+    if (/-muted\.(?:ts|mp4|m4s)$/i.test(URL.parse(frag.url)?.pathname ?? '')) fail('Missing sound')
+  })
   // A channel that went live again keeps its earlier recording on the page for a moment.
   hls.on(Hls.Events.LEVEL_UPDATED, (_, { details }) => { if (!details.live) fail('Recording ended') })
   hls.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) fail('Picture unavailable') })

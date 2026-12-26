@@ -56,6 +56,37 @@ it('leaves an autoplay mute alone and removes a pending listener on cancellation
   expect(video.muted).toBe(false)
 })
 
+it('passes live sound to the large picture even when the opening mute has not been released yet', () => {
+  const { video, audio, notify } = player()
+  const picture = player(true).video
+  const release = audio.hold(video)
+  video.dispatchEvent(new Event('playing'))
+  expect(video.muted).toBe(true)
+  const restore = audio.transfer(video, picture)
+  expect(picture.muted).toBe(false)
+  expect(picture.volume).toBe(.5)
+  release()
+  vi.advanceTimersByTime(2000)
+  expect(video.muted).toBe(true)
+  expect(picture.muted).toBe(false)
+  restore()
+  expect(video.muted).toBe(false)
+  expect(notify).not.toHaveBeenCalled()
+})
+
+it('a choice to mute while the live picture loads lasts through the handoff', () => {
+  const { video, audio } = player()
+  const picture = player(true).video
+  const release = audio.hold(video)
+  video.dispatchEvent(new Event('playing'))
+  audio.toggle(video)
+  const restore = audio.transfer(video, picture)
+  release()
+  expect([video.muted, picture.muted]).toEqual([true, true])
+  restore()
+  expect(video.muted).toBe(true)
+})
+
 it('a sidebar preview silences the selected picture through a break and restores the viewer setting', () => {
   const { audio, video, notify } = player()
   const picture = player(true).video

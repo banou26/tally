@@ -134,7 +134,7 @@ test('a swap lasts when the simultaneous stream takes over from the recording', 
   expect(await page.evaluate(() => Reflect.get(window, 'silenced'))).toBeUndefined()
 })
 
-for (const recording of ['refused', 'finished', 'silent'] as const) {
+for (const recording of ['refused', 'finished', 'silent', 'muted'] as const) {
   test('the simultaneous stream takes over from a recording that is ' + recording, async ({ page }) => {
     await play(page, { start: 14, recording })
     // The first picture on the screen is already the simultaneous one.
@@ -143,5 +143,7 @@ for (const recording of ['refused', 'finished', 'silent'] as const) {
     expect(Math.abs(red! - blue!)).toBeLessThan(1)
     expect(await reads(page)).toEqual(['twitchdev'])
     await expect(status(page)).toHaveAttribute('data-break-state', 'alternate_playing')
+    await expect(picture(page)).toHaveJSProperty('muted', false)
+    await expect(main(page)).toHaveJSProperty('muted', true)
   })
 }
