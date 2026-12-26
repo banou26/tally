@@ -1,16 +1,17 @@
 import { accountRequest, accountRequests } from './account-requests'
 import type { Session } from './auth'
 import { avatar, image, isFatalFrameError } from './card-fields'
-import { eligible, viewsCount } from './catalog'
+import { eligible, followedLiveField, parseFollowed, viewsCount, type Followed } from './catalog'
 import { accountRail, type BroadcastCursor, type FollowedVideo, type FollowingPage } from './following'
 import { clock } from './replay'
 import { targetOf } from './routes'
 
 // The Following videos connection spans all followed channels, including those that are offline.
 // Only the signed-in Twitch page requests another page. Continue Watching is a separate connection.
-const query = `query TallyFollowingBroadcasts($cursor: Cursor) {
+const query = (first: boolean) => `query TallyFollowingBroadcasts($cursor: Cursor) {
   currentUser {
     id
+    ${first ? followedLiveField : ''}
     followedVideos(first: 50, after: $cursor, types: [ARCHIVE]) {
       pageInfo { hasNextPage }
       edges { cursor node {
@@ -31,7 +32,7 @@ type Broadcast = {
   game?: { displayName?: string, slug?: string } | null,
   self?: { viewingHistory?: { position?: number } | null },
 }
-type Result = {
+type Result = Followed & {
   currentUser?: { id?: string, followedVideos?: {
     edges?: ({ cursor?: string, node?: Broadcast | null } | null)[], pageInfo?: { hasNextPage?: boolean }
   } | null } | null
@@ -83,7 +84,8 @@ export const parseBroadcasts = ({ currentUser }: Result, previous?: BroadcastCur
     const row = edge?.node && recording(edge.node)
     if (row) videos.set(row.target.id, row)
   }
-  return { videos: [...videos.values()], channels: [], games: [], account: {}, next }
+  const account = previous ? undefined : parseFollowed({ currentUser }, viewer)
+  return { videos: [...videos.values()], channels: [], games: [], account: account ?? {}, next }
 }
 
 /** The first page can also populate the sidebar when the viewer opened the timeline directly. */
@@ -93,12 +95,14 @@ export const broadcastPage = async (session: Session, signal: AbortSignal, previ
   try {
     return await read(async (frame, active) => {
       const [page, account] = await Promise.all([
-        accountRequest<Result>(frame, active, query, { cursor: previous?.after ?? null }).then(data => parseBroadcasts(data, previous)),
+        accountRequest<Result>(frame, active, query(!previous), { cursor: previous?.after ?? null }).then(data => parseBroadcasts(data, previous)),
         !previous && accountRail(frame, active).catch(error => {
           if (active.aborted || isFatalFrameError(error)) throw error
         }),
       ])
-      if (account) page.account = account
+      // Twitch can show the avatar before it has drawn a single channel. Keep a complete
+      // sidebar's order and offline rows, otherwise use the live list from the same account.
+      if (account) page.account = account.whole ? account : { ...account, ...page.account }
       return page
     })
   } finally { done.abort() }

@@ -37,6 +37,13 @@ it('skips other video types, broken links, disallowed games and ongoing streams 
   expect(result.next).toEqual({ viewer: '42', after: 'page-6' })
 })
 
+it('only the initial page supplies live follows, even if a later response contains them', () => {
+  const live = { login: 'studio', stream: { type: 'live', viewersCount: 410 } }
+  const data = { currentUser: { ...page([{}]).currentUser, followedLiveUsers: { edges: [{ node: live }] } } }
+  expect(parseBroadcasts(data).account).toMatchObject({ follows: [{ login: 'studio', live: true, viewers: '410 viewers' }], whole: true })
+  expect(parseBroadcasts(data, cursor).account).toEqual({})
+})
+
 it('uses only approved images and valid positions and keeps one entry per broadcast across overlaps', () => {
   const other = {
     id: '102', createdAt: 'invalid', previewThumbnailURL: 'https://images.example/lake.jpg',

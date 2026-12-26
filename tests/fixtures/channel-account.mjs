@@ -133,11 +133,17 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
     const user = { id: channelID, login, self, channel, chatSettings: { rules: config.rules ?? [], ...config.chatSettings } }
     const result = await config.handle?.(name, variables)
     if (result !== undefined) return { data: result }
+    const liveFollows = () => ({ edges: Object.entries(window.fixtureLive).map(([login, viewersCount]) => ({ node: {
+      login, displayName: login[0].toUpperCase() + login.slice(1), roles: { isPartner: false, isAffiliate: true },
+      stream: { type: 'live', title: login + ' paints', viewersCount, game: { displayName: 'Art', slug: 'art' } },
+    } })) })
     switch (name) {
       case 'TallyFollowingBroadcasts': {
         if (mutation || variables.cursor !== null && variables.cursor !== 'earlier') throw Error('Unexpected timeline request')
         const earlier = variables.cursor === 'earlier'
-        return { data: { currentUser: { id: me.id, followedVideos: {
+        const fields = operation.selectionSet.selections[0].selectionSet.selections
+        const withFollows = fields.some(field => field.name.value === 'followedLiveUsers')
+        return { data: { currentUser: { id: me.id, followedLiveUsers: withFollows && window.fixtureLive ? liveFollows() : null, followedVideos: {
           pageInfo: { hasNextPage: !earlier }, edges: [{ cursor: earlier ? 'end' : 'earlier', node: {
             id: earlier ? '507' : '508', broadcastType: 'ARCHIVE', status: 'RECORDED', lengthSeconds: 2400,
             title: earlier ? 'Sunrise study' : 'Sunset study', owner: { login: 'fixturelake', displayName: 'Lake' },
@@ -151,12 +157,8 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
         } } }
       case 'TallyFollowedLive': {
         // Who of the followed channels is live, with their viewers.
-        const { fixtureLive } = window
-        if (!fixtureLive) throw Error('No list')
-        return { data: { currentUser: { id: me.id, followedLiveUsers: { edges: Object.entries(fixtureLive).map(([login, viewersCount]) => ({ node: {
-          login, displayName: login[0].toUpperCase() + login.slice(1), roles: { isPartner: false, isAffiliate: true },
-          stream: { type: 'live', title: login + ' paints', viewersCount, game: { displayName: 'Art', slug: 'art' } },
-        } })) } } } }
+        if (!window.fixtureLive) throw Error('No list')
+        return { data: { currentUser: { id: me.id, followedLiveUsers: liveFollows() } } }
       }
       case 'TallyPlaybackBenefit':
         return { data: { currentUser: { id: me.id }, user: { login, self: { subscriptionBenefit: self.subscriptionBenefit } } } }

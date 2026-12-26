@@ -96,7 +96,7 @@ type AccountLists = {
   whole?: boolean, started?: string[],
 }
 
-// Home, Browse and Live use the very same anonymous catalog. Share a pending
+// Home, Browse, Live and the Timeline sidebar use the same anonymous catalog. Share a pending
 // read as well as a fresh result. Leaving these views cancels the request,
 // and a failed read must never be reused by Retry.
 const useHomeCatalog = (visible: boolean) => {
@@ -126,7 +126,8 @@ const useHomeCatalog = (visible: boolean) => {
 export const useDirectory = (view: View | undefined, session: Session | undefined, expire: () => void, restoring = false, alerts = false,
   watched?: string) => {
   const homeView = view?.kind === 'home' || view?.kind === 'browse' || (view?.kind === 'live' && !view.small)
-  const readHome = useHomeCatalog(homeView)
+  const timeline = view?.kind === 'following' && view.tab === 'timeline'
+  const readHome = useHomeCatalog(homeView || timeline)
   const [home, setHome] = useState<Catalog>()
   const [page, setPage] = useState<Page>()
   const recent = useRef(new Map<string, { at: number, page: Page }>())
@@ -259,6 +260,8 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
       }
       if (view.kind === 'following') {
         if (!session) return
+        // A direct Timeline visit has no Home list yet. Never wait for it to show the recordings.
+        const general = timeline && !lists?.live?.length ? readHome().catch(() => undefined) : undefined
         const after = prior?.next
         const next = view.tab === 'timeline'
           ? await broadcastPage(session, signal, typeof after === 'object' ? after : undefined)
@@ -266,7 +269,11 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
             following => show({ following, partial: true }), onSidebar)
         if (cancelled()) return
         const data = prior ? appendFollowing(prior, next) : next
-        if (view.tab === 'timeline' && !prior) onSidebar(data.account)
+        if (timeline && !prior) {
+          onSidebar(data.account)
+          if (!data.account.follows) check()
+        }
+        void general?.then(list => { if (list?.channels.length) remember({}, { live: list.channels }) })
         if (view.tab === 'live') remember(liveTab(data))
         if (view.tab === 'channels') remember({}, { members: data.channels })
         if (view.tab === 'overview' && !data.account.follows) remember({ follows: data.channels })

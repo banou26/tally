@@ -34,7 +34,7 @@ export const checkActions = async (page, stories = false) => {
         '<!doctype html><body><script>(' + mountStoryView.toString() +
           ')(document, "carousel", () => history.pushState(null, "", "/fixturelake/stories"))</script>')
       if (url.pathname !== grid && url.pathname !== card) return route.abort()
-      const body = '<!doctype html><meta charset="utf-8"><body><script>(' + mountAccount.toString() +
+      const body = '<!doctype html><meta charset="utf-8"><body><script>window.fixtureLive = { paintings: 620 };(' + mountAccount.toString() +
         ')(document, location.pathname, ' + JSON.stringify(account) +
         ', change => console.log("Changed fixture: " + change), { confirmUnfollow: true, recent: true })</script>'
       return viewerPage(context, route, body)
@@ -92,6 +92,7 @@ export const checkActions = async (page, stories = false) => {
   await page.getByRole('link', { name: 'Broadcast timeline' }).click()
   const titles = page.locator('main .broadcasts .media-title')
   await expect(titles).toHaveText(['Sunset study'], { timeout: 12_000 })
+  await expect(page.getByRole('region', { name: 'Followed Channels' }).getByRole('link', { name: /Paintings.*620/ })).toBeVisible()
   await button('Show more').click()
   await expect(titles).toHaveText(['Sunset study', 'Sunrise study'], { timeout: 12_000 })
   await expect(page.locator('iframe.catalog-source')).toHaveCount(0)

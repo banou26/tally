@@ -101,12 +101,11 @@ const views = {
   }`,
 }
 
-/** Only for the viewer's own session. Twitch names at most a hundred. */
-export const followedQuery = `query TallyFollowedLive {
-  currentUser { id followedLiveUsers(first: 100) { edges { node {
+/** Only inside currentUser on the viewer's signed-in page. Twitch names at most a hundred. */
+export const followedLiveField = `followedLiveUsers(first: 100) { edges { node {
     login displayName profileImageURL(width: 70) roles { isPartner isAffiliate } stream { ${stream} }
-  } } } }
-}`
+  } } }`
+export const followedQuery = `query TallyFollowedLive { currentUser { id ${followedLiveField} } }`
 
 type Badge = { setID: string, version: string, imageURL: string, title: string }
 type Game = {
@@ -231,11 +230,11 @@ export const raidedChannel = (raid: RaidTarget): Channel | undefined => channel(
   game: { displayName: raid.target_stream_category, slug: raid.target_stream_category },
 })[0]
 
-type Followed = { currentUser?: { id?: string, followedLiveUsers?: Rows<Broadcaster> | null } | null }
+export type Followed = { currentUser?: { id?: string, followedLiveUsers?: Rows<Broadcaster> | null } | null }
 /** Who of the followed channels is live, and whether the list names all of them. */
 export const parseFollowed = ({ currentUser }: Followed, viewer: string) => {
   const edges = currentUser?.id === viewer ? currentUser.followedLiveUsers?.edges : undefined
-  return edges && { follows: edges.flatMap(row => channel(row?.node)).filter(row => row.live), whole: edges.length < 100 }
+  if (Array.isArray(edges)) return { follows: edges.flatMap(row => channel(row?.node)).filter(row => row.live), whole: edges.length < 100 }
 }
 
 const badgeMap = (global: Badge[] = [], channel: Badge[] = []) => {
