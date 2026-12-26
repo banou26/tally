@@ -5,13 +5,13 @@ import { resolve } from 'node:path'
 import origins from '../../src/origins.json' with { type: 'json' }
 
 /** Run the built app with browser-only fixtures, including the FKN tenant document and its CSP. */
-export const serve = async (page: Page, dir = 'build', realClient = false, mediaDir = 'tests/fixtures/media') => {
+export const serve = async (page: Page, dir = 'build', realClient = false, mediaDir = 'tests/fixtures/media', host = 'tally.test') => {
   const policy = ["default-src 'self' data: blob: " + Object.values(origins).flat().map(host => 'https://' + host).join(' ') + ' wss://irc-ws.chat.twitch.tv wss://hermes.twitch.tv',
-    "script-src 'self'", "style-src 'self' 'unsafe-inline'", "object-src 'none'"].join('; ')
+    "script-src 'self' 'wasm-unsafe-eval'", "worker-src 'self'", "style-src 'self' 'unsafe-inline'", "object-src 'none'"].join('; ')
   // Only intercept network traffic. Local object URLs must reach the browser's media decoder.
   await page.route(/^https?:\/\//, async route => {
     const url = new URL(route.request().url())
-    if (url.host === 'tally.test') {
+    if (url.host === host) {
       if (!realClient && url.pathname.endsWith('/story-view.mjs')) return route.fulfill({
         path: resolve('tests/fixtures/story-view.mjs'), contentType: 'text/javascript',
       })

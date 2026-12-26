@@ -16,6 +16,7 @@ export const soundHeld = (page: Page) => expect.poll(() => page.evaluate(() => R
 export const inStep = 0.8
 
 type Scenario = {
+  host?: string
   start?: number, end?: number, again?: [number, number], lateTail?: boolean, skew?: number, failure?: number, missingClock?: boolean, anotherBreak?: boolean,
   rejectFirst?: boolean, pending?: boolean, windowSegments?: 13 | 15, lateClock?: boolean, refresh?: 'normal' | 'late',
   omitMarker?: number[], firstEnd?: number, liveParts?: number[], resumePrimary?: Promise<void>, nextLive?: Promise<void>, shiftLiveTarget?: boolean,
@@ -24,13 +25,13 @@ type Scenario = {
 
 export const play = async (page: Page, {
   start = 0, end = 26, again, skew = 0, failure, missingClock, anotherBreak, rejectFirst, pending, windowSegments, lateClock,
-  omitMarker, firstEnd, liveParts, resumePrimary, nextLive, shiftLiveTarget, lateTail, refresh, recording,
-}: Scenario = {}, open: () => Promise<unknown> = () => page.goto('/#/live/twitchdev')) => {
-  await serve(page)
+  omitMarker, firstEnd, liveParts, resumePrimary, nextLive, shiftLiveTarget, lateTail, refresh, recording, host,
+}: Scenario = {}, open: () => Promise<unknown> = () => page.goto((host ? 'http://' + host : '') + '/#/live/twitchdev')) => {
+  await serve(page, 'build', false, undefined, host)
   await page.route(/\/assets\/platform-[\w-]+\.js$/, r => r.fulfill({
     path: 'tests/browser/continuity-media.mjs', contentType: 'text/javascript',
   }))
-  await page.route('https://tally.test/assets/twitch-frames.mjs', r => r.fulfill({
+  await page.route('**/assets/twitch-frames.mjs', r => r.fulfill({
     path: 'tests/browser/twitch-frames.mjs', contentType: 'text/javascript',
   }))
   await page.addInitScript(({ failure, pending }) => {

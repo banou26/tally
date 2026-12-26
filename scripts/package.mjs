@@ -51,6 +51,7 @@ await import('./${entry}')
   copyFileSync('public/favicon.ico', 'dist/icon.png')
   copyFileSync('public/inter-license.txt', 'dist/inter-license.txt')
   copyFileSync('public/fft-license.txt', 'dist/fft-license.txt')
+  copyFileSync('public/voice-license.txt', 'dist/voice-license.txt')
   copyFileSync('README.md', 'dist/README.md')
   copyFileSync('LICENSE', 'dist/LICENSE')
   mkdirSync('dist/store', { recursive: true })
@@ -74,6 +75,7 @@ for (const file of files) {
     continue
   }
   if (!/\.(?:css|js|html|json|svg|woff2)$/.test(file) &&
+    !/^assets\/dpdfnet-[\w-]{8}\.wasm$/.test(file) && file !== 'voice-license.txt' &&
     file !== 'inter-license.txt' && file !== 'fft-license.txt' && file !== 'app.webmanifest' && file !== 'icon.png' &&
     file !== 'README.md' && file !== 'LICENSE' && !images.includes(file)) {
     throw Error('Unexpected package file ' + file)

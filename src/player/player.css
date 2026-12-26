@@ -377,7 +377,7 @@
 .player-settings button:is(.advanced-open,.overlay-open) { justify-content: space-between; font-weight: 500 }
 .player-settings button.advanced-back { justify-content: start; font-weight: 650 }
 .player-settings .compact-action { display: none }
-.player-settings .sleep-remaining {
+.player-settings > span[role=status] {
   padding: 2px 7px 4px;
   font-size: 12px;
   color: #adadb8;

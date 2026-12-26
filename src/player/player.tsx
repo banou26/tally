@@ -34,6 +34,7 @@ import { BreakPreview } from './break-preview'
 import { OriginalLink } from '../website-links'
 import { resolveCdnArchive, type ArchiveLocation } from './cdn-archive'
 import { subscriberPlaylist, ViewerPlayback } from './subscriber'
+import { useVoice, type VoiceControl } from './voice/isolation'
 import { liveRequest, liveRoot, PlaybackRefused, recordingRoot, RecordingRestricted } from './twitch'
 import './player.css'
 
@@ -84,6 +85,7 @@ export const Player = ({ page, ...props }: Props & { page?: string | number }) =
   const second = useRef<HTMLVideoElement>(null)
   const [picture, setPicture] = useState<HTMLVideoElement>()
   const pip = usePictureWindow(element, second, picture, props.onChatWindow)
+  const voice = useVoice(element, second)
   // The viewer may turn the sound on long before a break. In Safari that press counts for this video too from here on.
   useLayoutEffect(() => setMuted(second.current!, true), [])
   const [sleep, setSleep] = useState<Sleep>()
@@ -108,7 +110,7 @@ export const Player = ({ page, ...props }: Props & { page?: string | number }) =
     <video ref={second} class="break-preview" aria-label="Live preview" playsInline muted hidden />
     {/* One shared playback store per watch target, including theater and mini player handoffs. */}
     <SharedPlayer.Provider key={page}>
-      <WatchPlayer {...props} element={element} second={second} picture={picture} onPicture={setPicture} pip={pip} sleep={sleep} onSleep={setSleep} />
+      <WatchPlayer {...props} element={element} second={second} picture={picture} onPicture={setPicture} pip={pip} voice={voice} sleep={sleep} onSleep={setSleep} />
     </SharedPlayer.Provider>
   </section>
 }
@@ -119,6 +121,7 @@ type Stage = {
   picture?: HTMLVideoElement
   onPicture: (video?: HTMLVideoElement) => void
   pip: ReturnType<typeof usePictureWindow>
+  voice?: VoiceControl
   sleep?: Sleep
   onSleep: (sleep?: Sleep) => void
 }
@@ -126,7 +129,7 @@ type Stage = {
 const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscription, recordingSession, signInForRecording, restoring, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
   storyboardUrl, chapters, mediaMeta, onPhase, onVideo, onStream, onStoryboard, onPublished, watchTools, fullscreenChat, openOverlay, minimize, restore, handoff,
   lowLatency = true, onLowLatency, preferredQuality, onQuality, playbackRate = 1, onPlaybackRate, keepPlaying, onKeepPlaying,
-  autoMusic, onAutoMusic, backToLive, offline, again, element, second, picture, onPicture, pip, sleep, onSleep }: Props & Stage) => {
+  autoMusic, onAutoMusic, backToLive, offline, again, element, second, picture, onPicture, pip, voice, sleep, onSleep }: Props & Stage) => {
   const still = useRef<HTMLCanvasElement>(null)
   const pauseAfterSeek = useRef(false)
   // What was playing when it broke off. It comes back by itself, a recording at the same place, and paused if it was.
@@ -773,7 +776,7 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
         return current instanceof HTMLVideoElement ? current : undefined
       }} />}
     {phase === 'active' && stream && <Controls video={element.current!} stream={stream} audio={audio} recording={target.kind === 'video'}
-      fullscreenChat={fullscreenChat} openOverlay={openOverlay} pip={pip}
+      fullscreenChat={fullscreenChat} openOverlay={openOverlay} pip={pip} voice={voice}
       watchTools={share && watchTools ? { ...watchTools, returnLive: backToLive } : undefined} title={mediaMeta?.title}
       picture={picture} hasPreview={live && !!source?.preview} allowAutomaticMusic={!!share && !restore && !storiesOpen}
       storyboard={board} chapters={chapters}

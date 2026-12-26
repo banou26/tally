@@ -1,5 +1,6 @@
 import type { StreamControls, TrackSetting } from './engine'
 import type { PlayerAudio } from './audio'
+import type { VoiceControl } from './voice/isolation'
 import type { Preferences } from '../chat/preferences'
 import type { Chapter } from '../catalog'
 import { PLAYBACK_RATES } from '../preferences'
@@ -129,6 +130,7 @@ export type PlayerSettings = {
 
 type Props = PlayerSettings & {
   title?: string
+  voice?: VoiceControl
   recording: boolean
   video: HTMLVideoElement
   picture?: HTMLVideoElement
@@ -147,7 +149,7 @@ type Props = PlayerSettings & {
 /** Keep the main watch page independent of playback events. All clock and control state stays here. */
 export const Controls = ({ video, picture, stream, recording, audio, prefs, change, ambient, onAmbient, minimize, restore, hasPreview, allowAutomaticMusic,
   storyboard, chapters, title, watchTools, fullscreenChat, openOverlay, onLowLatency, onPlaybackRate, keepPlaying, onKeepPlaying,
-  autoMusic, onAutoMusic, sleep, onSleep, pip }: Props) => {
+  autoMusic, onAutoMusic, sleep, onSleep, pip, voice }: Props) => {
   usePictureInsets(picture ?? video, !!restore && !pip.child)
   const mini = useRef(minimize)
   mini.current = restore ?? minimize
@@ -613,6 +615,11 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
         {(Object.keys(choices) as (keyof typeof choices)[]).map(key =>
           <label key={key}>{choices[key]}<input type="checkbox" checked={prefs[key]}
             onChange={event => change({ [key]: event.currentTarget.checked })} /></label>)}
+        {voice && <label>Voice isolation
+          <input type="checkbox" checked={voice.phase === 'loading' || voice.phase === 'on'}
+            aria-busy={voice.phase === 'loading'} onChange={event => voice.change(event.currentTarget.checked)} />
+        </label>}
+        {voice?.phase === 'stopped' && <span role="status">Voice isolation stopped. Try again.</span>}
         <AmbientSettings options={ambient} change={onAmbient} />
         {openOverlay && <button type="button" class="overlay-open" aria-haspopup="dialog"
           onClick={() => fromSettings(openOverlay)}>Over-screen messages<ChevronRight size={17} /></button>}
