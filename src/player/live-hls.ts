@@ -1,5 +1,5 @@
-import Hls, { type BufferCodecsData } from 'hls.js'
-import { recordingPosition } from './breaks'
+import Hls, { type BufferCodecsData, type HlsConfig, type LevelDetails } from 'hls.js'
+import { breakRange, recordingPosition } from './breaks'
 import type { StreamControls } from './engine'
 
 /** hls.js reports a single audio,video pair for multiplexed fMP4 and separate tracks for TS. */
@@ -10,6 +10,25 @@ export const bufferCodecs = (data: BufferCodecsData) => {
 
 /** Choose the fallback latency before hls.js selects the first fragment, which precedes LEVEL_UPDATED. */
 export class LiveHls extends Hls {
+  /** The last playlist that ended with the broadcast itself. */
+  private broadcast?: LevelDetails
+
+  constructor(config?: Partial<HlsConfig>) {
+    super(config)
+    this.on(Hls.Events.LEVEL_UPDATED, (_, { details }) => {
+      const last = details.fragments.at(-1)
+      if (!last || !breakRange(last, details.dateRanges)) this.broadcast = details
+    })
+  }
+
+  /** Twitch lists a commercial four seconds or more before its time. Whoever followed the end of the playlist would be called late
+   * during a break, and stand too close to that end once the broadcast is listed again. It goes on in real time meanwhile. */
+  private get broadcastEdge() {
+    const { broadcast, latestLevelDetails: list } = this
+    // After hours of sleep hls.js can place the playlist far from where the old one would be by now.
+    return broadcast && list ? Math.max(broadcast.edge + broadcast.age, list.edge - 2 * list.targetduration) : Infinity
+  }
+
   syncDistance() {
     // TARGETDURATION can be 6s for an entire playlist of 2s segments. Updating the fallback
     // count at runtime still gives the publisher's explicit PART-HOLD-BACK or HOLD-BACK priority.
@@ -24,8 +43,11 @@ export class LiveHls extends Hls {
 
   override get liveSyncPosition() {
     this.syncDistance()
-    return super.liveSyncPosition
+    const position = super.liveSyncPosition
+    return position && Math.min(position, this.broadcastEdge - (this.targetLatency ?? 0))
   }
+
+  override get latency() { return Math.min(super.latency, this.broadcastEdge - (this.media?.currentTime ?? 0)) }
 }
 
 /** A running recording grows in long steps. The broadcast's own clock tells where to start in it, not its end. */
