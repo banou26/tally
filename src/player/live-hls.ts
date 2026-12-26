@@ -19,6 +19,12 @@ export class LiveHls extends Hls {
       const last = details.fragments.at(-1)
       if (!last || !breakRange(last, details.dateRanges)) this.broadcast = details
     })
+    // hls.js would place a quality it returns to by the number of pieces since its old playlist, seconds off once a commercial with pieces
+    // of another length lay between. Without that playlist it goes by the cuts and dates of the one that just played.
+    this.on(Hls.Events.LEVEL_SWITCHING, (_, { level }) => {
+      const next = this.levels[level]
+      if (next?.details?.live && next.details !== this.latestLevelDetails) next.details = undefined
+    })
   }
 
   /** Where the broadcast is by now. Twitch lists a commercial four seconds or more before its time. Whoever followed the end of the

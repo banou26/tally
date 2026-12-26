@@ -4,8 +4,27 @@ import type { mediaRequest } from './request'
 import { delay } from '../delay'
 import { ConnectionLost, mediaLength, readBytes } from './request'
 
-/** Use the same FKN request path for playlists, media and byte ranges. Each load owns its deadline. */
-export const streamLoader = (request: ReturnType<typeof mediaRequest>) => class implements Loader<LoaderContext> {
+/** Twitch marks the cuts around a commercial, but never says how many of them have left the playlist. hls.js then counts them from where
+ * each quality's own playlist begins, takes the clock of a commercial for the broadcast's after a change of quality, and the picture runs
+ * dry. The pieces have the same numbers in every quality. */
+const numberCuts = () => {
+  const cuts = new Set<number>()
+  return (playlist: string) => {
+    if (playlist.includes('#EXT-X-DISCONTINUITY-SEQUENCE:')) return playlist
+    const first = Number(/^#EXT-X-MEDIA-SEQUENCE:(\d+)/m.exec(playlist)?.[1])
+    let piece = first
+    for (const [line] of playlist.matchAll(/^(?:#EXT-X-DISCONTINUITY$|[^#\s].*)/gm)) {
+      if (line.startsWith('#')) cuts.add(piece)
+      else piece++
+    }
+    // A cut right before the first piece is still listed.
+    const gone = [...cuts].filter(cut => cut < first).length
+    return playlist.replace(/^#EXT-X-MEDIA-SEQUENCE:\d+/m, '$&\n#EXT-X-DISCONTINUITY-SEQUENCE:' + gone)
+  }
+}
+
+/** Use the same FKN request path for playlists, media and byte ranges. Each load owns its deadline. One for each stream. */
+export const streamLoader = (request: ReturnType<typeof mediaRequest>, number = numberCuts()) => class implements Loader<LoaderContext> {
   context: LoaderContext | null = null
   stats = new LoadStats()
   private pending?: AbortController
@@ -80,7 +99,7 @@ export const streamLoader = (request: ReturnType<typeof mediaRequest>) => class 
       })
       signal.throwIfAborted()
       if (range && bytes.byteLength !== range.end - range.start) throw Error('Incomplete media range.')
-      const data = binary ? bytes : new TextDecoder().decode(bytes)
+      const data = binary ? bytes : number(new TextDecoder().decode(bytes))
       const result = context.responseType === 'json' ? JSON.parse(data as string) : data
       stats.total = stats.loaded = bytes.byteLength
       stats.loading.end = performance.now()

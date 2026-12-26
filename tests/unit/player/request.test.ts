@@ -158,6 +158,25 @@ it('handles complete fragments with the empty bounds hls.js uses for whole segme
   expect(cb.onAbort).not.toHaveBeenCalled()
 })
 
+it('says how many cuts have left a playlist, unless it says so itself', async () => {
+  const lists = [
+    '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:7\na.ts\n#EXT-X-DISCONTINUITY\nb.ts\n',
+    '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:8\n#EXT-X-DISCONTINUITY\nb.ts\nc.ts\n',
+    '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:9\nc.ts\n',
+    '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:9\n#EXT-X-DISCONTINUITY-SEQUENCE:5\nc.ts\n',
+    '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\na.m3u8\n',
+  ]
+  const Loader = streamLoader(mediaRequest(async () => new Response(lists.shift()), allowed))
+  const said = []
+  while (lists.length) {
+    const cb = callbacks()
+    new Loader().load({ ...context }, config, cb)
+    await vi.waitFor(() => expect(cb.onSuccess).toHaveBeenCalledOnce())
+    said.push([...(cb.onSuccess.mock.calls[0]![0].data as string).matchAll(/DISCONTINUITY-SEQUENCE:(\d+)/g)].map(match => match[1]))
+  }
+  expect(said).toEqual([['0'], ['0'], ['1'], ['5'], []])
+})
+
 it('translates an exclusive HLS range end and requires the exact bytes to arrive', async () => {
   for (const [status, range, bytes] of [[206, 'bytes 3-6/12', 4], [200, '', 12], [206, 'bytes 2-5/12', 4], [206, 'bytes 3-6/12', 1]] as const) {
     const send = vi.fn().mockResolvedValue(new Response(new Uint8Array(bytes), { status, headers: { 'Content-Range': range } }))
