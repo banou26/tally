@@ -119,7 +119,7 @@ export const resolveMoment = (mark: SavedMoment, source: symbol, video: HTMLVide
   return { ...mark, time, end }
 }
 
-/** A preview ends when the selected interval does, or when the viewer takes over the playhead. */
+/** A preview ends when the selected interval does, or when the viewer goes somewhere else. */
 export const previewSelection = (video: HTMLVideoElement, range: SeekWindow, stopped: () => void) => {
   const controller = new AbortController()
   const { signal } = controller
@@ -138,7 +138,8 @@ export const previewSelection = (video: HTMLVideoElement, range: SeekWindow, sto
   video.currentTime = range.start
   video.addEventListener('timeupdate', check, { signal })
   video.addEventListener('seeking', () => {
-    if (Math.abs(video.currentTime - range.start) > .1) stop()
+    // Not every jump is the viewer's: where the film stalls, hls.js moves it on by up to 0.3 s.
+    if (video.currentTime > range.end + .5) stop()
   }, { signal })
   for (const event of ['pause', 'ended', 'emptied', 'error']) video.addEventListener(event, stop, { signal })
   void video.play().catch(stop)
