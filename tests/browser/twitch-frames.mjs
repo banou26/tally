@@ -109,8 +109,17 @@ const question = async (category, hosts, ask) => {
   }
   return [{ allow: allows(category, hosts) }]
 }
-/** What Tally asks FKN Desktop itself: for the hosts it opens, and to run its code in Twitch's own page. */
+const signIn = async (backend, asks) => {
+  window.signInCards ??= []
+  window.signInCards.push({ backend, asks })
+  if (window.holdCard) await new Promise(resolve => { window.answerCard = resolve })
+  return asks.map(({ category, hosts }) => ({
+    category, hosts, allow: !window.skipAccess?.includes(category),
+  }))
+}
+
 const askPermissions = async asks => {
+  if (asks.length > 1) return signIn('native', asks)
   const [{ category, hosts, reason }] = asks
   const code = category === 'evaluation' && hosts.join() === 'www.twitch.tv' && reason
   if (window.desktopBridge !== 'current' || asks.length !== 1 || category !== 'network' && !code) throw Error('Unexpected question')
@@ -211,6 +220,8 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
       return '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=98000,RESOLUTION=192x108\nhttps://region.playlist.ttvnw.net/member/tiles.m3u8\n'
     },
     requestPermissions: async asks => {
+      window.frameAsks ??= []
+      window.frameAsks.push(...asks.map(({ category }) => category))
       if (extPanel) {
         if (desktop || asks.length !== 1 || asks[0].category !== 'evaluation' || !asks[0].reason) throw Error('Wrong extension request')
         return [{ allow: extGrant = window.extCase !== 'denied' }]
@@ -814,6 +825,7 @@ export default {
   supportsOperation: (host, operation) => host.status === 'ok' && host.operations.includes(operation),
   requiresNetworkForFrameSignIn: () => !window.extensionMissing && operations().includes('signedOutFrames'),
   askPermissions,
+  askCloudPermissions: asks => signIn('cloud', asks),
   isExtensionExposed: () => {
     window.checkedExtension = true
     return !window.extensionMissing

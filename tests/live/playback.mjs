@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import { chromium, expect } from '@playwright/test'
+import { allowCloudTwitch, allowTwitch, hasTwitchForm } from './sheet.mjs'
 import { checkParty } from './party.mjs'
 
 // Only local files are intercepted. Each target gets a fresh profile without any accounts.
@@ -64,7 +65,6 @@ const extension = process.env.TALLY_TEST_EXTENSION
 if (targets.some(target => accountFixtures.includes(target)) && (mode !== '--local' || !extension || targets.length !== 1)) {
   throw Error('Use --local for a single fixture check with TALLY_TEST_EXTENSION')
 }
-if (targets.includes('sign-in') && !extension) throw Error('Without the extension, check sign-in with tests/live/cloud-login.mjs')
 if (extension && targets.some(path => path.startsWith('party/'))) throw Error('The party check uses two independent guest profiles')
 const launch = async () => {
   // Size the browser window as well as the viewport. Otherwise clicks at
@@ -97,11 +97,12 @@ const launch = async () => {
 }
 
 // Stop at Twitch's own form. Never enter account information, log a URL or approve a sign-in.
-const checkLogin = async app => {
+const checkLogin = async (page, app) => {
   const start = app.getByRole('button', { name: 'Sign in', exact: true })
   await start.click()
-  const form = app.frameLocator('iframe[title="Twitch sign-in"]')
-  await expect(form.locator('[data-a-target="passport-login-button"]').first()).toBeVisible({ timeout: 15_000 })
+  if (extension) await allowTwitch(page)
+  else await allowCloudTwitch(page)
+  await expect.poll(() => hasTwitchForm(page), { timeout: 30_000 }).toBe(true)
   await app.getByRole('button', { name: 'Close sign-in', exact: true }).click()
   await expect(start).toBeVisible()
   await expect(app.getByTitle('Twitch sign-in', { exact: true })).toHaveCount(0)
@@ -418,7 +419,7 @@ const check = async (page, path) => {
   })
   const fromSidebar = kind === 'click' || kind === 'history'
   const app = await open(page, fromSidebar || kind === 'phone' ? '' : ['picture', 'ambient', 'room', 'messages', 'together'].includes(kind) ? 'live/' + id : path)
-  if (kind === 'sign-in') return checkLogin(app)
+  if (kind === 'sign-in') return checkLogin(page, app)
   if (fromSidebar) {
     const href = mode === '--fkn' ? '#/live/' + id : '/' + id
     const link = app.getByRole('navigation', { name: 'Channels' }).locator('a[href="' + href + '"]')

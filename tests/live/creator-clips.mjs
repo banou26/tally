@@ -2,7 +2,7 @@ import { expect } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import { text } from 'node:stream/consumers'
-import { allow, asks } from './sheet.mjs'
+import { allow, allowTwitch, asks } from './sheet.mjs'
 import { signIn, viewerPage } from './viewer.mjs'
 
 const media = 'https://d1ndex63qxojbr.cloudfront.net/fixture.mp4?response-content-disposition=' +
@@ -65,6 +65,7 @@ export const checkCreatorClips = async page => {
     await signIn(context)
     await page.goto('https://localhost/#/clips/created')
     await button('Sign in').click()
+    await allowTwitch(page)
     await grant(page, 'Show clips you manage', options)
     await options.click()
     await grant(page, 'Open download options for this clip', landscape)

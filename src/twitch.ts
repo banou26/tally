@@ -198,7 +198,7 @@ export const directoryPage = async <T>(
   const iframe = directoryFrame('Twitch directory')
   try {
     return await bounded(active, 75_000, async signal => {
-      const frame = await session.attach(iframe, () => closed.abort())
+      const frame = await session.attach(iframe, () => closed.abort(), { automatic: true })
       signal.throwIfAborted()
       const allow = await allowed(frame, signal, 'storage', readOptions.reason)
       signal.throwIfAborted()

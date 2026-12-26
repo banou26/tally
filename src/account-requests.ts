@@ -172,7 +172,9 @@ export const accountRequests = (session: Session, cancel: AbortSignal, purpose: 
   active.addEventListener('abort', release, { once: true })
   const open = (cancel: AbortSignal) => bounded(cancel, 45_000, async signal => {
     const iframe = page = directoryFrame(purpose === 'live' ? 'Subscriber playback' : 'Twitch account')
-    const frame = await session.attach(iframe, () => { if (page === iframe) release() })
+    const frame = await session.attach(iframe, () => { if (page === iframe) release() }, {
+      automatic: purpose === 'live' || purpose === 'recording',
+    })
     await grant(frame, signal, 'storage', 'Check your Twitch account and the channel you selected')
     await grant(frame, signal, 'evaluation', {
       live: 'Use your Twitch subscription for live playback on this channel',

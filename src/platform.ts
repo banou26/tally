@@ -2,7 +2,8 @@ import {
   account, attachFrame, extension, fetch, isExtensionExposed, isLocatorInvalid, isLocatorUnsupported, isPermissionDenied,
   readExtensionHandshake, requiresNetworkForFrameSignIn, shell, supportsOperation,
 } from '@fkn/lib'
-// The whole cloud object would bring raw sockets and Node's streams along. Tally only needs these two parts of it.
+// Import individual cloud operations to keep raw sockets and Node's streams out of the player.
+import { permissions as cloudPermissions } from '@fkn/lib/cloud'
 import { attachFrame as cloudLogin } from '@fkn/lib/cloud/frame'
 import * as fs from '@fkn/lib/cloud/fs'
 
@@ -10,6 +11,7 @@ import * as fs from '@fkn/lib/cloud/fs'
 export default {
   attachFrame, cloudLogin, fetch, isExtensionExposed, readExtensionHandshake, extensionEvents: extension.events,
   supportsOperation, requiresNetworkForFrameSignIn, askPermissions: extension.permissions.request,
+  askCloudPermissions: cloudPermissions.request,
   isLocatorInvalid, isLocatorUnsupported, isPermissionDenied,
   settings: { fs, account },
   onUpdateTaken: shell.onUpdateTaken,

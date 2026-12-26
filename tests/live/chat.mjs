@@ -2,10 +2,10 @@ import { expect } from '@playwright/test'
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import { mountAccount } from '../fixtures/channel-account.mjs'
-import { allow } from './sheet.mjs'
+import { allowTwitch } from './sheet.mjs'
 import { signIn, viewerPage } from './viewer.mjs'
 
-// Exercise the extension and real permission sheets. Every account operation stays in the fixture.
+// Exercise the extension and the real sign-in card. Every account operation stays in the fixture.
 export const checkChat = async page => {
   const context = page.context()
   const platform = readdirSync('build/assets').find(name => /^platform-[\w-]+\.js$/.test(name))
@@ -49,8 +49,7 @@ export const checkChat = async page => {
   await signIn(context)
   await page.goto('https://localhost/#/live/fixturechat')
   await page.getByRole('button', { name: 'Sign in to chat', exact: true }).click()
-  await allow(page, 'www.twitch.tv', 'Show your follow and channel notification settings')
-  await allow(page, 'www.twitch.tv', 'Show your chat identity')
+  await allowTwitch(page)
   await expect(page.getByRole('button', { name: 'Notifications: Off', exact: true })).toBeVisible({ timeout: 12_000 })
   await expect(page.getByTitle('Bits balance')).toHaveText('2.6K')
   await expect(page.getByTitle('Channel Points balance')).toHaveText('4.1K')
@@ -76,7 +75,6 @@ export const checkChat = async page => {
   const panel = page.getByRole('dialog', { name: 'Chat identity' })
   const red = panel.getByRole('button', { name: 'Red', exact: true })
   await red.click()
-  await allow(page, 'www.twitch.tv', 'Change your chat name color')
   await expect(red).toHaveAttribute('aria-pressed', 'true')
   await panel.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(draft).toHaveValue('Keep this draft')

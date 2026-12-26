@@ -89,6 +89,40 @@ const nextStatus = async (client: Client, frame: Frame, active: AbortSignal, wai
 }
 
 const mainSite = ['www.twitch.tv']
+const signInRequests = [
+  { category: 'storage', hosts: mainSite, reason: 'Show your Twitch profile, followed channels and videos' },
+  { category: 'interaction', hosts: mainSite, reason: 'Follow channels, change notifications, use chat and claim free Channel Points' },
+  { category: 'evaluation', hosts: mainSite, reason: 'Use your Twitch account for chat, clips and subscriber playback' },
+] as const
+type Access = typeof signInRequests[number]['category']
+
+// FKN asks again after Not now. Remember only which automatic requests to skip. FKN checks every actual use.
+const declinedInTab = new Set<string>()
+const accessKey = (backend: Backend, category: Access) => 'tally.declined.' + backend + '.' + category
+const declinedAccess = ({ backend }: { backend: Backend }, category: Access) => {
+  const key = accessKey(backend, category)
+  if (declinedInTab.has(key)) return true
+  try { return localStorage.getItem(key) === '1' } catch { return false }
+}
+const rememberAccess = (backend: Backend, category: Access, allow: boolean) => {
+  const key = accessKey(backend, category)
+  declinedInTab.delete(key)
+  try {
+    if (allow) localStorage.removeItem(key)
+    else localStorage.setItem(key, '1')
+  } catch {
+    if (!allow) declinedInTab.add(key)
+  }
+}
+
+/** A bonus claim needs all three categories and can start on a timer. */
+export const accessPaused = (session: Session) => signInRequests.some(({ category }) => declinedAccess(session, category))
+
+/** A press of Retry lets the next read ask FKN again. It grants nothing on its own. */
+export const retryAccess = (session: Session | undefined, ...categories: Access[]) => {
+  if (!session || session.signal.aborted) return
+  for (const category of categories) rememberAccess(session.backend, category, true)
+}
 
 /** FKN Desktop opens a site signed out until the viewer says yes to that exact host. */
 export const asksForHosts = (client: Client) => client.backend === 'native' && client.requiresNetworkForFrameSignIn()
@@ -119,9 +153,33 @@ export const permitted = async (client: Client, signal: AbortSignal, hosts = mai
   return !!grant?.allow
 }
 
+/** Desktop needs permission to open a signed-in page first. Only a sign-in initiated by the viewer can ask for all three permissions. */
+export const signInAccess = async (client: Client, signal: AbortSignal, reconnect: boolean) => {
+  if (reconnect && declinedAccess(client, 'storage')) return false
+  if (!await permitted(client, signal)) return false
+  signal.throwIfAborted()
+  if (reconnect) return true
+  const request = client.backend === 'cloud' ? client.askCloudPermissions : client.askPermissions
+  const grants = await ask(request([...signInRequests]), signal)
+  signal.throwIfAborted()
+  for (const [index, { category }] of signInRequests.entries()) {
+    rememberAccess(client.backend, category, !!grants[index]?.allow)
+  }
+  return !!grants[0]?.allow
+}
+
+// A grant for the Creator Dashboard or an embedded widget has its own scope.
+const accountFrames = new WeakMap<Frame, { backend: Backend, automatic: boolean }>()
+
 /** One permission on an attached page. */
-export const allowed = async (frame: Frame, signal: AbortSignal, category: 'storage' | 'evaluation' | 'interaction', reason: string) => {
+export const allowed = async (frame: Frame, signal: AbortSignal, category: Access, reason: string) => {
+  const scope = accountFrames.get(frame)
+  if (scope?.automatic && declinedAccess(scope, category)) return false
   const [grant] = await ask(frame.requestPermissions([{ category, reason }]), signal)
+  // Removing a frame can close its card with a no, without an answer from the viewer.
+  if (!signal.aborted && scope && (!scope.automatic || !grant?.allow)) {
+    rememberAccess(scope.backend, category, !!grant?.allow)
+  }
   return !!grant?.allow
 }
 
@@ -260,11 +318,14 @@ const twitchSession = (client: Client) => {
     signal, backend: client.backend,
     disconnect: () => controller.abort(),
     signOut: (iframe: HTMLIFrameElement) => signOut(client, iframe, signal),
-    attach: async (iframe: HTMLIFrameElement, onClose?: () => void, hosts?: string[]) => {
+    attach: async (iframe: HTMLIFrameElement, onClose?: () => void, options: { hosts?: string[], automatic?: boolean } = {}) => {
+      const { hosts, automatic = false } = options
       if (!await permitted(client, signal, hosts)) {
         throw Object.assign(Error('Twitch access declined.'), { name: 'PermissionDeniedError', status: 403 })
       }
-      return frameTask(signal, () => attach(client, iframe, onClose, hosts))
+      const page = await frameTask(signal, () => attach(client, iframe, onClose, hosts))
+      if (!hosts) accountFrames.set(page, { backend: client.backend, automatic })
+      return page
     },
   }
 }

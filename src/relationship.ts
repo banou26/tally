@@ -245,14 +245,14 @@ const findBell = async (frame: Frame, iframe: HTMLIFrameElement, selector: strin
 
 // A channel read and a deferred chat read each own their document and permission check.
 const withChannelFrame = async <T>(session: Session, cancel: AbortSignal,
-  read: (frame: Frame, iframe: HTMLIFrameElement, signal: AbortSignal) => Promise<T>) => {
+  read: (frame: Frame, iframe: HTMLIFrameElement, signal: AbortSignal) => Promise<T>, automatic = true) => {
   const closed = new AbortController()
   const active = AbortSignal.any([cancel, session.signal, closed.signal])
   active.throwIfAborted()
   const iframe = directoryFrame('Channel controls')
   try {
     return await bounded(active, 45_000, async signal => {
-      const frame = await session.attach(iframe, () => closed.abort())
+      const frame = await session.attach(iframe, () => closed.abort(), { automatic })
       await grant(frame, signal, 'storage', reads.reason)
       return read(frame, iframe, signal)
     })
@@ -285,6 +285,7 @@ export const channelAction = async (
   session: Session, login: string, action: ChannelAction, cancel: AbortSignal,
   report: (value: Relationship) => void, hydrate: (data: AccountRail) => void,
   chat: {
+    automatic?: boolean
     allowed: () => boolean
     playbackOnly?: () => boolean
     ready: (value: Relationship) => void
@@ -438,7 +439,7 @@ export const channelAction = async (
     await checkPage(frame, listPath, signal)
     return finish({ following: true, notifications })
   }
-  const result = await withChannelFrame(session, cancel, inspect)
+  const result = await withChannelFrame(session, cancel, inspect, !!chat.automatic)
   if (deferred) {
     // Hidden tabs can suspend lazy loading. Only reopen the list if the bell was missing.
     const active = AbortSignal.any([session.signal, cancel])

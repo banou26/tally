@@ -81,6 +81,19 @@ test('signing in after a declined guest recording automatically resumes the sele
   expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['2963177239'])
 })
 
+test('a recording waits for Retry after Evaluation was declined at sign-in', async ({ page }) => {
+  await page.addInitScript(() => Reflect.set(window, 'skipAccess', ['evaluation']))
+  await open(page, { recordingStatus: 403 })
+  await button(page, 'Log in to check access').click()
+  await expect(page.getByText('Couldn’t confirm access to this video.')).toBeVisible()
+  await expect(button(page, 'Retry')).toBeVisible()
+  expect(await checks(page)).toHaveLength(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'frameAsks'))).not.toContain('evaluation')
+  await button(page, 'Retry').click()
+  await playing(page)
+  expect(await checks(page)).toHaveLength(1)
+})
+
 for (const flag of ['recordingAllowed', 'denyEvaluation']) {
   test('a viewer recording refusal stays stopped for ' + flag, async ({ page }) => {
     await open(page, { recordingStatus: 403, [flag]: flag === 'denyEvaluation' }, '1')

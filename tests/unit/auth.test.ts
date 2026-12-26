@@ -1,7 +1,7 @@
 import type { AttachFrameOptions, Frame } from '@fkn/lib'
 import type platform from '../../src/platform'
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
-import { accountStatus, ask as question, bounded, connect } from '../../src/auth'
+import { accountStatus, allowed, ask as question, bounded, connect, signInAccess } from '../../src/auth'
 
 /** With `desktop`, the host is FKN Desktop, which asks the viewer before it signs its own frames in. */
 const fixture = (backend: 'native' | 'cloud' = 'native', desktop = false) => {
@@ -108,7 +108,7 @@ it('waits for confirmation, then attaches account pages on the same browser sess
   const next = {} as HTMLIFrameElement
   await session.attach(next)
   expect(attach).toHaveBeenLastCalledWith(expect.objectContaining({ iframe: next, cookies: 'native', domains: ['www.twitch.tv'] }))
-  await session.attach(next, undefined, ['dashboard.twitch.tv'])
+  await session.attach(next, undefined, { hosts: ['dashboard.twitch.tv'] })
   expect(attach).toHaveBeenLastCalledWith(expect.objectContaining({ iframe: next, cookies: 'native', domains: ['dashboard.twitch.tv'] }))
   await session.attach(next)
   expect(attach).toHaveBeenLastCalledWith(expect.objectContaining({ domains: ['www.twitch.tv'] }))
@@ -120,7 +120,7 @@ it('names twitch.tv for each page of an account, with the navigation and never w
   const { lib, frame, attach, iframe, signedIn } = fixture()
   const session = await signedIn()
   for (const host of ['www.twitch.tv', 'dashboard.twitch.tv']) {
-    const page = await session.attach(iframe, undefined, [host])
+    const page = await session.attach(iframe, undefined, { hosts: [host] })
     expect(attach.mock.lastCall![0].domains).toEqual([host])
     await page.goto('https://' + host + '/', { waitUntil: 'commit', timeout: 9000 })
     expect(frame.goto).toHaveBeenLastCalledWith('https://' + host + '/', { waitUntil: 'commit', timeout: 9000, domains: ['twitch.tv'] })
@@ -182,9 +182,60 @@ it('asks FKN Desktop for each site before attaching it, and a refused one opens 
   expect(ask).toHaveBeenLastCalledWith([{ category: 'network', hosts: ['www.twitch.tv'] }])
   expect(attach).toHaveBeenCalledOnce()
   ask.mockResolvedValueOnce([{ allow: false }])
-  await expect(session.attach(iframe, undefined, ['dashboard.twitch.tv'])).rejects.toMatchObject({ name: 'PermissionDeniedError', status: 403 })
+  await expect(session.attach(iframe, undefined, { hosts: ['dashboard.twitch.tv'] })).rejects.toMatchObject({ name: 'PermissionDeniedError', status: 403 })
   expect(ask).toHaveBeenLastCalledWith([{ category: 'network', hosts: ['dashboard.twitch.tv'] }])
   expect(attach).toHaveBeenCalledOnce()
+})
+
+it('an abandoned frame leaves the next automatic check free to ask', async () => {
+  const { iframe, signedIn, frame } = fixture()
+  const session = await signedIn()
+  const page = await session.attach(iframe, undefined, { automatic: true })
+  const stop = new AbortController()
+  const reply = Promise.withResolvers<Awaited<ReturnType<Frame['requestPermissions']>>>()
+  vi.mocked(frame.requestPermissions).mockReturnValueOnce(reply.promise)
+  const read = allowed(page, stop.signal, 'evaluation', 'Read chat')
+  stop.abort()
+  reply.resolve([{ allow: false }] as never)
+  expect(await read).toBe(false)
+  expect(await allowed(page, session.signal, 'evaluation', 'Read chat')).toBe(true)
+  expect(frame.requestPermissions).toHaveBeenCalledTimes(2)
+})
+
+it('an older automatic answer cannot undo a later refusal on another page', async () => {
+  const { iframe, signedIn, frame } = fixture()
+  const session = await signedIn()
+  const read = (page: Frame) => allowed(page, session.signal, 'storage', 'Show followed channels')
+  const background = await session.attach(iframe, undefined, { automatic: true })
+  const explicit = await session.attach(iframe)
+  const reply = Promise.withResolvers<Awaited<ReturnType<Frame['requestPermissions']>>>()
+  vi.mocked(frame.requestPermissions).mockReturnValueOnce(reply.promise).mockResolvedValueOnce([{ allow: false }] as never)
+  const earlier = read(background)
+  expect(await read(explicit)).toBe(false)
+  reply.resolve([{ allow: true }] as never)
+  await earlier
+  expect(await read(background)).toBe(false)
+  expect(frame.requestPermissions).toHaveBeenCalledTimes(2)
+  expect(await read(explicit)).toBe(true)
+  expect(await read(background)).toBe(true)
+})
+
+it('a declined row stays quiet with storage unavailable and a press can enable it again', async () => {
+  const { lib, ask, iframe, signedIn, frame } = fixture()
+  const session = await signedIn()
+  const noStorage = () => { throw Error('Storage unavailable') }
+  vi.stubGlobal('localStorage', { getItem: noStorage, setItem: noStorage, removeItem: noStorage })
+  try {
+    ask.mockResolvedValueOnce([{ allow: true }, { allow: true }, { allow: false }])
+    expect(await signInAccess(lib, session.signal, false)).toBe(true)
+    const check = async (automatic: boolean) => allowed(await session.attach(iframe, undefined, { automatic }),
+      session.signal, 'evaluation', 'Read chat')
+    expect(await check(true)).toBe(false)
+    expect(frame.requestPermissions).not.toHaveBeenCalled()
+    expect(await check(false)).toBe(true)
+    expect(await check(true)).toBe(true)
+    expect(frame.requestPermissions).toHaveBeenCalledTimes(2)
+  } finally { vi.unstubAllGlobals() }
 })
 
 it('reconnect checks an ordinary Twitch page and stops on a guest state', async () => {

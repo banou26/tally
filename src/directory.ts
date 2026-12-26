@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { asking, type Session } from './auth'
+import { asking, retryAccess, type Session } from './auth'
 import { availableSearch, catalog, clipDetails, expandCatalog, languageCatalog, mergeCatalog, videoDetails } from './catalog'
 import type { Catalog, MediaDetails, Selection } from './catalog'
 import { useCollection } from './collection'
@@ -410,7 +410,11 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
     failed: matches ? !!selected && !selected.data && !matches.length : present?.failed, denied: present?.denied,
     partial: present?.partial, loadingMore: present?.loadingMore, more: () => setRequest({ key, more: following?.next }),
     hasMore, expanding: isExpanding, expandError, expand,
-    retry: () => { setShelf(undefined); setRequest({}) },
+    retry: () => {
+      if (present?.denied || checked.current === Infinity) retryAccess(session, 'storage')
+      setShelf(undefined)
+      setRequest({})
+    },
     games: [...new Map([...following?.games ?? [], ...data?.games ?? [], ...home?.games ?? []].map(game => [game.slug, game])).values()],
     known: [...members, ...matches ?? [], ...lists?.live ?? [], ...visible?.data?.channels ?? [], ...home?.channels ?? []],
   }

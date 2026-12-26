@@ -3,12 +3,10 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import { mountAccount } from '../fixtures/channel-account.mjs'
 import { mountStoryView } from '../fixtures/story-view.mjs'
-import { allow } from './sheet.mjs'
+import { allowTwitch } from './sheet.mjs'
 import { signIn, viewerPage } from './viewer.mjs'
 
-const grant = (page, reason) => allow(page, 'www.twitch.tv', reason)
-
-/** Only a fictional local account is reachable. Exercise the native extension and both consent sheets. */
+/** Only a fictional local account is reachable. Exercise the native extension and the sign-in card. */
 export const checkActions = async (page, stories = false) => {
   const context = page.context()
   const platform = readdirSync('build/assets').find(file => /^platform-[\w-]+\.js$/.test(file))
@@ -56,15 +54,13 @@ export const checkActions = async (page, stories = false) => {
   const button = name => page.getByRole('button', { name, exact: true })
   await page.goto('https://localhost/#/live/fixturelake')
   await button('Sign in').click()
-  await grant(page, 'Show your follow and channel notification settings')
-  await grant(page, 'Show your chat identity')
+  await allowTwitch(page)
   await expect(button('Notifications: Off')).toBeEnabled({ timeout: 17_000 })
   await expect(page.getByTitle('Bits balance')).toHaveText('2.6K')
   await expect(page.getByRole('log').locator('.chat-text')).toHaveText(['Before joining', 'Earlier chatter', 'Last wave'])
   expect(changes).toEqual([])
   if (stories) {
     await button('Open stories').click()
-    await grant(page, 'Open Stories from your Following page')
     const viewer = page.frameLocator('iframe[title="Stories viewer"]')
     await expect(viewer.getByText('Painting day')).toBeVisible({ timeout: 12_000 })
     await viewer.getByRole('button', { name: 'Next story' }).click()
@@ -79,7 +75,6 @@ export const checkActions = async (page, stories = false) => {
   }
   await button('Notifications: Off').click()
   await button('Always').click()
-  await grant(page, 'Update notifications for this channel')
   await expect(button('Notifications: Always')).toBeEnabled({ timeout: 12_000 })
   await button('Unfollow').click()
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()

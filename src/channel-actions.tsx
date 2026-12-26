@@ -63,7 +63,7 @@ export const useChannelActions = ({ session, login, known, chat, livePlayback, m
   update.current = record
   const hydrateRef = useRef(hydrate)
   hydrateRef.current = hydrate
-  const run = (action: ChannelAction) => {
+  const run = (action: ChannelAction, automatic = false) => {
     if (!session || !login || session.signal.aborted) return
     if (work.current && !readingExtras.current) return
     work.current?.abort()
@@ -97,7 +97,7 @@ export const useChannelActions = ({ session, login, known, chat, livePlayback, m
       hydrateRef.current?.(data)
       if (value) update.current(value)
     }, {
-      allowed: () => chatAllowed.current,
+      automatic, allowed: () => chatAllowed.current,
       playbackOnly: () => !!livePlayback && (document.hidden || playerOnly.current),
       ready: next => {
         if (!active()) return
@@ -144,7 +144,7 @@ export const useChannelActions = ({ session, login, known, chat, livePlayback, m
   useLayoutEffect(() => {
     setResult(undefined)
     setSnapshot(undefined)
-    if (session && login) run('read')
+    if (session && login) run('read', true)
     return () => {
       work.current?.abort()
       work.current = undefined
@@ -154,7 +154,7 @@ export const useChannelActions = ({ session, login, known, chat, livePlayback, m
   }, [session, login, livePlayback])
   useLayoutEffect(() => {
     if (chat) {
-      if (current?.value && !current.busy && !work.current) run('read')
+      if (current?.value && !current.busy && !work.current) run('read', true)
       return
     }
     if (readingExtras.current && !mini) {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { Bookmark, History, Trash2, Users } from 'lucide-preact'
 import type { ComponentChildren } from 'preact'
-import { refusal, type Session } from './auth'
+import { refusal, retryAccess, type Session } from './auth'
 import { collection, continueWatching, entryKey, useCollection, type LibraryEntry } from './collection'
 import { readResume } from './directory'
 import { VideoCard } from './discovery-video'
@@ -69,7 +69,10 @@ export const SavedLibrary = ({ tab, session, expire, revoke, restoring, remember
         </a>)}
     </nav>
     {tab === 'moments' ? moments : <>
-      {error && <p role="status">{error} <button onClick={() => setRetry(n => n + 1)}>Retry</button></p>}
+      {error && <p role="status">{error} <button onClick={() => {
+        retryAccess(session, 'storage')
+        setRetry(n => n + 1)
+      }}>Retry</button></p>}
       {tab === 'history' && <div class="history-options">
         <OptionSwitch label="Save watch history" checked={state.keepHistory} toggle={collection.toggleKeepHistory} />
         {!!list.length && <button type="button" class="feed-button" onClick={() => setClearing(true)}><Trash2 size={16} />Clear history</button>}

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
-import type { Session } from '../auth'
+import { accessPaused, retryAccess, type Session } from '../auth'
 import { ChatError, declined, type ChatAccount, type ChatViewer } from './account'
 
 const claim = `mutation TallyClaimBonus($input: ClaimCommunityPointsInput!) {
@@ -42,7 +42,7 @@ export const useBonusSession = (session: Session | undefined, automatic: boolean
   const rooms = useMemo(() => new Map<string, BonusGuard['attempts']>(), [session])
   const [choice, setChoice] = useState<{ rooms: typeof rooms, viewer: string, stopped: boolean, manual?: boolean }>()
   useLayoutEffect(() => setChoice(undefined), [rooms])
-  return { rooms, choice: choice?.rooms === rooms ? choice : undefined, setChoice, automatic: !!session && automatic }
+  return { rooms, choice: choice?.rooms === rooms ? choice : undefined, setChoice, owner: session, automatic: !!session && automatic }
 }
 
 /** The same signed-in viewer shares one claim guard across eligible live channels. */
@@ -97,12 +97,13 @@ export const collectBonus = async (account: ChatAccount, viewer: ChatViewer, id:
 /** Only a visible, playing stream for the verified viewer can claim a free offer. */
 export const useFreeBonuses = (account: ChatAccount | undefined, viewer: ChatViewer | undefined,
   video: HTMLVideoElement | undefined, onBalance: (balance: number) => void, session: BonusSession) => {
-  const { rooms, choice, setChoice, automatic } = session
+  const { rooms, choice, setChoice, automatic, owner } = session
   const attempts = useMemo(() => (viewer && rooms.get(viewer.channelID)) ||
     { ids: new Set<string>(), pending: false }, [rooms, account, viewer?.id, viewer?.channelID])
   const active = useRef<typeof attempts | undefined>(undefined)
   const selected = viewer && choice?.viewer === viewer.id ? choice : undefined
-  const enabled = automatic && !!selected && !selected.stopped
+  const enabled = useMemo(() => automatic && !!selected && !selected.stopped && !!owner && !accessPaused(owner),
+    [automatic, selected, owner])
   const guard = useMemo(() => ({
     attempts,
     confirmed: (balance: number) => { if (active.current === attempts) onBalance(balance) },
@@ -118,7 +119,7 @@ export const useFreeBonuses = (account: ChatAccount | undefined, viewer: ChatVie
     return () => { active.current = undefined }
   }, [account, attempts, choice, selected, enabled, automatic, rooms, viewer?.id, viewer?.channelID])
   useLayoutEffect(() => {
-    if (!enabled || !account || !viewer || !video) return
+    if (!enabled || !owner || !account || !viewer || !video) return
     const stop = new AbortController()
     const { signal } = stop
     let timer: number | undefined
@@ -138,6 +139,7 @@ export const useFreeBonuses = (account: ChatAccount | undefined, viewer: ChatVie
         return
       }
       if (busy || timer != null) return
+      if (accessPaused(owner)) return guard.stop()
       // The room's initial balance includes free offers. Do not open a second
       // account page just to repeat an empty result on every channel change.
       const next = !selected?.manual && viewer.noBonusAt ? viewer.noBonusAt + 30_000 - Date.now() : 0
@@ -148,6 +150,7 @@ export const useFreeBonuses = (account: ChatAccount | undefined, viewer: ChatVie
       try {
         const id = await availableBonus(account, viewer)
         if (id && current() && !attempts.pending && !attempts.ids.has(id)) {
+          if (accessPaused(owner)) return guard.stop()
           await collectBonus(account, viewer, id, current, guard)
         }
         wait = 30_000
@@ -171,10 +174,11 @@ export const useFreeBonuses = (account: ChatAccount | undefined, viewer: ChatVie
     }
     void check()
     return () => { stop.abort(); clearTimeout(timer) }
-  }, [account, viewer?.id, viewer?.channelID, video, enabled, guard, attempts])
+  }, [account, viewer?.id, viewer?.channelID, video, enabled, guard, attempts, owner])
   return {
     guard, enabled, stopped: !!selected?.stopped,
     toggle: (on: boolean) => {
+      if (on) retryAccess(owner, 'storage', 'evaluation', 'interaction')
       if (viewer && account) setChoice(on ? { rooms, viewer: viewer.id, stopped: false, manual: true } : undefined)
     },
   }

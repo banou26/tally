@@ -29,10 +29,14 @@ test('FKN Desktop opens Twitch itself once the viewer allows it, through Followi
   await page.goto('/#/privacy')
   await button(page, 'Sign in').click()
   await expect.poll(() => asked(page)).toEqual(['network www.twitch.tv'])
+  expect(await read(page, 'signInCards')).toBeUndefined()
   // Every time limit starts with a frame, so none runs while the viewer reads the question.
   await expect(page.locator('iframe')).toHaveCount(0)
   await page.evaluate(() => Reflect.get(window, 'answerNetwork')())
   await expect(form(page)).toBeVisible()
+  expect(await read(page, 'signInCards')).toMatchObject([{ backend: 'native', asks: [
+    { category: 'storage' }, { category: 'interaction' }, { category: 'evaluation' },
+  ] }])
   await expect(page.getByRole('dialog', { name: 'Sign in to Twitch' })).not.toContainText('FKN cloud')
   await form(page).click()
   await following(page).click()

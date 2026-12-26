@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Download, MessageSquare, Search, Video, Clapperboard } from 'lucide-preact'
 import { liveStreamArchiveSeed } from './catalog'
-import { refusal, type Session } from './auth'
+import { refusal, retryAccess, type Session } from './auth'
 import type { Library, Recording } from './twitch'
 import type { ClipPeriod, LibraryCard, VideoSort, VideoType } from './library'
 import { publicRecordingsPage } from './library'
@@ -260,7 +260,10 @@ const RecordingList = ({ kind, login, session, expire, remember, select, onDownl
       </div>}
     </div>}
     {!result ? <Loading kind="library" label="Loading videos" />
-      : typeof result === 'string' ? <p role="status">{result} <button onClick={() => setAttempt(n => n + 1)}>Retry</button></p>
+      : typeof result === 'string' ? <p role="status">{result} <button onClick={() => {
+        retryAccess(session, 'storage')
+        setAttempt(n => n + 1)
+      }}>Retry</button></p>
         : !result.length ? <p role="status">{kind === 'videos' ? 'No broadcasts.' : 'No clips.'}</p> : <>
           {kind === 'videos' ? <RecordingView entries={result} cards={cards} /> : cards(result)}
           {moreError ? <p role="status">Couldn’t load more. <button type="button" onClick={() => setAttempt(n => n + 1)}>Retry</button></p>

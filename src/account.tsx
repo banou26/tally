@@ -1,7 +1,7 @@
 import type { Backend, Session } from './auth'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { RefreshCw, X } from 'lucide-preact'
-import { connect, directoryFrame, accountClient, nativeFrames, permitted, refusal } from './auth'
+import { connect, directoryFrame, accountClient, nativeFrames, signInAccess, refusal } from './auth'
 
 const flag = 'tally.reconnect'
 // This preference is only a request to recheck Twitch. No account data crosses tabs.
@@ -170,11 +170,11 @@ export const useAccount = (clearLists: () => void) => {
       if (!client) return
       // Another window's question can keep this one waiting for long. Show what a guest sees meanwhile.
       const waiting = setTimeout(() => setRestoring(false), 5000)
-      const allowed = await permitted(client, signal).finally(() => clearTimeout(waiting))
+      const allowed = await signInAccess(client, signal, reconnect).finally(() => clearTimeout(waiting))
       signal.throwIfAborted()
       if (!allowed) {
         refused.current = true
-        if (returning() === 'native') remember('declined')
+        if (returning() === client.backend) remember('declined')
         if (!reconnect) setError(refusal())
         return
       }
@@ -231,7 +231,7 @@ export const useAccount = (clearLists: () => void) => {
       try { if (event.storageArea !== localStorage) return } catch { return }
       if (event.newValue === 'declined') {
         // The no was given in another window. A window that is connected stays it after a reload, too.
-        if (session?.backend === 'native') rememberTab('1')
+        if (session) rememberTab(session.backend === 'native' ? '1' : 'cloud')
         return
       }
       const next = shared()

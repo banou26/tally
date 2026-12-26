@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Play, Radio, Video } from 'lucide-preact'
 
 import type { Target } from '../routes'
-import type { Session } from '../auth'
+import { retryAccess, type Session } from '../auth'
 import { viewerRecording } from '../account-requests'
 import { delay, nextTry, onReturn } from '../delay'
 import { route } from '../routes'
@@ -300,6 +300,7 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
   }
   const look = (byHand?: boolean) => {
     if (byHand) pauseAfterSeek.current = false
+    if (byHand && restricted) retryAccess(recordingSession, 'storage', 'evaluation')
     retry(source)
   }
   if (again) again.current = look

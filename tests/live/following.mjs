@@ -1,7 +1,7 @@
 import { expect as within } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { cdn, image, side, pages } from '../fixtures/following.ts'
-import { allow } from './sheet.mjs'
+import { allowTwitch } from './sheet.mjs'
 import { guest, signedIn, signIn } from './viewer.mjs'
 
 // On two cores one view of Following takes up to seven seconds.
@@ -53,6 +53,7 @@ export const checkFollowing = async (page, open, mode) => {
 
   const app = await open(page, 'following/live')
   await app.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await allowTwitch(page)
   if (mode === 'second-tab') {
     const form = app.frameLocator('iframe[title="Twitch sign-in"]')
     const complete = form.getByText('Complete on a second page')
@@ -79,7 +80,6 @@ export const checkFollowing = async (page, open, mode) => {
     await expect(app.getByTitle('Twitch sign-in')).toHaveCount(0)
     await expect(app.getByTitle('Check Twitch session')).toHaveCount(0)
   }
-  await allow(page, 'Read data from www.twitch.tv', 'Show Twitch channels and videos in Tally')
 
   const tabs = app.getByRole('navigation', { name: 'Following views' })
   const choose = label => tabs.getByRole('link', { name: label, exact: true }).click()
@@ -120,8 +120,6 @@ export const checkFollowing = async (page, open, mode) => {
     }
     await app.getByRole('button', { name: 'User menu' }).click()
     await app.getByRole('button', { name: 'Log Out' }).click()
-    // Tally presses the page's own control only after the extension's interaction sheet is accepted.
-    await allow(page, 'www.twitch.tv', 'Log out of Twitch')
     if (fresh) {
       await expect(fresh.getByText('Sign in to see followed channels')).toBeVisible()
       await expect(fresh.locator('iframe.catalog-source, .profile-menu img')).toHaveCount(0)

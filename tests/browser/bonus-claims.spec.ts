@@ -76,6 +76,20 @@ const offerBonus = async (page: Page, defaults = false) => {
   return { ...room, toggle, checks, visit }
 }
 
+test('declining Interaction leaves bonuses alone until the viewer turns them on', async ({ page }) => {
+  await page.clock.install()
+  await page.addInitScript(() => Reflect.set(window, 'skipAccess', ['interaction']))
+  const { toggle, checks } = await offerBonus(page, true)
+  await page.clock.fastForward(31_000)
+  await button(page, 'Chat settings').click()
+  await expect(page.getByLabel(autoClaim)).not.toBeChecked()
+  expect(await checks()).toBe(0)
+  expect(await writes(page)).toEqual([])
+  await button(page, 'Done').click()
+  await toggle(true)
+  await expect.poll(() => writes(page)).toMatchObject([{ name: 'TallyClaimBonus' }])
+})
+
 test('automatic bonuses start on and only claim the current free offer once', async ({ page }) => {
   await page.clock.install()
   const { toggle, checks, draft } = await offerBonus(page, true)

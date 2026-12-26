@@ -502,6 +502,18 @@ test('late subscription confirmation upgrades live playlist refreshes without re
   expect(await page.evaluate(() => Reflect.get(window, 'viewerAsks'))).toBe(1)
 })
 
+test('subscriber playback respects a no to Evaluation while the public stream plays', async ({ page }) => {
+  await page.addInitScript(() => Object.assign(window, { fixtureSubscriptions: ['studio'], skipAccess: ['evaluation'] }))
+  const video = await setup(page, 'studio', { returning: false })
+  await page.evaluate(() => Reflect.set(window, 'fixtureReturning', true))
+  await button(page, 'Sign in').click()
+  await expect(button(page, 'Subscribed')).toBeVisible()
+  await expect(page.getByTitle('Subscriber playback')).toHaveCount(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'frameAsks'))).not.toContain('evaluation')
+  expect(await memberReads(page)).toBe(0)
+  expect(await video.evaluate(el => el.isConnected && !(el as HTMLVideoElement).paused)).toBe(true)
+})
+
 test('declining subscriber playback leaves the public live stream and account controls intact', async ({ page }) => {
   await page.addInitScript(() => Object.assign(window, { fixtureSubscriptions: ['studio'], denyViewer: true }))
   const video = await setup(page, 'studio')

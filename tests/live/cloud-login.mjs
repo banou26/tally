@@ -1,3 +1,4 @@
+import { allowCloudTwitch, hasTwitchForm } from './sheet.mjs'
 import { chromium, firefox, expect } from '@playwright/test'
 import { resolve, sep } from 'node:path'
 import { existsSync } from 'node:fs'
@@ -42,17 +43,12 @@ try {
   })
   await page.goto('https://localhost/#/privacy', { waitUntil: 'domcontentloaded' })
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await allowCloudTwitch(page)
   if (desktop) await expect(page.locator('.auth-mode')).toHaveText('Using FKN cloud.')
-  const form = async () => {
-    for (const frame of page.frames()) {
-      if (await frame.locator('[data-a-target="passport-login-button"]').first().isVisible().catch(() => false)) return true
-    }
-    return false
-  }
-  await expect.poll(form, { timeout: 30_000 }).toBe(true)
+  await expect.poll(() => hasTwitchForm(page), { timeout: 30_000 }).toBe(true)
   console.log('Twitch form appeared', { engine, peak })
   await page.waitForTimeout(26_000)
-  expect(await form()).toBe(true)
+  expect(await hasTwitchForm(page)).toBe(true)
   await page.getByRole('button', { name: 'Close sign-in', exact: true }).click()
   await expect(page.locator('iframe[title="Twitch sign-in"], iframe[title="Check Twitch session"]')).toHaveCount(0)
   console.log('Form remained usable through the observation and closed', { engine, peak })
