@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { ArrowLeft, Bell, CircleDashed, CirclePlay, Clapperboard, Compass, Diamond, Heart, House, Keyboard, Library, LogOut, Minimize2, Moon, Radio, Search, Settings, ShieldCheck, UserRound, Users, Video, X } from 'lucide-preact'
+import { ArrowLeft, Bell, CircleDashed, CirclePlay, Clapperboard, Compass, Diamond, Heart, House, Keyboard, Library, ListTree, LogOut, Minimize2, Moon, Radio, Search, Settings, ShieldCheck, UserRound, Users, Video, X } from 'lucide-preact'
 import type { Channel } from './twitch'
 import type { Category } from './catalog'
 import type { View } from './directory'
@@ -201,6 +201,7 @@ export const Header = ({ view, known, games, connected, loading, avatar, logOut,
           <button type="button" onClick={openFromButton(openStories)}><CircleDashed size={18} />Open stories</button>
           <a href="#/following/channels"><Users size={18} />Followed channels</a>
           <a href="#/following/videos"><Video size={18} />Followed videos</a>
+          <a href="#/following/timeline"><ListTree size={18} />Broadcast timeline</a>
           <a href="#/clips/created"><Clapperboard size={18} />My clips</a>
           <button type="button" onClick={openFromButton(openBits)}><Diamond size={18} />Get Bits</button>
           <hr />

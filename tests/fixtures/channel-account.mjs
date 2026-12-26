@@ -134,6 +134,17 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
     const result = await config.handle?.(name, variables)
     if (result !== undefined) return { data: result }
     switch (name) {
+      case 'TallyFollowingBroadcasts': {
+        if (mutation || variables.cursor !== null && variables.cursor !== 'earlier') throw Error('Unexpected timeline request')
+        const earlier = variables.cursor === 'earlier'
+        return { data: { currentUser: { id: me.id, followedVideos: {
+          pageInfo: { hasNextPage: !earlier }, edges: [{ cursor: earlier ? 'end' : 'earlier', node: {
+            id: earlier ? '507' : '508', broadcastType: 'ARCHIVE', status: 'RECORDED', lengthSeconds: 2400,
+            title: earlier ? 'Sunrise study' : 'Sunset study', owner: { login: 'fixturelake', displayName: 'Lake' },
+            createdAt: earlier ? '2026-12-22T04:00:00Z' : '2026-12-22T20:00:00Z',
+          } }],
+        } } } }
+      }
       case 'TallyBonus':
         return { data: { currentUser: { id: me.id }, user: { id: channelID,
           channel: { ...channel, self: { communityPoints: { availableClaim: null } } },

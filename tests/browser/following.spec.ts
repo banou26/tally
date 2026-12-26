@@ -325,12 +325,12 @@ test('the connected directory reads the actual name, avatar, tag, category and s
   await expect(page.locator('.catalog-source')).toHaveCount(0)
 })
 
-test('the five Following pages load only the selected page and separate recommendations from follows', async ({ page }) => {
+test('Following loads only the selected page and separates recommendations from follows', async ({ page }) => {
   await page.setViewportSize({ width: 1574, height: 1253 })
   await setup(page)
   const nav = tabs(page)
   const main = page.locator('main')
-  await expect(nav.getByRole('link')).toHaveText(['Overview', 'Live', 'Videos', 'Categories', 'Channels'], { timeout: 1800 })
+  await expect(nav.getByRole('link')).toHaveText(['Overview', 'Live', 'Timeline', 'Videos', 'Categories', 'Channels'], { timeout: 1800 })
   await expect(nav.locator('[aria-current=page]')).toHaveText('Overview')
   const followedTile = main.locator('.featured')
   await expect(followedTile).toContainText('Studio')
@@ -399,9 +399,10 @@ test('phone tabs and avatars keep the selection visible across width changes', a
   await setup(page, '/#/following/channels')
   const current = tabs(page).locator('[aria-current=page]')
   await expect(current).toHaveText('Channels')
-  for (const width of [390, 335, 320, 280, 480, 516, 560, 761, 821, 1050, 1440]) {
+  for (const width of [390, 380, 375, 335, 320, 280, 480, 516, 560, 761, 821, 1050, 1440]) {
     await page.setViewportSize({ width, height: 800 })
     await expect(current).toBeInViewport({ ratio: 1, timeout: 1500 })
+    expect(await tabs(page).evaluate(bar => bar.scrollWidth <= bar.clientWidth)).toBe(true)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   }
   await page.setViewportSize({ width: 390, height: 800 })

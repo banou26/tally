@@ -79,8 +79,13 @@
   .person-card .icon-button { width: 30px }
   .person-card .person-links .icon-button { width: 20px }
 }
-@media (width < 420px) {
-  .following .directory-tabs { gap: 13px }
+@media (width < 465px) {
+  .following .directory-tabs { gap: 8px; justify-content: space-between }
+  .following .directory-tabs a { padding-inline: 0 }
+}
+@media (width < 380px) {
+  .following .directory-tabs { display: grid; grid-template-columns: repeat(3, 1fr); row-gap: 3px }
+  .following .directory-tabs a { justify-content: center; padding-block: 7px }
 }
 @media (width < 355px) {
   .person-card .icon-button { width: 26px }

@@ -29,6 +29,8 @@ export type FollowedVideo = Recording & {
   progress?: number
   continueWatching: boolean
 }
+/** A timeline continuation belongs only to the viewer who received it. */
+export type BroadcastCursor = { viewer: string, after: string }
 export type FollowingPage = {
   channels: Channel[]
   games: Category[]
@@ -37,7 +39,7 @@ export type FollowingPage = {
   account: AccountRail
   /** Some of it did not load. */
   failed?: boolean
-  next?: number
+  next?: number | BroadcastCursor
 }
 
 const side = 'nav a[data-test-selector="followed-channel"]'

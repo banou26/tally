@@ -88,4 +88,13 @@ export const checkActions = async (page, stories = false) => {
   await expect(page.locator('iframe.catalog-source')).toHaveCount(0)
   expect(context.pages()).toHaveLength(1)
   console.log('The real extension changed one bell, cancelled once, unfollowed and followed the local account')
+  await button('User menu').click()
+  await page.getByRole('link', { name: 'Broadcast timeline' }).click()
+  const titles = page.locator('main .broadcasts .media-title')
+  await expect(titles).toHaveText(['Sunset study'], { timeout: 12_000 })
+  await button('Show more').click()
+  await expect(titles).toHaveText(['Sunset study', 'Sunrise study'], { timeout: 12_000 })
+  await expect(page.locator('iframe.catalog-source')).toHaveCount(0)
+  expect(changes).toEqual(['fixturelake always', 'unfollow fixturelake', 'follow fixturelake'])
+  console.log('One sign-in covered the channel controls and two pages of recent broadcasts')
 }

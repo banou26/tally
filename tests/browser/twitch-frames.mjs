@@ -279,7 +279,9 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
       if (accountAPI) {
         if (pathname !== '/directory/following/channels' || !connected) throw Error('Unexpected account page')
         current = url
+        if (window.expired) { doc.body.innerHTML = login; return }
         mountAccount(doc, pathname, window.fixtureFollows ?? {}, () => {}, window.accountOptions)
+        if (window.accountRail) doc.body.insertAdjacentHTML('beforeend', window.accountRail)
         return
       }
       if (extPanel) {

@@ -1,16 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { asking, retryAccess, type Session } from './auth'
+import { broadcastPage } from './broadcasts'
 import { availableSearch, catalog, clipDetails, expandCatalog, languageCatalog, mergeCatalog, videoDetails } from './catalog'
 import type { Catalog, MediaDetails, Selection } from './catalog'
 import { useCollection } from './collection'
 import { matchesLanguage } from './discovery-filters'
 import type { Target } from './routes'
-import type { Channel, Listing, FollowingTab } from './twitch'
+import type { Channel, Listing } from './twitch'
 import { channels, followingTabs } from './twitch'
 import { accountRail, appendFollowing, followingPage, liveTab, oldAfter, type AccountRail, type FollowingPage } from './following'
 
+// Timeline is a Tally view, with no corresponding path on Twitch.
+const { overview, live, ...otherViews } = followingTabs
+export const followingViews = { overview, live, timeline: 'Timeline', ...otherViews }
+export type FollowingView = keyof typeof followingViews
+
 /** Navigation outside the media player. A private media link can never be a search route. */
-export type View = { kind: 'home' | 'browse' } | { kind: 'live', small?: boolean } | { kind: 'following', tab: FollowingTab } |
+export type View = { kind: 'home' | 'browse' } | { kind: 'live', small?: boolean } | { kind: 'following', tab: FollowingView } |
   { kind: 'search', query: string } | { kind: 'game', slug: string } | { kind: 'clips', tab: 'created' | 'channel' }
 
 export const viewOf = (hash: string): View | undefined => {
@@ -23,7 +29,7 @@ export const viewOf = (hash: string): View | undefined => {
   if (hash === '#/following') return { kind: 'following', tab: 'overview' }
   if (hash.startsWith('#/following/')) {
     const tab = hash.slice('#/following/'.length)
-    if (Object.hasOwn(followingTabs, tab)) return { kind: 'following', tab: tab as FollowingTab }
+    if (Object.hasOwn(followingViews, tab)) return { kind: 'following', tab: tab as FollowingView }
   }
   if (hash.startsWith('#/search?')) {
     const query = new URLSearchParams(hash.slice(9)).get('term')?.trim()
@@ -127,7 +133,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
   const [account, setAccount] = useState<AccountLists>()
   const { languages } = useCollection().settings
   const [shelf, setShelf] = useState<{ key: string, data?: Catalog }>()
-  const [request, setRequest] = useState<{ more?: number, key?: string }>({})
+  const [request, setRequest] = useState<{ more?: FollowingPage['next'], key?: string }>({})
   const [expanding, setExpanding] = useState<{ key: string, loading?: boolean, failed?: boolean }>()
   const expandAbort = useRef<AbortController | undefined>(undefined)
   const directoryAbort = useRef<AbortController | undefined>(undefined)
@@ -253,10 +259,14 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
       }
       if (view.kind === 'following') {
         if (!session) return
-        const next = await followingPage(session, view.tab, signal, prior?.next,
-          following => show({ following, partial: true }), onSidebar)
+        const after = prior?.next
+        const next = view.tab === 'timeline'
+          ? await broadcastPage(session, signal, typeof after === 'object' ? after : undefined)
+          : await followingPage(session, view.tab, signal, typeof after === 'number' ? after : 0,
+            following => show({ following, partial: true }), onSidebar)
         if (cancelled()) return
         const data = prior ? appendFollowing(prior, next) : next
+        if (view.tab === 'timeline' && !prior) onSidebar(data.account)
         if (view.tab === 'live') remember(liveTab(data))
         if (view.tab === 'channels') remember({}, { members: data.channels })
         if (view.tab === 'overview' && !data.account.follows) remember({ follows: data.channels })
@@ -411,7 +421,10 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
     partial: present?.partial, loadingMore: present?.loadingMore, more: () => setRequest({ key, more: following?.next }),
     hasMore, expanding: isExpanding, expandError, expand,
     retry: () => {
-      if (present?.denied || checked.current === Infinity) retryAccess(session, 'storage')
+      if (present?.denied || checked.current === Infinity) {
+        if (view?.kind === 'following' && view.tab === 'timeline') retryAccess(session, 'storage', 'evaluation')
+        else retryAccess(session, 'storage')
+      }
       setShelf(undefined)
       setRequest({})
     },

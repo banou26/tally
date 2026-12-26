@@ -11,7 +11,9 @@ it('maps Following views to fixed Twitch URLs and rejects unrecognized subpaths'
     expect(viewOf('#' + path)).toEqual(view)
     expect(address(view)).toBe('https://www.twitch.tv/directory' + path)
   }
-  for (const tab of ['settings', 'live#more', 'videos/../login', 'logout', 'live?term=private', '__proto__', 'toString']) {
+  expect(viewOf('#/following/timeline')).toEqual({ kind: 'following', tab: 'timeline' })
+  expect(() => address({ kind: 'following', tab: 'timeline' as FollowingTab })).toThrow()
+  for (const tab of ['timeline/older', 'timeline?viewer=a', 'settings', 'live#more', 'videos/../login', 'logout', 'live?term=private', '__proto__', 'toString']) {
     expect(viewOf('#/following/' + tab)).toBeUndefined()
     expect(() => address({ kind: 'following', tab: tab as FollowingTab })).toThrow()
   }

@@ -92,7 +92,7 @@ const mainSite = ['www.twitch.tv']
 const signInRequests = [
   { category: 'storage', hosts: mainSite, reason: 'Show your Twitch profile, followed channels and videos' },
   { category: 'interaction', hosts: mainSite, reason: 'Follow channels, change notifications, use chat and claim free Channel Points' },
-  { category: 'evaluation', hosts: mainSite, reason: 'Use your Twitch account for chat, clips and subscriber playback' },
+  { category: 'evaluation', hosts: mainSite, reason: 'Use your Twitch account for chat, clips, subscriber playback and the broadcast timeline' },
 ] as const
 type Access = typeof signInRequests[number]['category']
 

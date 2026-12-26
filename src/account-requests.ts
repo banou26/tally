@@ -155,7 +155,7 @@ export const accountRequest = async <T>(frame: Frame, signal: AbortSignal, query
 }
 
 /** Reuse one non-playing directory for a burst of explicit account actions. Drop it when idle or on cancellation. */
-export const accountRequests = (session: Session, cancel: AbortSignal, purpose: 'chat' | 'recording' | 'live' | 'clip' = 'chat') => {
+export const accountRequests = (session: Session, cancel: AbortSignal, purpose: 'chat' | 'recording' | 'live' | 'clip' | 'broadcasts' = 'chat') => {
   const active = AbortSignal.any([session.signal, cancel])
   let pending: Promise<Frame> | undefined
   let idle: ReturnType<typeof setTimeout> | undefined
@@ -173,12 +173,13 @@ export const accountRequests = (session: Session, cancel: AbortSignal, purpose: 
   const open = (cancel: AbortSignal) => bounded(cancel, 45_000, async signal => {
     const iframe = page = directoryFrame(purpose === 'live' ? 'Subscriber playback' : 'Twitch account')
     const frame = await session.attach(iframe, () => { if (page === iframe) release() }, {
-      automatic: purpose === 'live' || purpose === 'recording',
+      automatic: purpose === 'live' || purpose === 'recording' || purpose === 'broadcasts',
     })
     await grant(frame, signal, 'storage', 'Check your Twitch account and the channel you selected')
     await grant(frame, signal, 'evaluation', {
       live: 'Use your Twitch subscription for live playback on this channel',
       recording: 'Check whether your Twitch account can play this recording',
+      broadcasts: 'Show recent broadcasts from the channels you follow',
       chat: 'Use your Twitch account for the chat controls you choose',
       clip: 'Make the Twitch clips you choose',
     }[purpose])
@@ -186,7 +187,9 @@ export const accountRequests = (session: Session, cancel: AbortSignal, purpose: 
     for (let i = 0; i < 40; i++) {
       signal.throwIfAborted()
       if (await frame.locator('[data-a-target="user-menu-toggle"] img').count({ timeout: 1000 })) return frame
-      if (await frame.locator('[data-a-target="login-button"], [data-a-target="passport-login-button"]').count({ timeout: 1000 })) break
+      if (await frame.locator('[data-a-target="login-button"], [data-a-target="passport-login-button"]').count({ timeout: 1000 })) {
+        throw Object.assign(Error('Twitch session ended.'), { status: 401 })
+      }
       await delay(250, signal)
     }
     throw Error('Missing account.')

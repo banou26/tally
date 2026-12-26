@@ -3,22 +3,22 @@ import { ChevronRight, Heart, SlidersHorizontal, Users } from 'lucide-preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { refusal, type Session } from './auth'
 import { collection, continueWatching, useCollection, type LibraryEntry } from './collection'
-import { enrich, type useDirectory } from './directory'
+import { enrich, followingViews, type FollowingView, type useDirectory } from './directory'
 import { Density, Language, matchesLanguage, ordered, roomHeading, Sort, type SortOrder } from './discovery-filters'
 import { People, useManage } from './discovery-manage'
-import { RecordingShelves, Shelf } from './recording-shelves'
+import { BroadcastTimeline, RecordingShelves, Shelf } from './recording-shelves'
 import { Categories, Channels, Featured, useSpotlight } from './featured'
 import { FeedSettings, interests } from './feed-settings'
 import { Genres, roomInGroup, type Genre } from './genres'
 import { Loading } from './loading'
 import { previewURL } from './catalog'
 import { Sheet, openFromButton } from './sheet'
-import { followingTabs, type Channel, type FollowingTab, type Recording } from './twitch'
+import type { Channel, Recording } from './twitch'
 import { Avatar } from './ui'
 import './following.css'
 
 type Props = {
-  tab: FollowingTab
+  tab: FollowingView
   directory: ReturnType<typeof useDirectory>
   remember: (video: Recording) => void
   onDownload?: (video: Recording, title?: string) => void
@@ -28,10 +28,10 @@ type Props = {
   openStories?: () => void
 }
 
-const destinations = Object.keys(followingTabs) as FollowingTab[]
-const path = (tab: FollowingTab) => tab === 'overview' ? '#/following' : '#/following/' + tab
+const destinations = Object.keys(followingViews) as FollowingView[]
+const path = (tab: FollowingView) => tab === 'overview' ? '#/following' : '#/following/' + tab
 
-const FollowingTabs = ({ tab }: { tab: FollowingTab }) => {
+const FollowingTabs = ({ tab }: { tab: FollowingView }) => {
   const navigation = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     const bar = navigation.current!
@@ -48,7 +48,7 @@ const FollowingTabs = ({ tab }: { tab: FollowingTab }) => {
   }, [tab])
   return <nav class="directory-tabs" aria-label="Following views" ref={navigation}>
     {destinations.map(value => <a key={value} href={path(value)} aria-current={value === tab ? 'page' : undefined}>
-      {followingTabs[value]}
+      {followingViews[value]}
     </a>)}
   </nav>
 }
@@ -63,9 +63,10 @@ const Customize = () => {
   </>
 }
 
-const empty: Record<FollowingTab, string> = {
+const empty: Record<FollowingView, string> = {
   overview: 'No updates from followed channels.', live: 'No followed channels are live.',
   games: 'No followed categories.', channels: 'No followed channels.', videos: 'No videos from followed channels.',
+  timeline: 'No recent broadcasts from followed channels.',
 }
 
 const LiveShelf = ({ rows, overview, onAlerts, children }: {
@@ -145,7 +146,7 @@ export const Following = (props: Props) => {
     !hidden.includes(row.login) && !rows.some(live => live.login === row.login)) ?? []
   const games = [...new Map([...categories, ...following?.games ?? []].map(game => [game.slug, game])).values()]
   const blank = following && !directory.partial && !following.next && (tab === 'games' ? !games.length : tab === 'channels' ? !rows.length :
-    tab === 'videos' ? !resume.length && !latest.length : !rows.length &&
+    tab === 'timeline' ? !latest.length : tab === 'videos' ? !resume.length && !latest.length : !rows.length &&
     (!overview || (!latest.length && !(settings.resume && resume.length) && !recommended.length)))
   const shelf = { remember, onDownload }
   return <main class="directory following">
@@ -172,6 +173,7 @@ export const Following = (props: Props) => {
         </button>}
       </section>}
       {tab === 'videos' && <RecordingShelves {...shelf} resume={resume} latest={latest} videos={following.videos.filter(shown)} />}
+      {tab === 'timeline' && !blank && <BroadcastTimeline {...shelf} entries={latest} />}
       {overview && <Shelf {...shelf} title="Latest videos" entries={latest} />}
       {overview && !!recommended.length && <Channels rows={recommended} heading="Recommended channels" />}
       {tab === 'games' && !!games.length && <>

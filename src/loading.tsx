@@ -2,7 +2,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-preact'
 import { useColumns } from './featured'
 import './loading.css'
 
-type Kind = 'home' | 'streams' | 'games' | 'videos' | 'people' | 'library'
+type Kind = 'home' | 'streams' | 'games' | 'videos' | 'people' | 'library' | 'timeline'
 
 const Cards = ({ kind, count }: { kind: Kind, count: number }) => {
   const avatar = kind !== 'games' && kind !== 'library'
@@ -37,12 +37,22 @@ const Grid = ({ kind }: { kind: 'home' | 'games' | 'streams' }) => {
   </div>
 }
 
+const Timeline = () => <ol class="broadcasts as-list">
+  {Array.from({ length: 6 }, (_, i) => <li key={i}>
+    <span class="broadcast-time"><span class="shimmer" /></span>
+    <div class="media-card">
+      <div class="media-art shimmer loading-cover" />
+      <div class="card-line"><div class="loading-lines"><span class="shimmer" /><span class="shimmer" /></div></div>
+    </div>
+  </li>)}
+</ol>
+
 /** A single status for assistive technology. Decorative cards never mount images, links or previews. */
 export const Loading = ({ kind, label, heading }: { kind: Kind, label: string, heading?: boolean }) =>
   <div role="status" aria-label={label}>
     <div aria-hidden="true">
       {heading && <div class="shimmer loading-heading" />}
-      {kind === 'library' || kind === 'videos' || kind === 'people' ?
+      {kind === 'timeline' ? <Timeline /> : kind === 'library' || kind === 'videos' || kind === 'people' ?
         <div class={kind === 'library' ? 'loading-grid' : 'following-' + kind}>
           <Cards kind={kind} count={kind === 'library' ? 3 : 8} />
         </div> : <Grid kind={kind} />}

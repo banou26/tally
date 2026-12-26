@@ -59,6 +59,7 @@ type CardProps = {
   entry: LibraryEntry
   row?: Channel
   compact?: boolean
+  hideDate?: boolean
   remember?: (entry: LibraryEntry) => void
   onDownload?: (entry: LibraryEntry) => void
   onRemove?: () => void
@@ -110,7 +111,7 @@ export const CardChapters = ({ entry, remember }: Pick<CardProps, 'entry' | 'rem
 }
 
 /** A shared live, replay or clip card. A replay opens where the viewer left it. Public share links omit that position. */
-export const VideoCard = ({ entry: listed, row, compact, remember, onDownload, onRemove, removeLabel, onAlerts, category, tags }: CardProps) => {
+export const VideoCard = ({ entry: listed, row, compact, hideDate, remember, onDownload, onRemove, removeLabel, onAlerts, category, tags }: CardProps) => {
   const state = useCollection()
   const { saved, dismissed, settings } = state
   const entry = atLastPlace(listed, state)
@@ -138,7 +139,7 @@ export const VideoCard = ({ entry: listed, row, compact, remember, onDownload, o
     {!compact && <Avatar name={name} src={avatar} size={33} />}
     <CardName name={name} channel={channel} verified={verified} verifiedAt={entry.verifiedAt} />
   </>
-  const detail = [left, dateLabel(date), !settings.hideCounts && views].filter(Boolean)
+  const detail = [left, !hideDate && dateLabel(date), !settings.hideCounts && views].filter(Boolean)
   return <article class={'media-card ' + (row ? 'stream-card' : 'following-video') + (compact ? ' resume-card' : '')}>
     <div class="media-art">
       <a class="tile" href={targetLink} onClick={open} {...preview.events}>

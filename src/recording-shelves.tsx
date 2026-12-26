@@ -30,15 +30,30 @@ export const VideoOrder = ({ value, change }: { value: VideoSort, change: (order
   </select>
 }
 
-const Cards = ({ entries, compact, remember, onDownload }: ShelfActions & { entries: VideoRow[], compact?: boolean }) => {
+const startTime = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', numberingSystem: 'latn' })
+
+const Cards = ({ entries, compact, timed, remember, onDownload }: ShelfActions & {
+  entries: VideoRow[], compact?: boolean, timed?: boolean,
+}) => {
   const { settings } = useCollection()
+  const card = (entry: VideoRow) => <VideoCard key={entry.target.id} entry={entry} compact={compact} hideDate={timed}
+    category={entry.game && <GameLink row={{ game: entry.game, gameSlug: entry.gameSlug }} />}
+    remember={row => { const item = recording(row); if (item) remember(item) }}
+    onDownload={onDownload && (row => { const item = recording(row); if (item) onDownload(item, item.title) })} />
+  if (timed) return <ol class="broadcasts as-list">
+    {entries.map(entry => <li key={entry.target.id}>
+      {entry.date && <time class="broadcast-time" dateTime={entry.date}>{startTime.format(new Date(entry.date))}</time>}
+      {card(entry)}
+    </li>)}
+  </ol>
   return <div class={'following-videos' + (compact ? ' resume-list' : ' media-grid') + (settings.compact ? ' dense' : '')}>
-    {entries.map(entry => <VideoCard key={entry.target.id} entry={entry} compact={compact}
-      category={entry.game && <GameLink row={{ game: entry.game, gameSlug: entry.gameSlug }} />}
-      remember={row => { const item = recording(row); if (item) remember(item) }}
-      onDownload={onDownload && (row => { const item = recording(row); if (item) onDownload(item, item.title) })} />)}
+    {entries.map(card)}
   </div>
 }
+
+/** This page has its own timeline, independent of the viewer's choice for other shelves. */
+export const BroadcastTimeline = ({ entries, ...actions }: ShelfActions & { entries: VideoRow[] }) =>
+  <RecordingView entries={entries} timelineHeading="Recent broadcasts" cards={rows => <Cards entries={rows} timed {...actions} />} />
 
 /** Following shelves keep their own resume actions in both views. */
 export const Shelf = ({ title, entries, compact, action, ...actions }: {
@@ -57,10 +72,12 @@ export const Shelf = ({ title, entries, compact, action, ...actions }: {
 
 /** Insert a timeline into a recording list without changing how its cards
  * open, save, resume or download. Only the view choice travels between pages. */
-export const RecordingView = <T extends LibraryEntry,>({ entries, cards, grid, children }: {
+export const RecordingView = <T extends LibraryEntry,>({ entries, cards, grid, children, timelineHeading }: {
   entries: T[], cards: (rows: T[]) => ComponentChildren, grid?: ComponentChildren, children?: ComponentChildren,
+  timelineHeading?: string,
 }) => {
-  const { settings: { timeline } } = useCollection()
+  const { settings } = useCollection()
+  const timeline = !!timelineHeading || settings.timeline
   const [now] = useState(Date.now)
   const [query, setQuery] = useState('')
   const [oldest, setOldest] = useState(false)
@@ -73,12 +90,12 @@ export const RecordingView = <T extends LibraryEntry,>({ entries, cards, grid, c
   const filtering = timeline && !!(query.trim() || from || to)
   return <>
     <div class="recording-toolbar">
-      <div class="recording-view" role="group" aria-label="Recording view">
+      {timelineHeading ? <h2>{timelineHeading}</h2> : <div class="recording-view" role="group" aria-label="Recording view">
         <button type="button" aria-pressed={!timeline} aria-label="Grid view" onClick={() => collection.configure({ timeline: false })}>
           <LayoutGrid size={16} />Grid</button>
         <button type="button" aria-pressed={timeline} aria-label="Timeline view" onClick={() => collection.configure({ timeline: true })}>
           <ListTree size={16} />Timeline</button>
-      </div>
+      </div>}
       {timeline && <>
         <FilterField name="Search recordings" placeholder="Search videos" term={query} change={setQuery} />
         <label class="sorting">
