@@ -7,12 +7,23 @@ test('browsers keep only the files whose names change with their contents', () =
   // The website answers a missing path with its start page, under the rule for that path. A pattern would keep that wrong page for a year.
   expect(rules.map(([path]) => path).sort()).toEqual(files.map(name => '/' + name).sort())
   for (const [path, ...headers] of rules) {
-    expect(path).toMatch(/-[\w-]{8}\.(js|css|svg|woff2)$/)
+    expect(path).toMatch(/-[\w-]{8}\.(js|css|svg|woff2|wasm)$/)
     expect(headers).toEqual(['Cache-Control: public, max-age=31536000, immutable'])
   }
   // Cloudflare Pages reads at most 100 rules.
   expect(rules.length).toBeLessThanOrEqual(100)
   expect(existsSync('dist/_headers')).toBe(false)
+})
+
+test('both builds include the same voice model and its license', () => {
+  const license = readFileSync('public/voice-license.txt')
+  const model = readFileSync('src/player/voice/dpdfnet.wasm')
+  for (const folder of ['build', 'dist']) {
+    const files = readdirSync(folder + '/assets').filter(name => /^dpdfnet-[\w-]{8}\.wasm$/.test(name))
+    expect(files).toHaveLength(1)
+    expect(readFileSync(folder + '/assets/' + files[0]).equals(model)).toBe(true)
+    expect(readFileSync(folder + '/voice-license.txt').equals(license)).toBe(true)
+  }
 })
 
 test('after an update browsers fetch only the files that changed', () => {
