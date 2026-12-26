@@ -47,6 +47,12 @@ Without either, Twitch’s form opens through FKN’s cloud with `cookies: 'pers
 
 Twitch handles account requests inside its own pages. Tally never reads or stores your password, browser cookies or account tokens. With permission, Tally reads your profile image, visible directory cards, follow status, notification preference, the people you blocked and the balances displayed in chat. Your account lists stay in memory. After sign-in, Tally remembers one preference in this browser and checks Twitch when you open a new tab or reload. If local storage is blocked, the preference lasts only in that tab. **Log Out** signs Tally out of Twitch, then clears the preference and account lists across Tally tabs. After a sign-in with the FKN extension or FKN Desktop’s own session, that is Twitch’s own Log Out. It asks your permission first and changes nothing if you decline. twitch.tv tabs in the same browser that share the session are logged out too. After a cloud sign-in, even if you have installed the extension since, Tally removes Twitch’s cookies from FKN’s jar, which signs other fkn.app apps out of Twitch too. Twitch is not told, so that session stays valid at Twitch until it lapses, and twitch.tv in the browser stays as it was. If Twitch’s session expires, Tally only clears its own state.
 
+### Drops & Rewards
+
+Open **User menu > Drops & Rewards**, or paste a Twitch Drops campaign link in the search box. **In progress** shows the minutes and subscriptions Twitch has counted. **All campaigns** lets you search by game or campaign and check a reward's requirements. The panel refreshes while visible. Choose **Claim** for an earned Drop. Open **Twitch inventory** to check delivery or connect a game account.
+
+Tally reads progress from Twitch. It does not report minutes watched to Twitch. To earn watch time, use a participating channel on Twitch.
+
 ### Following
 
 These lists, your alerts and **My clips** work with Twitch in any language. If a list does not load, choose **Retry**.

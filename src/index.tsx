@@ -28,6 +28,8 @@ import { ChannelInfo, useTheaterSpace } from './channel'
 import { ChannelCards } from './channel-card'
 import { ChannelAbout } from './channel-about'
 import { StoryViewer } from './story-viewer'
+import { DropsDialog } from './drops-dialog'
+import { dropsLink, type DropView } from './drops'
 import { PurchaseDialog } from './purchase-dialog'
 import { DownloadDialog, LiveRangeDialog } from './download-dialog'
 import { TwitchClipDialog } from './twitch-clip-dialog'
@@ -73,7 +75,7 @@ const Privacy = () => <main class="privacy">
   <dl>{Object.entries(origins).map(([purpose, hosts]) => <div key={purpose}>
     <dt>{purpose}</dt><dd>{hosts.join(', ')}</dd>
   </div>)}</dl>
-  <p>Twitch handles sign-in and purchases in its own pages. If you sign in with the FKN extension or in FKN Desktop 0.1.0-alpha.3 or later, they open with the Twitch session you have there. Otherwise they load through FKN, which keeps Twitch’s cookies in this browser, and other fkn.app apps use the same Twitch sign-in. Tally keeps to the way you signed in until you log out. With your permission, Tally reads your profile, channel lists, recent broadcasts from channels you follow, playback progress, follow status, notification settings and subscription status. Tally applies your follow and notification choices through the connected channel controls. Subscribe, Gift a Sub and Get Bits open Twitch’s own subscription and Bits pages inside an attached frame where Twitch handles payment details directly; Tally never reads or stores payment methods.</p>
+  <p>Twitch handles sign-in and purchases in its own pages. If you sign in with the FKN extension or in FKN Desktop 0.1.0-alpha.3 or later, they open with the Twitch session you have there. Otherwise they load through FKN, which keeps Twitch’s cookies in this browser, and other fkn.app apps use the same Twitch sign-in. Tally keeps to the way you signed in until you log out. With your permission, Tally reads your profile, channel lists, recent broadcasts from channels you follow, playback progress, follow status, notification settings and subscription status. Tally applies your follow and notification choices through the connected channel controls. When you open Drops, Tally reads your campaign progress from Twitch and sends Twitch the claims you choose. Subscribe, Gift a Sub and Get Bits open Twitch’s own subscription and Bits pages inside an attached frame where Twitch handles payment details directly; Tally never reads or stores payment methods.</p>
   <p>If you enable earlier guest messages, Tally sends the channel name to recent-messages.robotty.de without cookies. You can turn this off in Chat settings.</p>
   <p>With an FKN account, Tally syncs your theme, playback, previews, chat preferences and filters, sidebar and feed layout through encrypted FKN storage. The first sync can use settings saved in this browser. Signed-out preferences stay on this device.</p>
   <p>Tally keeps your Library: your bookmarks and saved clips, what you played and your place in recordings, which recordings you removed from Continue watching, moments you saved in recordings, reminders, pinned and hidden channels and the categories you follow in Tally. For each item it keeps the public title, channel, picture and category, the name and times you gave a moment, when you changed it, and, after you remove it, that it was removed. The newest 100 recordings and 50 live channels and clips stay in History, and newer ones replace them. Without an FKN account the Library is in this browser only, until you remove it or clear this site’s data. When you connect an FKN account, it moves there, encrypted in your browser before it is sent, and every device with Tally and that account shows it. FKN sees the size of the file and when it changes, not what is in it. A copy stays in this browser, and Tally removes it when it sees that you signed out of FKN. You can remove each item, clear your history, or turn off Save watch history, after which new plays stay in the open tab. What you removed from Continue watching stays removed after you clear your history. Deleting Tally’s data in FKN or your FKN account deletes the Library there.</p>
@@ -220,6 +222,7 @@ const App = () => {
     setArchiveLabel(undefined)
     collection.setResume([])
   })
+  const [drops, setDrops] = useState<{ owner: Session, initial: DropView }>()
   const [stories, setStories] = useState<typeof session>()
   const [purchase, setPurchase] = useState<{ owner: typeof session, intent: PurchaseIntent }>()
   const [download, setDownload] = useState<{ target: Target, archive?: CdnArchive, title?: string, initialRange?: SeekWindow }>()
@@ -234,6 +237,7 @@ const App = () => {
   }
   useLayoutEffect(() => {
     setStories(undefined)
+    setDrops(undefined)
     setPurchase(undefined)
     setDownload(undefined)
     setPanel(undefined)
@@ -520,6 +524,12 @@ const App = () => {
     setError('')
   }
   const open = (input: string) => {
+    const campaign = dropsLink(input)
+    if (campaign) {
+      if (!session) return setError('Sign in to Twitch to see Drops.')
+      setError('')
+      return setDrops({ owner: session, initial: campaign })
+    }
     const next = targetOf(input)
     if (next) select(route(next))
     else if (input && input.length <= 100 && !/[:/?&=]/.test(input)) select(searchLink(input))
@@ -593,7 +603,7 @@ const App = () => {
   }, [!!selected, compact, prefs.theater])
   const openOverlay = (channel || vodChat) && !compact && !chatOnly ? () => setEditingOverlay(true) : undefined
   const canPreview = previews.enabled && !feed.reduce && !compact && !full && !stories && !chatSignIn.disabled &&
-    !panel && !purchase && !editingOverlay && !download && !clipRange
+    !panel && !purchase && !drops && !editingOverlay && !download && !clipRange
   // Until the account's settings are read, this device's own copy can be older.
   const settled = sync.state !== 'checking' && sync.state !== 'locked'
   const bonuses = useBonusSession(session, prefs.autoClaim && !prefs.anonymous && settled)
@@ -628,6 +638,7 @@ const App = () => {
   return <>
     <Header view={view} library={library} show={setPanel} searchTick={search}
       started={followed.some(row => row.live && directory.started?.includes(row.login) && !hidden.includes(row.login))} loading={directory.loadingLists} connected={!!session} avatar={directory.avatar} logOut={() => void logOut()} leaving={leaving} openStories={openStories} openBits={() => openPurchase({ kind: 'bits' })}
+      openDrops={() => session && setDrops({ owner: session, initial: 'inventory' })}
       known={[...directory.known, ...current?.channels ?? []]} games={directory.games} open={open}
       keepPlaying={keepPlaying} togglePlaying={() => updateKeepPlaying(!keepPlaying)}
       light={light} toggleTheme={toggleTheme}>
@@ -645,6 +656,8 @@ const App = () => {
         } : undefined} />
       {controls}
     </Header>
+    {session && drops?.owner === session && <DropsDialog session={session} initial={drops.initial}
+      close={() => setDrops(undefined)} signIn={() => { setDrops(undefined); reSignIn() }} />}
     {panel && <Settings page={panel} show={setPanel} sync={{ ...sync, retry: () => void sync.retry()?.then(refreshLibrary) }} prefs={prefs} change={updateChat} light={light} toggleTheme={toggleTheme}
       activity={activity} setActivity={updateActivity}
       previews={previews} setPreviews={updatePreviews}

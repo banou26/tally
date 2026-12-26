@@ -155,7 +155,7 @@ export const accountRequest = async <T>(frame: Frame, signal: AbortSignal, query
 }
 
 /** Reuse one non-playing directory for a burst of explicit account actions. Drop it when idle or on cancellation. */
-export const accountRequests = (session: Session, cancel: AbortSignal, purpose: 'chat' | 'recording' | 'live' | 'clip' | 'broadcasts' = 'chat') => {
+export const accountRequests = (session: Session, cancel: AbortSignal, purpose: 'chat' | 'recording' | 'live' | 'clip' | 'broadcasts' | 'drops' = 'chat') => {
   const active = AbortSignal.any([session.signal, cancel])
   let pending: Promise<Frame> | undefined
   let idle: ReturnType<typeof setTimeout> | undefined
@@ -173,13 +173,14 @@ export const accountRequests = (session: Session, cancel: AbortSignal, purpose: 
   const open = (cancel: AbortSignal) => bounded(cancel, 45_000, async signal => {
     const iframe = page = directoryFrame(purpose === 'live' ? 'Subscriber playback' : 'Twitch account')
     const frame = await session.attach(iframe, () => { if (page === iframe) release() }, {
-      automatic: purpose === 'live' || purpose === 'recording' || purpose === 'broadcasts',
+      automatic: purpose === 'live' || purpose === 'recording' || purpose === 'broadcasts' || purpose === 'drops',
     })
     await grant(frame, signal, 'storage', 'Check your Twitch account and the channel you selected')
     await grant(frame, signal, 'evaluation', {
       live: 'Use your Twitch subscription for live playback on this channel',
       recording: 'Check whether your Twitch account can play this recording',
       broadcasts: 'Show recent broadcasts from the channels you follow',
+      drops: 'Show your Twitch Drops and campaign progress',
       chat: 'Use your Twitch account for the chat controls you choose',
       clip: 'Make the Twitch clips you choose',
     }[purpose])

@@ -47,7 +47,7 @@ const full = (page: Page, on: boolean) => page.locator('section.player').evaluat
 
 for (const [name, opener, item] of [
   ['Settings', 'Settings'], ['Notifications', 'My notifications'], ['Clip a moment', 'Clip a moment'], ['Watch together', 'Watch together'],
-  ['Get Bits', 'User menu', 'Get Bits'], ['Stories', 'User menu', 'Open stories'],
+  ['Drops & Rewards', 'User menu', 'Drops & Rewards'], ['Get Bits', 'User menu', 'Get Bits'], ['Stories', 'User menu', 'Open stories'],
 ] as const) {
   test('FKN can ask something over ' + name, async ({ page }) => {
     await open(page)

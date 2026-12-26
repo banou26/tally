@@ -1,0 +1,28 @@
+.drops { padding: 0 4px; overflow-wrap: anywhere }
+.drops-bar { display: flex; align-items: start; justify-content: space-between; gap: 6px; margin: 2px 8px 8px }
+.drops-bar .tab-strip { flex: 1; gap: 18px }
+.drops-bar .icon-button { flex: none; width: 32px; height: 32px }
+.drop-filter { margin: 2px 8px 6px; width: calc(100% - 16px); min-height: 36px; padding-inline: 10px }
+.drop-message { margin: 10px 8px; color: var(--muted); font-size: 14px }
+.drop-campaign { padding: 12px 8px; border-bottom: 1px solid var(--line) }
+.drop-campaign > span { display: block; margin-bottom: 8px; font-size: 15px }
+.drop-campaign small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px }
+.drop-reward { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 0 }
+.drop-reward > img { width: 46px; height: 46px; object-fit: contain; border-radius: 6px; background: var(--well) }
+.drop-reward > svg { justify-self: center; color: var(--muted) }
+.drop-reward strong { font-size: 14px; font-weight: 550 }
+.drop-reward label { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 5px; color: var(--muted); font-size: 12px }
+.drop-reward progress {
+  flex: 1 1 64px; min-width: 0; max-width: 100%; height: 5px; border: none; border-radius: 4px;
+  appearance: none; background: var(--hover); overflow: hidden;
+}
+.drop-reward progress::-webkit-progress-bar { background: var(--hover) }
+.drop-reward progress::-webkit-progress-value { background: var(--primary) }
+.drop-reward progress::-moz-progress-bar { background: var(--primary) }
+.drop-claimed { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--muted) }
+@media (max-width: 420px) {
+  .drops { padding: 0 }
+  .drops-bar .tab-strip { gap: 12px }
+  .drops-bar button { font-size: 13px }
+  .drop-filter { font-size: 16px }
+}

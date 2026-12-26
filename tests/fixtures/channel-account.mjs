@@ -113,6 +113,7 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
   container.innerHTML = (options.delayedNav ? '' : '<nav><button data-a-target="user-menu-toggle"><img alt="Account" width="30" height="30"></button></nav>') +
     '<h4 data-a-target="following-channels-header">Followed channels</h4>'
   // A synthetic account client exercises the same document shapes under the real FKN extension.
+  let claimedDrop = false
   const run = async ({ query, mutation, variables, fetchPolicy }) => {
     if (fetchPolicy !== 'no-cache') throw Error('Unexpected caching')
     const operation = (query ?? mutation).definitions[0]
@@ -138,6 +139,20 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
       stream: { type: 'live', title: login + ' paints', viewersCount, game: { displayName: 'Art', slug: 'art' } },
     } })) })
     switch (name) {
+      case 'TallyDrops':
+        if (mutation) throw Error('Expected an inventory read')
+        return { data: { currentUser: { id: me.id, inventory: { dropCampaignsInProgress: [{
+          id: 'drawing', name: 'Draw along', timeBasedDrops: [
+            { id: 'poster', name: 'Poster', requiredMinutesWatched: 10,
+              self: { currentMinutesWatched: 10, dropInstanceID: 'viewer#drawing#poster', isClaimed: claimedDrop } },
+            { id: 'brush', name: 'Brush', requiredMinutesWatched: 30, self: { currentMinutesWatched: 12 } },
+          ],
+        }] } } } }
+      case 'TallyClaimDrop':
+        if (!mutation || input?.dropInstanceID !== 'viewer#drawing#poster' || claimedDrop) throw Error('Unexpected Drop')
+        claimedDrop = true
+        record('claimed poster')
+        return { data: { claimDropRewards: { status: 'ELIGIBLE_FOR_ALL' } } }
       case 'TallyFollowingBroadcasts': {
         if (mutation || variables.cursor !== null && variables.cursor !== 'earlier') throw Error('Unexpected timeline request')
         const earlier = variables.cursor === 'earlier'
