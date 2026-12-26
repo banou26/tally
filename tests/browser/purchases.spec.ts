@@ -305,11 +305,26 @@ test('a subscriber gets the signed-in feed even when its qualities differ from t
 })
 
 test('a refusal on a separate subscriber feed returns to public playback without asking again', async ({ page }) => {
-  await page.addInitScript(() => Object.assign(window, {
-    fixtureGraphqlSubscriptions: ['studio'], liveQualities: true, subscriberPreroll: true, memberDenied: true, previewCase: 'refused',
-  }))
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      fixtureGraphqlSubscriptions: ['studio'], liveQualities: true, subscriberPreroll: true, memberDenied: true, previewCase: 'refused',
+    })
+    // A source revoked before it even opens can report a media error after the player starts changing feeds.
+    const revoke = URL.revokeObjectURL.bind(URL)
+    URL.revokeObjectURL = url => {
+      const video = document.querySelector<HTMLVideoElement>('.main-video')
+      if (video?.src === url && !video.readyState && !Reflect.get(window, 'retiredSource')) {
+        queueMicrotask(() => {
+          Reflect.set(window, 'retiredSource', true)
+          video.dispatchEvent(new Event('error'))
+        })
+      }
+      revoke(url)
+    }
+  })
   await setup(page, 'studio', { startTimeout: 10_000 })
   await expect.poll(() => liveFiles(page)).toContain('/live/public-break.mp4')
+  expect(await page.evaluate(() => Reflect.get(window, 'retiredSource'))).toBe(true)
   expect(await memberReads(page)).toBe(1)
   expect(await page.evaluate(() => Reflect.get(window, 'viewerAsks'))).toBe(1)
 })

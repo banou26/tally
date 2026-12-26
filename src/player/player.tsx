@@ -571,7 +571,6 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
       }
       setPhase(live && reason === 'offline' ? 'offline' : 'failed')
     }
-    video.addEventListener('error', () => finish(), { once: true, signal })
     try {
       const send = await load()
       // The current recording grows at a stable playlist URL. A cached copy
@@ -594,6 +593,8 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
           void player.play().catch(() => {})
         })
       }, finish, stalledAt, latencyPreference.current, qualityPreference.current, onQuality, live ? viewer : undefined)
+      // A retired MediaSource can still report an error while the next decoder loads. Only listen once it owns the video.
+      video.addEventListener('error', () => finish(), { once: true, signal })
     } catch (error) { finish(error instanceof MediaError && refused(error.status) ? 'refused' : undefined) }
   }
 
