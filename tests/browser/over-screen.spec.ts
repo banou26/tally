@@ -219,6 +219,10 @@ test('a declined document window still allows ordinary video PiP with chat kept 
 test('the floating chat window goes on with the next channel and its chat, and returns to that page', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Document Picture-in-Picture needs desktop Chromium')
   const { push } = await open(page)
+  const controls = () => page.locator('.player > video').evaluateAll(videos =>
+    videos.map(video => ['play', 'muted', 'volume'].filter(key => Object.hasOwn(video, key))))
+  const before = await controls()
+  expect(before).toHaveLength(2)
   await button(page, 'Over-screen chat messages').click()
   const [pip] = await Promise.all([
     page.context().waitForEvent('page', { timeout: 4500 }),
@@ -241,6 +245,7 @@ test('the floating chat window goes on with the next channel and its chat, and r
     await expect(page.locator('.main-video')).toHaveCount(1)
     await expect(page.locator('.picture-return')).toHaveCount(0)
     await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+    expect(await controls()).toEqual(before)
   } finally { if (!pip.isClosed()) await pip.close() }
 })
 
