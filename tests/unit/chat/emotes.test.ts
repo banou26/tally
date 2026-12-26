@@ -119,6 +119,26 @@ describe('community emotes', () => {
     expect(emotes.get('Large')?.url).toBe('https://cdn.7tv.app/emote/two/3x.avif')
     expect(emotes.get('Wide')?.url).toBe('https://cdn.frankerfacez.com/emote/18/4')
   })
+
+  it('keeps 7TV channel aliases and available emotes, with only advertised fallback sizes', async () => {
+    const files = [{ name: '1x.webp' }, { name: '3x.avif' }, { name: '2x.webp' }, { name: '../other' }]
+    fixtures({
+      [seven + 'users/twitch/42']: { emote_set: { id: 'set', emote_count: 3, emotes: [
+        { id: 'id1', name: 'Osty', flags: 0, data: { name: 'Original', flags: 256, host: { files, url: '//other.test' } } },
+        { id: 'id2', name: 'Hat', flags: 1 }, { id: 'id3', name: 'Rain', data: { flags: 256 } },
+      ] } },
+      [seven + 'users/twitch/43']: { emote_set: { id: 'parts', emote_count: 2, emotes: [{ name: 'Osty', id: 'id1' }] } },
+      [seven + 'emote-sets/parts']: new Error('Offline'),
+    })
+    const emotes = await loadEmotes('42')
+    expect(emotes.get('Osty')).toEqual({
+      code: 'Osty', provider: '7TV', url: 'https://cdn.7tv.app/emote/id1/2x.webp', fallback: 'https://cdn.7tv.app/emote/id1/1x.webp',
+    })
+    expect(emotes.has('Original')).toBe(false)
+    expect(emotes.get('Hat')?.zeroWidth).toBe(true)
+    expect(emotes.get('Rain')?.zeroWidth).toBe(true)
+    expect((await loadEmotes('43')).get('Osty')?.provider).toBe('7TV')
+  })
 })
 
 const wave: Emote = { code: 'Wave', provider: '7TV', url: 'https://cdn.7tv.app/emote/safe/2x.webp' }

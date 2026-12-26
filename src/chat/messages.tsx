@@ -12,6 +12,7 @@ import { memo } from 'preact/compat'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { tokenize } from './emotes'
+import { renderEmotes } from './emote-images'
 import { ChatterList, groupRecent } from './chatter-groups'
 import { linkOrMention, previewText, primaryRole, splitSpoilers } from './filters'
 import { classify, nameColor } from './preferences'
@@ -135,10 +136,7 @@ export const MessageText = ({ text, native, emotes, hideEmotes, viewer, compact,
     if (segment.gif) return <Gif key={index} url={segment.gif} caption={segment.text} />
     if (compact && segment.spoiler) return '[spoiler]'
     const plain = (value: string) => compact || segment.spoiler ? value : linkText(value, viewer)
-    const content = hideEmotes ? plain(segment.text)
-      : tokenize(segment.text, segment.emotes, emotes).map(token =>
-        typeof token === 'string' ? plain(token) :
-          <img class="emote" alt={token.code} title={token.code + ' · ' + token.provider} referrerPolicy="no-referrer" src={token.url} />)
+    const content = hideEmotes ? plain(segment.text) : renderEmotes(tokenize(segment.text, segment.emotes, emotes), plain)
     return segment.spoiler ? <Spoiler key={index}>{content}</Spoiler> : content
   })}
 </>

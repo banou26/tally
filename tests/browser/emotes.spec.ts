@@ -2,13 +2,14 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { serve } from './fixture'
 
-const enter = async (page: Page, community = true, signed = true) => {
+const enter = async (page: Page, community = true, signed = true, prepare?: () => Promise<void>) => {
   await serve(page, 'dist')
   await page.addInitScript(() => Reflect.set(window, 'fixtureReturning', true))
   if (community) await page.route('https://api.betterttv.net/3/cached/emotes/global', route => route.fulfill({
     headers: { 'Access-Control-Allow-Origin': '*' },
     json: [{ id: 'one', code: 'Wave' }, { id: 'two', code: 'Watch' }],
   }))
+  await prepare?.()
   let push: (line: string) => void
   await page.routeWebSocket(/irc-ws\.chat\.twitch\.tv/, ws => {
     push = line => ws.send(line + '\r\n')
@@ -70,6 +71,42 @@ test('a native Twitch span appears in the guest picker and leaves when removed',
   push('@target-msg-id=one :tmi.twitch.tv CLEARMSG #twitchdev :Kappa')
   await expect(page.getByRole('log')).toContainText('Removed')
   await expect(choose).toHaveCount(0)
+})
+
+test('7TV channel aliases render in chat and both pickers, including when the first image fails', async ({ page }) => {
+  const { input, push } = await enter(page, true, false, async () => {
+    const headers = { 'Access-Control-Allow-Origin': '*' }
+    const files = [{ name: '2x.webp' }, { name: '1x.webp' }]
+    await page.route('https://7tv.io/v3/users/twitch/1', route => route.fulfill({ headers, json: {
+      emote_set: { id: 'active', emote_count: 2, emotes: [] },
+    } }))
+    await page.route('https://7tv.io/v3/emote-sets/active', route => route.fulfill({ headers, json: { emotes: [
+      { name: 'Osty', id: 'base', data: { name: 'OriginalName', host: { files } } },
+      { name: 'Hat', id: 'layer', flags: 1, data: { host: { files } } },
+    ] } }))
+    await page.route('https://cdn.7tv.app/emote/**', route => route.request().url().endsWith('/2x.webp')
+      ? route.fulfill({ status: 404 })
+      : route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"/>' }))
+  })
+  push('@id=7;display-name=Sky :sky!s@s PRIVMSG #twitchdev :Osty Hat')
+  const log = page.getByRole('log')
+  const base = log.getByAltText('Osty')
+  const layer = log.getByAltText('Hat')
+  await expect(base).toHaveAttribute('title', 'Osty · 7TV')
+  await expect(base).toHaveAttribute('src', 'https://cdn.7tv.app/emote/base/1x.webp')
+  await expect(layer).toHaveAttribute('src', 'https://cdn.7tv.app/emote/layer/1x.webp')
+  await expect.poll(() => layer.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(32)
+  expect(await base.boundingBox()).toEqual(await layer.boundingBox())
+  const choose = page.getByRole('button', { name: 'Choose emote' })
+  const picker = page.getByRole('group', { name: 'Emotes' })
+  await choose.click()
+  const osty = picker.getByRole('button', { name: 'Osty', exact: true })
+  await expect(osty.locator('img')).toHaveAttribute('src', /base\/1x\.webp$/)
+  await picker.getByRole('button', { name: 'All emotes' }).click()
+  await picker.getByRole('button', { name: '7TV', exact: true }).click()
+  await expect(picker.getByRole('button', { name: 'Wave' })).toHaveCount(0)
+  await osty.click()
+  await expect(input).toHaveValue('Osty ')
 })
 
 test('removing a signed-in chat row drops its emote but keeps account emotes in the picker', async ({ page }) => {

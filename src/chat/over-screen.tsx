@@ -1,7 +1,8 @@
 import { createPortal } from 'preact/compat'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { BadgeIcon, type ChatBadges } from './messages'
-import type { Emote, EmoteMap } from './emotes'
+import type { EmoteMap } from './emotes'
+import { renderEmotes } from './emote-images'
 import type { Row } from './history'
 import { projectMessage, type ScreenMessage } from './overlay-message'
 import type { OverlayOptions } from './overlay-options'
@@ -13,12 +14,6 @@ export type Projection = {
   video: HTMLVideoElement
   settings: OverlayOptions
   broadcaster?: string
-}
-
-const ImageToken = ({ emote }: { emote: Emote }) => {
-  const [missing, setMissing] = useState(false)
-  return missing ? <>{emote.code}</> : <img alt={emote.code} src={emote.url} referrerPolicy="no-referrer"
-    onError={() => setMissing(true)} />
 }
 
 type Item = ScreenMessage & { ends: number }
@@ -96,8 +91,7 @@ export const MessageStage = ({ items, settings, badges, discard, party }: StageP
             {item.badges.map(badge => <BadgeIcon key={badge.set} badge={badge} badges={badges} />)}
           </span>}
           {settings.showAuthor && <bdi class="screen-author" style={{ color: nameColor(item.color, true) }}>{item.name}</bdi>}
-          <bdi class="screen-body">{item.tokens.map((token, i) => typeof token === 'string' ? token
-            : <ImageToken key={i} emote={token} />)}</bdi>
+          <bdi class="screen-body">{renderEmotes(item.tokens)}</bdi>
         </div>
       })}
     </div>

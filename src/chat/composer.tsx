@@ -4,6 +4,7 @@ import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef
 import { Avatar, onPress, useBack } from '../ui'
 import type { Row } from './history'
 import { complete, draftEmotes, type EmoteMap } from './emotes'
+import { EmoteImage } from './emote-images'
 import { ownEmotes } from './own-emotes'
 import { parseSearchCommand, previewText, searchesMentions } from './filters'
 import { chatError, ChatError, type ChatAccount, type ChatViewer } from './account'
@@ -86,9 +87,9 @@ const EmotePicker = ({ emotes, select, close, loading, recent }: {
           gridAutoRows: size + 'px',
           gridTemplateColumns: 'repeat(' + range.cols + ', minmax(0, 1fr))',
         }}>
-          {matches.slice(range.startIndex, range.endIndex).map(({ code, provider, url }) =>
-            <button type="button" class="chat-icon" key={code} title={code + ' · ' + provider} onClick={() => select(code)}>
-              <img alt={code} loading="lazy" referrerPolicy="no-referrer" src={url} />
+          {matches.slice(range.startIndex, range.endIndex).map(emote =>
+            <button type="button" class="chat-icon" key={emote.code} title={emote.code + ' · ' + emote.provider} onClick={() => select(emote.code)}>
+              <EmoteImage emote={emote} lazy />
             </button>)}
         </div>
       </div> : <span role="status">{loading ? 'Loading emotes…' : 'No matching emotes'}</span>}

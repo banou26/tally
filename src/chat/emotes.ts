@@ -6,6 +6,8 @@ export type Emote = {
   code: string
   provider: 'Twitch' | 'BetterTTV' | '7TV' | 'FrankerFaceZ'
   url: string
+  fallback?: string
+  zeroWidth?: boolean
 }
 
 /** Community emotes keyed by their case-sensitive chat spelling. */
@@ -39,9 +41,13 @@ const community = (provider: Exclude<Emote['provider'], 'Twitch'>, entry: unknow
   }
   if (!validId(id)) return
   if (provider === 'BetterTTV') return { code, provider, url: `https://cdn.betterttv.net/emote/${id}/2x` }
-  const files = list(fields(fields(item.data).host).files).map(file => fields(file).name)
-  const size = sizes.find(name => files.includes(name)) ?? '2x.webp'
-  return { code, provider, url: `https://cdn.7tv.app/emote/${id}/${size}` }
+  const data = fields(item.data)
+  const files = list(fields(data.host).files).map(file => fields(file).name)
+  const [size = '2x.webp', backup] = sizes.filter(name => files.includes(name))
+  const base = `https://cdn.7tv.app/emote/${id}/`
+  // In 7TV v3 the active set's zero-width flag is bit 0. The underlying emote's default is bit 8.
+  const zeroWidth = typeof item.flags === 'number' ? item.flags & 1 : typeof data.flags === 'number' && (data.flags & 256)
+  return { code, provider, url: base + size, ...(backup && { fallback: base + backup }), ...(zeroWidth && { zeroWidth: true }) }
 }
 
 /** Publish ready sets as they arrive. Channel beats global, then BetterTTV, 7TV and FFZ break ties. */
@@ -49,9 +55,9 @@ export const loadEmotes = async (
   broadcasterId?: string, signal?: AbortSignal, update?: (emotes: EmoteMap) => void,
 ): Promise<EmoteMap> => {
   signal?.throwIfAborted()
-  const timeout = AbortSignal.timeout(6_000)
-  const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout
-  const get = async (url: string): Promise<unknown> => {
+  const get = async (url: string, ms = 6000): Promise<unknown> => {
+    const timeout = AbortSignal.timeout(ms)
+    const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout
     try {
       const response = await fetch(url, {
         credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal: deadline,
@@ -64,11 +70,15 @@ export const loadEmotes = async (
   const seven = async (id?: string) => {
     const base = 'https://7tv.io/v3'
     if (!id) return fields(await get(`${base}/emote-sets/global`)).emotes
-    const user = fields(await get(`${base}/users/twitch/${id}`))
+    // Large channels return thousands of emotes with every image size. Other sets can render while this loads.
+    const user = fields(await get(`${base}/users/twitch/${id}`, 20_000))
     const set = fields(user.emote_set)
     const setId = set.id ?? user.emote_set_id
-    if (Array.isArray(set.emotes) || !validId(setId)) return set.emotes
-    return fields(await get(`${base}/emote-sets/${setId}`)).emotes
+    const embedded = list(set.emotes)
+    const partial = typeof set.emote_count === 'number' && set.emote_count > embedded.length
+    if (!validId(setId) || Array.isArray(set.emotes) && !partial) return embedded
+    const full = list(fields(await get(`${base}/emote-sets/${setId}`, 20_000)).emotes)
+    return full.length > embedded.length ? full : embedded
   }
   const better = async (id?: string) => {
     const data = await get(`https://api.betterttv.net/3/cached/${id ? `users/twitch/${id}` : 'emotes/global'}`)
