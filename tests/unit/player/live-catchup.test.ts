@@ -19,7 +19,7 @@ it('limits recovery to delays worth it and settles without chasing every small c
 const setup = () => {
   const video = Object.assign(new EventTarget(), {
     paused: false, seeking: false, ended: false, readyState: 4, playbackRate: 1, currentTime: 10,
-    buffered: { length: 1, start: () => 8, end: () => 13 } as TimeRanges,
+    buffered: { length: 1, start: () => 8, end: () => 13 } as TimeRanges, played: { length: 1, end: () => 10 },
   })
   let lag = 2
   let shared = false

@@ -16,12 +16,16 @@ export const recordingOrigin = (range: SeekWindow, broadcastEnd: number | undefi
 /** Tally makes up for a shorter delay by itself, at a slightly higher speed. */
 export const LIVE_EDGE_MARGIN_SEC = 5
 
+/** Whether the viewer returned to video already seen. hls.js moves the picture as well, but only ever ahead: over a hole, or to end a wait. */
+export const wentBack = ({ played, currentTime }: Pick<HTMLVideoElement, 'played' | 'currentTime'>) =>
+  played.length > 0 && played.end(played.length - 1) > currentTime + .25
+
 /** The live point steps forward by a two-second segment at a time, and a slow start or a short wait costs more.
  * Only absorb that while following live. A held or deliberately selected position stays exact.
  * The jump to the live point before the first picture is the player's own. */
-export const followsLive = (video: Pick<HTMLVideoElement, 'paused' | 'seeking' | 'played'>, delay: number, following: boolean, event?: Event) =>
+export const followsLive = (video: Pick<HTMLVideoElement, 'paused' | 'seeking' | 'played' | 'currentTime'>, delay: number, following: boolean, event?: Event) =>
   delay < 1 || (following && !video.paused && (!video.played.length ||
-    (!video.seeking && event?.type !== 'seeking' && delay < LIVE_EDGE_MARGIN_SEC)))
+    (delay < LIVE_EDGE_MARGIN_SEC && !((video.seeking || event?.type === 'seeking') && wentBack(video)))))
 
 type Playback = Pick<HTMLVideoElement, 'currentTime' | 'duration' | 'seekable' | 'buffered' | 'ended' | 'seeking' | 'readyState' | 'error'>
 

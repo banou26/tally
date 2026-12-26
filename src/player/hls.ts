@@ -4,7 +4,7 @@ import type { PlaybackFailure, StreamControls, TrackSetting } from './engine'
 import { preferredLevelIndex } from './engine'
 import { refused, type mediaRequest } from './request'
 import { streamLoader } from './loader'
-import { LIVE_EDGE_MARGIN_SEC, retainedStart, resumeTarget, seekWindow, smallHole } from '../replay'
+import { LIVE_EDGE_MARGIN_SEC, retainedStart, resumeTarget, seekWindow, smallHole, wentBack } from '../replay'
 import { programClock } from './program'
 import { bufferLimits, liveHistory, shareBuffer } from './history'
 import { liveRoot, recordingRoot } from './twitch'
@@ -114,8 +114,7 @@ export const startHls = (
       const separate = current?.live && current.fragments.some(part => part && breakRange(part, current.dateRanges))
       // A delayed startup can be well behind the advertised edge without
       // a rewind. Only defer for a pause or a return to video already seen.
-      const behind = () => video.paused || video.played.length > 0 &&
-        video.played.end(video.played.length - 1) > video.currentTime + .25 && (hls.liveTarget ?? 0) - video.currentTime > 6
+      const behind = () => video.paused || wentBack(video) && (hls.liveTarget ?? 0) - video.currentTime > 6
       if (separate && video.played.length && behind()) {
         const deferred = new AbortController()
         const until = AbortSignal.any([deferred.signal, signal, offer.signal])

@@ -1,5 +1,5 @@
 import type { Party } from '@banou/watch-together'
-import { LIVE_EDGE_MARGIN_SEC } from '../replay'
+import { LIVE_EDGE_MARGIN_SEC, wentBack } from '../replay'
 import type { StreamControls } from './engine'
 
 /** Temporary speed for a delay in either live feed. Never save it as the viewer's choice. */
@@ -29,7 +29,6 @@ export const attachLiveCatchUp = (video: HTMLVideoElement, stream: StreamControl
   let active = false
   // Whether the viewer paused or went back to get here. A player that starts far behind was put there.
   let chosen = true
-  let last = 0
   // Some engines round the rate to a single-precision float.
   const ours = () => active && Math.abs(video.playbackRate - liveCatchUpRate) < 0.00001
   const reset = () => {
@@ -41,7 +40,6 @@ export const attachLiveCatchUp = (video: HTMLVideoElement, stream: StreamControl
     return status === 'active' || status === 'joining'
   }
   const update = () => {
-    last = video.currentTime
     if (!stream.live || stream.previewLow || video.paused || video.seeking || video.ended || video.error || video.readyState < 3 ||
       shared() || (video.playbackRate !== 1 && !ours())) return reset()
     const { latency, targetLatency } = stream.metrics?.() ?? {}
@@ -61,8 +59,7 @@ export const attachLiveCatchUp = (video: HTMLVideoElement, stream: StreamControl
     video.addEventListener(name, reset, { signal: stop.signal })
   }
   video.addEventListener('pause', () => { chosen = true }, { signal: stop.signal })
-  // The player itself only ever jumps forward, over a hole.
-  video.addEventListener('seeking', () => { chosen ||= video.currentTime < last }, { signal: stop.signal })
+  video.addEventListener('seeking', () => { chosen ||= wentBack(video) }, { signal: stop.signal })
   const offParty = party.subscribe(() => { if (shared()) reset() })
   const offStream = stream.onChange?.(() => { if (!stream.live) reset() })
   return () => {

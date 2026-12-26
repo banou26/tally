@@ -106,6 +106,38 @@ test('a hiccup of more than five seconds is made up for too, and a step back end
   expect(await rate()).toBe(1)
 })
 
+test('a stream that jumps ahead to end a wait stays live, and one the viewer moves back does not', async ({ page }) => {
+  const { video, hold, release } = await stream(page, true)
+  const bar = page.getByRole('slider', { name: 'Playback position' })
+  const late = () => video.evaluate((v: HTMLVideoElement) =>
+    Number(v.parentElement!.querySelector<HTMLInputElement>('[aria-label="Playback position"]')!.max) - v.currentTime)
+  const staysLive = async () => {
+    await expect(page.getByRole('button', { name: 'Live', exact: true })).toBeVisible()
+    await expect(page.locator('.room-sync')).toHaveCount(0)
+  }
+  try {
+    await expect.poll(late, { timeout: 15_000 }).toBeGreaterThan(2)
+    await hold(true)
+    // hls.js does so itself where the picture waits.
+    await video.evaluate((v: HTMLVideoElement) => new Promise<void>(done => {
+      v.addEventListener('seeking', () => done(), { once: true })
+      v.currentTime += .2
+    }))
+    expect(await late()).toBeGreaterThan(1.2)
+    await staysLive()
+  } finally { release() }
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.seeking && v.readyState >= 3)).toBe(true)
+  await staysLive()
+  await hold(false)
+  await video.hover()
+  const { x, y, width, height } = (await bar.boundingBox())!
+  const seconds = await bar.evaluate((bar: HTMLInputElement) => Number(bar.max) - Number(bar.min))
+  await page.mouse.click(x + width * (1 - 4.5 / seconds), y + height / 2)
+  await expect(page.getByRole('button', { name: 'Go live', exact: true })).toBeVisible()
+  await expect(page.locator('.room-sync')).toBeVisible()
+  expect(await late()).toBeLessThan(5)
+})
+
 test('catch-up yields to a pause, a rewind, Go live and the end of the broadcast', async ({ page }) => {
   const { video, finish, hold } = await stream(page)
   const rate = () => video.evaluate((v: HTMLVideoElement) => v.playbackRate)
