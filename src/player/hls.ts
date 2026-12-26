@@ -242,7 +242,7 @@ export const startHls = (
     const clock = startedLive ? programClock(() => {
       const current = hls.latestLevelDetails
       return current?.live ? [...history.retired, ...current.fragments] : []
-    }, () => seekWindow(video, true, stream.window())) : undefined
+    }, () => seekWindow(video, true, stream.window()), () => hls.livePoint) : undefined
     const stream: StreamControls = {
       get live() { return hls.latestLevelDetails?.live ?? startedLive },
       get program() { return hls.latestLevelDetails?.hasProgramDateTime ? clock : undefined },

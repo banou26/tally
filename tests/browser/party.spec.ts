@@ -6,11 +6,11 @@ import { allow, calls, flip, partySwitch, shareSwitch, sharingIcon, showing, sho
 
 // Only the FKN room transport is simulated. Each page has its own app, Watch Together and decoder.
 // `present` says who has a place in the room, and the first one opened it.
-const rooms = async (leader: Page, guest: Page, guestBuild = 'dist') => {
+const rooms = async (leader: Page, guest: Page, guestBuild = 'dist', mediaDir?: string) => {
   const traffic: { from: string, text: string }[] = []
   let seq = 0
   const setup = async (page: Page, id: string) => {
-    await serve(page, page === guest ? guestBuild : 'dist')
+    await serve(page, page === guest ? guestBuild : 'dist', false, mediaDir)
     await page.exposeFunction('broadcast', async (text: string) => {
       traffic.push({ from: id, text })
       const message = { seq: ++seq, from: id, at: Date.now(), text }
@@ -670,6 +670,67 @@ test('live viewers follow broadcast timestamps across different local playlist o
     await expect.poll(async () => (await state(guest)).time).toBeGreaterThan(8.5)
     expect((await state(page)).time - (await state(guest)).time).toBeCloseTo(4, 0)
     expect(JSON.stringify(traffic)).not.toMatch(/\.m3u8|signed-test|\.mp4|token=|ttvnw/)
+  } finally { await guest.close() }
+})
+
+test('a guest plays on calmly beside a host at the live point', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  try {
+    const directory = 'tests/fixtures/media/rolling'
+    const traffic = await rooms(page, guest, 'dist', directory)
+    const list = readFileSync(directory + '/tiles.m3u8', 'utf8')
+    const seconds = [...list.matchAll(/BYTERANGE:(\d+)@(\d+)\ntiles/g)].map(([, size, at]) => ({ size: Number(size), at }))
+    const began = Date.now()
+    /** Where the lists of each viewer began. The player counts from the first of them. */
+    const lists = new Map<Page, number[]>([[page, []], [guest, []]])
+    for (const [viewer, asked] of lists) {
+      await viewer.addInitScript(() => Reflect.set(window, 'channelPage', true))
+      await viewer.route('**/fixture/tiles.m3u8', async route => {
+        // As on Twitch: a piece of two seconds more every two seconds, and a TARGETDURATION three times as long. Each list is a new one.
+        await new Promise(done => setTimeout(done, 2000 - (Date.now() - began) % 2000))
+        const first = Math.round((Date.now() - began) / 2000)
+        asked.push(2 * first)
+        return route.fulfill({ body: list.slice(0, list.indexOf('#EXTINF')).replace('SEQUENCE:0', 'SEQUENCE:' + first).replace('TARGETDURATION:1', 'TARGETDURATION:6') +
+          '#EXT-X-PROGRAM-DATE-TIME:' + new Date(Date.UTC(2026, 0, 1) + first * 2000).toISOString() + '\n' +
+          Array.from({ length: 15 }, (_, i) => 2 * (first + i)).map(at => '#EXTINF:2.000000,\n#EXT-X-BYTERANGE:' +
+            (seconds[at]!.size + seconds[at + 1]!.size) + '@' + seconds[at]!.at + '\ntiles.mp4\n').join('') })
+      })
+    }
+    await guest.goto('https://tally.test/')
+    await page.goto('/#/live/twitchdev')
+    await expect.poll(async () => (await state(page)).time).toBeGreaterThan(24)
+    await open(page)
+    await page.getByText('Start a party').click()
+    const code = await page.getByLabel('Invite link').inputValue()
+    await close(page)
+    await open(guest)
+    await guest.getByLabel('Invite link').fill(code)
+    await guest.getByText('Join party').click()
+    await expect(guest).toHaveURL(/#\/live\/twitchdev$/)
+    await close(guest)
+    // hls.js asks for the second one after six seconds, and from then on every two.
+    await expect.poll(() => Math.min(...[...lists.values()].map(asked => asked.length)), { timeout: 15_000 }).toBeGreaterThan(1)
+    // The live point is six seconds from the end. The host stands a little before it, and past the end of the window most of the time.
+    await page.locator('.main-video').evaluate((v: HTMLVideoElement, zero) => { v.currentTime = 23.5 + (Date.now() - zero) / 1000 }, began + lists.get(page)![0]! * 1000)
+    const shown = async (viewer: Page) => (await state(viewer)).time + lists.get(viewer)![0]!
+    await expect.poll(async () => Math.abs(await shown(guest) - await shown(page))).toBeLessThan(.4)
+    const jumps = await guest.locator('.main-video').evaluateHandle((v: HTMLVideoElement) => {
+      const seen: number[] = []
+      v.addEventListener('seeking', () => seen.push(v.currentTime))
+      return seen
+    })
+    const late: number[] = []
+    const before = traffic.length
+    for (let i = 0; i < 6; i++) {
+      // The host reports every five seconds, and whenever its speed changes. Here each time at another moment between two lists.
+      await page.locator('.main-video').dispatchEvent('ratechange')
+      await page.waitForTimeout(1500)
+      late.push(await guest.getByRole('slider', { name: 'Playback position' }).evaluate((bar: HTMLInputElement) =>
+        Number(bar.max) - bar.closest('.player')!.querySelector<HTMLVideoElement>('.main-video')!.currentTime))
+    }
+    expect(traffic.length - before).toBeGreaterThan(5)
+    expect(await jumps.jsonValue()).toEqual([])
+    expect(Math.min(...late)).toBeLessThan(-.7)
   } finally { await guest.close() }
 })
 

@@ -21,10 +21,15 @@ it('uses the segment that contains the actual broadcast timestamp without crossi
 
 it('follows a shared moment near live as far as this viewer’s own sync point permits', () => {
   let start = 14
-  const clock = programClock(() => parts, () => ({ start, end: 16.5 }))
+  let live = 16
+  const clock = programClock(() => parts, () => ({ start, end: 16.5 }), () => live)
   expect(clock.local(utc + 33)).toBe(16.5)
   expect(clock.local(utc + 34)).toBeUndefined()
   expect(clock.local(utc + 31)).toBe(15)
+  // It goes on while the end of the window waits for the next playlist.
+  live = 17.25
+  expect(clock.local(utc + 33)).toBe(17)
+  expect(clock.local(utc + 33.5)).toBe(17.25)
   start = 16
   expect(clock.local(utc + 31)).toBeUndefined()
   expect(clock.broadcast(15)).toBeUndefined()

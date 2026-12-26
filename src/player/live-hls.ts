@@ -21,13 +21,18 @@ export class LiveHls extends Hls {
     })
   }
 
-  /** Twitch lists a commercial four seconds or more before its time. Whoever followed the end of the playlist would be called late
-   * during a break, and stand too close to that end once the broadcast is listed again. It goes on in real time meanwhile. */
+  /** Where the broadcast is by now. Twitch lists a commercial four seconds or more before its time. Whoever followed the end of the
+   * playlist would be called late during a break, and stand too close to that end once the broadcast is listed again. */
   private get broadcastEdge() {
     const { broadcast, latestLevelDetails: list } = this
+    if (!list) return Infinity
+    const edge = list.edge + list.age
     // After hours of sleep hls.js can place the playlist far from where the old one would be by now.
-    return broadcast && list ? Math.max(broadcast.edge + broadcast.age, list.edge - 2 * list.targetduration) : Infinity
+    return broadcast ? Math.min(edge, Math.max(broadcast.edge + broadcast.age, list.edge - 2 * list.targetduration)) : edge
   }
+
+  /** Where the live point is by now. With low latency on, `liveSyncPosition` stands still from one playlist to the next. */
+  get livePoint() { return this.broadcastEdge - (this.targetLatency ?? 0) }
 
   syncDistance() {
     // TARGETDURATION can be 6s for an entire playlist of 2s segments. Updating the fallback
@@ -44,7 +49,7 @@ export class LiveHls extends Hls {
   override get liveSyncPosition() {
     this.syncDistance()
     const position = super.liveSyncPosition
-    return position && Math.min(position, this.broadcastEdge - (this.targetLatency ?? 0))
+    return position && Math.min(position, this.livePoint)
   }
 
   override get latency() { return Math.min(super.latency, this.broadcastEdge - (this.media?.currentTime ?? 0)) }

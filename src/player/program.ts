@@ -2,8 +2,9 @@ import type { SeekWindow } from '../replay'
 
 type Segment = { start: number, end: number, programDateTime: number | null, gap?: boolean }
 
-/** Map between local media seconds and the publisher's UTC seconds using the current playlist. */
-export const programClock = (segments: () => readonly Segment[], window: () => SeekWindow | undefined) => ({
+/** Map between local media seconds and the publisher's UTC seconds using the current playlist. `live` is where the live point is by now:
+ * the end of the window can stand still for two seconds and then move on by two, and a guest who is kept there jumps with it. */
+export const programClock = (segments: () => readonly Segment[], window: () => SeekWindow | undefined, live = () => 0) => ({
   broadcast: (position: number) => {
     const range = window()
     if (!range || position < range.start) return
@@ -20,7 +21,7 @@ export const programClock = (segments: () => readonly Segment[], window: () => S
       const offset = broadcast - part.programDateTime / 1000
       const position = part.start + offset
       // Two playlists can contain the same frame but recommend slightly different live positions.
-      if (offset >= 0 && position < part.end && position >= range.start) return Math.min(range.end, position)
+      if (offset >= 0 && position < part.end && position >= range.start) return Math.min(Math.max(range.end, live()), position)
     }
   },
 })

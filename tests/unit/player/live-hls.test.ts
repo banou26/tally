@@ -65,13 +65,15 @@ for (const lowLatencyMode of [true, false]) it('a commercial that is listed befo
     const list = hls.latestLevelDetails!
     const live = hls.liveSyncPosition!
     seen.push({ at: elapsed(), commercial: list.fragments.at(-1)!.title === 'commercial', listed: list.edge - elapsed(),
-      ahead: live + hls.targetLatency! - elapsed(), latency: hls.latency, live, own: own.call(hls) })
+      ahead: live + hls.targetLatency! - elapsed(), latency: hls.latency, live, own: own.call(hls), even: hls.livePoint - elapsed() })
   }
   hls.destroy()
   // The first playlist counts from zero and has six seconds, so a piece that has just ended lies five to seven seconds ahead of the time here.
   expect(Math.max(...seen.map(one => one.listed))).toBe(10)
   expect(seen.filter(one => one.at > 5 && (one.ahead < 5 || one.ahead > 7 || one.latency < 6 || one.latency > 7))).toEqual([])
   expect(seen.filter(one => !one.commercial && one.live !== one.own)).toEqual([])
+  // Once, where the playlist stood still at the end of the commercial, hls.js begins to ask for it at another moment.
+  expect(seen.filter((one, i, all) => one.at > 5 && Math.abs(one.even - all[i - 1]!.even) > .1).length).toBeLessThan(2)
 })
 
 it('a computer that wakes in a commercial finds the live point within the playlist', async () => {
