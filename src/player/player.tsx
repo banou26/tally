@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact'
 import type { Party } from '@banou/watch-together'
 import { Player as SharedPlayer, usePlayer } from '@banou/media-player'
 import { exitFullscreen, fullscreenElement, fullscreenEnabled } from '@banou/ponyfill/fullscreen'
+import { setMuted } from '@banou/ponyfill/media-element'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Play, Radio, Video } from 'lucide-preact'
 
@@ -83,6 +84,8 @@ export const Player = ({ page, ...props }: Props & { page?: string | number }) =
   const second = useRef<HTMLVideoElement>(null)
   const [picture, setPicture] = useState<HTMLVideoElement>()
   const pip = usePictureWindow(element, second, picture, props.onChatWindow)
+  // The viewer may turn the sound on long before a break. In Safari that press counts for this video too from here on.
+  useLayoutEffect(() => setMuted(second.current!, true), [])
   const [sleep, setSleep] = useState<Sleep>()
   const asleep = sleep?.minutes === 0
   useLayoutEffect(() => {

@@ -231,6 +231,7 @@ test('a small window on a computer keeps the channel in view', async ({ page }) 
  * Here a press lasts until the test says that it is over.
  */
 const quietScripts = (page: Page) => page.addInitScript(() => {
+  Object.defineProperty(Navigator.prototype, 'vendor', { get: () => 'Apple Computer, Inc.' })
   for (const type of ['pointerup', 'keydown']) addEventListener(type, () => Reflect.set(window, 'pressed', true), true)
   Object.defineProperty(Navigator.prototype, 'userActivation', { get: () => ({ isActive: !!Reflect.get(window, 'pressed') }) })
   const [allowed, told] = [new WeakSet<HTMLMediaElement>(), new WeakSet<HTMLMediaElement>()]
@@ -257,6 +258,20 @@ const soundThroughBreak = async (page: Page) => {
   await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 12_000 })
   await expect(main(page)).toHaveJSProperty('muted', false)
   await expect(main(page)).toHaveJSProperty('paused', false)
+}
+
+for (const during of [false, true]) {
+  test('sound turned on ' + (during ? 'during' : 'before') + ' a break stays on through it and after it on an iPhone', async ({ page }) => {
+    await iphone(page)
+    await quietScripts(page)
+    await choose(page, { muted: true })
+    await play(page, { start: 14, end: 20 })
+    if (during) await expect(picture(page)).toBeVisible({ timeout: 8000 })
+    await page.keyboard.press('m')
+    await expect(during ? picture(page) : main(page)).toHaveJSProperty('muted', false)
+    await pressOver(page)
+    await soundThroughBreak(page)
+  })
 }
 
 test('the press that opens a channel counts for its breaks too on an iPhone, however long the stream takes to start', async ({ page }) => {

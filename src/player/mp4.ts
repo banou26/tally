@@ -1,4 +1,4 @@
-import { MediaSource } from '@banou/ponyfill'
+import { AbortSignal, MediaSource } from '@banou/ponyfill'
 import type { mediaRequest } from './request'
 import { readBytes } from './request'
 

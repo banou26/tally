@@ -1,3 +1,5 @@
+import { setMuted } from '@banou/ponyfill/media-element'
+
 /** Saved viewer sound choices independent of transient browser autoplay mute. */
 export type AudioPreference = { volume: number, audible: number, muted: boolean }
 
@@ -76,7 +78,7 @@ export const playerAudio = (initial?: Partial<AudioPreference>, onChange?: (stat
     const current = target(video)
     if (preview?.main === video) preview.muted = muted
     current.volume = volume
-    current.muted = held === video || preview?.main === video || muted
+    setMuted(current, held === video || preview?.main === video || muted)
     if (held === video || preview?.main === video) video.dispatchEvent(new Event('volumechange'))
   }
   const sync = (next: AudioPreference, video?: HTMLVideoElement) => {

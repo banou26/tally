@@ -30,7 +30,7 @@
   "dependencies": {
     "@0no-co/graphql.web": "^1.3.4",
     "@banou/media-player": "^0.10.85",
-    "@banou/ponyfill": "0.0.19",
+    "@banou/ponyfill": "0.0.21",
     "@banou/social": "0.1.4",
     "@banou/watch-together": "0.0.4",
     "@fkn/lib": "0.9.115",

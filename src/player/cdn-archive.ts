@@ -1,3 +1,4 @@
+import { AbortSignal } from '@banou/ponyfill'
 import { videoArchiveInfo } from '../catalog'
 import origins from '../origins.json'
 import { readBytes, type MediaFetch } from './request'

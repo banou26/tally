@@ -1,3 +1,4 @@
+import { AbortSignal } from '@banou/ponyfill'
 import type { Target } from '../routes'
 import { delay } from '../delay'
 import { desktopTwitch, twitchLink } from '../routes'
