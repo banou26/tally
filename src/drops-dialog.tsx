@@ -66,7 +66,6 @@ export const DropsDialog = ({ session, initial, close, signIn }: Props) => {
         if (signal.aborted) return
         if (current && current.viewer !== list.viewer) {
           confirmed.clear()
-          setMessage('')
           if (choice) throw Error('Account changed.')
         }
         for (const campaign of list.campaigns) {
@@ -79,7 +78,7 @@ export const DropsDialog = ({ session, initial, close, signIn }: Props) => {
         if (choice) {
           const fresh = list.campaigns.find(row => row.id === choice.campaign)?.rewards.find(row => row.id === choice.reward.id)
           setMessage(accepted || fresh?.claimed ? 'Claimed ' + choice.reward.name : 'Claim not confirmed. Check your Twitch inventory.')
-        }
+        } else setMessage('')
         if (page !== 'campaigns') timer = setTimeout(() => void update(page, undefined, true), 30_000)
       } catch (error) {
         if (signal.aborted) return

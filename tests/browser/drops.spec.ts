@@ -28,7 +28,7 @@ const home = async (page: Page, { guest = false, cloud = false, mode = '' } = {}
           startAt: '2026-12-01T00:00:00Z', endAt: '2027-01-02T00:00:00Z',
           timeBasedDrops: [
             { id: 'poster', name: 'Poster', requiredMinutesWatched: 10,
-              self: { currentMinutesWatched: 10, dropInstanceID: instance, isClaimed: claimed } },
+              self: { currentMinutesWatched: 10, dropInstanceID: instance, isClaimed: claimed || state === 'confirmed' } },
             { id: 'frame', name: 'Frame', requiredMinutesWatched: 30, self: { currentMinutesWatched: Reflect.get(window, 'minutes'), isClaimed: false } },
             { id: 'cover', name: 'Cover', requiredSubs: 2, self: { currentSubs: 1, isClaimed: false } },
           ],
@@ -48,6 +48,7 @@ const home = async (page: Page, { guest = false, cloud = false, mode = '' } = {}
         if (name !== 'TallyClaimDrop') return
         if (variables.input?.dropInstanceID !== '42#river#poster') throw Error('Wrong instance')
         if (state === 'lost') throw Error('Answer lost')
+        if (state === 'delayed') return { claimDropRewards: {} }
         if (state === 'refused') return { claimDropRewards: { status: 'NOT_ELIGIBLE' } }
         if (state !== 'stale') claimed = true
         return { claimDropRewards: { status: 'ELIGIBLE_FOR_ALL' } }
@@ -173,6 +174,19 @@ test('a confirmed Drop stays confirmed if Twitch cannot refresh the inventory', 
   await button(page, 'Claim Poster').click()
   await expect(dialog(page)).toContainText('Claimed. Refresh Drops to update progress.')
   await expect(button(page, 'Claim Poster')).toHaveCount(0)
+  expect(await writes(page)).toHaveLength(1)
+})
+
+test('a later inventory confirmation clears an uncertain claim without repeating it', async ({ page }) => {
+  await movableClock(page)
+  await home(page, { mode: 'delayed' })
+  await open(page)
+  await button(page, 'Claim Poster').click()
+  await expect(dialog(page)).toContainText('Claim not confirmed.')
+  await page.evaluate(() => Reflect.set(window, 'state', 'confirmed'))
+  await page.clock.fastForward(31_000)
+  await expect(dialog(page).getByText('Claimed', { exact: true })).toBeVisible()
+  await expect(dialog(page)).not.toContainText('Claim not confirmed.', { timeout: 1000 })
   expect(await writes(page)).toHaveLength(1)
 })
 
