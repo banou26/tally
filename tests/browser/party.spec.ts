@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
+import { invite as code, anotherInvite } from '../fixtures/party'
 import { androidBack, choose, serve, slowEnd } from './fixture'
 import { allow, calls, flip, partySwitch, shareSwitch, sharingIcon, showing, shown, stubSocial, tellSocial } from './social'
 
@@ -26,7 +27,7 @@ const rooms = async (leader: Page, guest: Page, guestBuild = 'dist', mediaDir?: 
         window.receive = event => { for (const listen of listeners) listen(event) }
         const room = {
           id: 'test', self: member('${id}'), owner: present[0],
-          invite: 'k'.repeat(43) + '.https://tally.test/studio',
+          invite: ${JSON.stringify(code)},
           on: async listener => { listeners.add(listener); return () => listeners.delete(listener) },
           send: window.broadcast, leave: async () => { window.left = true }, closed: new Promise(() => {}),
           remove: async memberId => {
@@ -193,7 +194,6 @@ test('an open party offers to show friends from Social, also without a name ther
   } finally { await guest.close() }
 })
 
-const code = 'k'.repeat(43) + '.https://tally.test/studio'
 const invitation = 'https://tally.fkn.app/party#' + code
 const invited = { link: invitation, buttons: [{ label: 'Join Watch together', url: invitation }] }
 const recording = { link: 'https://www.twitch.tv/videos/123', buttons: [{ label: 'Watch on Tally', url: 'https://tally.fkn.app/#/video/123' }] }
@@ -674,6 +674,8 @@ test('live viewers follow broadcast timestamps across different local playlist o
 })
 
 test('a guest plays on calmly beside a host at the live point', async ({ page, browser }) => {
+  // Two playlist refreshes and nine seconds of observation took up to 26 s on a busy machine.
+  test.setTimeout(40_000)
   const guest = await browser.newPage()
   try {
     const directory = 'tests/fixtures/media/rolling'
@@ -710,10 +712,16 @@ test('a guest plays on calmly beside a host at the live point', async ({ page, b
     await close(guest)
     // hls.js asks for the second one after six seconds, and from then on every two.
     await expect.poll(() => Math.min(...[...lists.values()].map(asked => asked.length)), { timeout: 15_000 }).toBeGreaterThan(1)
-    // The live point is six seconds from the end. The host stands a little before it, and past the end of the window most of the time.
-    await page.locator('.main-video').evaluate((v: HTMLVideoElement, zero) => { v.currentTime = 23.5 + (Date.now() - zero) / 1000 }, began + lists.get(page)![0]! * 1000)
-    const shown = async (viewer: Page) => (await state(viewer)).time + lists.get(viewer)![0]!
-    await expect.poll(async () => Math.abs(await shown(guest) - await shown(page))).toBeLessThan(.4)
+    // Start both half a second before live. Moving only the host leaves a gap of up to 0.5 s
+    // that Watch Together intentionally ignores until it has seen five more reports.
+    const zero = (viewer: Page) => began + lists.get(viewer)![0]! * 1000
+    await Promise.all([page, guest].map(viewer =>
+      viewer.locator('.main-video').evaluate((v: HTMLVideoElement, zero) => {
+        v.currentTime = 23.5 + (Date.now() - zero) / 1000
+      }, zero(viewer))))
+    const offset = (viewer: Page) => viewer.locator('.main-video').evaluate((v: HTMLVideoElement, zero) =>
+      v.seeking || v.paused || v.readyState < 3 ? NaN : v.currentTime - (Date.now() - zero) / 1000, zero(viewer))
+    await expect.poll(async () => Math.abs(await offset(guest) - await offset(page))).toBeLessThan(.4)
     const jumps = await guest.locator('.main-video').evaluateHandle((v: HTMLVideoElement) => {
       const seen: number[] = []
       v.addEventListener('seeking', () => seen.push(v.currentTime))
@@ -1000,10 +1008,9 @@ test('the link of another party counts more than the party before, and a chat in
     await rooms(page, guest, 'build')
     await guest.goto('https://tally.test/party#' + code)
     await expect(guest.getByRole('button', { name: 'Watch together' })).toContainText('2')
-    const other = 'm'.repeat(43) + '.https://tally.test/kitchen'
-    await guest.goto('https://tally.test/party#' + other)
+    await guest.goto('https://tally.test/party#' + anotherInvite)
     await expect(guest.getByRole('alert')).toHaveText('Could not connect. Try again.')
-    expect(await guest.evaluate(() => Reflect.get(window, 'joined'))).toBe(other)
+    expect(await guest.evaluate(() => Reflect.get(window, 'joined'))).toBe(anotherInvite)
     await guest.reload()
     await open(guest)
     await expect(guest.getByText('Start a party')).toBeVisible()

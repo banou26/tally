@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { button, open } from './chat-fixture'
+import { invite } from '../fixtures/party'
 import { serve } from './fixture'
 
 /** FKN's frame, which lies over the page from the start and shows itself for a question. A press on Allow takes it away. */
@@ -184,7 +185,7 @@ test('of two panels only the upper one closes, and the page stays shut off until
   const settings = page.locator('dialog[aria-label=Settings]'), party = page.locator('dialog[aria-label="Watch together"]')
   // The party's panel opens by itself, once joining has failed.
   const both = async () => {
-    await page.goto('/party#' + 'k'.repeat(43) + '.https://tally.test/studio')
+    await page.goto('/party#' + invite)
     await button(page, 'Settings').click()
     await expect.poll(() => page.evaluate(() => Reflect.has(window, 'refuse'))).toBe(true)
     await page.evaluate(() => Reflect.get(window, 'refuse')(Error()))

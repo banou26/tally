@@ -4,6 +4,7 @@ import type { RoomEventLike, RoomLike, RoomsApi } from '@banou/watch-together'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 import { buildActivity, shareActivity, syncPlayback, watchParty, type Shared } from '../../src/party'
+import { invite as partyInvite } from '../fixtures/party'
 
 /** What the browser keeps for the tab. It outlives a reload. */
 const kept = new Map<string, string>()
@@ -27,7 +28,7 @@ beforeEach(() => {
 
 /** `tellsOwner`: from `@fkn/lib` 0.9.105 on, a member that comes back hears who owns the room by then. */
 const roomPair = (tellsOwner = true) => {
-  const invite = 'k'.repeat(43) + '.https://example.org/studio'
+  const invite = partyInvite
   const subscribers = new Map<string, (event: RoomEventLike) => void>()
   const away = new Set<string>()
   const unseated = new Set<string>()
@@ -805,7 +806,7 @@ it('keeps the party it opened after a reload until Social has said whether it ma
   const { rooms } = roomPair()
   const before = share(watchParty(vi.fn(), rooms('host')), { invite: true })
   before.tell(allowed)
-  await vi.waitFor(() => expect(before.session.set).toHaveBeenLastCalledWith(invitation('k'.repeat(43) + '.https://example.org/studio')))
+  await vi.waitFor(() => expect(before.session.set).toHaveBeenLastCalledWith(invitation(partyInvite)))
   hide()
   nextPage()
   const watch = watchParty(vi.fn(), rooms('host'))

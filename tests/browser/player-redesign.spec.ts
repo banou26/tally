@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { coBroadcast } from '../fixtures/co-stream'
+import { invite } from '../fixtures/party'
 import { choose, serve, stored } from './fixture'
 import { showing, shown, stubSocial } from './social'
 
@@ -187,7 +188,7 @@ test('rewinding a live stream leads the party that sharing opened into its recor
       body: `
         const self = { id: 'host', maxMessageBytes: 4096, permissions: {} }
         export const create = async () => ({
-          id: 'test', self, owner: 'host', invite: 'k'.repeat(43) + '.https://tally.test/studio', members: async () => [self],
+          id: 'test', self, owner: 'host', invite: ${JSON.stringify(invite)}, members: async () => [self],
           on: async () => () => {}, send: window.tell, leave: async () => { window.left = true }, closed: new Promise(() => {}),
         })
       `,
