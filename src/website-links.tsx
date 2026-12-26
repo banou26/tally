@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight, ExternalLink, Link2 } from 'lucide-preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { publicQuery } from './catalog'
 import { OptionSwitch } from './feed-settings'
-import { atLanding, clipPath, rememberLanding, route, site, twitchHosts, watchPath, type Target } from './routes'
+import { atLanding, clipPath, dropsPath, dropsRoute, rememberLanding, route, site, twitchHosts, watchPath, type Target } from './routes'
 
 const website = () => import.meta.env.MODE !== 'package' && window === window.top && location.origin === site
 const selection = { hosts: twitchHosts }
@@ -42,6 +42,10 @@ const prepare = async (url: URL, signal: AbortSignal) => {
   } else if (clip && !target) target = clip
   if (url.href !== location.href) return
   original = client
+  const drops = dropsPath(url)
+  if (drops && twitchHosts.some(host => host !== 'clips.twitch.tv' && enabled(result, host))) {
+    return rememberLanding(dropsRoute(drops))
+  }
   rememberLanding(target ? route(target) : choices.length ? '#/choose-twitch' : '#/unavailable')
 }
 

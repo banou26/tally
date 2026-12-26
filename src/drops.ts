@@ -1,17 +1,23 @@
 import type { Frame } from '@fkn/lib'
 import { accountRequest, accountRequests, grant } from './account-requests'
 import type { Session } from './auth'
-import { image, site } from './card-fields'
+import { image } from './card-fields'
 import { eligible } from './catalog'
+import type { DropsTarget } from './routes'
 
-const campaign = 'id name startAt endAt game { displayName slug }'
-const rewards = `timeBasedDrops {
+const game = 'game { displayName slug boxArtURL(width: 188, height: 250) }'
+const campaign = `id name startAt endAt ${game}`
+const rewards = `self { isAccountConnected } accountLinkURL
+timeBasedDrops {
   id name requiredMinutesWatched requiredSubs
   self { isClaimed currentMinutesWatched currentSubs dropInstanceID }
   benefitEdges { benefit { name imageAssetURL } }
 }`
-const inventory = `query TallyDrops {
-  currentUser { id inventory { dropCampaignsInProgress { ${campaign} ${rewards} } } }
+const inventory = `query TallyDrops($history: Boolean!) {
+  currentUser { id inventory {
+    dropCampaignsInProgress { ${campaign} ${rewards} }
+    gameEventDrops @include(if: $history) { id name imageURL lastAwardedAt totalCount ${game} }
+  } }
 }`
 const campaigns = `query TallyDropCampaigns {
   currentUser { id dropCampaigns { ${campaign} status } }
@@ -23,13 +29,16 @@ const claim = `mutation TallyClaimDrop($input: ClaimDropRewardsInput!) {
   claimDropRewards(input: $input) { status }
 }`
 
-export type DropView = 'inventory' | 'campaigns' | { id: string }
+export type DropView = 'progress' | DropsTarget
 export type Reward = {
   id: string, name: string, icon: string, claimed: boolean, instance?: string
   goals: { value: number, total: number, unit: 'min' | 'subs' }[]
 }
 export type Campaign = {
-  id: string, name: string, game: string, start?: number, end?: number, rewards: Reward[]
+  id: string, name: string, game: string, cover: string, start?: number, end?: number, rewards: Reward[], connect?: string
+}
+export type ClaimedDrop = {
+  id: string, name: string, game: string, icon: string, awarded?: number, count: number
 }
 
 type DropData = {
@@ -37,13 +46,19 @@ type DropData = {
   self?: { isClaimed?: boolean, currentMinutesWatched?: number, currentSubs?: number, dropInstanceID?: string | null } | null
   benefitEdges?: ({ benefit?: { name?: string, imageAssetURL?: string } | null } | null)[] | null
 }
+type Game = { displayName?: string, slug?: string, boxArtURL?: string }
+type Award = {
+  id?: string, name?: string, game?: Game | null, imageURL?: string, lastAwardedAt?: string, totalCount?: number
+}
 type CampaignData = {
   id?: string, name?: string, status?: string, startAt?: string, endAt?: string
-  game?: { displayName?: string, slug?: string } | null
+  game?: Game | null, accountLinkURL?: string, self?: { isAccountConnected?: boolean } | null
   timeBasedDrops?: (DropData | null)[] | null
 }
 type Data = { currentUser?: {
-  id?: string, inventory?: { dropCampaignsInProgress?: (CampaignData | null)[] | null } | null
+  id?: string, inventory?: {
+    dropCampaignsInProgress?: (CampaignData | null)[] | null, gameEventDrops?: (Award | null)[] | null
+  } | null
   dropCampaigns?: (CampaignData | null)[] | null, dropCampaign?: CampaignData | null
 } | null }
 
@@ -51,15 +66,28 @@ const valid = (id?: string | null): id is string => typeof id === 'string' && /^
 const label = (text?: string) => typeof text === 'string' ? text.trim().slice(0, 160) : ''
 const time = (date?: string) => date && Number.isFinite(Date.parse(date)) ? Date.parse(date) : undefined
 
-/** Only a Twitch campaign ID can select a campaign. Other URL parameters stay out of the account request. */
-export const dropsLink = (text: string): DropView | undefined => {
-  const url = URL.parse(text)
-  if (!url || url.origin !== site || url.username || url.password) return
-  if (/^\/drops\/inventory\/?$/.test(url.pathname)) return 'inventory'
-  if (!/^\/drops\/campaigns\/?$/.test(url.pathname)) return
-  const ids = url.searchParams.getAll('dropID')
-  if (!ids.length) return 'campaigns'
-  if (ids.length === 1 && valid(ids[0])) return { id: ids[0] }
+// Only the game publisher can link its account. Twitch pages themselves belong inside Tally.
+const publisher = (campaign: CampaignData) => {
+  if (campaign.self?.isAccountConnected !== false || !campaign.accountLinkURL) return
+  const url = URL.parse(campaign.accountLinkURL)
+  if (!url || url.protocol !== 'https:' || url.username || url.password || url.port ||
+    /(^|\.)twitch\.(tv|com)\.?$/i.test(url.hostname)) return
+  return url.href
+}
+
+const claimedDrops = (rows?: (Award | null)[] | null) => {
+  if (!Array.isArray(rows)) return
+  const claimed = new Map<string, ClaimedDrop>()
+  for (const item of rows) {
+    if (!item || !valid(item.id) || !label(item.name) || !eligible(item.game ?? undefined)) continue
+    const awarded = time(item.lastAwardedAt)
+    const previous = claimed.get(item.id)
+    if (previous && (previous.awarded ?? 0) >= (awarded ?? 0)) continue
+    const count = item.totalCount && Number.isSafeInteger(item.totalCount) && item.totalCount > 0 ? item.totalCount : 1
+    claimed.set(item.id, { id: item.id, name: label(item.name), game: label(item.game?.displayName),
+      icon: image(item.imageURL ?? null), count, awarded })
+  }
+  return [...claimed.values()].sort((a, b) => (b.awarded ?? 0) - (a.awarded ?? 0))
 }
 
 const reward = (drop: DropData | null): Reward | undefined => {
@@ -88,7 +116,7 @@ const reward = (drop: DropData | null): Reward | undefined => {
 export const parseDrops = ({ currentUser: user }: Data, view: DropView) => {
   if (user === null) throw Object.assign(Error('Sign in to Twitch.'), { status: 401 })
   if (!user || !/^[1-9]\d{0,19}$/.test(user.id ?? '')) throw Error('Missing account.')
-  const rows = view === 'inventory' ? user.inventory?.dropCampaignsInProgress :
+  const rows = view === 'inventory' || view === 'progress' ? user.inventory?.dropCampaignsInProgress :
     view === 'campaigns' ? user.dropCampaigns : [user.dropCampaign]
   if (!Array.isArray(rows)) throw Error('Missing Drops.')
   const result = new Map<string, Campaign>()
@@ -103,24 +131,26 @@ export const parseDrops = ({ currentUser: user }: Data, view: DropView) => {
         const parsed = reward(item)
         if (parsed) entries.set(parsed.id, parsed)
       }
-      if (!entries.size && view === 'inventory') continue
+      if (!entries.size && typeof view === 'string') continue
     }
     result.set(row.id, { id: row.id, name: label(row.name), game: label(row.game?.displayName),
-      start: time(row.startAt), end: time(row.endAt), rewards: [...entries.values()] })
+      cover: image(row.game?.boxArtURL ?? null), connect: publisher(row), start: time(row.startAt), end: time(row.endAt), rewards: [...entries.values()] })
   }
-  return { viewer: user.id!, campaigns: [...result.values()] }
+  return { viewer: user.id!, campaigns: [...result.values()],
+    claimed: view === 'inventory' ? claimedDrops(user.inventory?.gameEventDrops) : undefined }
 }
 
 export type DropChoice = { campaign: string, reward: Reward }
 export type DropList = ReturnType<typeof parseDrops>
 
-/** Lifetime is one open panel. Refresh and claim share its account page and never use a local watch timer. */
+/** Refresh and claim share one account page for the lifetime of the current view. */
 export const twitchDrops = (session: Session, cancel: AbortSignal) => {
   const run = accountRequests(session, cancel, 'drops')
   const read = async (frame: Frame, signal: AbortSignal, view: DropView) => {
     const data = typeof view === 'object'
       ? await accountRequest<Data>(frame, signal, details, { id: view.id })
-      : await accountRequest<Data>(frame, signal, view === 'inventory' ? inventory : campaigns, {})
+      : view === 'campaigns' ? await accountRequest<Data>(frame, signal, campaigns, {})
+      : await accountRequest<Data>(frame, signal, inventory, { history: view === 'inventory' })
     return parseDrops(data, view)
   }
   return {

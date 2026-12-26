@@ -545,6 +545,19 @@ test('web links and viewer mentions respect spoiler boundaries and never fetch a
   expect(requests).toBe(0)
 })
 
+test('Drops links in chat stay in Tally and keep only the public campaign identifier', async ({ page }) => {
+  const { log, push } = await open(page)
+  push('@id=drop;user-id=81 :sky!s PRIVMSG #lake :https://www.twitch.tv/drops/campaigns?dropID=drawing&source=chat https://twitch.tv/drops/inventory')
+  const campaign = log.getByRole('link', { name: /drops\/campaigns/ })
+  await expect(campaign).toHaveAttribute('href', '#/drops/campaigns/drawing')
+  const inventory = log.getByRole('link', { name: /drops\/inventory/ })
+  await expect(inventory).toHaveAttribute('href', '#/drops/inventory')
+  await inventory.click()
+  await expect(page).toHaveURL(/#\/drops\/inventory$/)
+  await expect(page.getByRole('main')).toContainText('Sketchbook')
+  expect(page.context().pages()).toHaveLength(1)
+})
+
 test('pause on hover and font size work without reconnecting or dropping new rows', async ({ page }) => {
   const { log, push } = await open(page)
   await button(page, 'Chat settings').click()

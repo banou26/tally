@@ -17,7 +17,7 @@ import { ChatterList, groupRecent } from './chatter-groups'
 import { linkOrMention, previewText, primaryRole, splitSpoilers } from './filters'
 import { classify, nameColor } from './preferences'
 import { clock as vodClock } from '../replay'
-import { channelHref, shareLink, targetOf, chatDestination } from '../routes'
+import { channelHref, shareLink, targetOf, chatDestination, dropsLink, dropsRoute } from '../routes'
 import { Avatar, useBack } from '../ui'
 import './message-actions.css'
 
@@ -95,6 +95,8 @@ const linkText = (text: string, viewer?: string) => {
     const address = part.replace(/[.,!?;:]+$/, '')
     const url = URL.parse(address)
     if (!url || url.username || url.password || !['https:', 'http:'].includes(url.protocol)) return part
+    const drops = dropsLink(url)
+    if (drops) return <><a href={dropsRoute(drops)} dir="ltr">{address}</a>{part.slice(address.length)}</>
     const target = targetOf(address)
     return <><a href={target ? shareLink(target) : chatDestination(url) ?? url.href} target="_blank" rel="noopener noreferrer nofollow ugc"
       dir="ltr">{address}</a>{part.slice(address.length)}</>

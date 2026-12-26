@@ -8,6 +8,9 @@ export type LibraryTab = keyof typeof libraryTabs
 
 /** Reject extra path segments and account links before making a public channel request. */
 export const sectionOf = (hash: string) => {
+  if (hash === '#/drops/inventory') return { kind: 'drops', tab: 'inventory' } as const
+  const drops = /^#\/drops\/campaigns(?:\/([\w-]{1,128}))?$/.exec(hash)
+  if (drops) return { kind: 'drops', tab: 'campaigns', id: drops[1] } as const
   const library = /^#\/library(?:\/([a-z]+))?$/.exec(hash)
   if (library) {
     const tab = library[1] || 'continue'
