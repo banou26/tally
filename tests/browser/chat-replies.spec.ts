@@ -135,6 +135,7 @@ test('opening a reply from search shows the whole thread alongside the unchanged
   await button(page, 'Search messages').click()
   const search = page.getByRole('searchbox', { name: 'Search messages' })
   await search.fill('from:iris')
+  await expect(log.locator('.chat-text')).toHaveText(['One new reply'])
   const quote = log.getByRole('button', { name: /Replying to @Viewer/ })
   await quote.click()
   const thread = page.getByRole('region', { name: 'Reply thread' })
