@@ -1,5 +1,6 @@
 import { ChevronDown, Info } from 'lucide-preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { onPress, useBack } from '../ui'
 import type { ChatModes } from './irc'
 
 /** Build short labels for the composer and complete restrictions for the details and accessible description. */
@@ -30,10 +31,11 @@ export const ModeIndicator = ({ items, id }: { items: ReturnType<typeof activeMo
       if (!root.current?.contains(event.target as Node)) dismiss()
     }
     const controller = new AbortController()
-    document.addEventListener('pointerdown', close, { signal: controller.signal })
+    onPress(close, controller.signal)
     document.addEventListener('focusin', close, { signal: controller.signal })
     return () => controller.abort()
   }, [open])
+  useBack(open, dismiss)
   return <div class="mode-indicator" ref={root}>
     <span class="announce" role="status" aria-label="Chat modes" aria-atomic="true">
       <span id={id}>{items.map(item => item.detail).join(' · ')}</span>

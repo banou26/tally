@@ -177,3 +177,25 @@ export const serveChannels = async (page: Page, dir = 'build') => {
     return route.fulfill({ headers, json: { data: { streams: { edges } } } })
   })
 }
+
+/** Android's Back, by its button or by a swipe from the edge, which lands on the page first. Says whether Tally left it to the browser, which would then
+ * leave the page. Chromium takes an Escape that the page leaves alone for the same request, so Tally hears of none here. */
+export const androidBack = async (page: Page) => {
+  await page.addInitScript(() => {
+    window.addEventListener('keydown', event => { if (event.key === 'Escape') event.stopImmediatePropagation() }, { capture: true })
+    // The lowest of all, so it hears only of what nothing else takes.
+    const watch = () => { new (Reflect.get(window, 'CloseWatcher'))().onclose = () => { Reflect.set(window, 'left', true); watch() } }
+    watch()
+  })
+  /** A number is the height at which the swipe lands. */
+  return async (swipe: boolean | number = false) => {
+    if (swipe) {
+      const phone = await page.context().newCDPSession(page)
+      await phone.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 2, y: swipe === true ? 100 : swipe }] })
+      await phone.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] })
+    }
+    await page.evaluate(() => Reflect.set(window, 'left', false))
+    await page.keyboard.press('Escape')
+    return page.evaluate(() => Reflect.get(window, 'left') as boolean)
+  }
+}

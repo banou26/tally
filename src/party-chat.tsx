@@ -6,6 +6,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { OverScreen } from './chat/over-screen'
 import type { OverlayOptions } from './chat/overlay-options'
 import type { Row } from './chat/history'
+import { useBack } from './ui'
 
 type Props = {
   chat: Chat
@@ -43,6 +44,7 @@ export const PartyChat = ({ chat, name, revision, open, visible, toggle, surface
     pinned.current = true
     field.current?.focus({ preventScroll: true })
   }, [showing])
+  useBack(showing, () => toggle(false))
   useLayoutEffect(() => {
     if (!showing || !log.current || !pinned.current) return
     log.current.scrollTop = log.current.scrollHeight

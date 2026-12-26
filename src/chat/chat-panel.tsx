@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact'
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import { X } from 'lucide-preact'
+import { onPress, useBack } from '../ui'
 import type { ChatSelection } from './commands'
 
 /** On stacked layouts, bring the chat column clear of the sticky picture without moving a desktop viewer. */
@@ -50,19 +51,19 @@ export const ChatPanel = ({ panel, dismiss, children }: { panel: Panel, dismiss:
       event.stopPropagation()
       close()
     }
-    document.addEventListener('pointerdown', outside)
-    document.addEventListener('focusin', outside)
+    const events = new AbortController()
+    const { signal } = events
+    onPress(outside, signal)
+    document.addEventListener('focusin', outside, { signal })
     // Losing a role can remove the focused confirmation button while its panel is still open.
-    document.addEventListener('keydown', escape)
+    document.addEventListener('keydown', escape, { signal })
     const focus = root.querySelector<HTMLInputElement>('input[type=search]') ??
       root.querySelector<HTMLButtonElement>('.chat-panel-head button') ?? root
     focus.focus({ preventScroll: true })
-    return () => {
-      document.removeEventListener('pointerdown', outside)
-      document.removeEventListener('focusin', outside)
-      document.removeEventListener('keydown', escape)
-    }
+    return () => events.abort()
   }, [panel])
+  // The focus in the message field would bring up the phone's keyboard.
+  useBack(panel, () => { if (panel.trigger instanceof HTMLInputElement) dismiss(); else close() })
   return <div class="chat-panel" ref={box} role="dialog" tabIndex={-1} aria-label={title}>
     <div class="chat-panel-head">
       <strong>{title}</strong>

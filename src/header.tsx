@@ -6,7 +6,7 @@ import type { Category } from './catalog'
 import type { View } from './directory'
 import { categoryLink, searchLink } from './directory'
 import { chatDestination, openChatWindow, route } from './routes'
-import { Avatar, Logo, Menu, TEXT_FIELDS } from './ui'
+import { Avatar, Logo, Menu, TEXT_FIELDS, useBack } from './ui'
 
 import type { AppPanel } from './settings'
 import { openFromButton } from './sheet'
@@ -100,6 +100,7 @@ const SearchBox = ({ known, games, open, view, searchTick }: Pick<Props, 'known'
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [])
+  useBack(focus, () => close(true))
   const expanded = focus && choices.length > 0
   useLayoutEffect(() => {
     if (expanded && active >= 0) document.getElementById('suggestion-' + active)?.scrollIntoView({ block: 'nearest' })

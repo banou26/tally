@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { TargetedPointerEvent } from 'preact'
 import type { Chapter } from '../catalog'
 import { clock } from '../replay'
+import { onPress, useBack } from '../ui'
 import type { StreamControls } from './engine'
 import { filmstripWindow, useSeekImages } from './seek-images'
 import type { StoryboardFrame, VodStoryboard } from './storyboard'
@@ -20,7 +21,7 @@ type Props = {
 
 type Drag = {
   id: number, left: number, width: number, x: number, y: number, anchor: number
-  fine: boolean, strip: boolean, moved: boolean, tile?: number
+  fine: boolean, opened: boolean, strip: boolean, moved: boolean, tile?: number
 }
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(n, hi))
@@ -74,9 +75,6 @@ export const SeekBar = ({ video, stream, recording, mini, blocked, storyboard, s
   }, [mini, blocked, end <= start])
   useEffect(() => {
     if (!fine) return
-    const outside = (event: PointerEvent) => {
-      if (event.target !== input.current && !strip.current?.contains(event.target as Node)) finish()
-    }
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       event.preventDefault()
@@ -85,11 +83,12 @@ export const SeekBar = ({ video, stream, recording, mini, blocked, storyboard, s
       input.current?.focus({ preventScroll: true })
     }
     const events = new AbortController()
-    window.addEventListener('pointerdown', outside, { capture: true, signal: events.signal })
+    onPress(({ target }) => { if (target !== input.current && !strip.current?.contains(target as Node)) finish() }, events.signal)
     window.addEventListener('keydown', escape, { capture: true, signal: events.signal })
     window.addEventListener('blur', () => finish(), { signal: events.signal })
     return () => events.abort()
   }, [fine])
+  useBack(fine, finish)
 
   const markerAt = (position: number, span: number) => {
     const x = span * (position - start) / (end - start)
@@ -123,10 +122,11 @@ export const SeekBar = ({ video, stream, recording, mini, blocked, storyboard, s
     const { left, width } = input.current.getBoundingClientRect()
     if (!width) return
     event.preventDefault()
-    input.current.focus({ preventScroll: true })
+    // Android's Back can be a swipe from the edge, over this bar. The focus would close what Back is meant for.
+    if (event.pointerType !== 'touch') input.current.focus({ preventScroll: true })
     const tile = onStrip && (event.target as Element).closest<HTMLElement>('[data-time]')
     const held: Drag = {
-      id: event.pointerId, left, width, x: event.clientX, y: event.clientY, anchor: pos, fine,
+      id: event.pointerId, left, width, x: event.clientX, y: event.clientY, anchor: pos, fine, opened: fine,
       strip: onStrip, moved: false, tile: tile ? Number(tile.dataset.time) : undefined,
     }
     drag.current = held
@@ -165,7 +165,13 @@ export const SeekBar = ({ video, stream, recording, mini, blocked, storyboard, s
     else if (held.tile !== undefined) finish(held.tile)
     // A straight pull only opens the strip. The viewer can pick a frame or drag it next.
   }
-  const cancel = (event: PointerEvent) => { if (drag.current?.id === event.pointerId) finish() }
+  const cancel = (event: PointerEvent) => {
+    const held = drag.current
+    if (held?.id !== event.pointerId) return
+    if (!held.opened || !held.fine) return finish()
+    drag.current = undefined
+    propose(held.anchor)
+  }
   const tip = preview === undefined ? hover : (pos - start) / (end - start)
   const proposed = preview ?? start + (tip ?? 0) * (end - start)
   const marker = !fine && tip !== undefined && markers.length ? markerAt(proposed, width) : undefined

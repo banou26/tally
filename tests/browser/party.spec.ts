@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { choose, serve, slowEnd } from './fixture'
+import { androidBack, choose, serve, slowEnd } from './fixture'
 import { allow, calls, flip, partySwitch, shareSwitch, sharingIcon, showing, shown, stubSocial, tellSocial } from './social'
 
 // Only the FKN room transport is simulated. Each page has its own app, Watch Together and decoder.
@@ -1084,6 +1084,27 @@ test('the button of the party chat covers neither the controls, the chat nor the
       return menu!.top - button!.bottom
     })).toBe(16)
   } finally { await guest.close() }
+})
+
+test.describe('on a phone', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
+  test('Back closes the party chat', async ({ page, browser }) => {
+    const back = await androidBack(page)
+    const guest = await browser.newPage()
+    try {
+      await rooms(page, guest)
+      await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
+      await page.goto('/#/live/lake')
+      await open(page)
+      await page.getByText('Start a party').tap()
+      await close(page)
+      const chat = page.getByRole('region', { name: 'Party chat' })
+      await page.locator('.party-chat-open').tap()
+      await expect(chat).toBeVisible()
+      expect(await back(true)).toBe(false)
+      await expect(chat).toHaveCount(0)
+    } finally { await guest.close() }
+  })
 })
 
 for (const [screen, edge, options] of [

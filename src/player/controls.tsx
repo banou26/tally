@@ -8,7 +8,7 @@ import { fullscreenEnabled } from '@banou/ponyfill/fullscreen'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ArrowRightLeft, Bookmark, Captions, ChevronDown, ChevronLeft, ChevronRight, CornerUpLeft, FastForward, ListVideo, Maximize, MessageSquare, Minimize, Minimize2, Music, Pause, PictureInPicture2, Play, Radio, RectangleHorizontal, RotateCcw, Scissors, Settings, Volume1, Volume2, VolumeX } from 'lucide-preact'
 import { openFromButton } from '../sheet'
-import { TEXT_FIELDS } from '../ui'
+import { onPress, TEXT_FIELDS, useBack } from '../ui'
 import { clock, followsLive, recordingOrigin, replayTargets, seekWindow } from '../replay'
 import type { Sleep } from './sleep-timer'
 import { SLEEP_PRESETS, formatSleepRemaining, sleepLabel } from './sleep-timer'
@@ -179,6 +179,10 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
   const backToAdvanced = useRef(false)
   const back = () => { backToAdvanced.current = true; setOptions('main') }
   const button = useRef<HTMLButtonElement>(null)
+  const leave = () => {
+    setOptions(undefined)
+    button.current?.focus()
+  }
   const musicButton = useRef<HTMLButtonElement>(null)
   const volume = useRef<HTMLDivElement>(null)
   const menu = useRef<HTMLDivElement>(null)
@@ -418,24 +422,22 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
       if (event.key !== 'Escape') return
       event.preventDefault()
       event.stopPropagation()
-      setOptions(undefined)
-      button.current?.focus()
+      leave()
     }
-    document.addEventListener('pointerdown', outside)
-    document.addEventListener('focusin', outside)
-    document.addEventListener('keydown', escape)
+    const events = new AbortController()
+    const { signal } = events
+    onPress(outside, signal)
+    document.addEventListener('focusin', outside, { signal })
+    document.addEventListener('keydown', escape, { signal })
     // A compact recording menu can be taller than the picture. Scroll the menu, not the page.
     const panel = menu.current!
     panel.scrollTop = backToAdvanced.current ? panel.scrollHeight : 0
     const first = backToAdvanced.current ? '.advanced-open' : 'select, input'
     backToAdvanced.current = false
     panel.querySelector<HTMLElement>(first)?.focus({ preventScroll: true })
-    return () => {
-      document.removeEventListener('pointerdown', outside)
-      document.removeEventListener('focusin', outside)
-      document.removeEventListener('keydown', escape)
-    }
+    return () => events.abort()
   }, [options, video, !!restore])
+  useBack(options, () => { if (options === 'advanced') back(); else leave() })
 
   const silent = state.muted || state.volume === 0
   const icon = paused ? <Play fill="currentColor" /> : <Pause fill="currentColor" />
@@ -518,7 +520,12 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
       setStats(false)
       button.current?.focus({ preventScroll: true })
     }} />}
-    {(options || musicOpen) && !restore && <div class="settings-backdrop" aria-hidden="true" />}
+    {(options || musicOpen) && !restore && <div class="settings-backdrop" aria-hidden="true"
+      onPointerDown={event => event.stopPropagation()} onClick={() => {
+        // Not before the click, which would then reach the picture and pause it.
+        setOptions(undefined)
+        setMusicOpen(false)
+      }} />}
     {musicOpen && !restore && <IdentifyMusic open={musicOpen} close={() => setMusicOpen(false)} automatic={automatic}
       trigger={musicButton} video={video} output={() => {
         const current = audio.output(video)

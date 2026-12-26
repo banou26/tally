@@ -179,7 +179,7 @@ Open **Player settings** > **Over-screen messages** or **Chat settings** > **Cus
 
 Open **More chat tools** for **Pause chat**, search or **While you were away**. Catch-up offers the paused position, live video and recent reactions. Missed messages and marker names stay hidden until you reveal them. The quick emote drawer sits above your draft. **All emotes** opens the full picker.
 
-Settings, viewer cards, moderation, emotes and commands open inside chat. **Escape** closes the current panel. On short phones, channel details follow chat so the composer stays in reach.
+Settings, viewer cards, moderation, emotes and commands open inside chat. **Escape** closes the current panel, and so does **Back** in Chrome on Android. On short phones, channel details follow chat so the composer stays in reach.
 
 Drag the edge between chat and the picture to resize the column. Focus that edge and press **Left** or **Right** for 10 px steps, or hold **Shift** for 40 px. **Home** and **End** choose the smallest and largest sizes. Double-click the edge or press **Enter** to reset. **Escape** cancels a drag. Tally remembers the width on this device and fits it to smaller windows. Stacked chat uses the full width.
 

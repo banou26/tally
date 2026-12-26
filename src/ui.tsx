@@ -30,6 +30,38 @@ export const Verified = () => <svg class="verified" viewBox="0 0 20 20" width="1
 /** What takes letters and digits for itself. A slider or a checkbox does not. */
 export const TEXT_FIELDS = 'input:not([type=range],[type=checkbox],[type=radio]),textarea,select,[contenteditable=true]'
 
+/** Hears each press on the page. Where Back asks a page (Chromium), a finger counts once it is lifted or moves up or down. Back can be a swipe from
+ * the edge: the page hears of it first, on a slow phone to its end, and what it closed there would not be open any more when Back asks. */
+export const onPress = (act: (event: PointerEvent) => void, signal: AbortSignal) => {
+  let press: PointerEvent | undefined
+  const hear = (event: PointerEvent) => {
+    if (event.type === 'pointerdown') press = event
+    if (press?.pointerId !== event.pointerId) return
+    if (event.pointerType === 'touch' && 'CloseWatcher' in window) {
+      const aside = Math.abs(event.clientX - press.clientX)
+      const along = Math.abs(event.clientY - press.clientY)
+      if (event.type === 'pointerup' ? aside > 20 : along <= Math.max(aside, 8)) return
+    }
+    act(press)
+    press = undefined
+  }
+  for (const type of ['pointerdown', 'pointermove', 'pointerup'] as const) document.addEventListener(type, hear, { signal })
+}
+
+/** Android's Back closes what lies over the page, where the browser asks for that (Chromium), instead of leaving the page. A computer asks the same
+ * for Escape, which everything that is `open` takes for itself. */
+export const useBack = (open: unknown, close: () => void) => {
+  const latest = useRef(close)
+  latest.current = close
+  useLayoutEffect(() => {
+    const Watcher: (new () => { onclose: () => void, destroy: () => void }) | undefined = Reflect.get(window, 'CloseWatcher')
+    if (!open || !Watcher || !matchMedia('(pointer: coarse)').matches) return
+    const watcher = new Watcher()
+    watcher.onclose = () => latest.current()
+    return () => watcher.destroy()
+  }, [open])
+}
+
 /** Escape restores the trigger. Moving outside closes the menu without moving focus back. */
 export const Menu = ({ name, icon, children, align = 'right', className = '', groupName, disabled, onOpen }: {
   name: string, icon: ComponentChildren, children: ComponentChildren, align?: 'left' | 'right', className?: string,
@@ -44,6 +76,8 @@ export const Menu = ({ name, icon, children, align = 'right', className = '', gr
   const place = () => {
     const menu = panel.current!
     const rect = button.current!.getBoundingClientRect()
+    // A turned phone can hide the button, and the menu with it.
+    if (!rect.width) return setOpen(false)
     top.current = rect.top
     const header = document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0
     const stage = root.current!.closest('.toolbar')?.parentElement?.querySelector('.video-wrap')
@@ -65,6 +99,7 @@ export const Menu = ({ name, icon, children, align = 'right', className = '', gr
     const dismiss = (e: Event) => { if (!root.current?.contains(e.target as Node)) setOpen(false) }
     const escape = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault()
         e.stopPropagation()
         setOpen(false)
         button.current?.focus({ preventScroll: true })
@@ -75,10 +110,11 @@ export const Menu = ({ name, icon, children, align = 'right', className = '', gr
     place()
     window.addEventListener('resize', place, { signal })
     document.addEventListener('keydown', escape, { signal, capture: true })
-    document.addEventListener('pointerdown', dismiss, { signal })
+    onPress(dismiss, signal)
     document.addEventListener('focusin', dismiss, { signal })
     return () => controller.abort()
   }, [open])
+  useBack(open, () => setOpen(false))
   // A choice in the menu can change the page above its button.
   useLayoutEffect(() => {
     if (open && button.current!.getBoundingClientRect().top !== top.current) place()

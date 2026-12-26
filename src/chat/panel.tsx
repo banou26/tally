@@ -651,7 +651,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
         </div>}
         {showActivity && <ActivityFeed items={currentActivity} prefs={prefs} muted={hidden} />}
         {searchOpen && <RoomSearch query={searchQuery} change={setSearchQuery} count={filtered.length}
-          mentions={!!self} close={closeSearch} trigger={searchButton} />}
+          mentions={!!self} shown={reading} close={closeSearch} trigger={searchButton} />}
         {pinned && !searchOpen && <div class="pin"><Pin size={16} aria-label="Pinned" /><Message key={pinned.id} row={pinned} viewer={self?.login} prefs={prefs} emotes={emotes} badges={badges}
           inspect={inspect} offset={offset(pinned)} seekStamp={timing.seek} parent={pinned.replyTo ? parents?.get(pinned.replyTo) : undefined} /></div>}
         <div class="chat-panes">
@@ -680,7 +680,7 @@ export const Chat = ({ login, session, signIn, prefs, change, hide, badges, avat
               </div>}
           </div>
           {thread && !!threadRows?.length && <ReplyThread key={thread.id} rows={threadRows} viewer={self}
-            render={row => message(row, true)} close={closeThread} size={prefs.fontSize} />}
+            render={row => message(row, true)} shown={reading} close={closeThread} size={prefs.fontSize} />}
         </div>
         {notice && <p role="status">{notice}</p>}
         {bonus.stopped && <p role="status">Auto-claim stopped. Check your points.</p>}

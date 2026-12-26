@@ -1,6 +1,7 @@
 import { ArrowDown, MessageSquareReply, Search, X } from 'lucide-preact'
 import type { ComponentChildren } from 'preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useBack } from '../ui'
 import type { ChatViewer } from './account'
 import { matchesSearch } from './filters'
 import type { Row } from './history'
@@ -10,13 +11,14 @@ import { useChatScroll } from './scroll'
 
 /** A second view over the room's visible rows. It never changes the room's
  * query, scroll position, socket or draft, and never announces a row twice. */
-export const ReplyThread = ({ rows, viewer, render, close, size }: {
-  rows: Row[], viewer?: ChatViewer, render: (row: Row) => ComponentChildren, close: () => void, size: number,
+export const ReplyThread = ({ rows, viewer, render, shown, close, size }: {
+  rows: Row[], viewer?: ChatViewer, render: (row: Row) => ComponentChildren, shown: boolean, close: () => void, size: number,
 }) => {
   const [query, setQuery] = useState<string>()
   const search = useRef<HTMLButtonElement>(null)
   const { feed, follow, jump, onScroll } = useChatScroll(false, false)
   useLayoutEffect(() => { feed.current?.focus({ preventScroll: true }) }, [])
+  useBack(shown, close)
   const closeSearch = () => {
     setQuery(undefined)
     queueMicrotask(() => search.current?.focus({ preventScroll: true }))
@@ -35,7 +37,7 @@ export const ReplyThread = ({ rows, viewer, render, close, size }: {
       {query == null ? <><MessageSquareReply size={16} aria-hidden="true" /><strong>Thread</strong>
         <small>{rows.length}</small></> :
         <RoomSearch query={query} change={setQuery} count={matches.length} thread
-          mentions={!!viewer} close={closeSearch} trigger={search} />}
+          mentions={!!viewer} shown={shown} close={closeSearch} trigger={search} />}
       <button type="button" ref={search} hidden={query != null} class="chat-icon" aria-label="Search thread"
         title="Search thread" onClick={() => setQuery('')}><Search size={16} /></button>
       <button type="button" class="chat-icon" aria-label="Close thread" title="Close thread"

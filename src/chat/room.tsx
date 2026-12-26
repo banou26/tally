@@ -9,6 +9,7 @@ import type { Projection } from './over-screen'
 import { ChatResize } from './resize'
 import { ChatSize } from './messages'
 import { searchesMentions } from './filters'
+import { useBack } from '../ui'
 
 /** The watch page controls the selected tab. A standalone chat window has no tabs. */
 export type RoomTab = 'chat' | 'moments' | 'channel'
@@ -161,6 +162,8 @@ type SearchProps = {
   count: number
   thread?: boolean
   mentions?: boolean
+  /** Another tab hides the chat with everything that is open in it. */
+  shown: boolean
   close: () => void
   trigger: RefObject<HTMLButtonElement | null>
 }
@@ -170,7 +173,7 @@ export const withoutMentions = (query: string) =>
   query.split(/\s+/).filter(token => token.toLowerCase() !== 'to:me').join(' ').trim()
 
 /** Search stays local to the currently visible time and room. */
-export const RoomSearch = ({ query, change, count, thread, mentions, close, trigger }: SearchProps) => {
+export const RoomSearch = ({ query, change, count, thread, mentions, shown, close, trigger }: SearchProps) => {
   const field = useRef<HTMLInputElement>(null)
   useLayoutEffect(() => field.current?.focus({ preventScroll: true }), [])
   const active = searchesMentions(query)
@@ -178,6 +181,7 @@ export const RoomSearch = ({ query, change, count, thread, mentions, close, trig
     close()
     trigger.current?.focus({ preventScroll: true })
   }
+  useBack(shown, dismiss)
   return <div class="chat-search">
     <label>
       <Search size={16} aria-hidden="true" />

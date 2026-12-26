@@ -213,7 +213,7 @@ export const VodChat = ({ videoId, ownerId, login, room, initialOffset = 0, vide
         {room?.projection && <OverScreen projection={room.projection} timeline={timeline} visible={shown}
           held={held != null} emotes={emotes} hideEmotes={prefs.hideEmotes} badges={badges} />}
         {query != null ? <RoomSearch query={query} change={setQuery} count={filtered.length}
-          close={() => setQuery(undefined)} trigger={searchButton} /> :
+          shown={!room || room.tab === 'chat' && !room.hidden} close={() => setQuery(undefined)} trigger={searchButton} /> :
           <div class="replay-clock">
             <History size={16} />Chat replay<span>{clock(at)}</span>
             <button type="button" class="chat-icon" title="Recent chatters" aria-label="Recent chatters" aria-haspopup="dialog"

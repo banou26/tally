@@ -17,7 +17,7 @@ import { linkOrMention, previewText, primaryRole, splitSpoilers } from './filter
 import { classify, nameColor } from './preferences'
 import { clock as vodClock } from '../replay'
 import { channelHref, shareLink, targetOf, chatDestination } from '../routes'
-import { Avatar } from '../ui'
+import { Avatar, useBack } from '../ui'
 import './message-actions.css'
 
 /** Public channel artwork supersedes a global match for the same badge set and version. */
@@ -227,6 +227,8 @@ type RowAction = (row: Row, trigger: HTMLButtonElement) => void
 type MessageActionsProps = { row: Row, onReply?: (row: Row) => void, onDelete?: RowAction, onModerate?: RowAction }
 
 const MessageActions = ({ row, onReply, onDelete, onModerate }: MessageActionsProps) => {
+  const [open, setOpen] = useState(false)
+  useBack(open, () => (document.activeElement as HTMLElement).blur())
   const [result, setResult] = useState('')
   useEffect(() => {
     if (!result) return
@@ -253,7 +255,7 @@ const MessageActions = ({ row, onReply, onDelete, onModerate }: MessageActionsPr
       onClick={event => event.currentTarget.nextElementSibling?.querySelector('button')?.focus({ preventScroll: true })}>
       <Ellipsis size={16} aria-hidden="true" />
     </button>
-    <span class="message-buttons" role="group" aria-label={label}>
+    <span class="message-buttons" role="group" aria-label={label} onFocusIn={() => setOpen(true)} onFocusOut={() => setOpen(false)}>
       {onReply && <button type="button" tabIndex={-1} title="Reply" aria-label={'Reply to @' + row.login}
         onClick={() => onReply(row)}><Reply size={15} aria-hidden="true" /></button>}
       <button type="button" tabIndex={-1} title={result || 'Copy message'}

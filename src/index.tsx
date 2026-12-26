@@ -579,7 +579,9 @@ const App = () => {
         document.querySelector('dialog[open], .player-settings, .music-panel, .chat-panel, .emote-picker, .flyout') ||
         (event.target as Element)?.closest?.(TEXT_FIELDS)) return
       if (event.key === 'Escape') {
-        if (!document.fullscreenElement) setPrefs(old => old.theater ? { ...old, theater: false } : old)
+        if (!prefs.theater || document.fullscreenElement) return
+        event.preventDefault()
+        setPrefs(old => ({ ...old, theater: false }))
       } else if (event.code === 'KeyT' && !event.shiftKey && !event.repeat && !document.fullscreenElement &&
         (event.altKey || !(event.target as Element)?.closest?.('.chat'))) {
         event.preventDefault()
@@ -588,7 +590,7 @@ const App = () => {
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [!!selected, compact])
+  }, [!!selected, compact, prefs.theater])
   const openOverlay = (channel || vodChat) && !compact && !chatOnly ? () => setEditingOverlay(true) : undefined
   const canPreview = previews.enabled && !feed.reduce && !compact && !full && !stories && !chatSignIn.disabled &&
     !panel && !purchase && !editingOverlay && !download && !clipRange

@@ -1,7 +1,7 @@
 import type { ButtonHTMLAttributes, ComponentChildren, Ref } from 'preact'
 import { Clock3, Search, Smile, UserRound, X } from 'lucide-preact'
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { Avatar } from '../ui'
+import { Avatar, onPress, useBack } from '../ui'
 import type { Row } from './history'
 import { complete, draftEmotes, type EmoteMap } from './emotes'
 import { ownEmotes } from './own-emotes'
@@ -214,14 +214,18 @@ export const Composer = ({ emotes, emoteRevision, rows, open, onSearch, signIn, 
 
   useEffect(() => {
     if (!choosing) return
-    const dismiss = (event: PointerEvent) => {
-      const target = event.target
+    const events = new AbortController()
+    onPress(({ target }) => {
       if (target instanceof Element && box.current?.contains(target) && target.closest('.emote-picker, .chat-emotes')) return
       setChoosing(false)
-    }
-    document.addEventListener('pointerdown', dismiss)
-    return () => document.removeEventListener('pointerdown', dismiss)
+    }, events.signal)
+    return () => events.abort()
   }, [choosing])
+  useBack(choosing, () => {
+    setChoosing(false)
+    box.current?.querySelector<HTMLElement>('.chat-emotes')?.focus({ preventScroll: true })
+  })
+  useBack(expanded, () => setActive(undefined))
 
   const close = () => {
     setChoosing(false)

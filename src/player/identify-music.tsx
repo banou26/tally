@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { X } from 'lucide-preact'
 import type { PlayerAudio } from './audio'
 import type { StreamControls } from './engine'
+import { onPress, useBack } from '../ui'
 import {
   identifyPlayback, MAGNI_URI, messages, names, report, sources,
   type Recording, type Result, type Selection,
@@ -147,6 +148,10 @@ export const IdentifyMusic = ({ open, close, trigger, output, video, automatic }
     setResult(undefined)
   }, [automatic.service])
 
+  const leave = () => {
+    close()
+    trigger.current?.focus({ preventScroll: true })
+  }
   useLayoutEffect(() => {
     if (!open) return
     const outside = (event: Event) => {
@@ -158,19 +163,17 @@ export const IdentifyMusic = ({ open, close, trigger, output, video, automatic }
       if (event.key !== 'Escape') return
       event.preventDefault()
       event.stopPropagation()
-      close()
-      trigger.current?.focus({ preventScroll: true })
+      leave()
     }
-    document.addEventListener('pointerdown', outside)
-    document.addEventListener('focusin', outside)
-    document.addEventListener('keydown', escape)
+    const events = new AbortController()
+    const { signal } = events
+    onPress(outside, signal)
+    document.addEventListener('focusin', outside, { signal })
+    document.addEventListener('keydown', escape, { signal })
     panel.current?.querySelector<HTMLElement>('select, button')?.focus({ preventScroll: true })
-    return () => {
-      document.removeEventListener('pointerdown', outside)
-      document.removeEventListener('focusin', outside)
-      document.removeEventListener('keydown', escape)
-    }
+    return () => events.abort()
   }, [open, video])
+  useBack(open, leave)
 
   if (!open) return null
 
@@ -226,10 +229,7 @@ export const IdentifyMusic = ({ open, close, trigger, output, video, automatic }
   return <div class="music-panel" ref={panel} tabIndex={-1} role="group" aria-label="Identify music">
     <div class="music-header">
       <strong>Identify music</strong>
-      <button type="button" class="music-close" aria-label="Close identify music" onClick={() => {
-        close()
-        trigger.current?.focus({ preventScroll: true })
-      }}><X size={16} /></button>
+      <button type="button" class="music-close" aria-label="Close identify music" onClick={leave}><X size={16} /></button>
     </div>
     <label class="music-service">Recognition service
       <select aria-label="Recognition service" value={provider} disabled={!!phase || !!automatic.service || automatic.installing}

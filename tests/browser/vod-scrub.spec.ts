@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { serve } from './fixture'
+import { androidBack, serve } from './fixture'
 
 const cdn = 'https://d2nvs31859zcd8.cloudfront.net/'
 
@@ -199,7 +199,8 @@ test('a missing sprite still offers precise time choices and a fine keyboard see
 
 test.describe('touch filmstrip', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
-  test('a phone can pick a time without exposing any horizontal page overflow', async ({ page }) => {
+  test('a phone can pick a time or go Back without exposing any horizontal page overflow', async ({ page }) => {
+    const back = await androidBack(page)
     const { slider, video } = await openRecording(page)
     // A tap on Pause only wakes the controls when they have hidden themselves by now.
     await video.evaluate((v: HTMLVideoElement) => v.pause())
@@ -207,6 +208,13 @@ test.describe('touch filmstrip', () => {
     const strip = page.getByRole('group', { name: 'Fine scrubbing filmstrip' })
     await expect(strip).toBeInViewport({ ratio: 1 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+    // A swipe from the edge can land on the strip as well.
+    const { y, height } = (await strip.locator('.filmstrip-track').boundingBox())!
+    for (const at of [100, y + height / 2]) {
+      expect(await back(at)).toBe(false)
+      await expect(strip).toHaveCount(0)
+      await slider.press('ArrowUp')
+    }
     await strip.getByRole('button', { name: 'Seek to 0:02' }).tap()
     await expect(strip).toHaveCount(0)
     await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(2, 0)
