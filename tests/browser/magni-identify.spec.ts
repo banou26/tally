@@ -136,7 +136,7 @@ test('a viewer can still choose Shazam alone before capturing audio', async ({ p
   expect(calls).toHaveLength(4)
 })
 
-test('phone viewers can see Listen, the disclosure and the automatic option together', async ({ page }) => {
+test('phone viewers can see the disclosure and the automatic option, and press Listen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await openChannel(page)
   await button(page, 'Identify music').click()
@@ -144,9 +144,15 @@ test('phone viewers can see Listen, the disclosure and the automatic option toge
   for (const [width, height] of [[390, 844], [320, 568]] as const) {
     await page.setViewportSize({ width, height })
     await expect(panel.getByText(/Shazam \(fingerprint\)/)).toBeInViewport({ ratio: 1 })
-    await expect(button(page, 'Listen')).toBeInViewport({ ratio: 1 })
     await expect(panel.getByRole('checkbox')).toBeInViewport({ ratio: 1 })
+    // In view it was under the bar at the bottom too.
+    await button(page, 'Listen').click({ trial: true })
   }
+  // An iPhone held sideways, with Safari's own bars.
+  await page.setViewportSize({ width: 750, height: 292 })
+  await button(page, 'Listen').click({ trial: true })
+  const [top, header] = await Promise.all([panel, page.locator('.topbar')].map(node => node.boundingBox()))
+  expect(top!.y).toBeGreaterThan(header!.y + header!.height)
   expect(await page.evaluate(() => Reflect.get(window, 'magniCalls'))).toEqual([])
 })
 

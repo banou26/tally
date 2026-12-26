@@ -1107,9 +1107,10 @@ test.describe('on a phone', () => {
   })
 })
 
-for (const [screen, edge, options] of [
-  ['a computer', '.channel-info.toolbar', { viewport: { width: 1280, height: 800 } }],
-  ['a phone held sideways', '.player .controls', { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }],
+for (const [screen, edge, sizes, options] of [
+  ['a computer', '.channel-info.toolbar', [[1280, 800]], {}],
+  // The second and the third are what Safari's own bars leave of an iPhone.
+  ['a phone held sideways', '.player .controls', [[844, 390], [750, 292], [808, 360]], { hasTouch: true, isMobile: true }],
 ] as const) test(`the party’s buttons cover no others when the picture takes the height of ${screen}`, async ({ page, browser }) => {
   const guest = await browser.newPage(options)
   try {
@@ -1132,12 +1133,18 @@ for (const [screen, edge, options] of [
         return right > box.left && left < box.right && bottom > box.top && top < box.bottom
       }).map(button => button.ariaLabel)
     })
-    await expect.poll(covered).toEqual([])
-    // On the computer the channel's bar still stands above them, and needs no room for them.
-    await expect(guest.locator('.toolbar')).toHaveCSS('margin-right', screen === 'a computer' ? '0px' : '194px')
+    const free = async () => {
+      for (const [width, height] of sizes) {
+        await guest.setViewportSize({ width, height })
+        await expect.poll(covered).toEqual([])
+      }
+    }
+    await free()
+    // The channel's bar stands above them or beside them, and needs no room for them.
+    await expect(guest.locator('.toolbar')).toHaveCSS('margin-right', '0px')
     await guest.getByRole('button', { name: 'Hide chat' }).first().click()
     await expect.poll(() => guest.locator(edge).evaluate(node => innerHeight - node.getBoundingClientRect().top)).toBeLessThan(90)
-    await expect.poll(covered).toEqual([])
+    await free()
   } finally { await guest.close() }
 })
 
