@@ -1002,6 +1002,39 @@ test('a host back from another site leads on from the same place, and a guest wh
   } finally { await guest.close() }
 })
 
+test('a broken invitation forgets the previous party, including on reload, and accepts a corrected invite', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  try {
+    await rooms(page, guest, 'build')
+    const toggle = guest.getByRole('button', { name: 'Watch together' })
+    await guest.goto('https://tally.test/party#' + code)
+    await expect(toggle).toContainText('2')
+
+    await guest.goto('https://tally.test/party#bad%')
+    await expect(guest.getByRole('heading', { name: 'Link unavailable' })).toBeVisible()
+    await expect(guest).toHaveURL('https://tally.test/')
+    const outside = async () => {
+      await open(guest)
+      await expect(guest.getByText('Start a party')).toBeVisible()
+      expect(await guest.evaluate(() => Reflect.has(window, 'joined'))).toBe(false)
+    }
+    await outside()
+    await guest.reload()
+    await outside()
+    const field = guest.getByLabel('Invite link or code')
+    await field.fill('bad%')
+    await guest.getByText('Join party').click()
+    await expect(guest.getByRole('alert')).toHaveText('Check the invite.')
+    await field.fill(code)
+    await guest.getByText('Join party').click()
+    await expect(guest.getByText('Leave party')).toBeVisible()
+    expect(await guest.evaluate(() => Reflect.get(window, 'joined'))).toBe(code)
+    await guest.goto('https://tally.test/party#')
+    await expect(guest.getByRole('heading', { name: 'Link unavailable' })).toBeVisible()
+    await outside()
+  } finally { await guest.close() }
+})
+
 test('the link of another party counts more than the party before, and a chat in its own window has none', async ({ page, browser }) => {
   const guest = await browser.newPage()
   try {

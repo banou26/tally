@@ -10,9 +10,10 @@ const place = 'tally.place'
 
 /** Where this visit left the recording counts more than the time in its link: after a reload, on the way back from another site and
  * in a tab that the browser had dropped. Fresh links, the mini player and history navigation inside Tally go where they say. */
-export const initialRoute = (): { hash: string, seconds?: number, invite?: string } => {
-  if (location.pathname === DEFAULT_PARTY_PATH && location.hash && !location.hash.startsWith('#/')) {
-    const invite = inviteFromHash(location.hash, location.origin)
+export const initialRoute = (): { hash: string, seconds?: number, invite?: string | null } => {
+  // /party without a fragment is a channel. Even an empty # is an attempted invitation.
+  if (location.pathname === DEFAULT_PARTY_PATH && location.href.includes('#') && !location.hash.startsWith('#/')) {
+    const invite = inviteFromHash(location.hash, location.origin) ?? null
     history.replaceState(null, '', '/')
     return { hash: invite ? '' : '#/unavailable', invite }
   }

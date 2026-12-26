@@ -192,7 +192,7 @@ export const Together = ({ target, page, here, surface, watch, activityInfo, vid
   here: string | number | undefined
   surface: Element | null
   watch: Watch
-  invite?: string
+  invite?: string | null
   activity: ActivityOptions
   settled: boolean
   setActivity: (patch: Partial<ActivityOptions>) => void
@@ -280,7 +280,9 @@ export const Together = ({ target, page, here, surface, watch, activityInfo, vid
       update()
     }
     const off = party.subscribe(setState)
-    void (invite ? party.join(invite) : party.resume()).then(() => {
+    // A broken link replaces the last party just as a new one would, even on the next reload.
+    if (invite === null) watch.memory.removeItem('invite')
+    else void (invite ? party.join(invite) : party.resume()).then(() => {
       if (party.getState().status === 'failed' || watch.deserted) dialogs.get(party)?.()
     })
     window.addEventListener('pagehide', leave)
