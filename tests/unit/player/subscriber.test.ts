@@ -42,6 +42,21 @@ it('uses matching renditions until logout and discards a response that arrives a
   expect((await load()).url).toBe(guest)
 })
 
+it('never leaves a public quality in Auto when only part of the subscriber master matches', async () => {
+  const { viewer, controller, load } = refresh()
+  const high = { uri: media + 'high.m3u8', height: 1080, attrs: { ...attrs, VIDEO: '1080p60', RESOLUTION: '1920x1080' } }
+  expect(viewer.use([...levels, high] as Level[], master, controller.signal)).toBe(false)
+  expect((await load()).url).toBe(guest)
+})
+
+it('keeps an audio-only choice on the subscribed feed too', async () => {
+  const { viewer, controller, load } = refresh()
+  const audio = { uri: guest, height: 0, attrs: { VIDEO: 'audio_only', CODECS: 'mp4a.40.2' } }
+  const line = '#EXT-X-STREAM-INF:VIDEO="audio_only",BANDWIDTH=160000,CODECS="mp4a.40.2"'
+  expect(viewer.use([audio] as Level[], master.replace(variant, line), controller.signal)).toBe(true)
+  expect((await load()).url).toBe(member)
+})
+
 it('keeps the existing stream after a failed viewer refresh without repeating the failure', async () => {
   const { request, use, load } = refresh()
   use(master)

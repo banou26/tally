@@ -55,11 +55,12 @@ const settlePage = async (frame: Frame, path: string, signal: AbortSignal) => {
   if (!settled) await checkPage(frame, path, signal)
 }
 
-const waitForDirectory = (frame: Frame, signal: AbortSignal) =>
+const waitForDirectory = (frame: Frame, signal: AbortSignal, signedIn?: () => void) =>
   waitFor(signal, 36, async () => {
     if (await visible(frame, '[data-a-target="login-button"]')) throw Object.assign(Error('Signed out.'), { status: 401 })
-    return await visible(frame, '[data-a-target="user-menu-toggle"] img') &&
-      await frame.locator('main .user-card, main [data-a-target="following-channels-header"]').count() ? true : undefined
+    if (!await visible(frame, '[data-a-target="user-menu-toggle"] img')) return
+    signedIn?.()
+    return await frame.locator('main .user-card, main [data-a-target="following-channels-header"]').count() ? true : undefined
   })
 
 const readSubscription = async (frame: Frame, login: string, signal: AbortSignal): Promise<boolean | undefined> => {
@@ -287,6 +288,7 @@ export const channelAction = async (
   chat: {
     automatic?: boolean
     allowed: () => boolean
+    playback?: boolean
     playbackOnly?: () => boolean
     ready: (value: Relationship) => void
     show: (data: ChatSnapshot) => void
@@ -361,29 +363,29 @@ export const channelAction = async (
       return { following: true, notifications }
     }
     await visit(listPath)
-    const ready = await waitForDirectory(frame, signal)
-    let subFromChat: boolean | undefined
     let onList = true
+    let subscribed: boolean | undefined
+    const confirm = (value?: boolean) => {
+      if (value === undefined || subscribed !== undefined || signal.aborted) return
+      subscribed = value
+      chat.subscribed?.(value)
+    }
+    // Playback can use the signed-in directory before it draws its rows. Chat can be anonymous or wait
+    // on history and the block list, so it is only a second source of confirmation.
+    let benefit: Promise<void> | undefined
+    const ready = await waitForDirectory(frame, signal, () => {
+      if (chat.playback) benefit ??= playbackBenefit(frame, login, signal).then(confirm, () => {})
+    })
     const runChat = async () => {
       const meta = await loadChat(frame, signal)
-      if (meta.ok) {
-        subFromChat = meta.subscribed
-        if (typeof subFromChat === 'boolean' && !signal.aborted) chat.subscribed?.(subFromChat)
-      }
+      if (meta.ok) confirm(meta.subscribed)
       return meta
     }
-    // The directory's avatar, channel rows and lazy notification controls
-    // can load after the first commercial. The same frame already has the
-    // signed-in query client, so don't queue the playback decision behind them.
-    const readBenefit = async () => {
-      if (!ready) return
-      if (chat.playbackOnly?.()) {
-        subFromChat = await playbackBenefit(frame, login, signal).catch(() => undefined)
-        signal.throwIfAborted()
-        if (typeof subFromChat === 'boolean') chat.subscribed?.(subFromChat)
-      } else if (!document.hidden && chat.allowed()) return runChat()
-    }
-    const [initialRail, meta] = await Promise.all([accountRail(frame, signal), readBenefit()])
+    const [initialRail, meta] = await Promise.all([
+      accountRail(frame, signal),
+      ready && !document.hidden && !chat.playbackOnly?.() && chat.allowed() ? runChat() : undefined,
+      benefit,
+    ])
     let rail = initialRail
     hydrate(rail)
     const confirmed = rail.follows?.some(row => row.login === login) ||
@@ -391,7 +393,7 @@ export const channelAction = async (
     let followed = confirmed ? true : meta?.ok ? meta.following : undefined
     if (typeof followed === 'boolean') report({ following: followed })
     const reportSubscription = async () => {
-      if (typeof subFromChat === 'boolean') return
+      if (subscribed !== undefined) return
       if (chat.subscribable?.()) await readSub(frame, signal)
     }
     const ensureList = async () => {

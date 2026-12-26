@@ -537,9 +537,8 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
     }, { once: true, signal })
     const finish = (reason?: PlaybackFailure | 'ended') => {
       if (signal.aborted) return
-      if (reason === 'subscriber-timeline' && live && viewer.current) {
-        // Keep the same element, permission and live decision. Only the
-        // incompatible buffer needs replacing, before playback continues.
+      if (reason === 'subscriber-timeline' && live) {
+        // Keep the same element and live decision. Only the incompatible buffer needs replacing.
         setStream(undefined)
         void play(media)
         return

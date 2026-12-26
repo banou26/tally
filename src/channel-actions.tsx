@@ -98,7 +98,8 @@ export const useChannelActions = ({ session, login, known, chat, livePlayback, m
       if (value) update.current(value)
     }, {
       automatic, allowed: () => chatAllowed.current,
-      playbackOnly: () => !!livePlayback && (document.hidden || playerOnly.current),
+      playback: !!livePlayback,
+      playbackOnly: () => document.hidden || playerOnly.current,
       ready: next => {
         if (!active()) return
         readingExtras.current = true

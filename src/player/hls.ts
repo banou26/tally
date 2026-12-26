@@ -2,7 +2,7 @@ import Hls, { CapLevelController, type Bufferable, type BufferInfo, type Fragmen
 import workerPath from 'hls.js/dist/hls.worker.js?url'
 import type { PlaybackFailure, StreamControls, TrackSetting } from './engine'
 import { preferredLevelIndex } from './engine'
-import { refused, type mediaRequest } from './request'
+import { MediaError, refused, type mediaRequest } from './request'
 import { streamLoader } from './loader'
 import { LIVE_EDGE_MARGIN_SEC, retainedStart, resumeTarget, seekWindow, smallHole, wentBack } from '../replay'
 import { programClock } from './program'
@@ -79,8 +79,23 @@ export const startHls = (
 ) => {
   if (!Hls.isSupported()) throw Error('MediaSource unavailable.')
   const viewer = playback && url.startsWith(liveRoot) ? viewerLevels(request, playback) : undefined
+  // A fresh decoder can use Twitch's entire approved master, even when its qualities differ from the public feed.
+  const member = viewer && playback?.current
+  const read: typeof request = member ? async (address, stop, range) => {
+    member.signal.throwIfAborted()
+    if (address === url) return { url, response: new Response(member.master) }
+    try {
+      return await request(address, stop, range)
+    } catch (error) {
+      // A refusal retires this feed. Network interruptions still retry on the subscriber timeline.
+      if (!stop.aborted && playback?.current === member && error instanceof MediaError && !error.temporary) {
+        playback.update(undefined)
+      }
+      throw error
+    }
+  } : viewer?.read ?? request
   const hls = new PausableHls({
-    loader: streamLoader(viewer?.read ?? request),
+    loader: streamLoader(read),
     workerPath,
     enableWorker: true,
     lowLatencyMode: lowLatency,
@@ -103,7 +118,12 @@ export const startHls = (
     maxBufferSize: 24 * 1024 * 1024,
   })
   signal.addEventListener('abort', () => hls.destroy(), { once: true })
-  if (viewer && playback) hls.once(Hls.Events.MANIFEST_PARSED, (_, { levels }) => {
+  if (member && playback) {
+    // No public URLs are left in this decoder. Release its buffer on sign-out as well as on a new grant.
+    playback.addEventListener('change', () => {
+      if (playback.current !== member) fail('subscriber-timeline')
+    }, { signal })
+  } else if (viewer && playback) hls.once(Hls.Events.MANIFEST_PARSED, (_, { levels }) => {
     const select = () => {
       const offer = playback.current
       if (!offer || signal.aborted) return
@@ -115,7 +135,9 @@ export const startHls = (
       // A delayed startup can be well behind the advertised edge without
       // a rewind. Only defer for a pause or a return to video already seen.
       const behind = () => video.paused || wentBack(video) && (hls.liveTarget ?? 0) - video.currentTime > 6
-      if (separate && video.played.length && behind()) {
+      // A partial match would switch back to public video as soon as Auto picked an unmatched quality.
+      if (!separate && viewer.use(levels, offer.master, offer.signal)) return
+      if (video.played.length && behind()) {
         const deferred = new AbortController()
         const until = AbortSignal.any([deferred.signal, signal, offer.signal])
         const resume = () => {
@@ -126,7 +148,7 @@ export const startHls = (
         for (const event of ['playing', 'timeupdate', 'seeked', 'waiting']) video.addEventListener(event, resume, { signal: until })
         return
       }
-      if (viewer.use(levels, offer.master, offer.signal) && separate) fail('subscriber-timeline')
+      fail('subscriber-timeline')
     }
     playback.addEventListener('change', select, { signal })
     select()

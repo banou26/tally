@@ -344,7 +344,8 @@ test('anonymous chat selected during a pending account read prevents a private c
   await expect(bell(page)).toHaveAccessibleName('Notifications: Off')
   await expect(bell(page)).toBeEnabled()
   await expect(page.getByTitle('Channel controls')).toHaveCount(0)
-  expect(await page.evaluate(() => Reflect.get(window, 'chatOperations') ?? [])).toEqual([])
+  expect(await page.evaluate(() => Reflect.get(window, 'chatOperations').map((op: { name: string }) => op.name)))
+    .toEqual(['TallyPlaybackBenefit'])
   await expect(page.getByTitle('Bits balance')).toHaveCount(0)
 })
 

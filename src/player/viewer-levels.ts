@@ -16,10 +16,10 @@ export const viewerLevels = (request: ReturnType<typeof mediaRequest>, playback?
     const next = new Map<string, string>()
     for (const level of levels) {
       const matches = parsed.levels.filter(row => rendition(row.attrs) === rendition(level.attrs))
-      if (matches.length !== 1 || !level.uri || !level.height) continue
+      if (matches.length !== 1 || !level.uri) return false
       const url = URL.parse(matches[0]!.url)
       if (url?.protocol !== 'https:' || url.username || url.password || url.port ||
-        !url.hostname.endsWith('.playlist.ttvnw.net') || !url.pathname.endsWith('.m3u8')) continue
+        !url.hostname.endsWith('.playlist.ttvnw.net') || !url.pathname.endsWith('.m3u8')) return false
       next.set(level.uri, url.href)
     }
     variants = next

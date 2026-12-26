@@ -286,6 +286,72 @@ test('a returning subscriber never sees a purchase prompt while Twitch loads', a
 const memberReads = (page: Page) => page.evaluate(() =>
   (Reflect.get(window, 'mediaVisits') as { pathname: string }[]).filter(row => row.pathname === '/member/tiles.m3u8').length)
 
+const liveFiles = (page: Page) => page.evaluate(() =>
+  (Reflect.get(window, 'mediaVisits') as { pathname: string }[]).map(row => row.pathname).filter(path => path.endsWith('.mp4')))
+
+test('a subscriber gets the signed-in feed even when its qualities differ from the public ones', async ({ page }) => {
+  await page.addInitScript(() => Object.assign(window, {
+    fixtureGraphqlSubscriptions: ['studio'], subscriberPreroll: true, liveQualities: true, previewCase: 'refused',
+  }))
+  await setup(page)
+  await expect(button(page, 'Subscribed')).toBeVisible()
+  await expect.poll(() => liveFiles(page)).toContain('/live/member-picture.mp4')
+  expect(await liveFiles(page)).not.toContain('/live/public-break.mp4')
+  expect(await page.evaluate(() => Reflect.get(window, 'viewerAsks'))).toBe(1)
+  await button(page, 'User menu').click()
+  await button(page, 'Log Out').click()
+  await expect(button(page, 'Sign in')).toBeVisible()
+  await expect.poll(() => liveFiles(page)).toContain('/live/public-break.mp4')
+})
+
+test('a refusal on a separate subscriber feed returns to public playback without asking again', async ({ page }) => {
+  await page.addInitScript(() => Object.assign(window, {
+    fixtureGraphqlSubscriptions: ['studio'], liveQualities: true, subscriberPreroll: true, memberDenied: true, previewCase: 'refused',
+  }))
+  await setup(page, 'studio', { startTimeout: 10_000 })
+  await expect.poll(() => liveFiles(page)).toContain('/live/public-break.mp4')
+  expect(await memberReads(page)).toBe(1)
+  expect(await page.evaluate(() => Reflect.get(window, 'viewerAsks'))).toBe(1)
+})
+
+test('a subscriber needs only the signed-in avatar before the channel rows load', async ({ page }) => {
+  await page.addInitScript(() => Object.assign(window, {
+    fixtureGraphqlSubscriptions: ['studio'], subscriberPreroll: true, holdChannelRows: true, previewCase: 'refused',
+  }))
+  await setup(page, 'studio', { startTimeout: 10_000 })
+  await expect.poll(() => liveFiles(page)).toContain('/live/member-picture.mp4')
+  expect(await liveFiles(page)).not.toContain('/live/public-break.mp4')
+  await page.evaluate(() => Reflect.get(window, 'showChannelRows')())
+  await expect(button(page, 'Notifications: Off')).toBeVisible()
+})
+
+test('anonymous chat does not delay subscriber video behind the following sidebar', async ({ page }) => {
+  await choose(page, { chat: { anonymous: true } })
+  await page.addInitScript(() => Object.assign(window, {
+    fixtureGraphqlSubscriptions: ['studio'], subscriberPreroll: true, holdRailAvatar: true, previewCase: 'refused',
+  }))
+  await setup(page, 'studio', { startTimeout: 10_000 })
+  await expect.poll(() => liveFiles(page)).toContain('/live/member-picture.mp4')
+  expect(await liveFiles(page)).not.toContain('/live/public-break.mp4')
+  const reads = await page.evaluate(() => Reflect.get(window, 'chatOperations').map((item: { name: string }) => item.name))
+  expect(reads).toEqual(['TallyPlaybackBenefit'])
+})
+
+test('a slow chat response does not put public commercials in a subscriber’s buffer', async ({ page }) => {
+  await page.addInitScript(() => Object.assign(window, {
+    fixtureGraphqlSubscriptions: ['studio'], subscriberPreroll: true, previewCase: 'refused',
+    accountOptions: { chat: { handle: (name: string) => {
+      if (name === 'TallyChat') return new Promise(resolve => { Reflect.set(window, 'releaseChat', resolve) })
+    } } },
+  }))
+  await setup(page, 'studio', { startTimeout: 10_000 })
+  await expect.poll(() => liveFiles(page)).toContain('/live/member-picture.mp4')
+  expect(await liveFiles(page)).not.toContain('/live/public-break.mp4')
+  await page.evaluate(() => Reflect.get(window, 'releaseChat')())
+  await expect(page.getByTitle('Bits balance')).toBeVisible()
+  expect(await page.evaluate(() => Reflect.get(window, 'viewerAsks'))).toBe(1)
+})
+
 test('a break first announced on a refresh waits for the same pending subscriber lookup', async ({ page }) => {
   await page.addInitScript(() => Object.assign(window, {
     fixtureGraphqlSubscriptions: ['studio'], subscriberMidroll: true, holdViewer: true,

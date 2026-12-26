@@ -376,6 +376,12 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
           window.accountChanges ??= []
           window.accountChanges.push(change)
         }, window.accountOptions)
+        if (window.holdChannelRows && pathname === '/directory/following/channels') {
+          const list = doc.querySelector('main')
+          const rows = [...list.querySelectorAll('.user-card, [data-a-target="following-channels-header"]')]
+          for (const row of rows) row.remove()
+          window.showChannelRows = () => list.append(...rows)
+        }
         if (pathname === '/directory/following/channels' && window.fixtureAvatar) {
           const img = doc.querySelector('[data-a-target="user-menu-toggle"] img')
           if (img) img.src = window.fixtureAvatar
@@ -734,6 +740,7 @@ const media = async (address, init) => {
     }
     const preview = pathname.startsWith('/preview/')
     if (window.playlistGone) return new Response(null, { status: 404 })
+    if (pathname.startsWith('/member/') && window.memberDenied) return new Response(null, { status: 403 })
     if (pathname.startsWith('/member/') && window.memberInterruptions > 0) {
       window.memberInterruptions--
       return new Response(null, { status: 503 })
