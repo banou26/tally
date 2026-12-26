@@ -2,6 +2,8 @@ import { expect, test, type Page } from '@playwright/test'
 import { button, writes } from './chat-fixture'
 import { movableClock, serveChannels } from './fixture'
 
+const cover = 'https://static-cdn.jtvnw.net/ttv-boxart/art-188x250.jpg'
+
 const title = 'Drops & Rewards'
 const dialog = (page: Page) => page.getByRole('dialog', { name: title })
 const operations = (page: Page) => page.evaluate(() => (Reflect.get(window, 'chatOperations') ?? [])
@@ -13,18 +15,20 @@ const open = async (page: Page) => {
 }
 const home = async (page: Page, { guest = false, cloud = false, mode = '' } = {}) => {
   await serveChannels(page, cloud ? 'dist' : 'build')
-  await page.addInitScript(({ guest, cloud, mode }) => {
+  await page.route(cover, route => route.fulfill({ contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="188" height="250"><rect width="188" height="250" fill="brown"/></svg>' }))
+  await page.addInitScript(({ guest, cloud, mode, cover }) => {
     if (window !== top) return
     if (!guest) sessionStorage.setItem('tally.reconnect', cloud ? 'cloud' : '1')
     let claimed = false
     Object.assign(window, {
       fixtureReturning: true, extensionMissing: cloud, fixtureFollows: { lake: 'off' }, minutes: 7, state: mode,
-      accountOptions: { chat: { handle: async (name: string, variables: { id?: string, input?: { dropInstanceID: string } }) => {
+      accountOptions: { chat: { handle: async (name: string, variables: { id?: string, history?: boolean, input?: { dropInstanceID: string } }) => {
         const state = Reflect.get(window, 'state')
         const who = state === 'changed' ? '43' : '42'
         const instance = state === 'replaced' ? 'different' : '42#river#poster'
         const row = {
-          id: 'river', name: 'Holiday stream', status: 'ACTIVE', game: { displayName: 'Art', slug: 'art' },
+          id: 'river', name: 'Holiday stream', status: 'ACTIVE', game: { displayName: 'Art', slug: 'art', boxArtURL: cover },
           startAt: '2026-12-01T00:00:00Z', endAt: '2027-01-02T00:00:00Z',
           timeBasedDrops: [
             { id: 'poster', name: 'Poster', requiredMinutesWatched: 10,
@@ -37,9 +41,13 @@ const home = async (page: Page, { guest = false, cloud = false, mode = '' } = {}
           if (state === 'slow') await new Promise(resolve => Reflect.set(window, 'finishRead', resolve))
           if (state === 'after' && claimed) throw Error('Inventory offline')
           if (state === 'expired') return { currentUser: null }
+          if (state === 'denied') throw new DOMException('Access declined', 'PermissionDeniedError')
           if (state === 'failed') throw Error('Simulated failure')
           if (state === 'long') row.timeBasedDrops[1]!.name = 'Art'.repeat(40)
-          return { currentUser: { id: who, inventory: { dropCampaignsInProgress: state === 'empty' ? [] : [row] } } }
+          const gameEventDrops = variables.history ? [
+            { id: 'awarded', name: 'Silver palette', game: row.game, totalCount: 2, lastAwardedAt: '2026-12-01T10:10:00Z' },
+          ] : undefined
+          return { currentUser: { id: who, inventory: { dropCampaignsInProgress: state === 'empty' ? [] : [row], gameEventDrops } } }
         }
         if (name === 'TallyDropCampaigns') return { currentUser: { id: who, dropCampaigns: [
           row, { ...row, name: 'Summit', id: 'mountain', game: { displayName: 'Hiking', slug: 'hiking' } },
@@ -54,7 +62,7 @@ const home = async (page: Page, { guest = false, cloud = false, mode = '' } = {}
         return { claimDropRewards: { status: 'ELIGIBLE_FOR_ALL' } }
       } } },
     })
-  }, { guest, cloud, mode })
+  }, { guest, cloud, mode, cover })
   await page.goto('/#/library')
   if (!guest) await expect(page.getByRole('link', { name: 'Following', exact: true }).first()).toBeAttached()
 }
@@ -95,22 +103,121 @@ test('guests see no account controls or requests when opening the menu or pastin
   await expect(page.locator('iframe[title="Twitch account"]')).toHaveCount(0)
 })
 
-test('a campaign URL and the searchable list open the requested campaign without replacing the current page', async ({ page }) => {
+test('All campaigns opens a separate searchable page and keeps the filter when a reward closes', async ({ page }) => {
   await home(page)
   await expect(page.locator('.following-link')).toBeVisible()
   const search = page.getByRole('combobox', { name: 'Channel or Twitch link' })
   await search.fill('https://www.twitch.tv/drops/campaigns?dropID=river&extra=ignored')
   await search.press('Enter')
   await expect(dialog(page)).toContainText('Holiday stream')
-  expect(await operations(page)).toMatchObject([{ name: 'TallyDropCampaign', variables: { id: 'river' } }])
-  await button(page, 'All campaigns').click()
-  const find = page.getByRole('searchbox', { name: 'Search campaigns' })
-  await expect(dialog(page)).toContainText('Summit')
-  await find.fill('ART')
-  await expect(dialog(page)).not.toContainText('Summit')
-  await dialog(page).getByRole('button', { name: /Holiday stream/ }).click()
-  await expect(button(page, 'Claim Poster')).toBeVisible()
   await expect(page).toHaveURL(/#\/library$/)
+  expect(await operations(page)).toMatchObject([{ name: 'TallyDropCampaign', variables: { id: 'river' } }])
+  await dialog(page).getByRole('link', { name: 'All campaigns' }).click()
+  await expect(page).toHaveURL(/#\/drops\/campaigns$/)
+  await expect(dialog(page)).toHaveCount(0)
+  const main = page.getByRole('main')
+  const find = main.getByRole('searchbox', { name: 'Search campaigns' })
+  await expect(main).toContainText('Summit')
+  await find.fill('ART')
+  await expect(main).not.toContainText('Summit')
+  await main.getByRole('button', { name: /Holiday stream/ }).click()
+  await expect(button(page, 'Claim Poster')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(find).toHaveValue('ART')
+  await page.goBack()
+  await expect(page).toHaveURL(/#\/library$/)
+  expect(await writes(page)).toEqual([])
+})
+
+test('the game cover and inventory stay with the viewer in Tally', async ({ page }) => {
+  await home(page)
+  await open(page)
+  const art = dialog(page).locator('img[src*="ttv-boxart"]')
+  await expect(art).toHaveAttribute('src', cover)
+  await expect.poll(() => art.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(188)
+  await expect(dialog(page).locator('a[href*="twitch.tv"]')).toHaveCount(0)
+  await dialog(page).getByRole('link', { name: 'Inventory', exact: true }).click()
+  await expect(page).toHaveURL(/#\/drops\/inventory$/)
+  const main = page.getByRole('main')
+  await expect(main).toContainText('Silver palette')
+  await expect(main).toContainText('7 / 30 min')
+  await expect(main.locator('a[href*="twitch.tv"]')).toHaveCount(0)
+  expect(page.context().pages()).toHaveLength(1)
+  await button(page, 'Claim Poster').click()
+  await expect(main).toContainText('Claimed Poster')
+  expect(await writes(page)).toHaveLength(1)
+  await page.reload()
+  await expect(page.getByRole('main')).toContainText('Silver palette')
+})
+
+test('a transient refresh failure recovers and shows the new Twitch count without a manual retry', async ({ page }) => {
+  await movableClock(page)
+  await home(page)
+  await open(page)
+  await expect(dialog(page)).toContainText('7 / 30 min')
+  await page.evaluate(() => Reflect.set(window, 'state', 'failed'))
+  await page.clock.fastForward(31_000)
+  await expect(dialog(page)).toContainText('Couldn’t load Drops.')
+  await page.evaluate(() => { Object.assign(window, { state: '', minutes: 14 }) })
+  await page.clock.fastForward(31_000)
+  await expect(dialog(page)).toContainText('14 / 30 min', { timeout: 2300 })
+  expect(await writes(page)).toEqual([])
+})
+
+test('returning while the previous refresh is pending checks once more for new progress', async ({ page }) => {
+  await movableClock(page)
+  await home(page)
+  await open(page)
+  await expect(dialog(page)).toContainText('7 / 30 min')
+  await page.evaluate(() => Reflect.set(window, 'state', 'slow'))
+  await page.clock.fastForward(31_000)
+  await page.waitForFunction(() => Reflect.has(window, 'finishRead'))
+  await page.evaluate(() => {
+    for (const value of [true, false]) {
+      Object.defineProperty(document, 'hidden', { configurable: true, value })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    Object.assign(window, { state: '', minutes: 17 })
+    Reflect.get(window, 'finishRead')()
+  })
+  await expect(dialog(page)).toContainText('17 / 30 min', { timeout: 2500 })
+  expect(await operations(page)).toHaveLength(3)
+  expect(await writes(page)).toEqual([])
+})
+
+for (const state of ['denied', 'expired']) {
+  test('automatic updates stop when access is ' + state, async ({ page }) => {
+    await movableClock(page)
+    await home(page)
+    await open(page)
+    await expect(dialog(page)).toContainText('7 / 30 min')
+    await page.evaluate(state => Reflect.set(window, 'state', state), state)
+    await page.clock.fastForward(31_000)
+    await expect(dialog(page)).toContainText(state === 'expired' ? 'Sign in to Twitch' : 'Permission declined.')
+    await expect(dialog(page)).not.toContainText('Holiday stream')
+    await page.evaluate(() => {
+      Reflect.set(window, 'state', '')
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await page.clock.fastForward(90_000)
+    expect(await operations(page)).toHaveLength(2)
+    expect(await writes(page)).toEqual([])
+  })
+}
+
+test('a pasted inventory link opens the packaged page and a direct campaign stays inside Tally', async ({ page }) => {
+  await home(page, { cloud: true })
+  const search = page.getByRole('combobox', { name: 'Channel or Twitch link' })
+  await search.fill('https://www.twitch.tv/drops/inventory?source=test')
+  await search.press('Enter')
+  await expect(page).toHaveURL(/#\/drops\/inventory$/)
+  await expect(page.getByRole('main')).toContainText('Silver palette')
+  await page.goto('/#/drops/campaigns/river')
+  await expect(page.getByRole('main')).toContainText('7 / 30 min')
+  expect(await operations(page)).toMatchObject([
+    { name: 'TallyDrops', variables: { history: true } },
+    { name: 'TallyDropCampaign', variables: { id: 'river' } },
+  ])
   expect(await writes(page)).toEqual([])
 })
 
@@ -152,7 +259,7 @@ for (const what of ['closed', 'changed', 'replaced', 'declined']) {
     }, what)
     if (what === 'closed') await expect(page.locator('iframe[title="Twitch account"]')).toHaveCount(0)
     else await expect(dialog(page).getByRole('status')).toHaveText(what === 'declined' ? 'Permission declined.' :
-      'Claim not confirmed. Check your Twitch inventory.')
+      'Claim not confirmed. Check Inventory.')
     expect(await writes(page)).toEqual([])
   })
 }

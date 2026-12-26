@@ -139,15 +139,24 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
       stream: { type: 'live', title: login + ' paints', viewersCount, game: { displayName: 'Art', slug: 'art' } },
     } })) })
     switch (name) {
-      case 'TallyDrops':
-        if (mutation) throw Error('Expected an inventory read')
-        return { data: { currentUser: { id: me.id, inventory: { dropCampaignsInProgress: [{
-          id: 'drawing', name: 'Draw along', timeBasedDrops: [
+      case 'TallyDropCampaigns':
+      case 'TallyDropCampaign':
+      case 'TallyDrops': {
+        if (mutation) throw Error('Expected a Drops read')
+        const game = { displayName: 'Art', slug: 'art', boxArtURL: 'https://static-cdn.jtvnw.net/ttv-boxart/509660-188x250.jpg' }
+        const campaign = {
+          id: 'drawing', name: 'Draw along', game, status: 'ACTIVE', timeBasedDrops: [
             { id: 'poster', name: 'Poster', requiredMinutesWatched: 10,
               self: { currentMinutesWatched: 10, dropInstanceID: 'viewer#drawing#poster', isClaimed: claimedDrop } },
             { id: 'brush', name: 'Brush', requiredMinutesWatched: 30, self: { currentMinutesWatched: 12 } },
           ],
-        }] } } } }
+        }
+        if (name === 'TallyDropCampaigns') return { data: { currentUser: { id: me.id, dropCampaigns: [campaign] } } }
+        if (name === 'TallyDropCampaign') return { data: { currentUser: { id: me.id, dropCampaign: variables.id === 'drawing' ? campaign : null } } }
+        return { data: { currentUser: { id: me.id, inventory: { dropCampaignsInProgress: [campaign],
+          gameEventDrops: variables.history ? [{ id: 'book', name: 'Sketchbook', game, lastAwardedAt: '2026-12-23T12:00:00Z' }] : undefined,
+        } } } }
+      }
       case 'TallyClaimDrop':
         if (!mutation || input?.dropInstanceID !== 'viewer#drawing#poster' || claimedDrop) throw Error('Unexpected Drop')
         claimedDrop = true

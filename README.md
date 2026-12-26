@@ -49,9 +49,9 @@ Twitch handles account requests inside its own pages. Tally never reads or store
 
 ### Drops & Rewards
 
-Open **User menu > Drops & Rewards**, or paste a Twitch Drops campaign link in the search box. **In progress** shows the minutes and subscriptions Twitch has counted. **All campaigns** lets you search by game or campaign and check a reward's requirements. The panel refreshes while visible. Choose **Claim** for an earned Drop. Open **Twitch inventory** to check delivery or connect a game account.
+Open **User menu > Drops & Rewards** to check progress without leaving a stream. Choose **Claim** for a ready reward. [Inventory](https://tally.fkn.app/#/drops/inventory) includes past rewards. [All campaigns](https://tally.fkn.app/#/drops/campaigns) lets you search by game or campaign and check the requirements. You can also paste a Twitch campaign link into search. If a game requires account linking, **Connect game account** opens the publisher’s site.
 
-Tally reads progress from Twitch. It does not report minutes watched to Twitch. To earn watch time, use a participating channel on Twitch.
+Tally refreshes Twitch’s progress while the inventory or campaign is visible. Tally does not report minutes watched. A reward advances when Twitch credits eligible viewing or subscriptions.
 
 ### Following
 

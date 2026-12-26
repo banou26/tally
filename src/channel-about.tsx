@@ -5,7 +5,7 @@ import { channelAbout, parsePanelMarkdown, type DefaultAboutPanel, type Extensio
 import { refusal, type Session } from './auth'
 import { compactCount } from './catalog'
 import { openExtensionPanel } from './extension-panel'
-import { route, targetOf } from './routes'
+import { dropsLink, dropsRoute, route, targetOf } from './routes'
 import { Verified } from './ui'
 import './channel-about.css'
 
@@ -19,10 +19,11 @@ const Brand = ({ site }: { site: ProfileLink['site'] }) => <svg width="18" heigh
     : <Link2 size={20} />}
 </svg>
 
-// A channel, video or clip opens in Tally, any other address in a new tab.
 const AboutLink = ({ href, title, children }: { href: string, title?: string, children: ComponentChildren }) => {
   const target = targetOf(href)
   if (target) return <a href={route(target)} title={title}>{children}</a>
+  const drops = dropsLink(href)
+  if (drops) return <a href={dropsRoute(drops)} title={title}>{children}</a>
   return <a href={href} target="_blank" rel="noopener noreferrer nofollow ugc" referrerPolicy="no-referrer" title={title}>{children}</a>
 }
 

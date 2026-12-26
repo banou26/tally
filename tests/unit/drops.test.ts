@@ -1,5 +1,7 @@
 import { expect, it } from 'vite-plus/test'
-import { dropsLink, parseDrops } from '../../src/drops'
+import { parseDrops } from '../../src/drops'
+import { dropsLink, dropsRoute } from '../../src/routes'
+import { sectionOf } from '../../src/sections'
 
 const perk = {
   id: 'first', name: 'Early prize', requiredMinutesWatched: 20, requiredSubs: 0,
@@ -62,4 +64,50 @@ it('accepts Twitch inventory and campaign links without carrying other parameter
   }
   expect(dropsLink('https://www.twitch.tv.example/drops/campaigns')).toBeUndefined()
   expect(dropsLink('https://viewer@www.twitch.tv/drops/inventory')).toBeUndefined()
+})
+
+it('routes Drops into Tally without copying Twitch URL options or treating viewer data as a destination', () => {
+  for (const host of ['www.twitch.tv', 'twitch.tv', 'm.twitch.tv']) {
+    const id = dropsLink('https://' + host + '/drops/campaigns?dropID=art-42&lang=en#private')
+    expect(dropsRoute(id!)).toBe('#/drops/campaigns/art-42')
+    expect(sectionOf(dropsRoute(id!))).toEqual({ kind: 'drops', tab: 'campaigns', id: 'art-42' })
+    expect(dropsLink(host + '/drops/inventory')).toBe('inventory')
+  }
+  expect(sectionOf('#/drops/inventory')).toEqual({ kind: 'drops', tab: 'inventory' })
+  for (const value of ['#/drops/claim', '#/drops/inventory/42', '#/drops/campaigns/a/b', '#/drops/campaigns?dropID=abc']) {
+    expect(sectionOf(value)).toBeUndefined()
+  }
+})
+
+it('keeps category and benefit artwork separate and shows only a publisher link for a disconnected game', () => {
+  const cover = 'https://static-cdn.jtvnw.net/ttv-boxart/509660-188x250.jpg'
+  const details = (boxArtURL: string, accountLinkURL: string, isAccountConnected = false) =>
+    parseDrops({ currentUser: { id: '42', dropCampaign: {
+      ...art, game: { ...art.game, boxArtURL }, accountLinkURL, self: { isAccountConnected },
+    } } }, { id: art.id }).campaigns[0]!
+  const publisher = 'https://publisher.example/connect'
+  const viewed = details(cover, publisher)
+  expect(viewed.cover).toBe(cover)
+  expect(viewed.connect).toBe(publisher)
+  expect(viewed.rewards[0]?.icon).toBe('https://static-cdn.jtvnw.net/drop.png')
+  expect(details(cover, publisher, true).connect).toBeUndefined()
+  for (const url of ['https://www.twitch.tv/drops/inventory', 'https://twitch.tv.', 'https://name@publisher.example/', 'http://publisher.example/connect']) {
+    expect(details(url, url)).toMatchObject({ cover: '', connect: undefined })
+  }
+})
+
+it('keeps only the newest copy of each earned reward and separates unavailable history from an empty one', () => {
+  const award = { id: 'one', name: 'Badge', game: art.game, imageURL: 'https://static-cdn.jtvnw.net/badge.png', lastAwardedAt: '2026-11-10T01:02:03Z' }
+  const inventory = { dropCampaignsInProgress: [], gameEventDrops: [
+    null, award, { ...award, id: 'two' }, { ...award, lastAwardedAt: '2026-12-10T01:02:03Z', totalCount: 3 }, award,
+  ] }
+  const read = (gameEventDrops?: typeof inventory.gameEventDrops) => parseDrops({
+    currentUser: { id: '42', inventory: { ...inventory, gameEventDrops } },
+  }, 'inventory').claimed
+  expect(read(inventory.gameEventDrops)).toMatchObject([
+    { id: 'one', name: 'Badge', game: 'Art', count: 3 }, { id: 'two', count: 1 },
+  ])
+  expect(read()).toBeUndefined()
+  expect(read([])).toEqual([])
+  expect(parseDrops({ currentUser: { id: '42', inventory } }, 'progress').claimed).toBeUndefined()
 })

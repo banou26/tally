@@ -1,16 +1,26 @@
-.drops { padding: 0 4px; overflow-wrap: anywhere }
-.drops-bar { display: flex; align-items: start; justify-content: space-between; gap: 6px; margin: 2px 8px 8px }
-.drops-bar .tab-strip { flex: 1; gap: 18px }
-.drops-bar .icon-button { flex: none; width: 32px; height: 32px }
-.drop-filter { margin: 2px 8px 6px; width: calc(100% - 16px); min-height: 36px; padding-inline: 10px }
-.drop-message { margin: 10px 8px; color: var(--muted); font-size: 14px }
+.drops { overflow-wrap: anywhere }
+.drops-bar, .drop-summary, .drop-connect, .drop-history li { display: flex; align-items: center; gap: 12px }
+.drops-bar { margin: 0 8px 6px }
+.drops-bar > a { font-weight: 550; margin-left: auto; padding-block: 9px }
+.drops-bar .icon-button { width: 34px; height: 34px }
+.drops-bar .directory-tabs { flex: 1; margin: 0 }
+.drop-message { margin: 12px 8px; color: var(--muted); font-size: 14px }
 .drop-campaign { padding: 12px 8px; border-bottom: 1px solid var(--line) }
-.drop-campaign > span { display: block; margin-bottom: 8px; font-size: 15px }
-.drop-campaign small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px }
-.drop-reward { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 0 }
-.drop-reward > img { width: 46px; height: 46px; object-fit: contain; border-radius: 6px; background: var(--well) }
-.drop-reward > svg { justify-self: center; color: var(--muted) }
-.drop-reward strong { font-size: 14px; font-weight: 550 }
+.drop-campaign .drop-summary { margin-bottom: 8px; font-size: 15px }
+.drops small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; font-weight: 430 }
+.drop-campaign small span + span::before { content: ' · ' }
+.drop-cover, .drop-icon {
+  display: grid; place-items: center; flex: none; position: relative; overflow: hidden;
+  width: 48px; aspect-ratio: 3/4; background: var(--well); color: var(--muted); border-radius: 5px;
+}
+.drop-icon { width: 42px; aspect-ratio: 1; background: none }
+.drops :is(.drop-cover, .drop-icon) img {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: var(--well);
+}
+.drops .drop-icon img { object-fit: contain }
+.drop-connect { width: fit-content; margin-top: 8px; gap: 6px; font-size: 13px; font-weight: 550 }
+.drop-reward { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 0 }
+.drop-reward strong, .drop-history strong { font-size: 14px; font-weight: 550 }
 .drop-reward label { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 5px; color: var(--muted); font-size: 12px }
 .drop-reward progress {
   flex: 1 1 64px; min-width: 0; max-width: 100%; height: 5px; border: none; border-radius: 4px;
@@ -20,9 +30,32 @@
 .drop-reward progress::-webkit-progress-value { background: var(--primary) }
 .drop-reward progress::-moz-progress-bar { background: var(--primary) }
 .drop-claimed { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--muted) }
-@media (max-width: 420px) {
-  .drops { padding: 0 }
-  .drops-bar .tab-strip { gap: 12px }
-  .drops-bar button { font-size: 13px }
-  .drop-filter { font-size: 16px }
+
+.drops-page .drops-bar { margin: 0 0 20px; align-items: start }
+.drops-page h2 { margin: 24px 0 12px }
+.drop-filter { position: relative; display: flex; align-items: center; width: min(100%, 370px); margin-bottom: 22px }
+.drop-filter svg { position: absolute; left: 12px; color: var(--muted); pointer-events: none }
+.drop-filter input { width: 100%; padding: 8px 10px 8px 38px; height: 38px }
+.drop-catalog, .drop-history, .drops-page .drop-progress { display: grid; gap: 24px 16px; align-items: start }
+.drop-catalog { grid-template-columns: repeat(auto-fill, minmax(min(100%, 168px), 1fr)) }
+.drop-catalog > button {
+  background: none; color: var(--text); border: 0; padding: 0; text-align: start; line-height: 1.35; min-width: 0;
+  white-space: normal; overflow-wrap: anywhere;
+}
+.drop-catalog .drop-summary { display: grid; gap: 9px }
+.drop-catalog small span { display: block; line-height: 1.5 }
+.drop-catalog .drop-cover { width: 100%; border-radius: 7px }
+.drop-catalog > button:hover:not(:disabled) { background: none; color: var(--accent) }
+.drop-catalog > button:hover .drop-cover { outline: 2px solid var(--accent); outline-offset: 2px }
+.drops-page .drop-progress { grid-template-columns: repeat(auto-fill, minmax(min(100%, 370px), 1fr)) }
+.drops-page .drop-campaign { padding: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px }
+.drops-page .drop-campaign .drop-cover { width: 63px }
+.drop-history { grid-template-columns: repeat(auto-fill, minmax(min(100%, 282px), 1fr)); list-style: none; padding: 0; gap: 16px }
+.drop-history .drop-icon { width: 58px }
+.drops-page:has(+ .watch.mini) { padding-bottom: calc(var(--bottom) + 280px) }
+@container (max-width: 500px) {
+  .drop-catalog { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 12px }
+  .drop-filter input { font-size: 16px }
+  .drops-bar .directory-tabs { gap: 15px }
+  .drops-page .drop-campaign { padding: 10px }
 }

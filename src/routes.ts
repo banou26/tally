@@ -13,6 +13,26 @@ const standalone = import.meta.env.MODE !== 'package'
 /** Each hostname is a separate choice in the FKN extension. */
 export const twitchHosts = ['www.twitch.tv', 'twitch.tv', 'm.twitch.tv', 'clips.twitch.tv'] as const
 
+export type DropsTarget = 'inventory' | 'campaigns' | { id: string }
+
+/** Only the public campaign ID goes into a Drops route. No link can select a reward to claim. */
+export const dropsPath = (url: URL): DropsTarget | undefined => {
+  if (/^\/drops\/inventory\/?$/.test(url.pathname)) return 'inventory'
+  if (!/^\/drops\/campaigns\/?$/.test(url.pathname)) return
+  const [id, extra] = url.searchParams.getAll('dropID')
+  if (id === undefined) return 'campaigns'
+  if (extra === undefined && /^[\w-]{1,128}$/.test(id)) return { id }
+}
+
+export const dropsLink = (input: string | URL) => {
+  const url = typeof input === 'string' ? URL.parse(input.includes('://') ? input : 'https://' + input) : input
+  if (url && ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password && !url.port &&
+    ['www.twitch.tv', 'twitch.tv', 'm.twitch.tv'].includes(url.hostname)) return dropsPath(url)
+}
+
+export const dropsRoute = (target: DropsTarget) =>
+  '#/drops/' + (typeof target === 'string' ? target : 'campaigns/' + target.id)
+
 /** Only a single channel segment is a watch path. Assets and app pages stay outside the channel namespace. */
 export const channelPath = (path: string): Extract<Target, { kind: 'live' }> | undefined => {
   const id = /^\/([a-z0-9_]{1,25})\/?$/i.exec(path)?.[1]?.toLowerCase()

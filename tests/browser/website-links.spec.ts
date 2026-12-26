@@ -217,6 +217,18 @@ for (const [path, id] of [
   expect(await changes(page)).toEqual([])
 })
 
+test('approved Twitch Drops links open Tally pages without visiting a channel or sending guests to Twitch', async ({ page }) => {
+  await open(page, '/drops/campaigns?dropID=river&from=mobile', ['www.twitch.tv'])
+  for (const path of ['/drops/campaigns?dropID=river&from=mobile', '/drops/inventory']) {
+    if (path.endsWith('/inventory')) await page.goto(site + path)
+    await expect(page.getByRole('heading', { name: 'Drops & Rewards' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Sign in to see Drops' })).toBeVisible()
+    await expect(page).toHaveURL(site + path)
+    expect(await changes(page)).toEqual([])
+    expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups') ?? [])).toEqual([])
+  }
+})
+
 test('an unsupported link offers an exact one-time return without forwarding an address', async ({ page }) => {
   const path = '/directory/category/painting?sort=a&sort=b#hello'
   await open(page, path, ['www.twitch.tv'])
