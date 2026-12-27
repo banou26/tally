@@ -133,10 +133,10 @@ test('ending a recording in the floating chat window takes the activity down', a
 })
 
 const states = [
-  { discord: 'connected', text: 'Connected', action: 'Discord settings', opens: 'integrations' },
-  { discord: 'paused', text: 'Paused', action: 'Discord settings', opens: 'integrations' },
-  { discord: 'disconnected', text: 'Not connected', action: 'Connect', opens: 'integrations/discord' },
-  { discord: 'expired', text: 'Sign-in expired', action: 'Reconnect', opens: 'integrations/discord' },
+  { discord: 'connected', text: 'Connected', action: 'Discord settings' },
+  { discord: 'paused', text: 'Paused', action: 'Discord settings' },
+  { discord: 'disconnected', text: 'Not connected', action: 'Connect' },
+  { discord: 'expired', text: 'Sign-in expired', action: 'Reconnect' },
 ]
 test('Settings and the party panel show where friends and Discord stand and open the page that changes it', async ({ page }) => {
   await serve(page, 'dist')
@@ -150,19 +150,29 @@ test('Settings and the party panel show where friends and Discord stand and open
       await dialog.getByRole('button', { name: 'Playback', exact: true }).click()
     } else await page.getByRole('button', { name: place }).click()
     await expect(shareSwitch(page)).toBeChecked()
+    await tellSocial(page, { activity: false, integrations: { discord: 'expired' } })
+    await expect(dialog.getByRole('button', { name: 'Allow it on Social.' })).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Reconnect' })).toHaveCount(0)
     // Social cannot always tell where Discord stands. The line keeps its place, so that nothing below it moves.
-    await tellSocial(page, { integrations: {} })
+    await tellSocial(page, { activity: true, integrations: {} })
     await expect(dialog.locator('.activity-state')).toBeEmpty()
     const { y } = (await partySwitch(page).boundingBox())!
-    for (const { discord, text, action, opens } of states) {
+    const actions = async () => (await calls(page)).filter(c => c.type === 'setup' || c.type === 'reconnect')
+    for (const { discord, text, action } of states) {
+      const before = await actions()
       await tellSocial(page, { integrations: { discord } })
       const state = dialog.locator('.activity-state [role=status]')
       await expect(state).toHaveText(text)
       await (discord === 'expired' ? expect(state) : expect(state).not).toHaveCSS('color', 'rgb(255, 188, 133)')
       expect((await partySwitch(page).boundingBox())!.y).toBe(y)
+      expect(await actions()).toEqual(before)
       await dialog.getByRole('button', { name: action, exact: true }).click()
-      expect((await calls(page)).at(-1)).toEqual({ type: 'setup', payload: opens })
+      expect(await actions()).toEqual([...before, discord === 'expired' || discord === 'disconnected'
+        ? { type: 'reconnect', payload: 'discord' } : { type: 'setup', payload: 'integrations' }])
     }
+    await tellSocial(page, { integrations: { discord: 'connected' } })
+    await expect(dialog.getByRole('group', { name: 'Discord' })).toContainText('Connected')
+    await expect(dialog.getByRole('button', { name: 'Reconnect' })).toHaveCount(0)
     // A Social that does not tell whether friends see it gets no guess.
     const friends = dialog.getByRole('group', { name: 'Friends on Social' })
     await expect(friends).toHaveCount(0)

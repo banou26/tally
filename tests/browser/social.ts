@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 
 import { expect } from '@playwright/test'
 
-type SocialCall = { type: 'ask' | 'setup' | 'set' | 'end' | 'share', payload?: unknown }
+type SocialCall = { type: 'ask' | 'setup' | 'reconnect' | 'set' | 'end' | 'share', payload?: unknown }
 
 /** Stands in for Social's library. Like the real one it tells every listener where Tally stands, a moment later and
  * again on each change, and nothing before it knows (`null`). `ask` answers when Social's window closes. `presence` is
@@ -16,7 +16,7 @@ export const stubSocial = async (page: Page, access: object | null = { ready: tr
       body: `
         const calls = window.socialCalls = window.socialCalls || [];
         const listeners = new Set();
-        let access = ${JSON.stringify(access && { posts: [], asked: [], ...access })};
+        let access = ${JSON.stringify(access && { posts: [], asked: [], friends: false, friendLinks: [], ...access })};
         window.tellSocial = next => {
           access = { ...access, ...next };
           for (const tell of listeners) tell(access);
@@ -27,6 +27,7 @@ export const stubSocial = async (page: Page, access: object | null = { ready: tr
             return new Promise(answer => { window.closeSocial = () => answer(access) });
           },
           setup: async payload => { calls.push({ type: 'setup', payload }); return access; },
+          reconnect: async payload => { calls.push({ type: 'reconnect', payload }); return access; },
           onAccess: tell => {
             listeners.add(tell);
             setTimeout(() => { if (access && listeners.has(tell)) tell(access) });

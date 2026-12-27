@@ -1,4 +1,4 @@
-import type { Presence, Want } from '@banou/social'
+import type { Presence } from '@banou/social'
 import type { OverlayOptions } from './chat/overlay-options'
 import type { Target } from './routes'
 
@@ -71,9 +71,8 @@ const displayName = (party: Party, id: string, presence?: Presence) => {
 /** Social marks the viewer's friends in the room once they allow it there. Its window also leads to a sign-in and a name. */
 const Friends = () => {
   const { social, access } = useSocial()
-  if (!access || (access.ready ? access.friends : access.reason === 'unavailable')) return null
-  // Social 0.1.4 takes this one without a type for it.
-  return <button type="button" class="text-button" onClick={() => void social!.ask({ friends: true } as Want)}>Show friends from Social</button>
+  if (!social || !access || (access.ready ? access.friends : access.reason === 'unavailable')) return null
+  return <button type="button" class="text-button" onClick={() => void social.ask({ friends: true })}>Show friends from Social</button>
 }
 
 const Roster = ({ watch, state, presence, announce, toggle, error }: {

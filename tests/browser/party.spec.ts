@@ -135,13 +135,13 @@ test('party chat uses verified Social names, stays separate from Twitch and clea
   try {
     const traffic = await rooms(page, guest)
     for (const member of [page, guest]) {
-      await stubSocial(member, { ready: true, activity: false }, `room => {
+      await stubSocial(member, { ready: true, activity: false, friends: true }, `room => {
         if (room.id !== 'test') throw Error()
         let linked = true
         const picture = URL.createObjectURL(new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"/>'], { type: 'image/svg+xml' }))
         return {
           of: id => ({ memberId: id, self: id === room.self.id, person: linked && id === 'host'
-            ? { name: 'river', displayName: 'River Sky', friend: false, picture } : null }),
+            ? { name: 'river', displayName: 'River Sky', friend: true, picture } : null }),
           on: listener => { window.forgetPerson = () => { linked = false; listener() }; return () => delete window.forgetPerson },
           end: () => { URL.revokeObjectURL(picture); window.presenceEnded = true },
         }
@@ -158,6 +158,7 @@ test('party chat uses verified Social names, stays separate from Twitch and clea
     await guest.getByText('Join party').click()
     const roster = guest.getByRole('list', { name: 'Who controls playback?' })
     await expect(roster).toContainText('River Sky', { timeout: 2200 })
+    await expect(roster).toContainText('@river · Friend')
     await expect(roster.locator('img')).toHaveCount(1)
     await guest.getByRole('button', { name: 'Party chat', exact: true }).click()
     await expect(guest.getByRole('dialog', { name: 'Watch together' })).not.toBeVisible()
@@ -192,6 +193,8 @@ test('party chat uses verified Social names, stays separate from Twitch and clea
     await guest.keyboard.press('Escape')
     await expect(openChat).toBeVisible()
     await open(guest)
+    await expect(roster).not.toContainText('@river · Friend')
+    await expect(roster.locator('img')).toHaveCount(0)
     await guest.getByText('Leave party').click()
     await expect(guest.getByRole('button', { name: 'Open party chat' })).toHaveCount(0)
     await expect.poll(() => guest.evaluate(() => Reflect.get(window, 'presenceEnded'))).toBe(true)
@@ -224,6 +227,9 @@ test('an open party offers to show friends from Social, also without a name ther
     expect(await calls(page)).toEqual([{ type: 'ask', payload: { friends: true } }])
     await tellSocial(page, { ready: true, friends: true, asked: [] })
     await expect(friends).toHaveCount(0)
+    await tellSocial(page, { friends: false })
+    await expect(friends).toBeVisible()
+    expect(await calls(page)).toHaveLength(1)
   } finally { await guest.close() }
 })
 

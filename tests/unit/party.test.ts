@@ -506,7 +506,7 @@ it('lets the host remove people after a break in which a guest is back first', a
   }
 })
 
-const allowed: Access = { ready: true, activity: true, posts: [], asked: [] }
+const allowed = { ready: true, activity: true, friends: false, friendLinks: [], posts: [], asked: [] } satisfies Access
 const lake: Shared = { target: { kind: 'live', id: 'lake' }, info: { name: 'Lake', playback: { position: 5, paused: false } }, invite: false }
 const paused = { name: 'Lake', playback: { position: 5, paused: true } }
 const normal = expect.objectContaining({
@@ -538,7 +538,7 @@ it('shows what plays only while Social allows it', () => {
   const { session, changed, off, stop, show, tell } = share(watchParty(vi.fn(), roomPair().rooms('host')))
   show({})
   tell({ ready: false, reason: 'setup' })
-  tell({ ready: true, activity: false, posts: [], asked: ['activity'] })
+  tell({ ...allowed, activity: false, asked: ['activity'] })
   expect(session.set).not.toHaveBeenCalled()
   tell(allowed)
   expect(session.set).toHaveBeenCalledExactlyOnceWith(normal)
@@ -788,7 +788,7 @@ it('closes the party it opened with either switch or without permission, and nev
     const { party } = watch
     const { stop, show, tell } = shared
     if (end === 'invite') show({ invite: false })
-    else if (end === 'access') tell({ ready: true, activity: false, posts: [], asked: [] })
+    else if (end === 'access') tell({ ...allowed, activity: false })
     else stop()
     expect(party.getState().status, `${end}, ${byHand ? 'by hand' : 'opened here'}, ${reload}`).toBe(byHand ? 'active' : 'ended')
     if (end !== 'stop') {

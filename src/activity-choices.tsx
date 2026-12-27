@@ -1,4 +1,4 @@
-import type { Access, SetupView, Social } from '@banou/social'
+import type { Access, IntegrationState, SetupView, Social } from '@banou/social'
 import { useEffect, useState } from 'preact/hooks'
 
 import { OptionSwitch } from './feed-settings'
@@ -7,16 +7,12 @@ import type { StoredPreferences } from './preferences'
 export type ActivityOptions = Pick<StoredPreferences, 'shareActivity' | 'autoWatchTogether'>
 export const activityOf = ({ shareActivity, autoWatchTogether }: ActivityOptions): ActivityOptions => ({ shareActivity, autoWatchTogether })
 
-// Social 0.1.4 hands all of these on and opens Discord's page, without types for any of it.
-type DiscordState = 'connected' | 'paused' | 'expired' | 'disconnected'
-type SocialAccess = Access & { shownToFriends?: boolean, integrations?: { discord?: DiscordState }, friends?: boolean }
-type Row = { name?: string, text?: string, action?: string, view?: SetupView, expired?: true }
-const discordView = 'integrations/discord' as SetupView
-const discord: Record<DiscordState, Row> = {
-  connected: { text: 'Connected', action: 'Discord settings', view: 'integrations' },
-  paused: { text: 'Paused', action: 'Discord settings', view: 'integrations' },
-  expired: { text: 'Sign-in expired', action: 'Reconnect', view: discordView, expired: true },
-  disconnected: { text: 'Not connected', action: 'Connect', view: discordView },
+type Row = { name?: string, text?: string, action?: string, target?: SetupView | 'discord', expired?: true }
+const discord: Record<IntegrationState, Row> = {
+  connected: { text: 'Connected', action: 'Discord settings', target: 'integrations' },
+  paused: { text: 'Paused', action: 'Discord settings', target: 'integrations' },
+  expired: { text: 'Sign-in expired', action: 'Reconnect', target: 'discord', expired: true },
+  disconnected: { text: 'Not connected', action: 'Connect', target: 'discord' },
 }
 const unready: Record<Extract<Access, { ready: false }>['reason'], Row> = {
   setup: { action: 'Pick a name on Social first.' },
@@ -25,11 +21,12 @@ const unready: Record<Extract<Access, { ready: false }>['reason'], Row> = {
   unavailable: { text: 'Social is not available right now. Try again later.' },
 }
 /** What Social still needs, or else each place where the activity shows. */
-const rowsOf = (access: SocialAccess): Row[] => {
+const rowsOf = (access?: Access): Row[] => {
+  if (!access) return [{}]
   if (!access.ready) return [unready[access.reason]]
-  if (!access.activity) return [{ action: 'Allow it on Social.', view: 'apps' }]
+  if (!access.activity) return [{ action: 'Allow it on Social.', target: 'apps' }]
   const { shownToFriends, integrations } = access
-  const friends: Row = { name: 'Friends on Social', view: 'apps',
+  const friends: Row = { name: 'Friends on Social', target: 'apps',
     ...(shownToFriends ? { text: 'On', action: 'Change' } : { text: 'Off', action: 'Turn on' }) }
   return [
     ...(shownToFriends === undefined ? [] : [friends]),
@@ -40,7 +37,7 @@ const rowsOf = (access: SocialAccess): Row[] => {
 /** Social, and where Tally stands with it. It opens its popup only from the click itself, so it has to be here before one. */
 export const useSocial = () => {
   const [social, setSocial] = useState<Social>()
-  const [access, setAccess] = useState<SocialAccess>()
+  const [access, setAccess] = useState<Access>()
   useEffect(() => {
     void import('@banou/social').then(module => setSocial(module.social), () => setAccess({ ready: false, reason: 'unavailable' }))
   }, [])
@@ -61,11 +58,12 @@ export const ActivityChoices = ({ options, change }: { options: ActivityOptions,
       change({ shareActivity: !on })
     }} />
     {on && <>
-      {(access ? rowsOf(access) : [{} as Row]).map(({ name, text, action, view, expired }) =>
+      {rowsOf(access).map(({ name, text, action, target, expired }) =>
         <div class="activity-state" key={name} role={name ? 'group' : undefined} aria-label={name} data-expired={expired}>
           {name && <strong>{name}</strong>}
           {text && <span role="status">{text}</span>}
-          {action && <button type="button" class="text-button" onClick={() => void social!.setup(view)}>{action}</button>}
+          {action && social && <button type="button" class="text-button"
+            onClick={() => void (target === 'discord' ? social.reconnect(target) : social.setup(target))}>{action}</button>}
         </div>)}
       <OptionSwitch label="Start watch parties and share invites in your live activity" checked={options.autoWatchTogether}
         toggle={() => change({ autoWatchTogether: !options.autoWatchTogether })} />
