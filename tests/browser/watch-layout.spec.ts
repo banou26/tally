@@ -3,6 +3,9 @@ import { lateStart, sameStart, saved, serve, slowEnd, stored } from './fixture'
 import { image, pages, side } from '../fixtures/following'
 
 const creator = 'studio'
+// Keep the browser and the mocked broadcast in the same local week, even on Sunday nights.
+const scheduleNow = Date.parse('2026-12-23T12:00:00Z')
+const reminderDelay = 2 * 60 * 60_000
 const owner = { login: creator, displayName: 'Studio', profileImageURL: image('studio'), roles: { isPartner: true } }
 const still = 'https://static-cdn.jtvnw.net/painting.jpg'
 const game = { name: 'Art', displayName: 'Art', slug: 'art' }
@@ -39,7 +42,7 @@ const open = async (page: Page, path = '#/live/studio', connected = false) => {
         createdAt: '2026-01-01T12:00:00Z', freeformTags: [{ name: 'Watercolor' }] } }
     const data = operation === 'TallyChannel' ? { user } :
       operation === 'TallySchedule' ? { user: { ...owner, channel: { schedule: { segments: [
-        { title: 'Night skies', startAt: new Date(Date.now() + 7200000).toISOString() },
+        { title: 'Night skies', startAt: new Date(scheduleNow + reminderDelay).toISOString() },
       ] } } } } :
         operation === 'TallyVideo' ? { video: recording } :
           operation === 'TallyClip' ? { clip: { ...clip, broadcaster: owner } } :
@@ -177,6 +180,7 @@ test('a creator recording preview respects reduced motion and the browsing prefe
 })
 
 test('creator tabs group public media, schedule reminders, profile and account actions without autoplay', async ({ page }) => {
+  await page.clock.setFixedTime(scheduleNow)
   const calls = await open(page, '#/channel/studio')
   const profile = page.getByRole('navigation', { name: 'Channel sections' })
   await expect(page.getByRole('heading', { name: /Studio/ })).toBeVisible()
@@ -579,7 +583,7 @@ test('full-page ambient light shines through channel and chat actions without di
 })
 
 test('a reminder becomes unread at the scheduled time and opens the channel', async ({ page }) => {
-  await page.clock.install()
+  await page.clock.install({ time: scheduleNow })
   await open(page, '#/channel/studio/schedule')
   await button(page, 'Remind me').click()
   await expect(button(page, 'Reminder on')).toBeVisible()
@@ -589,7 +593,7 @@ test('a reminder becomes unread at the scheduled time and opens the channel', as
   await expect(page.getByRole('dialog', { name: 'Notifications' })).toContainText('Night skies')
   await page.keyboard.press('Escape')
   await expect(bell).not.toHaveAttribute('data-unread', 'true')
-  await page.clock.fastForward(7201000)
+  await page.clock.fastForward(reminderDelay + 1000)
   await expect(bell).toHaveAttribute('data-unread', 'true')
   await bell.click()
   await expect(page.getByRole('link', { name: /Night skies/ })).toHaveAttribute('href', '#/live/studio')

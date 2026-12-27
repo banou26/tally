@@ -3,6 +3,7 @@ import { serve } from './fixture'
 
 test.use({ timezoneId: 'Europe/Paris', viewport: { width: 1440, height: 1024 } })
 const start = '2026-12-20T23:00:00.000Z'
+const nextStart = '2026-12-27T23:00:00.000Z'
 const now = '2026-12-21T11:00:00.000Z'
 const show = (day: number, hour: number, title: string, duration = 3) => ({
   title, startAt: new Date(Date.UTC(2026, 11, day, hour)).toISOString(),
@@ -35,7 +36,7 @@ const open = async (page: Page, live = true, fail = false) => {
       queries.push({ start: variables.start, offset: variables.offset })
       if (fail && queries.length === 1) return route.fulfill({ status: 503, headers, body: 'Unavailable' })
       const segments = !variables.start || variables.start === start ? week :
-        variables.start === '2026-12-27T23:00:00.000Z' ? [show(28, 16, 'Next week')] : []
+        variables.start === nextStart ? [show(28, 16, 'Next week')] : []
       return route.fulfill({ headers, json: { data: { user: { ...user, channel: { schedule: { segments } } } } } })
     }
     return route.fulfill({ headers, json: { data: { user } } })
@@ -75,8 +76,21 @@ test('weekly schedule shows seven local days, a live progress card, reminders an
   await schedule.getByRole('button', { name: 'Previous week' }).click()
   await expect(progress).toBeVisible()
   expect(queries[0]).toEqual({ start, offset: 60 })
-  expect(queries).toContainEqual({ start: '2026-12-27T23:00:00.000Z', offset: 60 })
+  expect(queries).toContainEqual({ start: nextStart, offset: 60 })
   await expect(page.locator('video.main-video')).toHaveCount(0)
+})
+
+test('an open schedule switches to the new week at local midnight on Monday', async ({ page }) => {
+  const queries = await open(page, false)
+  const schedule = page.getByRole('region', { name: 'Weekly schedule' })
+  await expect(schedule.getByText('Morning show')).toBeVisible()
+  await page.clock.fastForward(Date.parse(nextStart) - Date.parse(now) - 60_000)
+  await expect(schedule.getByLabel('Go to date')).toHaveValue('2026-12-21')
+  await expect(schedule.getByText('Next week', { exact: true })).toHaveCount(0)
+  await page.clock.fastForward(60_000)
+  await expect(schedule.getByText('Next week', { exact: true })).toBeVisible()
+  await expect(schedule.getByRole('button', { name: 'Remind me' })).toBeVisible()
+  expect(queries.at(-1)).toEqual({ start: nextStart, offset: 60 })
 })
 
 test('a failed schedule can be retried and an empty week keeps the date controls available', async ({ page }) => {
