@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Bell, Bookmark, BookmarkCheck, ChevronDown, Clapperboard, Download, EllipsisVertical, Eye, EyeOff, ListVideo, Play, Radio, UserRound, Video, X } from 'lucide-preact'
 import { compactCount, previewSizes, previewURL, videoDetails, type Chapter } from './catalog'
 import { atLastPlace, collection, entryKey, useCollection, type LibraryEntry } from './collection'
@@ -69,45 +69,44 @@ type CardProps = {
   tags?: ComponentChildren
 }
 
-/** Public shelves include chapters. A card read from the account directory
- * asks for its public markers only after the viewer opens the chapter menu. */
-export const CardChapters = ({ entry, remember }: Pick<CardProps, 'entry' | 'remember'>) => {
+/** A saved or connected card may lack markers. Read just the recording the viewer
+ * points at or focuses, never the whole private list. A known empty list needs no lookup. */
+export const useCardChapters = (entry: LibraryEntry, remember?: CardProps['remember'], compact = false) => {
   const { target } = entry
-  const [request, setRequest] = useState(0)
-  const [loaded, setLoaded] = useState<Chapter[] | 'failed'>()
-  useEffect(() => {
-    if (!request || target.kind !== 'video' || entry.chapters) return
-    const stop = new AbortController()
-    void videoDetails(target.id, stop.signal).then(data => {
-      if (!stop.signal.aborted) setLoaded(data?.chapters ?? [])
-    }, () => { if (!stop.signal.aborted) setLoaded('failed') })
-    return () => stop.abort()
-  }, [request, target.id, target.kind, entry.chapters])
-  if (target.kind !== 'video' || entry.chapters?.length === 0) return null
-  const points = entry.chapters ?? loaded
-  const count = Array.isArray(points) ? points.length : 0
-  const duration = durationSeconds(entry.duration ?? '')
-  const name = 'Chapters for ' + (entry.title || target.id)
+  const id = !compact && target.kind === 'video' ? target.id : undefined
+  const [loaded, setLoaded] = useState<{ id: string, points: Chapter[] }>()
+  const pending = useRef<AbortController>(undefined)
+  useLayoutEffect(() => () => {
+    pending.current?.abort()
+    pending.current = undefined
+  }, [id])
+  const points = entry.chapters ?? (loaded?.id === id ? loaded?.points : undefined)
   const load = () => {
-    if (!request || loaded === 'failed') {
-      setLoaded(undefined)
-      setRequest(value => value + 1)
-    }
+    if (!id || points || pending.current) return
+    const controller = pending.current = new AbortController()
+    void videoDetails(id, controller.signal).then(data => {
+      if (!controller.signal.aborted) setLoaded({ id, points: data?.chapters ?? [] })
+    }, () => {
+      if (!controller.signal.aborted) pending.current = undefined
+    })
   }
-  return <Menu name={name} className="card-chapters" align="left" onOpen={load}
-    icon={<><ListVideo size={15} />Chapters{count > 0 && <b>{count}</b>}<ChevronDown size={13} /></>}>
-    {!points ? <span role="status">Loading chapters…</span> : points === 'failed'
-      ? <span role="status">Chapters unavailable</span>
-      : points.length ? points.map((point, i) => {
-        const destination = { ...target, seconds: Math.floor(point.time) }
-        const span = (points[i + 1]?.time ?? duration) - point.time
-        return <a key={point.time} href={route(destination)} onClick={() => remember?.({ ...entry, target: destination })}>
-          {point.cover && <img src={point.cover} alt="" width={27} height={36} referrerPolicy="no-referrer"
-            onError={event => { event.currentTarget.hidden = true }} />}
-          <time>{clock(point.time)}</time><span>{point.label}{span > 0 && <small>{clock(span)}</small>}</span>
-        </a>
-      }) : <span role="status">No chapters available</span>}
+  if (target.kind !== 'video' || compact || !points?.length) {
+    return { events: id && !points ? { onPointerEnter: load, onFocusIn: load } : undefined }
+  }
+  const duration = durationSeconds(entry.duration ?? '')
+  const menu = <Menu name={'Chapters for ' + (entry.title || target.id)} className="card-chapters" align="left"
+    icon={<><ListVideo size={15} />Chapters<b>{points.length}</b><ChevronDown size={13} /></>}>
+    {points.map((point, i) => {
+      const destination = { ...target, seconds: Math.floor(point.time) }
+      const span = (points[i + 1]?.time ?? duration) - point.time
+      return <a key={point.time} href={route(destination)} onClick={() => remember?.({ ...entry, target: destination })}>
+        {point.cover && <img src={point.cover} alt="" width={27} height={36} referrerPolicy="no-referrer"
+          onError={event => { event.currentTarget.hidden = true }} />}
+        <time>{clock(point.time)}</time><span>{point.label}{span > 0 && <small>{clock(span)}</small>}</span>
+      </a>
+    })}
   </Menu>
+  return { menu }
 }
 
 /** A shared live, replay or clip card. A replay opens where the viewer left it. Public share links omit that position. */
@@ -115,6 +114,7 @@ export const VideoCard = ({ entry: listed, row, compact, hideDate, remember, onD
   const state = useCollection()
   const { saved, dismissed, settings } = state
   const entry = atLastPlace(listed, state)
+  const chapters = useCardChapters(entry, remember, compact)
   const [failed, setFailed] = useState('')
   const { target, thumbnail, duration, game, channel, avatar, verified, views, date } = entry
   const start = target.kind === 'video' ? { ...target, seconds: 0 } : target
@@ -140,7 +140,7 @@ export const VideoCard = ({ entry: listed, row, compact, hideDate, remember, onD
     <CardName name={name} channel={channel} verified={verified} verifiedAt={entry.verifiedAt} />
   </>
   const detail = [left, !hideDate && dateLabel(date), !settings.hideCounts && views].filter(Boolean)
-  return <article class={'media-card ' + (row ? 'stream-card' : 'following-video') + (compact ? ' resume-card' : '')}>
+  return <article {...chapters.events} class={'media-card ' + (row ? 'stream-card' : 'following-video') + (compact ? ' resume-card' : '')}>
     <div class="media-art">
       <a class="tile" href={targetLink} onClick={open} {...preview.events}>
         <span class="preview">
@@ -167,7 +167,7 @@ export const VideoCard = ({ entry: listed, row, compact, hideDate, remember, onD
         {/* A day in Arabic or Hebrew would mix with the count beside it. */}
         {compact ? left && <small>{left}</small> : !!detail.length && <small>
           {detail.map((part, i) => <>{!!i && ' · '}<bdi>{part}</bdi></>)}</small>}
-        {target.kind === 'video' && !compact && <CardChapters key={target.id} entry={entry} remember={remember} />}
+        {chapters.menu}
       </div>
       <Menu name={row ? 'More about ' + row.name : 'Options for ' + title} icon={<EllipsisVertical size={17} />} className="card-more">
         <a href={targetLink} onClick={open}><Play size={16} />{live ? row?.live ? 'Watch live' : 'Open stream' : seconds ? 'Resume' : target.kind === 'clip' ? 'Play clip' : 'Play recording'}</a>

@@ -48,7 +48,7 @@ test('the sidebar keeps followed channels live when Twitch counts viewers in ano
   await expect(page.locator('.channel-info .viewers')).toHaveText('1.2K')
 })
 
-test('connected recording cards read chapters only on demand and leave the original resume point alone', async ({ page }) => {
+test('connected recording cards wait for confirmed chapters and leave the original resume point alone', async ({ page }) => {
   await page.addInitScript(() => Reflect.set(window, 'catalogPage', true))
   await setup(page, '/#/following/videos')
   const titles: string[] = []
@@ -65,7 +65,10 @@ test('connected recording cards read chapters only on demand and leave the origi
   const card = page.locator('main .following-video').filter({ has: page.locator('a.tile[href="#/video/100?t=10s"]') }).first()
   await expect(card).toBeVisible()
   const chapters = card.getByRole('button', { name: /Chapters for/ })
+  await expect(chapters).toHaveCount(0)
   expect(titles).toEqual([])
+  await card.locator('.tile').focus()
+  await expect(chapters).toContainText('1')
   await chapters.click()
   const link = card.getByRole('link', { name: /Brushes/ })
   await expect(link).toHaveAttribute('href', '#/video/100?t=4s')
@@ -74,6 +77,37 @@ test('connected recording cards read chapters only on demand and leave the origi
   await chapters.click()
   await expect(link).toBeVisible()
   expect(titles).toEqual(['100'])
+})
+
+test('a failed chapter read can recover on the next visit to a card, and a confirmed empty result stays hidden', async ({ page }) => {
+  await page.addInitScript(() => Reflect.set(window, 'catalogPage', true))
+  await setup(page, '/#/following/videos')
+  const card = page.locator('main .following-video').filter({ has: page.locator('a.tile[href="#/video/100?t=10s"]') }).first()
+  const action = card.getByRole('button', { name: /Chapters for/ })
+  const calls: string[] = []
+  await page.route('https://gql.twitch.tv/gql', async route => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Client-ID,Content-Type' }
+    const request = route.request()
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    const { query, variables } = request.postDataJSON()
+    if (!query.includes('TallyVideo(')) return route.fallback()
+    calls.push(variables.id)
+    return route.fulfill({ headers, status: calls.length === 1 ? 503 : 200,
+      json: { data: { video: { id: variables.id, lengthSeconds: 20, moments: { edges: [] } } } } })
+  })
+  const visit = async () => {
+    const answer = page.waitForResponse(r => r.url() === 'https://gql.twitch.tv/gql' && r.request().postData()?.includes('TallyVideo(') === true,
+      { timeout: 5000 })
+    await card.dispatchEvent('pointerenter')
+    // The failed response body is cancelled as soon as its status arrives.
+    await answer
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+    await expect(action).toHaveCount(0)
+  }
+  await visit()
+  await visit()
+  await card.locator('.tile').focus()
+  expect(calls).toEqual(['100', '100'])
 })
 
 test('a slow later card does not hold back the first live rows, their menus, or the account avatar', async ({ page }) => {

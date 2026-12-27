@@ -19,10 +19,11 @@ const setup = async (page: Page, { guest = false, cloud = false, mode = '', star
       owner: { login, displayName: login === 'lake' ? 'Laké' : login, roles: { isPartner: login === 'lake' } },
       previewThumbnailURL: 'https://static-cdn.jtvnw.net/' + id + '.jpg',
       self: { viewingHistory: { position: id === 101 ? 900 : 0 } },
+      moments: { edges: id === 102 ? [] : [{ node: { positionMilliseconds: 123_000, description: 'Watercolor' } }] },
     })
     Object.assign(window, {
       fixtureReturning: true, extensionMissing: cloud, fixturePages: pages, accountRail: side,
-      mediaPage: true, broadcastReads: history, mode,
+      mediaPage: true, broadcastReads: history, mode, requireChapterFields: true,
       accountOptions: { chat: { handle: async (name: string, { cursor }: { cursor?: string }) => {
         if (name !== 'TallyFollowingBroadcasts') throw Error('Unexpected account operation')
         history.push(cursor ?? null)
@@ -86,6 +87,30 @@ test('Following has a separate broadcast timeline that keeps its place and filte
   await tab(page, 'Videos').click()
   await expect(page.getByRole('button', { name: 'Grid view' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('heading', { name: 'Continue watching' })).toBeVisible()
+})
+
+test('all Timeline pages include chapter markers, never an empty menu or an extra metadata read', async ({ page }) => {
+  const requests: string[] = []
+  page.on('request', request => {
+    if (request.url() === 'https://gql.twitch.tv/gql' && request.method() === 'POST' &&
+      request.postData()?.includes('TallyVideo(')) requests.push(request.url())
+  })
+  await setup(page)
+  await expect(titles(page)).toHaveText(['Evening draw', 'Morning draw'])
+  const buttons = page.getByRole('button', { name: /^Chapters for/ })
+  await expect(buttons).toHaveCount(1)
+  await expect(buttons).toHaveAccessibleName('Chapters for Evening draw')
+  await buttons.click()
+  await expect(page.getByRole('link', { name: /Watercolor/ })).toHaveAttribute('href', '#/video/101?t=123s')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('main article .tile').first()).toHaveAttribute('href', '#/video/101?t=900s')
+  await more(page).click()
+  await expect(buttons).toHaveCount(2)
+  await expect(buttons.last()).toHaveAccessibleName('Chapters for Night draw')
+  await page.locator('main article').nth(1).locator('.tile').focus()
+  await expect(buttons).toHaveCount(2)
+  expect(requests).toEqual([])
+  expect(await reads(page)).toEqual([null, 'older-page'])
 })
 
 test('the website keeps the loaded history and the filter when the next request needs a retry', async ({ page }) => {

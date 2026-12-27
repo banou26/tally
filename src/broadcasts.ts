@@ -1,7 +1,7 @@
 import { accountRequest, accountRequests } from './account-requests'
 import type { Session } from './auth'
 import { avatar, image, isFatalFrameError } from './card-fields'
-import { eligible, followedLiveField, parseFollowed, viewsCount, type Followed } from './catalog'
+import { chapterFields, chaptersOf, eligible, followedLiveField, parseFollowed, viewsCount, type ChapterList, type Followed } from './catalog'
 import { accountRail, type BroadcastCursor, type FollowedVideo, type FollowingPage } from './following'
 import { clock } from './replay'
 import { targetOf } from './routes'
@@ -19,6 +19,7 @@ const query = (first: boolean) => `query TallyFollowingBroadcasts($cursor: Curso
         previewThumbnailURL(width: 480, height: 270)
         owner { login displayName profileImageURL(width: 70) roles { isPartner } }
         game { displayName slug }
+        ${chapterFields}
         self { viewingHistory { position } }
       } }
     }
@@ -29,6 +30,7 @@ type Broadcast = {
   id?: string, title?: string, broadcastType?: string, status?: string,
   createdAt?: string, publishedAt?: string, lengthSeconds?: number, viewCount?: number, previewThumbnailURL?: string,
   owner?: { login?: string, displayName?: string, profileImageURL?: string, roles?: { isPartner?: boolean } },
+  moments?: ChapterList
   game?: { displayName?: string, slug?: string } | null,
   self?: { viewingHistory?: { position?: number } | null },
 }
@@ -55,7 +57,7 @@ const recording = (item: Broadcast): FollowedVideo | undefined => {
     target: { kind: 'video', id, seconds }, title: text(item.title).slice(0, 200) || name, date,
     channel, name, avatar: avatar(text(owner?.profileImageURL)), verified: owner?.roles?.isPartner === true,
     thumbnail: image(text(item.previewThumbnailURL)), duration: duration ? clock(duration) : '',
-    views: viewsCount(item.viewCount), game,
+    views: viewsCount(item.viewCount), game, chapters: chaptersOf(item.moments?.edges, duration) ?? [],
     gameSlug: /^[\p{L}\p{N}_-]{1,130}$/u.test(slug) ? slug : undefined,
     progress: seconds ? Math.floor(100 * seconds / duration) : undefined, continueWatching: false,
   }

@@ -10,7 +10,7 @@ import { recordings } from './twitch'
 import { route } from './routes'
 import { Loading } from './loading'
 import { atLastPlace, useCollection } from './collection'
-import { BookmarkButton, CardChapters } from './discovery-video'
+import { BookmarkButton, useCardChapters } from './discovery-video'
 import { RecordingView, VideoOrder } from './recording-shelves'
 import { useCardPreview } from './player/preview'
 import './library.css'
@@ -47,6 +47,28 @@ const Tile = ({ item, remember }: { item: LibraryCard, remember: () => void }) =
     <strong title={title}>{title || target.id}</strong>
     {game && <span>{game}</span>}
   </a>
+}
+
+const RecordingCard = ({ item, login, saved, remember, select, onDownload }:
+  Pick<LibraryProps, 'login' | 'remember' | 'select' | 'onDownload'> & {
+    item: LibraryCard, saved: ReturnType<typeof useCollection>['saved']
+  }) => {
+  const chapters = useCardChapters(item, next => {
+    if (next.target.kind === 'video') remember({ ...item, target: next.target })
+  })
+  return <div class="library-card" {...chapters.events}>
+    <div class="media-art">
+      <Tile item={item} remember={() => remember(item)} />
+      <BookmarkButton entry={{ ...item, name: login, channel: login }} saved={saved} />
+    </div>
+    {chapters.menu}
+    {item.target.kind === 'video' && <button type="button" onClick={() => select(item)}>
+      <MessageSquare size={15} aria-hidden="true" />Watch with live chat
+    </button>}
+    {onDownload && <button type="button" onClick={() => onDownload(item, item.title)}>
+      <Download size={15} aria-hidden="true" />Download
+    </button>}
+  </div>
 }
 
 const RecordingList = ({ kind, login, session, expire, remember, select, onDownload, onPlayArchive, onDownloadArchive, initial }: LibraryProps & { kind: Library['kind'] }) => {
@@ -185,21 +207,10 @@ const RecordingList = ({ kind, login, session, expire, remember, select, onDownl
     return () => controller.abort()
   }, [kind, login, session, attempt, type, sort, period, limit])
 
-  const cards = (items: LibraryCard[]) => <div class="tiles">{items.map(item => atLastPlace(item, state)).map(item => <div class="library-card" key={item.target.id}>
-    <div class="media-art">
-      <Tile item={item} remember={() => remember(item)} />
-      <BookmarkButton entry={{ ...item, name: login, channel: login }} saved={state.saved} />
-    </div>
-    {item.target.kind === 'video' && <CardChapters entry={item} remember={next => {
-      if (next.target.kind === 'video') remember({ ...item, target: next.target })
-    }} />}
-    {kind === 'videos' && <button type="button" onClick={() => select(item)}>
-      <MessageSquare size={15} aria-hidden="true" />Watch with live chat
-    </button>}
-    {onDownload && <button type="button" onClick={() => onDownload(item, item.title)}>
-      <Download size={15} aria-hidden="true" />Download
-    </button>}
-  </div>)}</div>
+  const cards = (items: LibraryCard[]) => <div class="tiles">{items.map(item =>
+    <RecordingCard key={item.target.id} item={atLastPlace(item, state)} login={login} saved={state.saved}
+      remember={remember} select={select} onDownload={onDownload} />)}
+  </div>
   return <>
     {(!session || (kind === 'videos' && (onPlayArchive || onDownloadArchive))) && <div class="library-filters">
       {!session && (kind === 'videos' ? <>

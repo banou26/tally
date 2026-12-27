@@ -175,6 +175,8 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         if (!connected || !iframe.isConnected || new URL(current).pathname !== '/directory/following/channels' || !evaluation) throw Error('Wrong account scope')
         const { document, variables, write } = channel
         const name = document.definitions[0].name.value
+        if (name === 'TallyFollowingBroadcasts' && window.requireChapterFields &&
+          !JSON.stringify(document).includes('VIDEO_CHAPTER_MARKERS')) throw Error('Missing broadcast chapter fields')
         if (name === 'TallyRecording') {
           if (!accountAPI || write || channel.recording !== variables.vodID) throw Error('Wrong recording request')
           window.recordingChecks ??= []

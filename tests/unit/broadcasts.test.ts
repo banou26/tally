@@ -37,6 +37,15 @@ it('skips other video types, broken links, disallowed games and ongoing streams 
   expect(result.next).toEqual({ viewer: '42', after: 'page-6' })
 })
 
+it('normalizes the timeline markers like the public shelf and preserves a confirmed empty list', () => {
+  const point = (time: number, title: string) => ({ node: { description: title, positionMilliseconds: time } })
+  const moments = { edges: [point(7201000, 'End'), point(12345, 'Lake'), point(12345, 'Duplicate'), point(-10, 'Earlier')] }
+  const rows = parseBroadcasts({ currentUser: { id: '42', followedVideos: { pageInfo: { hasNextPage: false }, edges: [
+    { node: { ...broadcast, moments } }, { node: { ...broadcast, id: '102', moments: { edges: [] } } },
+  ] } } })
+  expect(rows.videos.map(entry => entry.chapters)).toEqual([[{ label: 'Lake', time: 12.345 }], []])
+})
+
 it('only the initial page supplies live follows, even if a later response contains them', () => {
   const live = { login: 'studio', stream: { type: 'live', viewersCount: 410 } }
   const data = { currentUser: { ...page([{}]).currentUser, followedLiveUsers: { edges: [{ node: live }] } } }
