@@ -253,6 +253,32 @@ test('a cold break holds sound only while loading and hands the chosen volume to
   expect(preview!.volume).toBeCloseTo(0.53, 4)
 })
 
+test('the mini player keeps one audible live picture through Browse and restore during a break', async ({ page, browserName }) => {
+  await choose(page, { overScreen: { enabled: true } })
+  await play(page)
+  const measure = await startMeter(page, browserName)
+  await expect(picture(page)).toHaveJSProperty('muted', false)
+  const sources = () => page.locator('.player video').evaluateAll(nodes => nodes.map(node => (node as HTMLVideoElement).currentSrc))
+  const original = await sources()
+  await page.getByRole('link', { name: 'Browse', exact: true }).click()
+  await expect(page.locator('.watch.mini .break-preview[data-size=large]')).toBeVisible()
+  await expect(main(page)).toHaveCSS('opacity', '0')
+  await expect(button(page, 'Swap pictures')).toBeHidden()
+  await page.getByLabel('Volume', { exact: true }).fill('0.37')
+  await measure(picture(page), 'blue', 0.37)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const bounds = await picture(page).boundingBox()
+  expect(bounds!.width).toBeLessThanOrEqual(140)
+  await expect.poll(() => page.locator('.watch.mini .over-screen').boundingBox()).toEqual(bounds)
+  await button(page, 'Return to channel').click()
+  await expect(button(page, 'Swap pictures')).toHaveAttribute('aria-pressed', 'true')
+  await expect(main(page)).toHaveJSProperty('muted', true)
+  await expect(picture(page)).toHaveJSProperty('muted', false)
+  expect(await sources()).toEqual(original)
+  expect(await reads(page)).toEqual(['twitchdev'])
+  await page.evaluate(() => Reflect.get(window, 'testMeter')?.close())
+})
+
 test('leaving during a break stops the commercial before its sound could return', async ({ page }) => {
   await page.addInitScript(() => {
     const muted = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'muted')!
@@ -764,6 +790,8 @@ test('a disabled preview never requests the future break and leaves playback uni
   // Off from the start, since Tally asks two and a half seconds before the break, and a slow machine takes longer to switch it off.
   await choose(page, { chat: { liveDuringBreaks: false } })
   await play(page, { start: 14 })
+  await page.locator('.player').press('i')
+  await expect(page.locator('.watch.mini')).toBeVisible()
   await expect.poll(async () => (await sample(page))[0]!.time, { timeout: 8000 }).toBeGreaterThan(15)
   expect(await reads(page)).toEqual([])
   await expect(page.locator('.break-preview')).toBeHidden()

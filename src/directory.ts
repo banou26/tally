@@ -449,10 +449,10 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
 }
 
 /** Collect real viewer counts, tags and badge artwork separately from the playback path. */
-export const useChannel = (login?: string, rail = false) => {
+export const useChannel = (login?: string, rail = false, paused = false) => {
   const [result, setResult] = useState<{ login: string, data: Catalog }>()
   useEffect(() => {
-    if (!login) return
+    if (!login || paused) return
     const controller = new AbortController()
     const { signal } = controller
     let timer: ReturnType<typeof setTimeout>
@@ -474,7 +474,7 @@ export const useChannel = (login?: string, rail = false) => {
     document.addEventListener('visibilitychange', load, { signal })
     void load()
     return () => { controller.abort(); clearTimeout(timer) }
-  }, [login, rail])
+  }, [login, rail, paused])
   return result?.login === login ? result?.data : undefined
 }
 

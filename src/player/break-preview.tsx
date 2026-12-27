@@ -263,7 +263,9 @@ export const BreakPreview = ({ main, video, stream, channel, audio, onPicture, r
         // The first ten seconds of a recording arrive in one piece.
         timer = window.setTimeout(() => fail('Picture timed out'), recording ? 15_000 : 5000)
         const start = recording ? startRecording : startPreview
-        verify.current = start(video, source, client.fetch, signal, { main, stream, channel, show, fail }) || undefined
+        // Size a new picture at handoff. Resizing or restoring must not restart a working decoder.
+        const mini = !!video.closest('.watch.mini')
+        verify.current = start(video, source, client.fetch, signal, { main, stream, channel, mini, show, fail }) || undefined
       }).catch(error => fail('Picture unavailable', error))
     return () => {
       clearTimeout(timer)

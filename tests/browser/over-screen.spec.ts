@@ -143,6 +143,64 @@ test('over-screen chat projects only new, visible messages and removes them on m
   expect(await writes(page)).toEqual([])
 })
 
+test('the mini player keeps the same moderated over-screen chat, connection and draft', async ({ page }) => {
+  await choose(page, { overScreen: { textAnimation: 'none', hideViewerMentions: true, displayTimeMode: 'manual', displayTimeSec: 15 } })
+  const { push, log, draft, joins } = await open(page, { blocked: ['cedar'] })
+  await draft.fill('Keep this draft')
+  await button(page, 'Over-screen chat messages').click()
+  push('@id=before;user-id=10 :fern!f PRIVMSG #lake :Already here')
+  await expect(messages(page)).toContainText('Already here')
+  const original = await messages(page).elementHandle()
+  await page.getByRole('link', { name: 'Browse', exact: true }).click()
+  await expect(page.locator('.watch.mini .screen-message')).toBeVisible()
+  await expect(log).toBeHidden()
+  expect(await original!.evaluate(node => node.isConnected)).toBe(true)
+  push('@target-msg-id=before :tmi.twitch.tv CLEARMSG #lake :Gone')
+  await expect(messages(page)).toHaveCount(0)
+  push('@id=blocked;user-id=12 :cedar!c PRIVMSG #lake :Hidden')
+  push('@id=another;user-id=10 :fern!f PRIVMSG #lake :Hey @river')
+  push('@id=docked;user-id=10 :fern!f PRIVMSG #lake :Hey @lake')
+  await expect(messages(page)).toHaveText(['fernHey @lake'])
+  await button(page, 'Return to channel').click()
+  await expect(log).toContainText('Hey @river')
+  await expect(messages(page)).toHaveCount(1)
+  await expect(draft).toHaveValue('Keep this draft')
+  await page.locator('.player').press('i')
+  await expect(page.locator('.watch.mini .screen-message')).toBeVisible()
+  await button(page, 'Pause').click()
+  await expect(messages(page)).toHaveCount(0)
+  await button(page, 'Close mini player').click()
+  await expect(overlay(page)).toHaveCount(0)
+  await expect(page.locator('aside.chat')).toHaveCount(0)
+  expect(joins()).toBe(1)
+  expect(await writes(page)).toEqual([])
+})
+
+test('mini messages fit the picture above the controls and the phone title after a resize', async ({ page }) => {
+  await choose(page, { overScreen: { verticalPosition: 'bottom', textAnimation: 'none', keepClearOfSubtitles: false,
+    displayTimeMode: 'manual', displayTimeSec: 15 } })
+  const { push } = await open(page)
+  const video = page.locator('.main-video')
+  await button(page, 'Over-screen chat messages').click()
+  await page.locator('.player').press('i')
+  await expect(page.locator('.watch.mini')).toBeVisible()
+  push('@id=small;user-id=8;display-name=Sky :sky!s PRIVMSG #lake :Good morning')
+  await expect(messages(page)).toBeVisible()
+  const fits = async (bottom: string) => {
+    const box = (await video.boundingBox())!
+    const limit = (await page.locator(bottom).boundingBox())!
+    const line = await messages(page).boundingBox()
+    return line && line.x >= box.x && line.x + line.width <= box.x + box.width + 1 &&
+      line.y >= box.y && line.y + line.height <= limit.y
+  }
+  await expect.poll(() => fits('.watch.mini .volume-control')).toBe(true)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(() => fits('.dock-title')).toBe(true)
+  await expect(messages(page)).toBeVisible()
+  await button(page, 'Return to channel').click()
+  await expect(messages(page)).toHaveCount(1)
+})
+
 test('picture in picture carries the same live player, moderated overlay and draft through a hidden tab', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Document Picture-in-Picture needs desktop Chromium')
   const { push, draft } = await open(page)

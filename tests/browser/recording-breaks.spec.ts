@@ -47,6 +47,26 @@ test('a viewer who already watches further back gets the recording at their own 
   expect(Math.abs(red! - blue!)).toBeLessThan(1.5)
 })
 
+test('a break reached behind live in the mini player uses a small recording at the viewer’s position', async ({ page }) => {
+  await page.addInitScript(() => Reflect.set(window, 'recordingLevels', [160, 360, 480, 720, 1080]))
+  await play(page, { windowSegments: 15, start: 8, end: 16, recording: 'public', anotherBreak: true })
+  await expect.poll(() => position(page)).toBeGreaterThan(22)
+  await page.locator('.player').press('i')
+  await expect(page.locator('.watch.mini')).toBeVisible()
+  await main(page).evaluate((v: HTMLVideoElement) => { v.currentTime = 5 })
+  await expect(picture(page)).toBeVisible({ timeout: 9000 })
+  const [red, blue] = await clocks(page)
+  expect(Math.abs(red! - blue!)).toBeLessThan(1.5)
+  const heights = await page.evaluate(() => (Reflect.get(window, 'recordingReads') as string[]).map(path => Number(path.split('/')[2])))
+  expect(heights.length).toBeGreaterThan(0)
+  expect(Math.max(...heights)).toBeLessThanOrEqual(360)
+  await expect(main(page)).toHaveJSProperty('muted', true)
+  await expect(picture(page)).toHaveJSProperty('muted', false)
+  await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 12_000 })
+  await expect(main(page)).toHaveJSProperty('muted', false)
+  expect(await reads(page)).toEqual([])
+})
+
 test('a viewer behind the listed segments gets the main video back right after the break', async ({ page }) => {
   // The second list already begins at 16 seconds.
   await play(page, { end: 12, shiftLiveTarget: true, recording: 'public', anotherBreak: true })

@@ -196,14 +196,18 @@ for (const response of ['refused', 'another break', 'high-only']) {
   })
 }
 
-test('leaving the channel cancels an unfinished preview lookup and preserves Browse playback', async ({ page }) => {
+test('Browse keeps an unfinished break lookup until the mini player closes', async ({ page }) => {
   await openBreak(page, pod(0, 24), 'pending')
   await expect.poll(async () => (await requests(page)).preview).toEqual(['twitchdev'])
   await page.getByRole('link', { name: 'Browse', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Return to channel' })).toBeVisible()
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'previewCancelled'))).toBe(true)
-  await expect(companion(page)).toHaveCount(0)
+  await expect(companion(page)).toHaveCount(1)
   await expect(main(page)).toHaveJSProperty('paused', false)
+  expect(await page.evaluate(() => Reflect.get(window, 'previewCancelled'))).toBeFalsy()
+  await page.getByRole('button', { name: 'Close mini player' }).click()
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'previewCancelled'))).toBe(true)
+  await expect(page.locator('.player video')).toHaveCount(0)
+  expect((await requests(page)).preview).toEqual(['twitchdev'])
 })
 
 test('a channel ending during a break releases the companion and stops showing Live without restarting', async ({ page }) => {
@@ -300,7 +304,7 @@ test('the floating chat window keeps the large live picture across a break, Brow
   } finally { if (!pip.isClosed()) await pip.close() }
 })
 
-test('browsing with a native PiP window keeps its live picture until the viewer closes the window', async ({ page }) => {
+test('closing native PiP returns the same live picture to the mini player during a break', async ({ page }) => {
   await openBreak(page, pod(0, 24))
   await expect(companion(page)).toHaveAttribute('data-size', 'large')
   await pipButton(page).click()
@@ -310,7 +314,11 @@ test('browsing with a native PiP window keeps its live picture until the viewer 
   await expect(page.getByRole('button', { name: 'Return to channel' })).toBeVisible()
   expect(await picture.evaluate(el => el.isConnected && document.pictureInPictureElement === el)).toBe(true)
   await page.evaluate(() => document.exitPictureInPicture())
-  await expect(companion(page)).toHaveCount(0)
+  const time = await main(page).evaluate((v: HTMLVideoElement) => v.currentTime)
+  await expect.poll(() => main(page).evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(time + .2)
+  await expect(companion(page)).toHaveAttribute('data-size', 'large')
+  expect(await picture.evaluate(el => el.isConnected && !(el as HTMLVideoElement).paused)).toBe(true)
+  expect(await floating(page)).toBe('')
   await expect(main(page)).toHaveJSProperty('paused', false)
   expect((await requests(page)).preview).toEqual(['twitchdev'])
 })

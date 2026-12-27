@@ -262,7 +262,7 @@ const App = () => {
   const pageTarget = rewind ?? selected
   const pageKey = rewind ? 'live/' + rewind.id : playerKey
   useLayoutEffect(() => setEditingOverlay(false), [pageKey, compact])
-  // Browsing unmounts chat, but the same watch can return. Drop the text when
+  // Browsing can unmount chat, but the same watch can return. Drop the text when
   // playback ends, the viewer changes or anonymous chat is toggled.
   const dockDraft = useMemo(() => ({ text: '' }), [pageKey, session, prefs.anonymous])
   const { restricted, pasted } = playback.key === playerKey ? playback : {}
@@ -307,10 +307,14 @@ const App = () => {
   const active = playing === playerKey && !!playerKey
   useTheaterSpace(videoWrap, prefs.theater && !compact && !full && !inChatWindow ? playerVideo : undefined)
   useRecordingProgress(hash, active && target?.kind === 'video' && !archive ? playerVideo : undefined)
-  const current = useChannel(channel ?? creator, !chatOnly && !directory.rail.live?.length)
+  // Keep the playing channel's recording and badges while browsing, even on another creator's page.
+  const needRail = !chatOnly && !directory.rail.live?.length
+  const watched = useChannel(channel ?? playingChannel, needRail, compact)
+  const creatorPage = useChannel(creator, needRail)
+  const current = channel ? watched : creatorPage
   const groups = useStreamTogether(channel, channel ? current?.collaborations : directory.collaborations, hidden)
   const together = channel && (!archive || rewind) ? groups.get(channel) : undefined
-  const news = useStreamNews(playingChannel, current?.profile)
+  const news = useStreamNews(playingChannel, watched?.profile)
   const over = selected?.kind === 'live' && playback.key === playerKey &&
     ['offline', 'ended', 'stalled', 'failed'].includes(playback.phase)
   // Fullscreen and the floating window belong to the player. There it says itself that the stream is over.
@@ -343,7 +347,7 @@ const App = () => {
   const saved = selected && archiveLabel?.target.kind === selected.kind &&
     archiveLabel.target.id === selected.id ? archiveLabel : undefined
   const offlineImage = extra?.offlineImage || match?.offlineImage
-  const broadcast = channel ? current?.watchStream : undefined
+  const broadcast = watched?.watchStream
   const replay = broadcast?.recording
   const game = extra?.game || info?.game || match?.game
   const details = pageTarget?.kind === 'live' ?
@@ -387,12 +391,14 @@ const App = () => {
   const live = !!channel && active && !archive
   const livePage = live || !!rewind || !!(replay && selected?.kind === 'live' && !offline)
   const vodChat = selected?.kind === 'video' && !archive
+  const keepChat = !compact || overScreen.enabled
+  const overlayChannel = channel ?? (keepChat ? playingChannel : undefined)
   const owner = compact || direct ? undefined : channel && (!archive || rewind) ? channel : details.login
-  const coStream = useActiveCoStream(playingChannel, details.startedAt, current?.coStream)
+  const coStream = useActiveCoStream(playingChannel, details.startedAt, watched?.coStream)
   const actions = useChannelActions({
     session, login: playingChannel ?? owner, known: directory.isFollowing(playingChannel ?? owner), connecting: chatSignIn.disabled,
     livePlayback: !!playingChannel, mini: compact,
-    expire: disconnect, revoke, chat: (!!channel || vodChat) && !prefs.anonymous,
+    expire: disconnect, revoke, chat: (!!overlayChannel || vodChat) && !prefs.anonymous,
     subscribable: !chatOnly && details.subscribable,
     hydrate: directory.hydrateAccount,
     record: state => {
@@ -616,10 +622,10 @@ const App = () => {
   // Until the account's settings are read, this device's own copy can be older.
   const settled = sync.state !== 'checking' && sync.state !== 'locked'
   const bonuses = useBonusSession(session, prefs.autoClaim && !prefs.anonymous && settled)
-  const overlayChannel = channel ?? (compact && inChatWindow ? playingChannel : undefined)
-  const liveChat = live || inChatWindow && !!playingChannel
-  const projection = overScreen.enabled && active && playerVideo && (!compact || inChatWindow) && !stories && !purchase && !leaving
-    ? { settings: overScreen, video: playerVideo, broadcaster: owner ?? overlayChannel } : undefined
+  const liveChat = selected?.kind === 'live'
+  const allowOverlay = active && !stories && !purchase && !leaving
+  const projection = overScreen.enabled && allowOverlay && playerVideo
+    ? { settings: overScreen, video: playerVideo, broadcaster: owner ?? overlayChannel ?? details.login } : undefined
   const room = {
     ...extras.room, hidden: compact || !chatVisible, fullscreen: full && chatVisible ? document.fullscreenElement : undefined, projection,
     resize: { width: prefs.columnWidth, change: (columnWidth: number) => updateChat({ columnWidth }) },
@@ -629,10 +635,10 @@ const App = () => {
     shared={together?.shared}
     dockDraft={pageTarget?.kind === 'live' ? dockDraft : undefined}
     stream={liveChat ? playingStream : undefined} room={chatOnly ? undefined : room}
-    liveVideo={liveChat && (projection || chatVisible && !compact) && !stories && !purchase && !leaving ? playerVideo : undefined}
+    liveVideo={liveChat && allowOverlay && (projection || chatVisible && !compact) ? playerVideo : undefined}
     avatar={directory.avatar} snapshot={actions.chatData} blocked={actions.blocked} saveChat={actions.saveChat} onFollowed={chatOnly ? undefined : directory.hydrateAccount}
     buyBits={session ? () => openPurchase({ kind: 'bits' }) : undefined}
-    badges={current?.badges} hide={chatOnly ? undefined : () => showRoom(false)} prefs={prefs} change={updateChat} />
+    badges={watched?.badges} hide={chatOnly ? undefined : () => showRoom(false)} prefs={prefs} change={updateChat} />
   const payment = session && purchase?.owner === session && <PurchaseDialog session={session} intent={purchase.intent}
     onGuest={() => {
       setPurchase(undefined)
@@ -653,7 +659,7 @@ const App = () => {
       light={light} toggleTheme={toggleTheme}>
       <Together target={publicTarget} page={pasted ? undefined : publicPage} here={pageKey} surface={compact ? null : videoWrap} watch={watch} invite={invite}
         activity={activity} settled={settled} setActivity={updateActivity}
-        messages={overScreen} allowOverlay={!!(active && (!compact || inChatWindow) && !stories && !purchase && !leaving)}
+        messages={overScreen} allowOverlay={allowOverlay}
         sharing={setSharing}
         video={publicTarget ? playerVideo : undefined}
         activityInfo={publicPage ? {
@@ -740,6 +746,7 @@ const App = () => {
                   }) } : undefined,
                 }} page={pageKey} backToLive={rewind ? returnLive : undefined}
                 party={watch.party} audio={audio} storiesOpen={!!stories}
+                recorded={!!replay}
                 subscriber={actions.subscribed && playingChannel ? session : undefined}
                 checkingSubscription={!!playingChannel && (restoring || !!session && !actions.subChecked && details.subscribable !== false)}
                 recordingSession={selected.kind === 'video' ? session : undefined} restoring={restoring}
@@ -814,7 +821,7 @@ const App = () => {
           }} live={mini.kind === 'live'} restore={restore} close={() => setMini(undefined)}
             title={entry?.title || info?.title || details.name || mini.id}
             byline={entry?.name || info?.name || (mini.kind === 'live' ? mini.id : mini.kind === 'clip' ? 'Clip' : 'Past broadcast')} />}
-          {!channel && vodChat && (!compact || inChatWindow) && <VodChat key={selected.id} videoId={selected.id} ownerId={media?.ownerId}
+          {!channel && vodChat && keepChat && <VodChat key={selected.id} videoId={selected.id} ownerId={media?.ownerId}
             login={details.login} room={room} stream={playingStream}
             initialOffset={seconds ?? (target?.kind === 'video' ? target.seconds : 0)}
             video={playerVideo} badges={media?.badges} hide={() => showRoom(false)} prefs={prefs} blocked={actions.blocked} change={updateChat} />}

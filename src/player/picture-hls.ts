@@ -15,6 +15,7 @@ type Preview = {
   main: HTMLVideoElement
   stream: StreamControls
   channel: string
+  mini?: boolean
   show: (audio: boolean, difference?: number) => boolean
   fail: (reason: string, error?: unknown) => void
 }
@@ -273,7 +274,7 @@ const readOften = (send: MediaFetch): MediaFetch => async (address, init) => {
 
 /** Play the running broadcast from its own recording, which holds no breaks and lies only seconds behind. */
 export const startRecording = (
-  video: HTMLVideoElement, source: Source, send: MediaFetch, signal: AbortSignal, { main, stream, show, fail }: Preview,
+  video: HTMLVideoElement, source: Source, send: MediaFetch, signal: AbortSignal, { main, stream, mini, show, fail }: Preview,
 ) => {
   signal.throwIfAborted()
   const request = sourceRequest(readOften(liveRequest(send)), source)
@@ -293,11 +294,11 @@ export const startRecording = (
   let firstTime: number | undefined
   signal.addEventListener('abort', () => hls.destroy(), { once: true })
   hls.once(Hls.Events.MANIFEST_PARSED, () => {
-    // Two pictures decode at once, so 720p is enough, or less if the viewer chose less. Some channels only record at full size.
+    // Two pictures decode at once. Respect a lower viewer choice and channels with only one recording size.
     const quality = stream.settings?.().find(track => track.label === 'Quality')
     const chosen = parseInt(quality?.names[quality.selected] ?? '') || 720
     const heights = hls.levels.map(level => level.height).filter(height => height > 0)
-    const limit = Math.max(Math.min(720, chosen), Math.min(...heights))
+    const limit = Math.max(Math.min(mini ? 360 : 720, chosen), Math.min(...heights))
     for (let i = hls.levels.length - 1; i >= 0; i--) {
       const { height } = hls.levels[i]!
       if (!height || height > limit) hls.removeLevel(i)

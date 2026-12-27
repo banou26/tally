@@ -125,7 +125,7 @@
 }
 /* Keep the primary video in its MediaSource tree when the smaller picture moves above chat. */
 @media (min-width: 821px) and (min-height: 560px) {
-  .watch:not(.hide-chat):has(> aside.chat):has(.player:not(:fullscreen) > .break-preview[data-size]) {
+  .watch:not(.hide-chat, .mini):has(> aside.chat):has(.player:not(:fullscreen) > .break-preview[data-size]) {
     --column: var(--top) 0 auto auto;
     &.left { --column: var(--top) auto auto var(--rail-width, 0px) }
     & > aside.chat { padding-top: calc(var(--chat-width) * 9 / 16) }

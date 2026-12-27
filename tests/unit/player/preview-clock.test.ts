@@ -175,12 +175,13 @@ it('a recording on the screen may wait ten seconds for its next step', () => {
 })
 
 it('a recording starts small, up to 720p or the quality the viewer chose, and at full size where there is no other', () => {
-  const sizes = (heights: number[], selected = -1, names = ['1080p60', '360p', 'Audio only']) => {
+  const sizes = (heights: number[], selected = -1, mini = false) => {
     mocked.heights = heights
     const stop = new AbortController()
+    const names = ['1080p60', '360p', 'Audio only', '160p']
     const settings = () => [{ label: 'Quality' as const, names, selected, choose: () => {} }]
     startRecording(media(), { type: 'hls', url: recordingRoot + '42.m3u8' }, vi.fn(), stop.signal,
-      { channel: 'lake', main: media(), stream: { live: true, settings, window: () => undefined }, show: () => true, fail: vi.fn() })
+      { channel: 'lake', mini, main: media(), stream: { live: true, settings, window: () => undefined }, show: () => true, fail: vi.fn() })
     stop.abort()
     const { levels, startLevel } = mocked.last
     return [levels.map(level => level.height), levels[startLevel]!.height]
@@ -192,6 +193,9 @@ it('a recording starts small, up to 720p or the quality the viewer chose, and at
   expect(sizes(all, 2)).toEqual([[160, 360, 480, 720], 480])
   expect(sizes([1080])).toEqual([[1080], 1080])
   expect(sizes([1080], 1)).toEqual([[1080], 1080])
+  expect(sizes(all, -1, true)).toEqual([[160, 360], 360])
+  expect(sizes(all, 3, true)).toEqual([[160], 160])
+  expect(sizes([0, 480, 720], -1, true)).toEqual([[480], 480])
 })
 
 it('a recording moves as far as the viewer does, and stays when the main video skips a gap by itself', () => {

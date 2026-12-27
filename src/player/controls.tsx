@@ -30,10 +30,10 @@ const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(n, hi
 
 // ResizeObserver sees the video element, including its bars. A quality
 // switch can also change the decoded ratio without resizing the element.
-const usePictureInsets = (picture: HTMLVideoElement, mini: boolean) => {
+const usePictureInsets = (picture: HTMLVideoElement) => {
   useLayoutEffect(() => {
     const player = picture.parentElement
-    if (mini || !player) return
+    if (!player) return
     const measure = () => {
       const { width, height } = picture.getBoundingClientRect()
       const w = picture.videoWidth, h = picture.videoHeight
@@ -55,7 +55,7 @@ const usePictureInsets = (picture: HTMLVideoElement, mini: boolean) => {
       player.style.removeProperty('--letterbox-y')
       player.removeAttribute('data-narrow-bars')
     }
-  }, [picture, mini])
+  }, [picture])
 }
 
 // hls.js listens to native text track changes. A single list covers its WebVTT tracks and
@@ -150,7 +150,7 @@ type Props = PlayerSettings & {
 export const Controls = ({ video, picture, stream, recording, audio, prefs, change, ambient, onAmbient, minimize, restore, hasPreview, allowAutomaticMusic,
   storyboard, chapters, title, watchTools, fullscreenChat, openOverlay, onLowLatency, onPlaybackRate, keepPlaying, onKeepPlaying,
   autoMusic, onAutoMusic, sleep, onSleep, pip, voice }: Props) => {
-  usePictureInsets(picture ?? video, !!restore && !pip.child)
+  usePictureInsets(picture ?? video)
   const mini = useRef(minimize)
   mini.current = restore ?? minimize
   const player = usePlayer()

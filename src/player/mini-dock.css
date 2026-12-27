@@ -17,13 +17,18 @@
 .watch.mini > .chat { display: none }
 .watch.mini .video-wrap, .watch.mini .player { height: 100%; width: 100%; min-height: 0; max-height: none }
 .watch.mini .player { border-radius: 12px 12px 0 0 }
-/* While native PiP is open the small dock mirrors only the selected picture. */
+/* The dock shows just the selected picture. The other video keeps its clock and buffer. */
 .watch.mini .player:has(.break-preview[data-size=large]) > .main-video,
 .watch.mini .break-preview[data-size=small] { pointer-events: none; opacity: 0 }
 .watch.mini .swap-pictures { display: none }
+.watch.mini .player:has(.controls) > .over-screen .screen-lanes {
+  --lane-top: 44px;
+  --lane-bottom: max(44px, var(--clear, 0px));
+}
 .watch.mini video, .dock-meta, .dock-resize { touch-action: none }
 .watch.mini .controls {
   inset: 0;
+  z-index: 2;
   height: 100%;
   display: block;
   pointer-events: none;
@@ -139,6 +144,7 @@
    stays intact across rotation or a temporary narrow window. */
 @media (max-width: 739px), (max-height: 319px) {
   .watch.mini {
+    --strip-picture: min(34%, 140px);
     inset: auto 0 var(--bottom);
     width: 100%;
     height: 80px;
@@ -148,9 +154,14 @@
   .content:has(> .watch.mini) { padding-bottom: 80px }
   .watch.mini > article { height: 100% }
   .watch.mini .player { border-radius: 0; background: var(--panel) }
-  .watch.mini .player :is(video, .handoff-frame) { width: min(34%, 140px); height: 100%; object-fit: cover; touch-action: auto }
+  .watch.mini .player :is(video, .handoff-frame) { width: var(--strip-picture); height: 100%; object-fit: cover; touch-action: auto }
+  .watch.mini .player > .over-screen { inset: 0 auto auto 0; width: var(--strip-picture); height: 100% }
+  .watch.mini .player:has(.controls) > .over-screen .screen-lanes { --lane-top: 3px; --lane-bottom: 24px; inset-inline: 3px }
+  .watch.mini .screen-message { font-size: min(var(--size), 16cqh, var(--message-area) * .56cqh) }
+  .watch.mini .screen-body { -webkit-line-clamp: 2 }
+  .watch.mini .screen-author { max-width: 35cqw; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
   .watch.mini .speed-boost-pill { clip-path: inset(50%) }
-  .watch.mini .controls { left: min(34%, 140px); right: 80px; background: none }
+  .watch.mini .controls { left: var(--strip-picture); right: 80px; background: none }
   .watch.mini .control-row { justify-content: flex-start; padding: 0 0 0 6px; gap: 2px; color: var(--text) }
   .watch.mini .control-row :is(.edge,.playtime,.pip,.toggle-captions), .watch.mini .control-row .volume-control input,
   .watch.mini :is(.dock-move,.dock-resize) { display: none }
@@ -161,7 +172,7 @@
   .mini-heading { inset: 0 4px 0 auto; align-items: center; color: var(--text) }
   .mini-heading svg { filter: none }
   .watch.mini .dock-meta {
-    position: absolute; bottom: 0; width: min(34%, 140px); height: auto; color: white;
+    position: absolute; bottom: 0; width: var(--strip-picture); height: auto; color: white;
     background: linear-gradient(transparent, #07070bdb); padding: 14px 6px 5px; pointer-events: none;
   }
   .dock-meta .dock-text { padding: 0; pointer-events: auto }

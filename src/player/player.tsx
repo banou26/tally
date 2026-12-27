@@ -57,6 +57,7 @@ type Props = PlayerSettings & {
   audio: PlayerAudio
   subscriber?: Session
   checkingSubscription?: boolean
+  recorded?: boolean
   recordingSession?: Session
   signInForRecording?: () => void
   restoring?: boolean
@@ -126,7 +127,7 @@ type Stage = {
   onSleep: (sleep?: Sleep) => void
 }
 
-const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscription, recordingSession, signInForRecording, restoring, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
+const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscription, recorded, recordingSession, signInForRecording, restoring, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
   storyboardUrl, chapters, mediaMeta, onPhase, onVideo, onStream, onStoryboard, onPublished, watchTools, fullscreenChat, openOverlay, minimize, restore, handoff,
   lowLatency = true, onLowLatency, preferredQuality, onQuality, playbackRate = 1, onPlaybackRate, keepPlaying, onKeepPlaying,
   autoMusic, onAutoMusic, backToLive, offline, again, element, second, picture, onPicture, pip, voice, sleep, onSleep }: Props & Stage) => {
@@ -167,7 +168,6 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
   const [poster, setPoster] = useState<string>()
   const [stream, setStream] = useState<StreamControls>()
   const resumeAt = useRef<number | null | undefined>(watchTools?.resumeAt)
-  const [floating, setFloating] = useState(false)
   const [storyboard, setStoryboard] = useState<{ url: string, board: VodStoryboard }>()
   const [boosting, setBoosting] = useState(false)
   const boostRef = useRef<ReturnType<typeof createSpeedBoostController> | undefined>(undefined)
@@ -178,29 +178,6 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
   const [choosing, setChoosing] = useState(false)
   const [invalid, setInvalid] = useState(false)
   const live = target.kind === 'live'
-  useLayoutEffect(() => {
-    if (!live || !document.pictureInPictureEnabled) return
-    // A native window can outlive the watch page. Follow either picture within
-    // this player, including a handoff that briefly leaves the window unowned.
-    const surface = element.current!.parentElement!
-    let timer: number | undefined
-    const sync = () => {
-      clearTimeout(timer)
-      setFloating(!!document.pictureInPictureElement && surface.contains(document.pictureInPictureElement))
-    }
-    const leave = () => {
-      clearTimeout(timer)
-      timer = window.setTimeout(sync, 0)
-    }
-    surface.addEventListener('enterpictureinpicture', sync, true)
-    surface.addEventListener('leavepictureinpicture', leave, true)
-    sync()
-    return () => {
-      clearTimeout(timer)
-      surface.removeEventListener('enterpictureinpicture', sync, true)
-      surface.removeEventListener('leavepictureinpicture', leave, true)
-    }
-  }, [live])
   const position = target.kind === 'video' ? target.seconds : 0
   const appliedPosition = useRef(position)
   const latencyPreference = useRef(lowLatency)
@@ -763,8 +740,8 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
       {seekBadge.delta > 0 ? '+' : ''}{seekBadge.delta}s
     </span>}
     {boosting && <span class="speed-boost-pill" role="status" aria-live="polite">2× speed</span>}
-    {phase === 'active' && live && (!restore || floating || element.current?.ownerDocument !== document) && !storiesOpen && prefs.liveDuringBreaks && stream && source?.preview &&
-      <BreakPreview main={element.current!} video={second.current!} stream={stream} resolve={source.preview} recorded={!!watchTools?.archive}
+    {phase === 'active' && live && !storiesOpen && prefs.liveDuringBreaks && stream && source?.preview &&
+      <BreakPreview main={element.current!} video={second.current!} stream={stream} resolve={source.preview} recorded={recorded}
         channel={target.id} audio={audio} onPicture={onPicture} />}
     <canvas class="handoff-frame" ref={still} width={0} height={0} hidden aria-hidden="true" />
     {backToLive && (phase !== 'active' || !stream || !share) &&

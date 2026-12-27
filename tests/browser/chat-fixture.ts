@@ -54,5 +54,5 @@ export const open = async (page: Page, options: { mod?: boolean, cheer?: boolean
     answered = resolve
     push('PING :fixture')
   })
-  return { draft, log, push: (line: string) => push(line), arrived, drop }
+  return { draft, log, push: (line: string) => push(line), arrived, drop, joins: () => joined }
 }

@@ -507,6 +507,21 @@ const check = async (page, path) => {
     await button('Over-screen chat messages').click()
     await expect(player.locator('.over-screen')).toHaveAttribute('aria-hidden', 'true')
     await expect.poll(() => player.locator('.screen-message').count(), { timeout: 30_000 }).toBeGreaterThan(0)
+    await app.getByRole('link', { name: 'Browse', exact: true }).click()
+    const dock = app.getByRole('complementary', { name: 'Mini player' })
+    await expect(dock.locator('.over-screen')).toBeVisible()
+    await expect(dock.locator('aside.chat')).toBeHidden()
+    const docked = await measure()
+    const initial = await dock.locator('.screen-message').elementHandles()
+    await expect.poll(async () => {
+      const count = await dock.locator('.screen-message:visible').count()
+      return count > 0 && !(await Promise.all(initial.map(line => line.evaluate(el => el.isConnected)))).some(Boolean)
+    }, { timeout: 25_000 }).toBe(true)
+    await expect.poll(async () => (await measure()).seconds).toBeGreaterThan(docked.seconds)
+    await button('Return to channel').click()
+    expect(await log.evaluate(node => node.isConnected)).toBe(true)
+    await expect(local).toHaveValue('Keep this draft local')
+    console.log('New messages in the mini player, same room on return')
     if (mode !== '--fkn' && await page.evaluate(() => !!window.documentPictureInPicture)) {
       await player.hover()
       const [pip] = await Promise.all([
