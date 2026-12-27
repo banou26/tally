@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { button, clocks, main, picture, play, position, reads, status } from './continuity'
 import { choose } from './fixture'
 
@@ -38,25 +38,26 @@ test('the recording goes back as far as the viewer, past the reach of a simultan
   expect(await reads(page)).toEqual([])
 })
 
-test('a viewer who already watches further back gets the recording at their own moment', async ({ page }) => {
+const rewindIntoBreak = async (page: Page, mini: boolean) => {
   await play(page, { windowSegments: 15, start: 8, end: 16, recording: 'public', anotherBreak: true })
   await expect.poll(() => position(page)).toBeGreaterThan(22)
+  if (mini) {
+    await page.locator('.player').press('i')
+    await expect(page.locator('.watch.mini')).toBeVisible()
+  }
   await main(page).evaluate((v: HTMLVideoElement) => { v.currentTime = 5 })
   await expect(picture(page)).toBeVisible({ timeout: 9000 })
   const [red, blue] = await clocks(page)
   expect(Math.abs(red! - blue!)).toBeLessThan(1.5)
+}
+
+test('a viewer who already watches further back gets the recording at their own moment', async ({ page }) => {
+  await rewindIntoBreak(page, false)
 })
 
 test('a break reached behind live in the mini player uses a small recording at the viewer’s position', async ({ page }) => {
   await page.addInitScript(() => Reflect.set(window, 'recordingLevels', [160, 360, 480, 720, 1080]))
-  await play(page, { windowSegments: 15, start: 8, end: 16, recording: 'public', anotherBreak: true })
-  await expect.poll(() => position(page)).toBeGreaterThan(22)
-  await page.locator('.player').press('i')
-  await expect(page.locator('.watch.mini')).toBeVisible()
-  await main(page).evaluate((v: HTMLVideoElement) => { v.currentTime = 5 })
-  await expect(picture(page)).toBeVisible({ timeout: 9000 })
-  const [red, blue] = await clocks(page)
-  expect(Math.abs(red! - blue!)).toBeLessThan(1.5)
+  await rewindIntoBreak(page, true)
   const heights = await page.evaluate(() => (Reflect.get(window, 'recordingReads') as string[]).map(path => Number(path.split('/')[2])))
   expect(heights.length).toBeGreaterThan(0)
   expect(Math.max(...heights)).toBeLessThanOrEqual(360)
@@ -92,28 +93,48 @@ test('the next break asks for the recording again', async ({ page }) => {
   expect(await reads(page)).toEqual(['twitchdev'])
 })
 
-test('a fully buffered recording stuck on its first frame gets one retry and must move before taking sound', async ({ page }) => {
-  await page.addInitScript(() => {
+const holdRecording = async (page: Page, recover = false) => {
+  await page.addInitScript(recover => {
     const hold = (event: Event) => {
       const video = event.target
       if (!(video instanceof HTMLVideoElement) || !video.matches('.break-preview') || video.seeking ||
         video.readyState < 3 || video.paused || Reflect.has(window, 'stuckRecording')) return
       const attempts: number[] = []
       Reflect.set(window, 'stuckRecording', attempts)
-      // Simulate a decoder that reports playing but never leaves the initial seek.
+      // Simulate a decoder that reports playing but stays on the initial seek.
       // The seek itself moves the clock once. A frame still has to follow it.
       let at = video.currentTime
       Object.defineProperty(video, 'currentTime', {
         configurable: true, get: () => at, set(value: number) {
           attempts.push(value - at)
+          if (recover) {
+            Reflect.deleteProperty(video, 'currentTime')
+            video.currentTime = value
+            return
+          }
           at = value
           video.dispatchEvent(new Event('timeupdate'))
         },
       })
     }
     for (const type of ['playing', 'timeupdate', 'seeked']) document.addEventListener(type, hold, true)
-  })
-  await play(page, { windowSegments: 15, start: 4, recording: 'public', anotherBreak: true })
+  }, recover)
+}
+
+test('a delayed first frame resumes at the rewound viewer’s position in the mini player', async ({ page }) => {
+  await holdRecording(page, true)
+  await rewindIntoBreak(page, true)
+  const attempts = await page.evaluate(() => Reflect.get(window, 'stuckRecording') as number[])
+  expect(attempts).toHaveLength(1)
+  expect(attempts[0]).toBeGreaterThan(1)
+  await expect(picture(page)).toHaveJSProperty('muted', false)
+  await expect(main(page)).toHaveJSProperty('muted', true)
+})
+
+test('a fully buffered recording stuck on its first frame gets one retry and must move before taking sound', async ({ page }) => {
+  await holdRecording(page)
+  // Playback begins at 24s. A break ending at 26s can finish between observing the retry and checking its sound.
+  await play(page, { windowSegments: 15, start: 4, end: 32, recording: 'public', anotherBreak: true })
   await page.getByLabel('Volume', { exact: true }).fill('0.6')
   const attempts = () => page.evaluate(() => Reflect.get(window, 'stuckRecording') as number[] | undefined)
   await expect.poll(attempts, { timeout: 6500 }).toEqual([expect.closeTo(0.1, 3)])

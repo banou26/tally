@@ -83,14 +83,15 @@ const setup = (initialDelay = 0) => {
   return { main, preview, advance, unmute, show, fail, stop, stream }
 }
 
-const recordingStart = () => {
+const recordingStart = (elapsed?: StreamControls['elapsed']) => {
   const stop = new AbortController()
   const main = media()
   const video = media()
+  if (elapsed) Object.assign(video, { currentTime: elapsed.now, buffered: { length: 1, start: () => 900, end: () => 1000 } })
   const show = vi.fn(() => true)
   const fail = vi.fn()
   startRecording(video, { type: 'hls', url: recordingRoot + '42.m3u8' }, vi.fn(), stop.signal,
-    { channel: 'lake', main, stream: { live: true, window: () => undefined }, show, fail })
+    { channel: 'lake', main, stream: { live: true, elapsed, window: () => undefined }, show, fail })
   const stall = () => mocked.last.emit(Hls.Events.ERROR, null, { details: Hls.ErrorDetails.BUFFER_STALLED_ERROR, fatal: false })
   video.dispatchEvent(new Event('playing'))
   return { stop, main, video, show, fail, stall }
@@ -121,6 +122,41 @@ it('a recording that stays stuck after its one seek gives the next source a turn
   expect(video.currentTime).toBeCloseTo(10.1)
   expect(fail).toHaveBeenCalledExactlyOnceWith('Playback interrupted')
   expect(show).not.toHaveBeenCalled()
+  stop.abort()
+})
+
+it('a stalled first frame catches up only by what the main picture played, leaving room to continue', () => {
+  for (const [position, ahead, moved, expected] of [
+    [940, 20, 1.8, 1.8],
+    [940, 2, 1.8, 1],
+    [981.5, 10, 1.8, 0.5],
+    [982, 10, 1.8, 0.1],
+    [940, 20, 0, 0.1],
+  ] as const) {
+    const elapsed = { now: position, end: 1000 }
+    const { video, main, stall, show, stop } = recordingStart(elapsed)
+    main.currentTime += moved
+    elapsed.now += moved
+    // A refreshed playlist must not give a viewer at live the whole next step in a single jump.
+    elapsed.end += 10
+    Object.assign(video, { buffered: { length: 1, start: () => position - 1, end: () => position + ahead } })
+    stall()
+    expect(video.currentTime - position).toBeCloseTo(expected)
+    expect(main.currentTime).toBeCloseTo(10 + moved)
+    video.dispatchEvent(new Event('seeked'))
+    expect(show).not.toHaveBeenCalled()
+    video.currentTime += 0.2
+    video.dispatchEvent(new Event('timeupdate'))
+    expect(show).toHaveBeenCalledExactlyOnceWith(true)
+    stop.abort()
+  }
+})
+
+it('without a broadcast clock a stuck recording gets only the small decoder seek', () => {
+  const { video, main, stall, stop } = recordingStart()
+  main.currentTime += 2
+  stall()
+  expect(video.currentTime).toBeCloseTo(10.1)
   stop.abort()
 })
 

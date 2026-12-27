@@ -291,7 +291,7 @@ export const startRecording = (
   hls.stream = stream
   let sound = false
   let presented = false
-  let firstTime: number | undefined
+  let first: { time: number, main: number, limit: number } | undefined
   signal.addEventListener('abort', () => hls.destroy(), { once: true })
   hls.once(Hls.Events.MANIFEST_PARSED, () => {
     // Two pictures decode at once. Respect a lower viewer choice and channels with only one recording size.
@@ -321,17 +321,28 @@ export const startRecording = (
     if (data.fatal) return fail('Picture unavailable')
     if (data.details !== Hls.ErrorDetails.BUFFER_STALLED_ERROR || signal.aborted || presented ||
       main.paused || main.seeking || video.paused || video.seeking || video.readyState < 3 ||
-      video.currentTime !== firstTime || video.buffered.length !== 1 || bufferedAhead(video) < 1) return
+      !first || video.currentTime !== first.time || video.buffered.length !== 1) return
+    const ahead = bufferedAhead(video)
+    if (ahead < 1) return
     if (nudged) return fail('Playback interrupted')
     nudged = true
-    // A seek is not evidence that the recording started moving.
-    firstTime = undefined
-    video.currentTime += hls.config.nudgeOffset
+    // A rewound viewer can lose two seconds waiting for this event. Recover only what
+    // the main video played, keeping a second in the buffer and the original live margin.
+    const lost = Math.min(main.currentTime - first.main, first.limit - first.time, ahead - 1)
+    first = undefined
+    video.currentTime += Math.max(hls.config.nudgeOffset, lost)
   })
   const verify = () => {
     if (signal.aborted || presented || video.paused || video.seeking || video.readyState < 3 || !video.videoWidth) return
-    firstTime ??= video.currentTime
-    if (video.currentTime <= firstTime || video.getVideoPlaybackQuality().totalVideoFrames < 2) return
+    // A seek is not evidence of motion. A new playlist during the stall cannot extend this limit.
+    if (!first) {
+      const end = hls.latestLevelDetails?.edge
+      const elapsed = stream.elapsed
+      const limit = end != null && elapsed ? recordingPosition(end, elapsed.end) : video.currentTime
+      first = { time: video.currentTime, main: main.currentTime, limit }
+      return
+    }
+    if (video.currentTime <= first.time || video.getVideoPlaybackQuality().totalVideoFrames < 2) return
     if (hasStreamAudio(stream.metrics?.().codecs) && !sound) return fail('Missing sound')
     video.muted = true
     presented = show(sound)
