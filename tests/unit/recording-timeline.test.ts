@@ -12,10 +12,14 @@ it('matches Monday columns, local midnight, leap years and whole months across c
   expect(monthDays('2025-02-01').dates).toHaveLength(28)
   expect(monthDays('2026-03-01').offset).toBe(6)
   expect(monthDays('2026-06-01').offset).toBe(0)
-  const march = monthDays('2026-03-30')
-  expect(march.dates.map(({ date }) => date.getDate())).toEqual(Array.from({ length: 31 }, (_, i) => i + 1))
-  expect(march.dates.every(({ date }) => date.getHours() === 12)).toBe(true)
+  for (const month of ['2026-03', '2011-12']) {
+    const grid = monthDays(month + '-31')
+    expect(grid.dates.map(({ key }) => key)).toEqual(Array.from({ length: 31 }, (_, i) =>
+      month + '-' + String(i + 1).padStart(2, '0')))
+    expect(grid.dates.every(({ date, key }) => date.toISOString().slice(0, 10) === key)).toBe(true)
+  }
 })
+
 const on = (day: number, hour = 12) => new Date(2026, 11, day, hour).toISOString()
 const item = (id: string, date?: string): LibraryEntry => ({
   target: { kind: 'video', id, seconds: 2 }, thumbnail: '', title: 'Café ' + id, channel: 'studio', game: 'Art', date,

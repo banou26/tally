@@ -4,11 +4,11 @@ import { ChevronLeft, ChevronRight } from 'lucide-preact'
 import { monthDays, type RecordingDay } from './recording-timeline'
 
 const format = (options: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat(undefined, { ...options, calendar: 'gregory', numberingSystem: 'latn' })
+  new Intl.DateTimeFormat(undefined, { ...options, timeZone: 'UTC', calendar: 'gregory', numberingSystem: 'latn' })
 const month = format({ year: 'numeric', month: 'long' })
 const dayName = format({ dateStyle: 'full' })
 const weekday = format({ weekday: 'short' })
-const weekdays = Array.from({ length: 7 }, (_, i) => weekday.format(new Date(2024, 0, 1 + i)))
+const weekdays = Array.from({ length: 7 }, (_, i) => weekday.format(Date.UTC(2024, 0, 1 + i)))
 const count = (n: number) => n + (n === 1 ? ' recording' : ' recordings')
 
 /** Step through months with results, leaving loading and filters to the surrounding shelf. */

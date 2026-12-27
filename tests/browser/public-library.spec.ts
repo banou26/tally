@@ -121,9 +121,10 @@ test('guest shelves open on demand, keep the player mounted and list subscriber-
 })
 
 test('the calendar skips empty months and keeps undated broadcasts reachable with live chat actions', async ({ page }) => {
+  const leap = await page.evaluate(() => new Date(2024, 1, 29, 12).toISOString())
   const { calls, shelf } = await open(page, () => ({ videos: rows([
     { ...video, publishedAt: '2026-12-25T12:00:00Z' },
-    { ...video, id: '412', title: 'Leap day', publishedAt: '2024-02-29T12:00:00Z' },
+    { ...video, id: '412', title: 'Leap day', publishedAt: leap },
     { ...video, id: '413', title: 'No date', publishedAt: null },
   ]) }))
   const original = (await page.locator('video.main-video').elementHandle())!
@@ -147,6 +148,19 @@ test('the calendar skips empty months and keeps undated broadcasts reachable wit
   await expect(shelf.getByRole('button', { name: /Date unavailable/ })).toHaveCount(0)
   expect(calls).toEqual(['TallyBroadcasts'])
   expect(await original.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
+})
+
+test.describe('calendar in a zone that skipped December 30, 2011', () => {
+  test.use({ timezoneId: 'Pacific/Apia', locale: 'en-US' })
+  test('one button per date, with only the local recording day enabled', async ({ page }) => {
+    const { shelf } = await open(page, () => ({ videos: rows([{ ...video, publishedAt: '2011-12-30T11:00:00Z' }]) }))
+    await shelf.getByRole('button', { name: 'Recent broadcasts' }).click()
+    await shelf.getByRole('button', { name: 'Calendar view' }).click()
+    await expect(shelf.locator('button[data-date="2011-12-30"]')).toBeDisabled()
+    const day = shelf.locator('button[data-date="2011-12-31"]')
+    await expect(day).toHaveAccessibleName(/Saturday, December 31, 2011, 1 recording/)
+    await expect(day).toHaveAttribute('aria-pressed', 'true')
+  })
 })
 
 test('the channel broadcast list groups by day and keeps its live chat actions and active player', async ({ page }) => {

@@ -2,14 +2,14 @@ import type { LibraryEntry } from './collection'
 
 const two = (value: number) => String(value).padStart(2, '0')
 const dayOf = (date: Date) => date.getFullYear() + '-' + two(date.getMonth() + 1) + '-' + two(date.getDate())
-const printedDay = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', numberingSystem: 'latn' })
+const printedDay = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', calendar: 'gregory', numberingSystem: 'latn' })
 const fold = (value: string) => value.normalize('NFKD').replace(/\p{Mark}/gu, '').toLowerCase().trim()
 
 type Criteria = { from: string, to: string, query: string, oldest: boolean }
 export type RecordingDay<T> = { day: string, label: string, entries: T[] }
 
-/** Group the viewer's loaded recordings only. Twitch's cards have no more than a day, so the recordings of one day
- * keep the order of their list. Undated rows stay last in either direction, and both range endpoints are included. */
+/** Group the viewer's loaded recordings by local day. For equal timestamps, Twitch lists newest first.
+ * Oldest first reverses those ties too. Undated rows stay last and both range endpoints are included. */
 export const recordingDays = <T extends LibraryEntry>(
   entries: readonly T[], now: number, { from, to, query, oldest }: Criteria,
 ) => {
@@ -44,15 +44,17 @@ export const recordingDays = <T extends LibraryEntry>(
   return groups
 }
 
-/** Use local noon and local dates throughout. A day is not always 24 hours long. */
+/** The keys already represent local days. Lay out those dates in UTC so even a time zone
+ * that skipped a whole date cannot map two buttons to the same recordings. */
 export const monthDays = (day: string) => {
-  const start = new Date(day + 'T12:00:00')
-  start.setDate(1)
-  const length = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate()
+  const start = new Date(day.slice(0, 7) + '-01T00:00:00Z')
+  const end = new Date(start)
+  end.setUTCMonth(end.getUTCMonth() + 1, 0)
+  const length = end.getUTCDate()
   const dates = Array.from({ length }, (_, index) => {
     const date = new Date(start)
-    date.setDate(index + 1)
-    return { date, key: dayOf(date) }
+    date.setUTCDate(index + 1)
+    return { date, key: date.toISOString().slice(0, 10) }
   })
-  return { start, offset: (start.getDay() + 6) % 7, dates }
+  return { start, offset: (start.getUTCDay() + 6) % 7, dates }
 }
