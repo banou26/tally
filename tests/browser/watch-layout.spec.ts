@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { lateStart, sameStart, saved, serve, slowEnd, stored } from './fixture'
+import { choose, lateStart, sameStart, saved, serve, slowEnd, stored } from './fixture'
 import { image, pages, side } from '../fixtures/following'
 
 const creator = 'studio'
@@ -112,7 +112,8 @@ test('hovering a past broadcast below live playback preserves the main video, so
   expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['studio', '401'])
 })
 
-test('channel Videos and Watch later remember different layouts without reloading the directory or changing clips', async ({ page }) => {
+test('channel Videos always shows the calendar and timed list without changing Watch later or clips', async ({ page }) => {
+  await choose(page, { feed: { creatorVideosView: 'timeline' } })
   const calls = await open(page, '#/channel/studio/videos')
   const main = page.locator('main')
   const localDay = await page.evaluate(iso => {
@@ -122,7 +123,9 @@ test('channel Videos and Watch later remember different layouts without reloadin
   const day = main.locator('[data-day="' + localDay + '"]')
   const title = main.locator('.media-title')
   await expect(title).toHaveText('Light in the valley')
-  await button(page, 'Timeline view').click()
+  await expect(page.getByRole('region', { name: 'Recording calendar' })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Recording view' })).toHaveCount(0)
+  await expect(day.locator('.broadcast-time')).toBeVisible()
   await expect(day.locator('.tile')).toHaveAttribute('href', '#/video/401')
   await expect(main.getByLabel('Sort videos')).toHaveCount(0)
   await main.getByLabel('Search recordings').fill('Art valley')
@@ -146,14 +149,14 @@ test('channel Videos and Watch later remember different layouts without reloadin
   await expect(day.locator('.media-title')).toHaveText('Light in the valley')
   await expect(player(page)).toHaveCount(0)
   await page.evaluate(() => { location.hash = '#/channel/studio/videos' })
-  await expect(button(page, 'Timeline view')).toHaveAttribute('aria-pressed', 'true')
-  await button(page, 'Grid view').click()
-  await main.getByLabel('Sort videos').selectOption('VIEWS')
-  await button(page, 'Timeline view').click()
-  await button(page, 'Clear Most viewed').click()
+  await expect(page.getByRole('region', { name: 'Recording calendar' })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Recording view' })).toHaveCount(0)
+  const top = button(page, 'Most viewed')
+  await top.click()
+  await expect(top).toHaveAttribute('aria-pressed', 'true')
+  await top.click()
   await expect(day).toBeVisible()
-  await button(page, 'Grid view').click()
-  await expect(main.getByLabel('Sort videos')).toHaveValue('TIME')
+  await expect(top).toHaveAttribute('aria-pressed', 'false')
   await page.evaluate(() => { location.hash = '#/library/later' })
   await expect(button(page, 'Calendar view')).toHaveAttribute('aria-pressed', 'true')
   await expect(day.locator('.media-title')).toHaveText('Light in the valley')
@@ -200,7 +203,7 @@ test('creator tabs group public media, schedule reminders, profile and account a
   await expect(page.locator('.creator-summary')).toContainText('A studio by the water')
   await profile.getByText('Videos').click()
   await expect(page.getByLabel('Video type')).toBeVisible()
-  await page.getByLabel('Sort videos').selectOption('VIEWS')
+  await button(page, 'Most viewed').click()
   await button(page, 'Save for later').click()
   await profile.getByText('Clips').click()
   await expect(page.getByLabel('Clip period')).toBeVisible()

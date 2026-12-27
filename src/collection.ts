@@ -40,7 +40,7 @@ export type Reminder = { key: string, login: string, name: string, title: string
 
 /** These are page kinds, never channel names, account IDs or search terms. */
 export const recordingViews = {
-  followingVideosView: null, creatorVideosView: null,
+  followingVideosView: null,
   recentBroadcastsView: null, searchVideosView: null, continueView: null, watchLaterView: null,
 }
 export type RecordingPage = keyof typeof recordingViews

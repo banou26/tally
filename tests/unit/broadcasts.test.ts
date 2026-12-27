@@ -67,11 +67,19 @@ it('uses only approved images and valid positions and keeps one entry per broadc
   expect(result.videos[1]).toMatchObject({ target: { seconds: 0 }, thumbnail: '', avatar: undefined, date: broadcast.publishedAt })
 })
 
-it('distinguishes an empty feed from a missing page, a repeated cursor and a changed account', () => {
+it('stops on an empty page or a repeated cursor without hiding the last results', () => {
+  expect(parseBroadcasts(page([], true), cursor).next).toBeUndefined()
+  const end = parseBroadcasts(page([{}, { id: '102' }], true), cursor)
+  expect(end.next).toBeUndefined()
+  expect(end.videos).toHaveLength(2)
+})
+
+it('distinguishes an empty feed from a missing page, a missing cursor and a changed account', () => {
   expect(parseBroadcasts(page([])).videos).toEqual([])
   expect(() => parseBroadcasts({ currentUser: { id: '42', followedVideos: null } })).toThrow('unavailable')
-  expect(() => parseBroadcasts(page([], true))).toThrow('cursor')
-  expect(() => parseBroadcasts(page([{}, {}], true), cursor)).toThrow('cursor')
+  expect(() => parseBroadcasts({ currentUser: { id: '42', followedVideos: {
+    edges: [{ node: broadcast }], pageInfo: { hasNextPage: true },
+  } } })).toThrow('cursor')
   expect(() => parseBroadcasts(page([{}]), { ...cursor, viewer: '99' })).toThrowError(expect.objectContaining({ status: 401 }))
   expect(() => parseBroadcasts({ currentUser: null })).toThrowError(expect.objectContaining({ status: 401 }))
 })

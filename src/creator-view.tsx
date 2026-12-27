@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks'
-import { ArrowUpRight, Bell, BellRing, CalendarDays, ChevronRight, Play, Radio } from 'lucide-preact'
+import { ArrowUpRight, Bell, BellRing, CalendarDays, ChevronRight, Play, Radio, X } from 'lucide-preact'
 import type { Session } from './auth'
 import { compactCount, previewURL, type Catalog } from './catalog'
 import { ChannelAbout } from './channel-about'
@@ -9,7 +9,7 @@ import type { useDirectory } from './directory'
 import { VideoCard } from './discovery-video'
 import { publicRecordingsPage, type ClipPeriod, type LibraryCard, type VideoType, type VideoSort } from './library'
 import { OfflineHero } from './offline'
-import { RecordingView, VideoOrder } from './recording-shelves'
+import { BroadcastTimeline } from './recording-shelves'
 import { Loading } from './loading'
 import type { PurchaseIntent } from './purchase'
 import { channelHref } from './routes'
@@ -117,14 +117,17 @@ export const CreatorShelf = ({ kind, login, name, avatar, verified, full, exclud
         <select aria-label="Video type" value={type} onChange={e => { setMore(false); setType(e.currentTarget.value as VideoType) }}>
           <option value="ARCHIVE">Past broadcasts</option><option value="HIGHLIGHT">Highlights</option><option value="UPLOAD">Uploads</option>
         </select>
-        <VideoOrder page="creatorVideosView" value={sort} change={value => { setMore(false); setSort(value) }} />
+        <button type="button" class="view-filter" aria-pressed={sort === 'VIEWS'}
+          onClick={() => { setMore(false); setSort(sort === 'VIEWS' ? 'TIME' : 'VIEWS') }}>
+          Most viewed{sort === 'VIEWS' && <X size={14} aria-hidden="true" />}
+        </button>
       </>}
     </div>}
     {failed ? <p role="status">Couldn’t load {kind}. <button onClick={() => setRetry(n => n + 1)}>Retry</button></p>
       : !rows ? <Loading kind="library" label={'Loading ' + kind} />
         : !rows.length ? <p role="status">No {kind}.</p>
-          : full && !clips ? <RecordingView page="creatorVideosView" entries={rows} cards={cards} /> : cards(full ? rows : rows.slice(0, 4))}
-    {full && page?.hasMore && !more && <div class="expand-row"><button onClick={() => setMore(true)}>Show more</button></div>}
+          : full && !clips ? <BroadcastTimeline entries={rows} remember={remember} onDownload={onDownload} /> : cards(full ? rows : rows.slice(0, 4))}
+    {full && !failed && page?.hasMore && !more && <div class="expand-row"><button onClick={() => setMore(true)}>Show more</button></div>}
   </section>
 }
 

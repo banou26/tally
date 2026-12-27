@@ -22,7 +22,7 @@ const buildQuery = (kind: Library['kind'], limit: PageSize, type: VideoType, sor
   return kind === 'videos'
     ? `query TallyBroadcasts($login: String!) {
     user(login: $login) { login videos(first: ${limit}, type: ${type}, sort: ${sort}) { pageInfo { hasNextPage } edges { node {
-      id title lengthSeconds viewCount publishedAt previewThumbnailURL(width: 480, height: 270)
+      id title lengthSeconds viewCount createdAt publishedAt previewThumbnailURL(width: 480, height: 270)
       ${chapterFields}
       game { displayName slug } resourceRestriction { type }
     } } } }
@@ -78,7 +78,8 @@ export const publicRecordingsPage = async (
     if (typeof id !== 'string' || !(videos ? /^\d{1,24}$/ : /^[\w-]{1,128}$/).test(id)) continue
     const title = typeof node.title === 'string' ? node.title.trim() : ''
     const seconds = videos ? node.lengthSeconds : node.durationSeconds
-    const date = videos ? node.publishedAt : node.createdAt
+    const date = videos && (type !== 'ARCHIVE' || !Number.isFinite(Date.parse(node.createdAt ?? '')))
+      ? node.publishedAt : node.createdAt
     cards.set(id, {
       target: videos ? { kind: 'video', id, seconds: 0 } : { kind: 'clip', id },
       title: title.slice(0, 200), thumbnail: thumbnail(videos ? node.previewThumbnailURL : node.thumbnailURL),

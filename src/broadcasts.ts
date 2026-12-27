@@ -64,7 +64,7 @@ const recording = (item: Broadcast): FollowedVideo | undefined => {
 }
 
 /** Advance by the last raw edge, even when every recording on this page was filtered out. */
-export const parseBroadcasts = ({ currentUser }: Result, previous?: BroadcastCursor): FollowingPage => {
+export const parseBroadcasts = ({ currentUser }: Result, previous?: BroadcastCursor): FollowingPage & { next?: BroadcastCursor } => {
   const viewer = currentUser?.id
   if (currentUser === null || previous && viewer && previous.viewer !== viewer) {
     throw Object.assign(Error('Twitch session ended.'), { status: 401 })
@@ -76,10 +76,10 @@ export const parseBroadcasts = ({ currentUser }: Result, previous?: BroadcastCur
     throw Error('Broadcasts unavailable.')
   }
   let next: BroadcastCursor | undefined
-  if (more) {
-    const after = edges.at(-1)?.cursor
-    if (typeof after !== 'string' || !after || after === previous?.after) throw Error('Missing broadcast cursor.')
-    next = { viewer, after }
+  if (more && edges.length) {
+    const after = edges.findLast(edge => edge?.cursor)?.cursor
+    if (typeof after !== 'string' || !after) throw Error('Missing broadcast cursor.')
+    if (after !== previous?.after) next = { viewer, after }
   }
   const videos = new Map<string, FollowedVideo>()
   for (const edge of edges) {
@@ -90,22 +90,42 @@ export const parseBroadcasts = ({ currentUser }: Result, previous?: BroadcastCur
   return { videos: [...videos.values()], channels: [], games: [], account: account ?? {}, next }
 }
 
-/** The first page can also populate the sidebar when the viewer opened the timeline directly. */
-export const broadcastPage = async (session: Session, signal: AbortSignal, previous?: BroadcastCursor) => {
+/** Fill the viewer's local month, showing each page as it arrives. Show more fills the
+ * month at the end of the list. Keep one directory open for the whole sequence. */
+export const broadcastMonth = async (session: Session, signal: AbortSignal, prior: FollowingPage | undefined,
+  show: (data: FollowingPage, loading: boolean) => void) => {
+  const oldest = prior?.videos.findLast(row => row.date)?.date
+  const start = oldest ? new Date(oldest) : new Date()
+  start.setDate(1)
+  start.setHours(0, 0, 0, 0)
+  const videos = new Map(prior?.videos.map(row => [row.target.id, row]))
+  const seen = new Set<string>()
+  let cursor = typeof prior?.next === 'object' ? prior.next : undefined
   const done = new AbortController()
   const read = accountRequests(session, AbortSignal.any([signal, done.signal]), 'broadcasts')
   try {
-    return await read(async (frame, active) => {
-      const [page, account] = await Promise.all([
-        accountRequest<Result>(frame, active, query(!previous), { cursor: previous?.after ?? null }).then(data => parseBroadcasts(data, previous)),
-        !previous && accountRail(frame, active).catch(error => {
-          if (active.aborted || isFatalFrameError(error)) throw error
-        }),
-      ])
-      // Twitch can show the avatar before it has drawn a single channel. Keep a complete
-      // sidebar's order and offline rows, otherwise use the live list from the same account.
-      if (account) page.account = account.whole ? account : { ...account, ...page.account }
-      return page
+    await read(async (frame, active) => {
+      let rail = prior?.account
+      do {
+        active.throwIfAborted()
+        if (cursor) seen.add(cursor.after)
+        const [response, account] = await Promise.all([
+          accountRequest<Result>(frame, active, query(!cursor), { cursor: cursor?.after ?? null }),
+          !cursor && accountRail(frame, active).catch(error => {
+            if (active.aborted || isFatalFrameError(error)) throw error
+          }),
+        ])
+        active.throwIfAborted()
+        const page = parseBroadcasts(response, cursor)
+        // The avatar can appear before Twitch has drawn the sidebar.
+        if (!rail) rail = account && account.whole ? account : { ...account, ...page.account }
+        for (const row of page.videos) videos.set(row.target.id, row)
+        cursor = page.next && !seen.has(page.next.after) ? page.next : undefined
+        const last = page.videos.findLast(row => row.date)?.date
+        const loading = !!cursor && (!last || Date.parse(last) >= start.getTime())
+        show({ ...page, account: rail, next: cursor, videos: [...videos.values()] }, loading)
+        if (!loading) break
+      } while (cursor)
     })
   } finally { done.abort() }
 }

@@ -29,16 +29,34 @@ const setup = async (page: Page, { guest = false, cloud = false, mode = '', star
         if (name !== 'TallyFollowingBroadcasts') throw Error('Unexpected account operation')
         history.push(cursor ?? null)
         const state = Reflect.get(window, 'mode')
-        if (state === 'late') await new Promise(resolve => { Reflect.set(window, 'finishBroadcasts', resolve) })
+        if (state === 'late' || state === 'hold-next' && cursor) {
+          await new Promise(resolve => { Reflect.set(window, 'finishBroadcasts', resolve) })
+        }
         if (state === 'failure' && cursor) throw Error('Try again')
-        if (cursor && cursor !== 'older-page') throw Error('Wrong page')
         const repeated = video(102, 'river', 'Morning draw', 26, 8)
-        const items = state === 'empty' ? [] : cursor ? [
+        if (state === 'month' || state === 'loop') {
+          const pages = [
+            Array.from({ length: 50 }, (_, i) => video(200 + i, 'lake', 'Stream ' + i, 26 - Math.floor(i / 20), 23 - i % 20)),
+            [{ ...repeated, status: 'RECORDING' }],
+            [video(249, 'lake', 'Overlap', 24, 14), video(300, 'lake', 'First day', 1, 0)],
+            [video(301, 'lake', 'Previous month', 0, 23)],
+            [video(302, 'lake', 'Earlier in November', -2, 8)],
+          ]
+          const index = Number(cursor ?? 0)
+          if (history.length > pages.length || !pages[index]) throw Error('Unexpected page')
+          const after = state === 'loop' && index === 2 ? '1' : String(index + 1)
+          return { currentUser: { id: '42', followedVideos: {
+            edges: pages[index]!.map(node => ({ node, cursor: after })), pageInfo: { hasNextPage: index < pages.length - 1 },
+          } } }
+        }
+        if (cursor && cursor !== 'older-page') throw Error('Wrong page')
+        const items = state === 'empty' || cursor && state === 'empty-last' ? [] : cursor ? [
           repeated, video(103, 'lake', 'Night draw', 25, 23),
         ] : [
           repeated, video(101, 'lake', 'Evening draw', 26, 17),
           { ...video(104, 'lake', 'Short highlight', 25, 16), broadcastType: 'HIGHLIGHT' },
           video(105, 'hidden', 'Hidden channel', 26, 15),
+          ...(['manual', 'expired'].includes(state) ? [video(106, 'lake', 'Last month', 0, 10)] : []),
         ]
         return { currentUser: { id: state === 'changed' && cursor ? '43' : '42', followedVideos: {
           edges: items.map(node => ({ node, cursor: 'older-page' })), pageInfo: { hasNextPage: !cursor && !!items.length },
@@ -50,8 +68,49 @@ const setup = async (page: Page, { guest = false, cloud = false, mode = '', star
   await page.goto(start)
 }
 
+test.describe('a month of broadcasts across the local midnight boundary', () => {
+  test.use({ timezoneId: 'Asia/Tokyo' })
+
+  test('loads the whole current month, including a partly loaded day and a page after a filtered one', async ({ page }) => {
+    await setup(page, { mode: 'month' })
+    await expect(cell(page, '2026-12-01')).toBeEnabled()
+    await expect(cell(page, '2026-12-24')).toHaveAccessibleName(/10 recordings/)
+    await expect.poll(() => reads(page)).toEqual([null, '1', '2', '3'])
+    expect((await page.evaluate(() => Reflect.get(window, 'framePaths') as string[]))
+      .filter(path => path === '/directory/following/channels')).toHaveLength(1)
+    await cell(page, '2026-12-01').click()
+    await expect(titles(page)).toHaveText('First day')
+    await expect(page.locator('.broadcast-time')).toHaveText('00:05')
+    await page.getByRole('button', { name: 'Previous month with recordings' }).click()
+    await expect(titles(page)).toHaveText('Previous month')
+    await more(page).click()
+    await expect(cell(page, '2026-11-28')).toBeEnabled()
+    await expect(page.locator('main .expand-row')).toHaveCount(0)
+    expect(await reads(page)).toEqual([null, '1', '2', '3', '4'])
+  })
+})
+
+for (const mode of ['empty-last', 'loop']) test('a terminal broadcast page leaves no footer or extra request: ' + mode, async ({ page }) => {
+  await setup(page, { mode })
+  await expect.poll(() => reads(page)).toEqual(mode === 'loop' ? [null, '1', '2'] : [null, 'older-page'])
+  await expect(page.getByTitle('Twitch account', { exact: true })).toHaveCount(0)
+  await expect(page.locator('main .expand-row, main .no-results')).toHaveCount(0)
+  await expect(titles(page).first()).toBeVisible()
+})
+
+test('leaving while the month loads stops paging and ignores the pending answer', async ({ page }) => {
+  await setup(page, { mode: 'hold-next' })
+  await expect.poll(() => reads(page)).toEqual([null, 'older-page'])
+  await tab(page, 'Videos').click()
+  await expect(page.getByRole('heading', { name: 'Latest videos' })).toBeVisible()
+  await expect(page.getByTitle('Twitch account', { exact: true })).toHaveCount(0)
+  await page.evaluate(() => Reflect.get(window, 'finishBroadcasts')())
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'chatAnswers'))).toBe(2)
+  await expect(page.getByRole('region', { name: 'Recording calendar' })).toHaveCount(0)
+})
+
 test('Following has a separate broadcast timeline that keeps its place and filters across pages', async ({ page }) => {
-  await setup(page, { start: '/#/following/videos' })
+  await setup(page, { start: '/#/following/videos', mode: 'hold-next' })
   await expect(page.getByRole('button', { name: 'Grid view' })).toHaveAttribute('aria-pressed', 'true')
   await tab(page, 'Timeline').click()
   await expect(page).toHaveURL(/#\/following\/timeline$/)
@@ -70,8 +129,10 @@ test('Following has a separate broadcast timeline that keeps its place and filte
   const search = page.getByLabel('Search recordings')
   await search.fill('lake art')
   await expect(titles(page)).toHaveText(['Evening draw'])
-  expect(await reads(page)).toEqual([null])
-  await more(page).click()
+  await expect.poll(() => reads(page)).toEqual([null, 'older-page'])
+  await expect(more(page)).toHaveCount(0)
+  await expect(page.getByTitle('Twitch account', { exact: true })).toHaveCount(1)
+  await page.evaluate(() => Reflect.get(window, 'finishBroadcasts')())
   await expect(cell(page, '2026-12-25')).toHaveAccessibleName(/1 recording$/)
   await expect(titles(page)).toHaveText(['Evening draw'])
   await expect(more(page)).toHaveCount(0)
@@ -109,9 +170,8 @@ test('Following Timeline always shows the calendar and timed list, even with an 
   const yesterday = cell(page, '2026-12-25')
   await expect(today).toHaveAttribute('aria-pressed', 'true')
   await expect(today).toHaveAccessibleName(/2 recordings/)
-  await expect(yesterday).toBeDisabled()
+  await expect(yesterday).toBeEnabled()
   await expect(titles(page)).toHaveText(['Evening draw', 'Morning draw'])
-  await more(page).click()
   await yesterday.click()
   await expect(titles(page)).toHaveText(['Night draw'])
   await expect(page.locator('.broadcast-time')).toHaveText('23:05')
@@ -164,7 +224,6 @@ test('all Timeline pages include chapter markers, never an empty menu or an extr
   await expect(page.locator('main article .tile').first()).toHaveAttribute('href', '#/video/101?t=900s')
   await page.locator('main article').nth(1).locator('.tile').focus()
   await expect(buttons).toHaveCount(1)
-  await more(page).click()
   await cell(page, '2026-12-25').click()
   await expect(buttons).toHaveAccessibleName('Chapters for Night draw')
   await buttons.click()
@@ -178,7 +237,6 @@ test('the website keeps the loaded history and the filter when the next request 
   await expect(titles(page)).toHaveText(['Evening draw', 'Morning draw'])
   await expect(page.getByRole('navigation', { name: 'Channels', exact: true }).locator('a[href="/studio"]')).toBeVisible()
   await page.getByLabel('Search recordings').fill('river')
-  await more(page).click()
   const retry = page.getByRole('button', { name: 'Retry' })
   await expect(retry).toBeVisible()
   await expect(titles(page)).toHaveText(['Morning draw'])
@@ -218,14 +276,16 @@ test('a saved refusal stays quiet, and Retry can ask to read the broadcasts', as
   expect(await page.evaluate(() => Reflect.get(window, 'frameAsks'))).not.toContain('evaluation')
   await page.getByRole('button', { name: 'Retry' }).click()
   await expect(titles(page)).toHaveCount(2)
-  expect(await reads(page)).toEqual([null])
+  await expect.poll(() => reads(page)).toEqual([null, 'older-page'])
 })
 
 for (const mode of ['changed', 'expired']) test('a Twitch account that ' + mode + ' between pages clears the timeline', async ({ page }) => {
   await setup(page, { mode })
-  await expect(titles(page)).toHaveCount(2)
-  if (mode === 'expired') await page.evaluate(() => Reflect.set(window, 'expired', true))
-  await more(page).click()
+  if (mode === 'expired') {
+    await expect(titles(page)).toHaveCount(2)
+    await page.evaluate(() => Reflect.set(window, 'expired', true))
+    await more(page).click()
+  } else await expect.poll(() => reads(page)).toEqual([null, 'older-page'])
   await expect(page.getByRole('button', { name: 'Sign in to see followed channels' })).toBeVisible()
   await expect(titles(page)).toHaveCount(0)
   await expect(page.locator('iframe.catalog-source')).toHaveCount(0)
@@ -245,7 +305,7 @@ test('leaving while broadcasts load removes their page and ignores a late answer
 })
 
 test('refusing a later page hides the earlier broadcasts until an explicit retry', async ({ page }) => {
-  await setup(page)
+  await setup(page, { mode: 'manual' })
   await expect(titles(page)).toHaveCount(2)
   await page.evaluate(() => Reflect.set(window, 'denyEvaluation', true))
   await more(page).click()

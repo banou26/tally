@@ -192,7 +192,8 @@ export const Following = (props: Props) => {
     {failed || manage.denied ? <p class="no-results" role="status">
       {denied || manage.denied ? refusal() : 'Couldn’t load this list.'}
       <button type="button" onClick={manage.denied ? manage.retry : following ? more : retry}>Retry</button>
-    </p> : following?.next && (tab !== 'channels' || !rows.length) && <div class="expand-row">
+    </p> : tab === 'timeline' && loadingMore ? <p class="loading-more" role="status">Loading broadcasts…</p> :
+      following?.next && (tab !== 'channels' || !rows.length) && <div class="expand-row">
       <button type="button" onClick={more} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Show more'}</button>
     </div>}
     {manage.controls}

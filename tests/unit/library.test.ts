@@ -29,6 +29,14 @@ it('publishes public and subscriber-only recording IDs while excluding unknown r
   })
 })
 
+it('groups archives on their start date like Following, falling back to publication when missing', async () => {
+  const createdAt = '2026-12-24T23:30:00Z'
+  const publishedAt = '2026-12-25T01:00:00Z'
+  const items = await load('videos', [{ ...archive, createdAt, publishedAt }, { ...archive, id: '9', createdAt: 'bad', publishedAt }])
+  expect(query.mock.calls.at(-1)?.[0]).toContain('createdAt')
+  expect(items.map(item => item.date)).toEqual([createdAt, publishedAt])
+})
+
 it('shares the player chapter rules on recording cards without asking for clip markers', async () => {
   const list = await load('videos', [{ ...archive, moments: { edges: [
     { node: { description: 'Later', positionMilliseconds: 60025 } },

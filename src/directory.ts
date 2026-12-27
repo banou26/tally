@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { asking, retryAccess, type Session } from './auth'
-import { broadcastPage } from './broadcasts'
+import { broadcastMonth } from './broadcasts'
 import { availableSearch, catalog, clipDetails, expandCatalog, languageCatalog, mergeCatalog, videoDetails } from './catalog'
 import type { Catalog, MediaDetails, Selection } from './catalog'
 import { useCollection } from './collection'
@@ -231,7 +231,7 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
       if (homeView) void readHome().then(data => { if (!cancelled()) setHome(data) }, () => {})
       return () => controller.abort()
     }
-    const prior = request.key === key && request.more && present?.following?.next === request.more ? present.following : undefined
+    let prior = request.key === key && request.more && present?.following?.next === request.more ? present.following : undefined
     const show = (state: Omit<Page, 'key' | 'owner'>) => {
       if (cancelled() || state.partial && retained) return
       const next = { key, owner: session, ...state }
@@ -260,20 +260,28 @@ export const useDirectory = (view: View | undefined, session: Session | undefine
       }
       if (view.kind === 'following') {
         if (!session) return
-        // A direct Timeline visit has no Home list yet. Never wait for it to show the recordings.
-        const general = timeline && !lists?.live?.length ? readHome().catch(() => undefined) : undefined
+        if (view.tab === 'timeline') {
+          let general = !lists?.live?.length ? readHome().catch(() => undefined) : undefined
+          await broadcastMonth(session, signal, prior, (following, loadingMore) => {
+            if (cancelled()) return
+            if (!prior) {
+              onSidebar(following.account)
+              if (!following.account.follows) check()
+            }
+            // Keep a pending public sidebar read across a manual continuation.
+            void general?.then(list => { if (list?.channels.length) remember({}, { live: list.channels }) })
+            general = undefined
+            // Retry continues at the last good cursor without resetting the calendar or filters.
+            prior = following
+            show({ following, loadingMore })
+          })
+          return
+        }
         const after = prior?.next
-        const next = view.tab === 'timeline'
-          ? await broadcastPage(session, signal, typeof after === 'object' ? after : undefined)
-          : await followingPage(session, view.tab, signal, typeof after === 'number' ? after : 0,
-            following => show({ following, partial: true }), onSidebar)
+        const next = await followingPage(session, view.tab, signal, typeof after === 'number' ? after : 0,
+          following => show({ following, partial: true }), onSidebar)
         if (cancelled()) return
         const data = prior ? appendFollowing(prior, next) : next
-        if (timeline && !prior) {
-          onSidebar(data.account)
-          if (!data.account.follows) check()
-        }
-        void general?.then(list => { if (list?.channels.length) remember({}, { live: list.channels }) })
         if (view.tab === 'live') remember(liveTab(data))
         if (view.tab === 'channels') remember({}, { members: data.channels })
         if (view.tab === 'overview' && !data.account.follows) remember({ follows: data.channels })

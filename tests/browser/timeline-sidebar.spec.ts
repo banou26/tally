@@ -7,10 +7,10 @@ const followed = (page: Page) => rail(page).getByRole('region', { name: 'Followe
 const other = (page: Page) => rail(page).getByRole('region', { name: 'Live Channels' })
 const paths = (page: Page) => page.evaluate(() => Reflect.get(window, 'framePaths') ?? [])
 const earlier = async (page: Page) => {
-  await page.locator('main').getByRole('button', { name: 'Show more', exact: true }).click()
   const calendar = page.getByRole('region', { name: 'Recording calendar' })
   await calendar.getByRole('button', { pressed: false, disabled: false }).click()
   await expect(page.getByText('Sunrise study', { exact: true })).toBeVisible()
+  await expect(page.locator('main .expand-row')).toHaveCount(0)
 }
 
 // Twitch has already shown the avatar and answered the account query, while the sidebar is still empty.
@@ -46,7 +46,7 @@ test('opening Timeline directly gets both lists before visiting Home', async ({ 
   await earlier(page)
   await expect(followed(page).locator('.rail-row')).toHaveCount(2)
   await expect(other(page).locator('.rail-row')).toHaveCount(2)
-  expect(await paths(page)).toEqual(['/directory', '/directory/following/channels', '/directory/following/channels'])
+  expect(await paths(page)).toEqual(['/directory', '/directory/following/channels'])
 })
 
 test('opening Timeline from Home keeps the existing live selection', async ({ page }) => {
@@ -60,6 +60,7 @@ test('opening Timeline from Home keeps the existing live selection', async ({ pa
 
 test('a slow public list never holds up the timeline or drops out while paging', async ({ page }) => {
   const wait = Promise.withResolvers<void>()
+  await page.addInitScript(() => Reflect.set(window, 'fixturePastMonth', true))
   const calls: unknown[] = []
   page.on('request', request => {
     if (request.url() === 'https://gql.twitch.tv/gql' && request.method() === 'POST') calls.push(request.postDataJSON())
@@ -67,6 +68,7 @@ test('a slow public list never holds up the timeline or drops out while paging',
   await open(page, { dir: 'dist', wait: wait.promise })
   try {
     await expect(followed(page).locator('.rail-row')).toHaveCount(2)
+    await page.locator('main').getByRole('button', { name: 'Show more', exact: true }).click()
     await earlier(page)
     await expect(other(page)).toHaveCount(0)
   } finally { wait.resolve() }

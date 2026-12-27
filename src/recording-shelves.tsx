@@ -72,7 +72,7 @@ export const Shelf = ({ title, entries, compact, action, ...actions }: {
   </section>
 }
 
-/** Omit the page setting for Following Timeline's fixed calendar and timed list. */
+/** Omit the page setting for the fixed calendar and timed list. */
 export const RecordingView = <T extends LibraryEntry,>({ entries, cards, grid, children, page }: {
   entries: T[], cards: (rows: T[]) => ComponentChildren, grid?: ComponentChildren, children?: ComponentChildren,
   page?: RecordingPage,

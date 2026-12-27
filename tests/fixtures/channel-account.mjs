@@ -165,13 +165,15 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
       case 'TallyFollowingBroadcasts': {
         if (mutation || variables.cursor !== null && variables.cursor !== 'earlier') throw Error('Unexpected timeline request')
         const earlier = variables.cursor === 'earlier'
+        const today = new Date()
+        const month = today.getMonth() - (window.fixturePastMonth ? 1 : 0)
         const fields = operation.selectionSet.selections[0].selectionSet.selections
         const withFollows = fields.some(field => field.name.value === 'followedLiveUsers')
         return { data: { currentUser: { id: me.id, followedLiveUsers: withFollows && window.fixtureLive ? liveFollows() : null, followedVideos: {
           pageInfo: { hasNextPage: !earlier }, edges: [{ cursor: earlier ? 'end' : 'earlier', node: {
             id: earlier ? '507' : '508', broadcastType: 'ARCHIVE', status: 'RECORDED', lengthSeconds: 2400,
             title: earlier ? 'Sunrise study' : 'Sunset study', owner: { login: 'fixturelake', displayName: 'Lake' },
-            createdAt: earlier ? '2026-12-21T04:00:00Z' : '2026-12-22T20:00:00Z',
+            createdAt: new Date(today.getFullYear(), month, earlier ? 1 : 2, 12).toISOString(),
           } }],
         } } } }
       }
