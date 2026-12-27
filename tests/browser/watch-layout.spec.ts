@@ -109,7 +109,7 @@ test('hovering a past broadcast below live playback preserves the main video, so
   expect(await page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['studio', '401'])
 })
 
-test('channel Videos shares Timeline with saved recordings without reloading the directory or changing clips', async ({ page }) => {
+test('channel Videos and Watch later remember different layouts without reloading the directory or changing clips', async ({ page }) => {
   const calls = await open(page, '#/channel/studio/videos')
   const main = page.locator('main')
   const localDay = await page.evaluate(iso => {
@@ -138,19 +138,22 @@ test('channel Videos shares Timeline with saved recordings without reloading the
   await expect(title).toHaveText('One last detail')
   await expect(button(page, 'Timeline view')).toHaveCount(0)
   await page.evaluate(() => { location.hash = '#/library/later' })
-  await expect(button(page, 'Timeline view')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(page, 'Grid view')).toHaveAttribute('aria-pressed', 'true')
+  await button(page, 'Calendar view').click()
   await expect(day.locator('.media-title')).toHaveText('Light in the valley')
-  await button(page, 'Grid view').click()
-  await expect(day).toHaveCount(0)
-  await expect(title).toHaveText('Light in the valley')
   await expect(player(page)).toHaveCount(0)
   await page.evaluate(() => { location.hash = '#/channel/studio/videos' })
+  await expect(button(page, 'Timeline view')).toHaveAttribute('aria-pressed', 'true')
+  await button(page, 'Grid view').click()
   await main.getByLabel('Sort videos').selectOption('VIEWS')
   await button(page, 'Timeline view').click()
   await button(page, 'Clear Most viewed').click()
   await expect(day).toBeVisible()
   await button(page, 'Grid view').click()
   await expect(main.getByLabel('Sort videos')).toHaveValue('TIME')
+  await page.evaluate(() => { location.hash = '#/library/later' })
+  await expect(button(page, 'Calendar view')).toHaveAttribute('aria-pressed', 'true')
+  await expect(day.locator('.media-title')).toHaveText('Light in the valley')
 })
 
 test('a creator recording preview respects reduced motion and the browsing preference, and skips clips', async ({ page }) => {

@@ -101,7 +101,7 @@ export const SearchResults = ({ query, data, retrySearch, edit, pending, partial
       {!!games.length && <><div class="section-heading"><h2>Categories</h2></div><Categories games={games} /></>}
       {!!videos.length && <>
         <div class="section-heading"><h2>Videos</h2></div>
-        {tab === 'Videos' ? <RecordingView key={query} entries={videos} cards={cards} /> : cards(videos.slice(0, 4))}
+        {tab === 'Videos' ? <RecordingView page="searchVideosView" key={query} entries={videos} cards={cards} /> : cards(videos.slice(0, 4))}
       </>}
       {show('Videos') && loadingVideos && !videos.length ? <p role="status" class="no-results">Loading videos…</p>
         : tab === 'Videos' && failed && !videos.length ? <p role="status" class="no-results">Couldn’t load videos. <button type="button" onClick={retry}>Retry</button></p>

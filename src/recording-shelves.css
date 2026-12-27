@@ -90,3 +90,61 @@
   .broadcasts .media-art { width: 100% }
   .broadcasts .card-line { margin-top: 9px }
 }
+
+.recording-calendar {
+  display: grid; grid-template-columns: minmax(280px, 320px) minmax(0, 1fr);
+  gap: 12px 26px; align-items: start; margin-block: 18px;
+}
+.calendar-picker {
+  min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px;
+  color: var(--text); background: var(--panel); font-variant-numeric: tabular-nums;
+}
+.calendar-month, .calendar-picker .undated {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.calendar-month strong { font-size: 16px; font-weight: 620; text-align: center; overflow-wrap: anywhere }
+.calendar-month .icon-button { border-radius: 6px; width: 34px; height: 34px }
+.calendar-days {
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin-top: 10px; gap: 4px;
+  text-align: center; font-size: 13px;
+}
+.calendar-days > span {
+  margin-block: 0 5px; color: var(--muted); font-size: 11px; font-weight: 550;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.calendar-days button {
+  display: grid; align-content: center; justify-items: center; min-height: 42px;
+  padding: 2px; gap: 2px; color: var(--text); background: var(--well); border: none;
+  line-height: 1.15; font-size: 14px; font-weight: 620; font-variant-numeric: tabular-nums;
+}
+.calendar-days button:disabled { color: var(--muted); font-weight: 420; background: transparent; opacity: 1 }
+.calendar-days small { color: var(--accent); font-size: 11px; font-weight: 640 }
+.calendar-days button[aria-pressed=true], .calendar-picker .undated[aria-pressed=true] {
+  background: var(--primary); color: var(--on-primary);
+}
+.calendar-days button[aria-pressed=true] small { color: inherit }
+.calendar-picker .undated { margin-top: 12px; padding: 8px 10px; width: 100%; font-size: 13px }
+.calendar-results { min-width: 0; container-type: inline-size }
+.calendar-results[data-day] .section-heading { margin: 4px 0 14px }
+.calendar-results[data-day] .section-heading::after { order: 1 }
+.calendar-results .section-heading > span { color: var(--muted); font-size: 13px; order: 2 }
+.calendar-results .section-heading h2 { min-width: 0 }
+@container (max-width: 850px) {
+  .recording-calendar { grid-template-columns: minmax(0, 1fr) }
+  .calendar-picker { width: min(100%, 415px); justify-self: center }
+  .calendar-days button { min-height: 38px }
+  .calendar-results[data-day] .section-heading { margin: 8px 0 12px }
+}
+@container (max-width: 500px) {
+  .recording-view { gap: 2px }
+  .recording-view button { padding-inline: 9px; gap: 5px }
+  .recording-view button[aria-pressed=false] { font-size: 0; gap: 0 }
+  .recording-view button[aria-pressed=false] svg { display: block }
+  .calendar-picker { padding: 8px 6px }
+  .calendar-days { gap: 3px }
+}
+@container (max-width: 370px) {
+  .recording-view button { padding-inline: 6px }
+  .recording-view button[aria-pressed=true] { font-size: 12px }
+  .calendar-days button { font-size: 13px; min-height: 36px }
+}

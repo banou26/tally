@@ -1,8 +1,21 @@
 import { expect, it } from 'vitest'
 import type { LibraryEntry } from '../../src/collection'
-import { recordingDays } from '../../src/recording-timeline'
+import { monthDays, recordingDays } from '../../src/recording-timeline'
 
 const time = new Date(2026, 11, 21, 0, 30).getTime()
+
+it('matches Monday columns, local midnight, leap years and whole months across clock changes', () => {
+  const leap = monthDays('2024-02-29')
+  expect(leap.offset).toBe(3)
+  expect(leap.dates).toHaveLength(29)
+  expect(leap.dates.at(-1)?.key).toBe('2024-02-29')
+  expect(monthDays('2025-02-01').dates).toHaveLength(28)
+  expect(monthDays('2026-03-01').offset).toBe(6)
+  expect(monthDays('2026-06-01').offset).toBe(0)
+  const march = monthDays('2026-03-30')
+  expect(march.dates.map(({ date }) => date.getDate())).toEqual(Array.from({ length: 31 }, (_, i) => i + 1))
+  expect(march.dates.every(({ date }) => date.getHours() === 12)).toBe(true)
+})
 const on = (day: number, hour = 12) => new Date(2026, 11, day, hour).toISOString()
 const item = (id: string, date?: string): LibraryEntry => ({
   target: { kind: 'video', id, seconds: 2 }, thumbnail: '', title: 'Café ' + id, channel: 'studio', game: 'Art', date,

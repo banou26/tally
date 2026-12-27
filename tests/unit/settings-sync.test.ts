@@ -1,6 +1,27 @@
 import { expect, test } from 'vitest'
 import { mergePreferences } from '../../src/settings-sync'
 import { parsePreferences, preferenceValues, storedDefaults } from '../../src/preferences'
+import { recordingLayout, recordingViews, type RecordingPage } from '../../src/collection'
+
+test('each recording page remembers its layout without retaining a channel, month or search term', () => {
+  const keys = Object.keys(recordingViews) as RecordingPage[]
+  const old = parsePreferences({ feed: { timeline: true } })
+  for (const page of keys) {
+    expect(recordingLayout(old.feed, page)).toBe('timeline')
+    expect(recordingLayout(storedDefaults().feed, page)).toBe(page === 'followingTimelineView' ? 'timeline' : 'grid')
+    const value = parsePreferences({ feed: { [page]: 'calendar', channel: 'lake', search: 'Art', day: '2026-06-01' } })
+    expect(preferenceValues(value)).toEqual({ feed: { [page]: 'calendar' } })
+    expect(recordingLayout(parsePreferences(preferenceValues(value)).feed, page)).toBe('calendar')
+    expect(preferenceValues(parsePreferences({ feed: { [page]: 'invalid' } }))).toEqual({})
+  }
+  const local = parsePreferences({ feed: { timeline: true, followingVideosView: 'grid', followingTimelineView: 'grid' } })
+  const remote = parsePreferences({ feed: { timeline: true, searchVideosView: 'calendar' } })
+  const { feed } = mergePreferences(old, local, remote)
+  expect(recordingLayout(feed, 'followingTimelineView')).toBe('timeline')
+  expect(recordingLayout(feed, 'followingVideosView')).toBe('grid')
+  expect(recordingLayout(feed, 'searchVideosView')).toBe('calendar')
+  expect(recordingLayout(feed, 'continueView')).toBe('timeline')
+})
 
 test('only global preferences survive account storage, including quick filters and all player groups', () => {
   const dirty = {

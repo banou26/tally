@@ -209,6 +209,16 @@ test('recordings open where the viewer left them in Tally, or on Twitch if they 
   await expect(page.locator('main .media-card')).toHaveCount(10)
 })
 
+test('the calendar keeps Continue watching when Twitch has no new videos', async ({ page }) => {
+  await saved(page, played(111, 'Earlier broadcast', 7, 35))
+  await setup(page, '/#/following/videos', { '/directory/following/videos': nothing.videos })
+  const resume = page.locator('main .tile[href="#/video/111?t=7s"]')
+  await expect(resume).toBeVisible()
+  await page.getByRole('button', { name: 'Calendar view' }).click()
+  await expect(resume).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Continue watching' })).toBeVisible()
+})
+
 test('the recording timeline groups local dates, keeps undated entries and filters without another account read', async ({ page }) => {
   await page.clock.setFixedTime(new Date(2026, 11, 21, 15, 0))
   const dated = (id: number, day: string, title: string) => video(id, '', title).replace('Dec 19, 2026', day)
@@ -261,7 +271,7 @@ test('the recording timeline groups local dates, keeps undated entries and filte
   expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain('sky')
 })
 
-test('connected channel recordings reuse the dates on Twitch cards and keep the selected view in Library', async ({ page }) => {
+test('Recent broadcasts and Library Continue use their own recording views', async ({ page }) => {
   await page.clock.setFixedTime(new Date(2026, 11, 21, 15))
   await page.addInitScript(() => Reflect.set(window, 'fixtureLanguage', 'de-DE'))
   await setup(page, '/#/live/studio', {
@@ -276,7 +286,8 @@ test('connected channel recordings reuse the dates on Twitch cards and keep the 
   await expect(days.last()).toHaveAttribute('data-day', '2026-11-05')
   expect((await visits(page)).filter((path: string) => path === '/studio/videos')).toHaveLength(1)
   await page.getByRole('link', { name: 'Library', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Timeline view' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: 'Grid view' })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Timeline view' }).click()
   await expect(page.locator('main [data-day] .tile').first()).toHaveAttribute('href', '#/video/100?t=10s')
 })
 

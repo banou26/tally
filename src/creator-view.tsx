@@ -117,13 +117,13 @@ export const CreatorShelf = ({ kind, login, name, avatar, verified, full, exclud
         <select aria-label="Video type" value={type} onChange={e => { setMore(false); setType(e.currentTarget.value as VideoType) }}>
           <option value="ARCHIVE">Past broadcasts</option><option value="HIGHLIGHT">Highlights</option><option value="UPLOAD">Uploads</option>
         </select>
-        <VideoOrder value={sort} change={value => { setMore(false); setSort(value) }} />
+        <VideoOrder page="creatorVideosView" value={sort} change={value => { setMore(false); setSort(value) }} />
       </>}
     </div>}
     {failed ? <p role="status">Couldn’t load {kind}. <button onClick={() => setRetry(n => n + 1)}>Retry</button></p>
       : !rows ? <Loading kind="library" label={'Loading ' + kind} />
         : !rows.length ? <p role="status">No {kind}.</p>
-          : full && !clips ? <RecordingView entries={rows} cards={cards} /> : cards(full ? rows : rows.slice(0, 4))}
+          : full && !clips ? <RecordingView page="creatorVideosView" entries={rows} cards={cards} /> : cards(full ? rows : rows.slice(0, 4))}
     {full && page?.hasMore && !more && <div class="expand-row"><button onClick={() => setMore(true)}>Show more</button></div>}
   </section>
 }

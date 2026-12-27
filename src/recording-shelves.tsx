@@ -1,10 +1,11 @@
 import type { ComponentChildren } from 'preact'
 import { useRef, useState } from 'preact/hooks'
 import { ArrowDownWideNarrow, CalendarDays, ChevronDown, ChevronRight, History, LayoutGrid, ListTree, X } from 'lucide-preact'
-import { collection, useCollection, type LibraryEntry } from './collection'
+import { collection, recordingLayout, useCollection, type LibraryEntry, type RecordingPage } from './collection'
 import { FilterField } from './discovery-filters'
 import { VideoCard } from './discovery-video'
 import { GameLink } from './featured'
+import { RecordingCalendar } from './recording-calendar'
 import { recordingDays } from './recording-timeline'
 import type { VideoSort } from './library'
 import type { Recording } from './twitch'
@@ -19,11 +20,13 @@ type ShelfActions = {
 const recording = (entry: LibraryEntry): Recording | undefined => entry.target.kind === 'live' ? undefined :
   { ...entry, target: entry.target, duration: entry.duration ?? '' }
 
-/** Twitch can limit the source list to popular videos. In Timeline this
+/** Twitch can limit the source list to popular videos. In a dated view this
  * is a removable filter because the local date order takes precedence. */
-export const VideoOrder = ({ value, change }: { value: VideoSort, change: (order: VideoSort) => void }) => {
+export const VideoOrder = ({ page, value, change }: {
+  page: RecordingPage, value: VideoSort, change: (order: VideoSort) => void,
+}) => {
   const { settings } = useCollection()
-  if (settings.timeline) return value === 'VIEWS' ? <button type="button" class="view-filter"
+  if (recordingLayout(settings, page) !== 'grid') return value === 'VIEWS' ? <button type="button" class="view-filter"
     aria-label="Clear Most viewed" onClick={() => change('TIME')}>Most viewed<X size={14} /></button> : null
   return <select aria-label="Sort videos" value={value} onChange={e => change(e.currentTarget.value as VideoSort)}>
     <option value="TIME">Recent</option><option value="VIEWS">Most viewed</option>
@@ -53,9 +56,9 @@ const Cards = ({ entries, compact, timed, remember, onDownload }: ShelfActions &
 
 /** This page has its own timeline, independent of the viewer's choice for other shelves. */
 export const BroadcastTimeline = ({ entries, ...actions }: ShelfActions & { entries: VideoRow[] }) =>
-  <RecordingView entries={entries} timelineHeading="Recent broadcasts" cards={rows => <Cards entries={rows} timed {...actions} />} />
+  <RecordingView entries={entries} page="followingTimelineView" cards={rows => <Cards entries={rows} timed {...actions} />} />
 
-/** Following shelves keep their own resume actions in both views. */
+/** Following shelves keep their own resume actions in all layouts. */
 export const Shelf = ({ title, entries, compact, action, ...actions }: {
   title: string, entries: VideoRow[], compact?: boolean, action?: ComponentChildren,
 } & ShelfActions) => {
@@ -70,14 +73,15 @@ export const Shelf = ({ title, entries, compact, action, ...actions }: {
   </section>
 }
 
-/** Insert a timeline into a recording list without changing how its cards
- * open, save, resume or download. Only the view choice travels between pages. */
-export const RecordingView = <T extends LibraryEntry,>({ entries, cards, grid, children, timelineHeading }: {
+/** All layouts keep the same card actions. Only the layout is persisted. */
+export const RecordingView = <T extends LibraryEntry,>({ entries, cards, grid, children, page }: {
   entries: T[], cards: (rows: T[]) => ComponentChildren, grid?: ComponentChildren, children?: ComponentChildren,
-  timelineHeading?: string,
+  page: RecordingPage,
 }) => {
   const { settings } = useCollection()
-  const timeline = !!timelineHeading || settings.timeline
+  const view = recordingLayout(settings, page)
+  const dated = view !== 'grid'
+  const change = (layout: typeof view) => collection.configure({ [page]: layout })
   const [now] = useState(Date.now)
   const [query, setQuery] = useState('')
   const [oldest, setOldest] = useState(false)
@@ -86,17 +90,19 @@ export const RecordingView = <T extends LibraryEntry,>({ entries, cards, grid, c
   const [to, setTo] = useState('')
   const invalid = !!from && !!to && from > to
   const clearDates = () => { setFrom(''); setTo('') }
-  const days = timeline && !invalid ? recordingDays(entries, now, { query, oldest, from, to }) : []
-  const filtering = timeline && !!(query.trim() || from || to)
+  const days = dated && !invalid ? recordingDays(entries, now, { query, oldest, from, to }) : []
+  const filtering = dated && !!(query.trim() || from || to)
   return <>
     <div class="recording-toolbar">
-      {timelineHeading ? <h2>{timelineHeading}</h2> : <div class="recording-view" role="group" aria-label="Recording view">
-        <button type="button" aria-pressed={!timeline} aria-label="Grid view" onClick={() => collection.configure({ timeline: false })}>
-          <LayoutGrid size={16} />Grid</button>
-        <button type="button" aria-pressed={timeline} aria-label="Timeline view" onClick={() => collection.configure({ timeline: true })}>
+      <div class="recording-view" role="group" aria-label="Recording view">
+        {page !== 'followingTimelineView' && <button type="button" aria-pressed={view === 'grid'} aria-label="Grid view" onClick={() => change('grid')}>
+          <LayoutGrid size={16} />Grid</button>}
+        <button type="button" aria-pressed={view === 'timeline'} aria-label="Timeline view" onClick={() => change('timeline')}>
           <ListTree size={16} />Timeline</button>
-      </div>}
-      {timeline && <>
+        <button type="button" aria-pressed={view === 'calendar'} aria-label="Calendar view" onClick={() => change('calendar')}>
+          <CalendarDays size={16} />Calendar</button>
+      </div>
+      {dated && <>
         <FilterField name="Search recordings" placeholder="Search videos" term={query} change={setQuery} />
         <label class="sorting">
           <ArrowDownWideNarrow size={16} />{oldest ? 'Oldest' : 'Newest'}<ChevronDown size={15} />
@@ -109,14 +115,15 @@ export const RecordingView = <T extends LibraryEntry,>({ entries, cards, grid, c
         </button>
       </>}
     </div>
-    {timeline && dates && <div class="recording-dates">
+    {dated && dates && <div class="recording-dates">
       <label>From<input type="date" value={from} onInput={event => setFrom(event.currentTarget.value)} /></label>
       <label>To<input type="date" value={to} onInput={event => setTo(event.currentTarget.value)} /></label>
       <button type="button" class="feed-button" onClick={clearDates}>Clear dates</button>
     </div>}
     {!filtering && children}
-    {!timeline ? grid ?? cards(entries) :
+    {!dated ? grid ?? cards(entries) :
       invalid ? <p role="alert">Choose an end date on or after the start date.</p> :
+        view === 'calendar' && days.length ? <RecordingCalendar days={days} cards={cards} /> :
         days.length ? days.map(group => <section class="recording-shelf" key={group.day} data-day={group.day || 'unknown'}>
           <div class="section-heading"><h2><bdi>{group.label}</bdi></h2></div>
           {cards(group.entries)}
@@ -127,7 +134,7 @@ export const RecordingView = <T extends LibraryEntry,>({ entries, cards, grid, c
 }
 
 /** Preserve Twitch's shelves in Grid. Combine duplicates by video ID in
- * Timeline, keeping publication metadata. */
+ * dated views, keeping publication metadata. */
 export const RecordingShelves = ({ resume, latest, videos, ...actions }: ShelfActions & {
   resume: LibraryEntry[], latest: VideoRow[], videos: VideoRow[],
 }) => {
@@ -138,7 +145,7 @@ export const RecordingShelves = ({ resume, latest, videos, ...actions }: ShelfAc
     requestAnimationFrame(() => resumeControl.current?.focus({ preventScroll: true }))
   }
   const entries = [...new Map(videos.map(entry => [entry.target.id, entry])).values()]
-  return <RecordingView entries={entries} cards={rows => <Cards entries={rows} {...actions} />}
+  return <RecordingView page="followingVideosView" entries={entries} cards={rows => <Cards entries={rows} {...actions} />}
     grid={<Shelf title="Latest videos" entries={latest} {...actions} />}>
     {!!resume.length && (expanded
       ? <Shelf title="Continue watching" entries={resume.slice(0, 8)} {...actions} action={<div class="directory-actions">

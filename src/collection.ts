@@ -38,8 +38,16 @@ export type SavedMoment = {
 /** A schedule item supplied by the channel, keyed independently of any viewer account. */
 export type Reminder = { key: string, login: string, name: string, title: string, starts: number }
 
+/** These are page kinds, never channel names, account IDs or search terms. */
+export const recordingViews = {
+  followingVideosView: null, followingTimelineView: null, creatorVideosView: null,
+  recentBroadcastsView: null, searchVideosView: null, continueView: null, watchLaterView: null,
+}
+export type RecordingPage = keyof typeof recordingViews
+export type RecordingLayout = 'grid' | 'timeline' | 'calendar'
+
 /** Presentation choices for browsing. Null means all categories. */
-export type FeedOptions = {
+export type FeedOptions = Record<RecordingPage, RecordingLayout | null> & {
   resume: boolean
   timeline: boolean
   hideCounts: boolean
@@ -61,9 +69,14 @@ const anyLanguage: string[] = []
 
 /** These choices belong to the settings. What the viewer saves in the Library is a file of its own. */
 export const feedDefaults = (): FeedOptions => ({
+  ...recordingViews,
   resume: true, timeline: false, hideCounts: false, compact: false, reduce: false, interests: null,
   channelColumns: 0, channelRows: 0, languages: anyLanguage,
 })
+
+/** Older settings carry one shared Timeline flag. Each page inherits it until chosen separately. */
+export const recordingLayout = (feed: FeedOptions, page: RecordingPage): RecordingLayout =>
+  feed[page] ?? (page === 'followingTimelineView' || feed.timeline ? 'timeline' : 'grid')
 
 type Shelf = {
   pins: string[]

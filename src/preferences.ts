@@ -4,7 +4,7 @@ import { dockPreference, type DockLayout } from './player/mini-layout'
 import { isProvider, type Selection } from './player/magni-client'
 import { defaults as chatDefaults, type Preferences as ChatPreferences } from './chat/preferences'
 import { overlayDefaults, overlayOptions, type OverlayOptions } from './chat/overlay-options'
-import { feedDefaults, interests, languageCodes, type FeedOptions } from './collection'
+import { feedDefaults, interests, languageCodes, recordingViews, type FeedOptions, type RecordingPage } from './collection'
 import { plainObject } from './kept'
 
 /** Local key storing non-default viewer preferences in browser storage without identifiers or URLs. */
@@ -99,6 +99,10 @@ const validateFeed = (value: unknown): FeedOptions => {
   if (!plainObject(value)) return next
   for (const key of ['resume', 'timeline', 'hideCounts', 'compact', 'reduce'] as const) {
     if (typeof value[key] === 'boolean') next[key] = value[key]
+  }
+  for (const key of Object.keys(recordingViews) as RecordingPage[]) {
+    const choice = value[key]
+    if (choice === 'calendar' || choice === 'timeline' || (choice === 'grid' && key !== 'followingTimelineView')) next[key] = choice
   }
   for (const key of ['channelColumns', 'channelRows'] as const) {
     const n = value[key]

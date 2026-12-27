@@ -90,7 +90,7 @@ export const SavedLibrary = ({ tab, session, expire, revoke, restoring, remember
         {!!videos.length && <div class="section-heading"><h2>Recordings</h2></div>}
       </>}
       {videos.length ? (tab === 'continue' || tab === 'later'
-        ? <RecordingView key={tab} entries={videos} cards={cards} /> : cards(videos)) : !channels.length && (
+        ? <RecordingView key={tab} page={tab === 'continue' ? 'continueView' : 'watchLaterView'} entries={videos} cards={cards} /> : cards(videos)) : !channels.length && (
         (restoring || pending) && tab === 'continue' ? <Loading kind="library" label="Loading Continue watching" /> :
           <div class="library-empty">
             {tab === 'history' ? <History size={30} /> : <Bookmark size={30} />}

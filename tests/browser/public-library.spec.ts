@@ -120,6 +120,35 @@ test('guest shelves open on demand, keep the player mounted and list subscriber-
   await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
 })
 
+test('the calendar skips empty months and keeps undated broadcasts reachable with live chat actions', async ({ page }) => {
+  const { calls, shelf } = await open(page, () => ({ videos: rows([
+    { ...video, publishedAt: '2026-12-25T12:00:00Z' },
+    { ...video, id: '412', title: 'Leap day', publishedAt: '2024-02-29T12:00:00Z' },
+    { ...video, id: '413', title: 'No date', publishedAt: null },
+  ]) }))
+  const original = (await page.locator('video.main-video').elementHandle())!
+  await shelf.getByRole('button', { name: 'Recent broadcasts' }).click()
+  await shelf.getByRole('button', { name: 'Calendar view' }).click()
+  const results = shelf.locator('.calendar-results')
+  await expect(results).toContainText('Evening sketch')
+  const previous = shelf.getByRole('button', { name: /^Previous month/ })
+  const next = shelf.getByRole('button', { name: /^Next month/ })
+  await expect(next).toBeDisabled()
+  await previous.click()
+  await expect(previous).toBeDisabled()
+  await expect(results).toContainText('Leap day')
+  await expect(shelf.locator('button[data-date]')).toHaveCount(29)
+  await expect(results.getByRole('button', { name: 'Watch with live chat' })).toBeVisible()
+  await next.click()
+  await shelf.getByRole('button', { name: /Date unavailable/ }).click()
+  await expect(results).toContainText('No date')
+  await shelf.getByLabel('Search recordings').fill('leap')
+  await expect(results).toContainText('Leap day')
+  await expect(shelf.getByRole('button', { name: /Date unavailable/ })).toHaveCount(0)
+  expect(calls).toEqual(['TallyBroadcasts'])
+  expect(await original.evaluate(v => v.isConnected && !(v as HTMLVideoElement).paused)).toBe(true)
+})
+
 test('the channel broadcast list groups by day and keeps its live chat actions and active player', async ({ page }) => {
   const { calls, shelf } = await open(page, () => ({ videos: rows([video,
     { ...video, id: '412', title: 'Rainy night', publishedAt: '2026-02-15T08:00:00Z' },

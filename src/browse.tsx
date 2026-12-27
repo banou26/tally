@@ -224,7 +224,7 @@ const RecordingList = ({ kind, login, session, expire, remember, select, onDownl
             <option value="UPLOAD">Uploads</option>
           </select>
         </label>
-        <VideoOrder value={sort} change={value => changeFilter(() => setSort(value))} />
+        <VideoOrder page="recentBroadcastsView" value={sort} change={value => changeFilter(() => setSort(value))} />
       </> : <label>Period
         <select aria-label="Clip period" value={period} onChange={e => {
           const value = e.currentTarget.value as ClipPeriod
@@ -276,7 +276,7 @@ const RecordingList = ({ kind, login, session, expire, remember, select, onDownl
         setAttempt(n => n + 1)
       }}>Retry</button></p>
         : !result.length ? <p role="status">{kind === 'videos' ? 'No broadcasts.' : 'No clips.'}</p> : <>
-          {kind === 'videos' ? <RecordingView entries={result} cards={cards} /> : cards(result)}
+          {kind === 'videos' ? <RecordingView page="recentBroadcastsView" entries={result} cards={cards} /> : cards(result)}
           {moreError ? <p role="status">Couldn’t load more. <button type="button" onClick={() => setAttempt(n => n + 1)}>Retry</button></p>
             : hasMore && <div class="expand-row">
               <button type="button" onClick={() => setLimit(100)} disabled={loadingMore}>

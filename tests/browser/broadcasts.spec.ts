@@ -89,6 +89,44 @@ test('Following has a separate broadcast timeline that keeps its place and filte
   await expect(page.getByRole('heading', { name: 'Continue watching' })).toBeVisible()
 })
 
+test('the Following calendar keeps its choice across reloads, pages and filters without changing Videos', async ({ page }) => {
+  await setup(page)
+  const calendar = page.getByRole('button', { name: 'Calendar view' })
+  const search = page.getByLabel('Search recordings')
+  const cell = (day: string) => page.locator('button[data-date="' + day + '"]')
+  await expect(page.getByRole('button', { name: 'Timeline view' })).toHaveAttribute('aria-pressed', 'true')
+  await calendar.click()
+  await expect(cell('2026-12-26')).toHaveAttribute('aria-pressed', 'true')
+  await expect(cell('2026-12-26')).toHaveAccessibleName(/2 recordings/)
+  await expect(cell('2026-12-25')).toBeDisabled()
+  await expect(titles(page)).toHaveText(['Evening draw', 'Morning draw'])
+  await more(page).click()
+  await cell('2026-12-25').click()
+  await expect(titles(page)).toHaveText(['Night draw'])
+  await expect(page.locator('.broadcast-time')).toHaveText('23:05')
+  await search.fill('river')
+  await expect(cell('2026-12-26')).toHaveAttribute('aria-pressed', 'true')
+  await expect(titles(page)).toHaveText(['Morning draw'])
+  await search.clear()
+  await cell('2026-12-26').click()
+  await expect(page.locator('.broadcasts .tile').first()).toHaveAttribute('href', '#/video/101?t=900s')
+  await expect(page.getByRole('button', { name: /^Chapters for/ })).toHaveCount(1)
+  for (const width of [1440, 760, 390, 320, 280]) {
+    await page.setViewportSize({ width, height: 890 })
+    await expect(cell('2026-12-26')).toBeInViewport({ ratio: 1 })
+    expect(await page.locator('main').evaluate(el => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  expect(await reads(page)).toEqual([null, 'older-page'])
+  await tab(page, 'Videos').click()
+  await expect(page.getByRole('button', { name: 'Grid view' })).toHaveAttribute('aria-pressed', 'true')
+  await tab(page, 'Timeline').click()
+  await page.reload()
+  await expect(calendar).toHaveAttribute('aria-pressed', 'true')
+  await expect(cell('2026-12-26')).toBeVisible()
+  await expect(search).toHaveValue('')
+  expect(await page.evaluate(() => localStorage.getItem('tally.prefs'))).not.toMatch(/river|lake|2026-12|Evening draw|older-page/)
+})
+
 test('all Timeline pages include chapter markers, never an empty menu or an extra metadata read', async ({ page }) => {
   const requests: string[] = []
   page.on('request', request => {

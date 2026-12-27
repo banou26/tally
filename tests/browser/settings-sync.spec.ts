@@ -329,3 +329,27 @@ test('a synced volume change reaches the floating video and stays on return', as
   } finally { if (!pip.isClosed()) await pip.close() }
   await expect(page.locator('.main-video')).toHaveJSProperty('volume', .46)
 })
+
+test('the calendar follows an FKN account while separate recording pages keep independent choices', async ({ page, browser }) => {
+  const store = cloud(file({ feed: { followingTimelineView: 'calendar', followingVideosView: 'grid' } }))
+  const start = async (device: Page) => {
+    await device.addInitScript(() => {
+      if (window === top) sessionStorage.setItem('tally.reconnect', '1')
+      Object.assign(window, { fixtureReturning: true, fixtureLive: {}, mediaPage: true })
+    })
+    await store.attach(device, 'connected', '/#/following/timeline')
+    await expect(device.getByRole('button', { name: 'Calendar view' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(device.getByRole('region', { name: 'Recording calendar' })).toBeVisible()
+  }
+  await start(page)
+  await page.getByRole('button', { name: 'Timeline view' }).click()
+  await expect.poll(store.data).toMatchObject({ feed: { followingTimelineView: 'timeline', followingVideosView: 'grid' } })
+  await page.getByRole('button', { name: 'Calendar view' }).click()
+  await expect.poll(store.data).toMatchObject({ feed: { followingTimelineView: 'calendar', followingVideosView: 'grid' } })
+  const other = await browser.newPage({ baseURL: 'https://tally.test' })
+  try {
+    await start(other)
+    expect(JSON.stringify(store.data())).not.toMatch(/lake|studio|20\d\d-|508|Sunset/)
+    expect(await other.evaluate(() => localStorage.getItem('tally.prefs'))).toBeNull()
+  } finally { await other.close() }
+})
