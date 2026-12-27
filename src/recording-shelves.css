@@ -29,13 +29,14 @@
   max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 @container (max-width: 940px) {
-  .recording-toolbar .filter-field { order: 1; flex: 1 1 100% }
-  .recording-toolbar .sorting { margin-left: auto }
+  .recording-view + .filter-field { order: 1; flex: 1 1 100% }
+  .recording-view ~ .sorting { margin-left: auto }
 }
 @container (max-width: 560px) {
   .recording-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px }
   .recording-toolbar .recording-view { width: max-content }
   .recording-toolbar .filter-field { width: 100%; grid-column: 1; grid-row: 2 }
+  .recording-toolbar .filter-field:first-child { grid-column: 1 / -1; grid-row: 1 }
   .recording-toolbar :is(.feed-button, .sorting) { margin: 0; justify-content: center; padding-inline: 8px }
   .recording-toolbar .feed-button { grid-column: 2; grid-row: 2 }
   .recording-dates { justify-content: flex-start; gap: 9px }

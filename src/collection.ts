@@ -40,7 +40,7 @@ export type Reminder = { key: string, login: string, name: string, title: string
 
 /** These are page kinds, never channel names, account IDs or search terms. */
 export const recordingViews = {
-  followingVideosView: null, followingTimelineView: null, creatorVideosView: null,
+  followingVideosView: null, creatorVideosView: null,
   recentBroadcastsView: null, searchVideosView: null, continueView: null, watchLaterView: null,
 }
 export type RecordingPage = keyof typeof recordingViews
@@ -76,7 +76,7 @@ export const feedDefaults = (): FeedOptions => ({
 
 /** Older settings carry one shared Timeline flag. Each page inherits it until chosen separately. */
 export const recordingLayout = (feed: FeedOptions, page: RecordingPage): RecordingLayout =>
-  feed[page] ?? (page === 'followingTimelineView' || feed.timeline ? 'timeline' : 'grid')
+  feed[page] ?? (feed.timeline ? 'timeline' : 'grid')
 
 type Shelf = {
   pins: string[]

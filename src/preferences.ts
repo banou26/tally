@@ -102,7 +102,7 @@ const validateFeed = (value: unknown): FeedOptions => {
   }
   for (const key of Object.keys(recordingViews) as RecordingPage[]) {
     const choice = value[key]
-    if (choice === 'calendar' || choice === 'timeline' || (choice === 'grid' && key !== 'followingTimelineView')) next[key] = choice
+    if (choice === 'calendar' || choice === 'timeline' || choice === 'grid') next[key] = choice
   }
   for (const key of ['channelColumns', 'channelRows'] as const) {
     const n = value[key]

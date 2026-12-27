@@ -54,9 +54,8 @@ const Cards = ({ entries, compact, timed, remember, onDownload }: ShelfActions &
   </div>
 }
 
-/** This page has its own timeline, independent of the viewer's choice for other shelves. */
 export const BroadcastTimeline = ({ entries, ...actions }: ShelfActions & { entries: VideoRow[] }) =>
-  <RecordingView entries={entries} page="followingTimelineView" cards={rows => <Cards entries={rows} timed {...actions} />} />
+  <RecordingView entries={entries} cards={rows => <Cards entries={rows} timed {...actions} />} />
 
 /** Following shelves keep their own resume actions in all layouts. */
 export const Shelf = ({ title, entries, compact, action, ...actions }: {
@@ -73,15 +72,15 @@ export const Shelf = ({ title, entries, compact, action, ...actions }: {
   </section>
 }
 
-/** All layouts keep the same card actions. Only the layout is persisted. */
+/** Omit the page setting for Following Timeline's fixed calendar and timed list. */
 export const RecordingView = <T extends LibraryEntry,>({ entries, cards, grid, children, page }: {
   entries: T[], cards: (rows: T[]) => ComponentChildren, grid?: ComponentChildren, children?: ComponentChildren,
-  page: RecordingPage,
+  page?: RecordingPage,
 }) => {
   const { settings } = useCollection()
-  const view = recordingLayout(settings, page)
+  const view = page ? recordingLayout(settings, page) : 'calendar'
   const dated = view !== 'grid'
-  const change = (layout: typeof view) => collection.configure({ [page]: layout })
+  const change = (layout: typeof view) => page && collection.configure({ [page]: layout })
   const [now] = useState(Date.now)
   const [query, setQuery] = useState('')
   const [oldest, setOldest] = useState(false)
@@ -94,14 +93,14 @@ export const RecordingView = <T extends LibraryEntry,>({ entries, cards, grid, c
   const filtering = dated && !!(query.trim() || from || to)
   return <>
     <div class="recording-toolbar">
-      <div class="recording-view" role="group" aria-label="Recording view">
-        {page !== 'followingTimelineView' && <button type="button" aria-pressed={view === 'grid'} aria-label="Grid view" onClick={() => change('grid')}>
-          <LayoutGrid size={16} />Grid</button>}
+      {page && <div class="recording-view" role="group" aria-label="Recording view">
+        <button type="button" aria-pressed={view === 'grid'} aria-label="Grid view" onClick={() => change('grid')}>
+          <LayoutGrid size={16} />Grid</button>
         <button type="button" aria-pressed={view === 'timeline'} aria-label="Timeline view" onClick={() => change('timeline')}>
           <ListTree size={16} />Timeline</button>
         <button type="button" aria-pressed={view === 'calendar'} aria-label="Calendar view" onClick={() => change('calendar')}>
           <CalendarDays size={16} />Calendar</button>
-      </div>
+      </div>}
       {dated && <>
         <FilterField name="Search recordings" placeholder="Search videos" term={query} change={setQuery} />
         <label class="sorting">

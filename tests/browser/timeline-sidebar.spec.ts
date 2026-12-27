@@ -6,6 +6,12 @@ const rail = (page: Page) => page.getByRole('navigation', { name: 'Channels', ex
 const followed = (page: Page) => rail(page).getByRole('region', { name: 'Followed Channels' })
 const other = (page: Page) => rail(page).getByRole('region', { name: 'Live Channels' })
 const paths = (page: Page) => page.evaluate(() => Reflect.get(window, 'framePaths') ?? [])
+const earlier = async (page: Page) => {
+  await page.locator('main').getByRole('button', { name: 'Show more', exact: true }).click()
+  const calendar = page.getByRole('region', { name: 'Recording calendar' })
+  await calendar.getByRole('button', { pressed: false, disabled: false }).click()
+  await expect(page.getByText('Sunrise study', { exact: true })).toBeVisible()
+}
 
 // Twitch has already shown the avatar and answered the account query, while the sidebar is still empty.
 // The same viewer sees a populated sidebar in the slower document on Home.
@@ -37,8 +43,7 @@ test('opening Timeline directly gets both lists before visiting Home', async ({ 
   await expect(followed(page).locator('a[href="/bobross"]')).toHaveAttribute('data-live')
   await expect(other(page).locator('a[href="/twitchdev"]')).toBeVisible()
   await expect(rail(page).locator('a[href="/bobross"]')).toHaveCount(1)
-  await page.locator('main').getByRole('button', { name: 'Show more', exact: true }).click()
-  await expect(page.getByText('Sunrise study', { exact: true })).toBeVisible()
+  await earlier(page)
   await expect(followed(page).locator('.rail-row')).toHaveCount(2)
   await expect(other(page).locator('.rail-row')).toHaveCount(2)
   expect(await paths(page)).toEqual(['/directory', '/directory/following/channels', '/directory/following/channels'])
@@ -62,8 +67,7 @@ test('a slow public list never holds up the timeline or drops out while paging',
   await open(page, { dir: 'dist', wait: wait.promise })
   try {
     await expect(followed(page).locator('.rail-row')).toHaveCount(2)
-    await page.locator('main').getByRole('button', { name: 'Show more', exact: true }).click()
-    await expect(page.getByText('Sunrise study', { exact: true })).toBeVisible()
+    await earlier(page)
     await expect(other(page)).toHaveCount(0)
   } finally { wait.resolve() }
   await expect(other(page).locator('.rail-row')).toHaveCount(2)

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { pages } from '../fixtures/following'
 import { storage } from './cloud'
 import { choose, slowEnd } from './fixture'
 import { calls, shareSwitch, sharingIcon, showing, stubSocial } from './social'
@@ -330,26 +331,29 @@ test('a synced volume change reaches the floating video and stays on return', as
   await expect(page.locator('.main-video')).toHaveJSProperty('volume', .46)
 })
 
-test('the calendar follows an FKN account while separate recording pages keep independent choices', async ({ page, browser }) => {
-  const store = cloud(file({ feed: { followingTimelineView: 'calendar', followingVideosView: 'grid' } }))
+test('Following Timeline ignores a synced layout while Videos keeps its own choice across devices', async ({ page, browser }) => {
+  const store = cloud(file({ feed: { followingTimelineView: 'timeline', followingVideosView: 'grid', continueView: 'timeline' } }))
   const start = async (device: Page) => {
-    await device.addInitScript(() => {
+    await device.addInitScript(pages => {
       if (window === top) sessionStorage.setItem('tally.reconnect', '1')
-      Object.assign(window, { fixtureReturning: true, fixtureLive: {}, mediaPage: true })
-    })
+      Object.assign(window, { fixtureReturning: true, fixtureLive: {}, fixturePages: pages, mediaPage: true })
+    }, pages)
     await store.attach(device, 'connected', '/#/following/timeline')
-    await expect(device.getByRole('button', { name: 'Calendar view' })).toHaveAttribute('aria-pressed', 'true')
     await expect(device.getByRole('region', { name: 'Recording calendar' })).toBeVisible()
+    await expect(device.getByRole('group', { name: 'Recording view' })).toHaveCount(0)
+    await device.getByRole('navigation', { name: 'Following views' }).getByRole('link', { name: 'Videos' }).click()
   }
   await start(page)
-  await page.getByRole('button', { name: 'Timeline view' }).click()
-  await expect.poll(store.data).toMatchObject({ feed: { followingTimelineView: 'timeline', followingVideosView: 'grid' } })
+  await expect(page.getByRole('button', { name: 'Grid view' })).toHaveAttribute('aria-pressed', 'true')
+  expect(store.writes()).toBe(0)
   await page.getByRole('button', { name: 'Calendar view' }).click()
-  await expect.poll(store.data).toMatchObject({ feed: { followingTimelineView: 'calendar', followingVideosView: 'grid' } })
+  await expect.poll(store.data).toEqual({ feed: { followingVideosView: 'calendar', continueView: 'timeline' } })
   const other = await browser.newPage({ baseURL: 'https://tally.test' })
   try {
     await start(other)
-    expect(JSON.stringify(store.data())).not.toMatch(/lake|studio|20\d\d-|508|Sunset/)
+    await expect(other.getByRole('button', { name: 'Calendar view' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(other.getByRole('region', { name: 'Recording calendar' })).toBeVisible()
+    expect(store.writes()).toBe(1)
     expect(await other.evaluate(() => localStorage.getItem('tally.prefs'))).toBeNull()
   } finally { await other.close() }
 })
