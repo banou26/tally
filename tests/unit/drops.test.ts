@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { parseDrops } from '../../src/drops'
+import { campaignGroups, parseDrops } from '../../src/drops'
 import { dropsLink, dropsRoute } from '../../src/routes'
 import { sectionOf } from '../../src/sections'
 
@@ -43,14 +43,33 @@ it('distinguishes an empty inventory from a missing account, a broken read and t
   expect(parseDrops({ currentUser: { id: '42', dropCampaign: art } }, { id: 'other' }).campaigns).toEqual([])
 })
 
-it('lists supported active and upcoming campaigns once without any claim instances', () => {
+it('lists rewards for active and upcoming campaigns without viewer progress or claim instances', () => {
   const active = { ...art, status: 'ACTIVE' }
   const result = parseDrops({ currentUser: { id: '42', dropCampaigns: [active, active, null,
     { ...active, id: 'end', status: 'EXPIRED' }, { ...active, id: 'slots', game: { slug: 'slots' } },
-    { ...active, id: 'tomorrow', status: 'UPCOMING' },
+    { ...active, id: 'tomorrow', status: 'UPCOMING', timeBasedDrops: null },
   ] } }, 'campaigns')
   expect(result.campaigns.map(row => row.id)).toEqual(['art', 'tomorrow'])
-  expect(result.campaigns.every(row => !row.rewards.length)).toBe(true)
+  expect(result.campaigns[0]!.rewards).toEqual([{
+    id: 'first', name: 'Lake', icon: 'https://static-cdn.jtvnw.net/drop.png',
+    goals: [{ total: 20, value: 0, unit: 'min' }], claimed: false,
+  }])
+  expect(JSON.stringify(result)).not.toContain('42#art#first')
+  expect(result.campaigns[1]!.rewards).toEqual([])
+})
+
+it('keeps the first game order and finds rewards across separated campaigns in one game', () => {
+  const row = { ...art, status: 'ACTIVE' }
+  const cover = 'https://static-cdn.jtvnw.net/art.png'
+  const { campaigns } = parseDrops({ currentUser: { id: '42', dropCampaigns: [
+    row, { ...row, id: 'race', game: { displayName: 'Speedrunning' }, timeBasedDrops: [] },
+    { ...row, id: 'draw', game: { displayName: ' ART ', boxArtURL: cover } },
+  ] } }, 'campaigns')
+  const games = campaignGroups(campaigns, '')
+  expect(games.map(g => g.game)).toEqual(['Art', 'Speedrunning'])
+  expect(games[0]!.cover).toBe(cover)
+  expect(games[0]!.rows.map(c => c.id)).toEqual(['art', 'draw'])
+  expect(campaignGroups(campaigns, ' LaKE ')).toEqual([games[0]])
 })
 
 it('accepts Twitch inventory and campaign links without carrying other parameters into the request', () => {

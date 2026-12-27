@@ -130,6 +130,7 @@ export const checkActions = async (page, stories = false) => {
   await expect(page.getByRole('main')).toContainText('Sketchbook', { timeout: 12000 })
   await page.getByRole('link', { name: 'All campaigns' }).click()
   await expect(page).toHaveURL('https://localhost/#/drops/campaigns')
+  await expect(page.getByRole('list', { name: 'Rewards for Draw along' })).toContainText('Brush')
   await page.getByRole('button', { name: /Draw along/ }).click()
   await expect(drops).toContainText('12 / 30 min')
   await expect(drops.locator('.drop-cover img')).toHaveAttribute('alt', 'Art')

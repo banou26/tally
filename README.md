@@ -49,7 +49,7 @@ Twitch handles account requests inside its own pages. Tally never reads or store
 
 ### Drops & Rewards
 
-Open **User menu > Drops & Rewards** to check progress without leaving a stream. Choose **Claim** for a ready reward. [Inventory](https://tally.fkn.app/#/drops/inventory) includes past rewards. [All campaigns](https://tally.fkn.app/#/drops/campaigns) lets you search by game or campaign and check the requirements. You can also paste a Twitch campaign link into search. If a game requires account linking, **Connect game account** opens the publisher’s site.
+Open **User menu > Drops & Rewards** to check progress without leaving a stream. Choose **Claim** for a ready reward. [Inventory](https://tally.fkn.app/#/drops/inventory) includes past rewards. [All campaigns](https://tally.fkn.app/#/drops/campaigns) groups campaigns by game and lists each reward and its requirements. Search by game, campaign or reward. Open a campaign to check progress or paste its Twitch link into search. If a game requires account linking, **Connect game account** opens the publisher’s site.
 
 Tally refreshes Twitch’s progress while the inventory or campaign is visible. A reward advances when Twitch credits eligible viewing or subscriptions.
 

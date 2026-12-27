@@ -7,11 +7,12 @@ import type { DropsTarget } from './routes'
 
 const game = 'game { displayName slug boxArtURL(width: 188, height: 250) }'
 const campaign = `id name startAt endAt ${game}`
+const prize = `id name requiredMinutesWatched requiredSubs
+  benefitEdges { benefit { name imageAssetURL } }`
 const rewards = `self { isAccountConnected } accountLinkURL
 timeBasedDrops {
-  id name requiredMinutesWatched requiredSubs
+  ${prize}
   self { isClaimed currentMinutesWatched currentSubs dropInstanceID }
-  benefitEdges { benefit { name imageAssetURL } }
 }`
 const inventory = `query TallyDrops($history: Boolean!) {
   currentUser { id inventory {
@@ -20,7 +21,7 @@ const inventory = `query TallyDrops($history: Boolean!) {
   } }
 }`
 const campaigns = `query TallyDropCampaigns {
-  currentUser { id dropCampaigns { ${campaign} status } }
+  currentUser { id dropCampaigns { ${campaign} status timeBasedDrops { ${prize} } } }
 }`
 const details = `query TallyDropCampaign($id: ID!) {
   currentUser { id dropCampaign(id: $id) { ${campaign} ${rewards} } }
@@ -90,13 +91,13 @@ const claimedDrops = (rows?: (Award | null)[] | null) => {
   return [...claimed.values()].sort((a, b) => (b.awarded ?? 0) - (a.awarded ?? 0))
 }
 
-const reward = (drop: DropData | null): Reward | undefined => {
+const reward = (drop: DropData | null, catalog: boolean): Reward | undefined => {
   if (!drop || !valid(drop.id)) return
   const benefits = Array.isArray(drop.benefitEdges) ? drop.benefitEdges.map(edge => edge?.benefit) : []
   const name = benefits.map(item => label(item?.name)).filter(Boolean).join(', ') || label(drop.name)
   if (!name) return
   const icon = image(benefits[0]?.imageAssetURL ?? null)
-  const { self } = drop
+  const self = catalog ? undefined : drop.self
   const goals: Reward['goals'] = []
   const goal = (total: number | null | undefined, value: number | undefined, unit: 'min' | 'subs') => {
     if (total == null || total === 0) return
@@ -125,19 +126,36 @@ export const parseDrops = ({ currentUser: user }: Data, view: DropView) => {
     if (typeof view === 'object' && row.id !== view.id) continue
     if (view === 'campaigns' && row.status !== 'ACTIVE' && row.status !== 'UPCOMING') continue
     const entries = new Map<string, Reward>()
-    if (view !== 'campaigns') {
-      if (!Array.isArray(row.timeBasedDrops)) throw Error('Missing rewards.')
-      for (const item of row.timeBasedDrops) {
-        const parsed = reward(item)
-        if (parsed) entries.set(parsed.id, parsed)
-      }
-      if (!entries.size && typeof view === 'string') continue
+    const catalog = view === 'campaigns'
+    if (!catalog && !Array.isArray(row.timeBasedDrops)) throw Error('Missing rewards.')
+    for (const item of Array.isArray(row.timeBasedDrops) ? row.timeBasedDrops : []) {
+      const parsed = reward(item, catalog)
+      if (parsed) entries.set(parsed.id, parsed)
     }
+    if (!entries.size && !catalog && typeof view === 'string') continue
     result.set(row.id, { id: row.id, name: label(row.name), game: label(row.game?.displayName),
-      cover: image(row.game?.boxArtURL ?? null), connect: publisher(row), start: time(row.startAt), end: time(row.endAt), rewards: [...entries.values()] })
+      cover: image(row.game?.boxArtURL ?? null), connect: catalog ? undefined : publisher(row),
+      start: time(row.startAt), end: time(row.endAt), rewards: [...entries.values()] })
   }
   return { viewer: user.id!, campaigns: [...result.values()],
     claimed: view === 'inventory' ? claimedDrops(user.inventory?.gameEventDrops) : undefined }
+}
+
+/** Preserve Twitch's campaign order within each game. A search only filters the loaded catalog. */
+export const campaignGroups = (items: Campaign[], term: string) => {
+  const groups = new Map<string, { game: string, cover: string, rows: Campaign[] }>()
+  const query = term.trim().toLowerCase()
+  for (const row of items) {
+    const game = row.game || 'Other'
+    if (query && !(game + ' ' + row.name).toLowerCase().includes(query) &&
+      !row.rewards.some(item => item.name.toLowerCase().includes(query))) continue
+    const key = game.toLowerCase()
+    const group = groups.get(key) ?? { game, cover: '', rows: [] }
+    group.cover ||= row.cover
+    group.rows.push(row)
+    groups.set(key, group)
+  }
+  return [...groups.values()]
 }
 
 export type DropChoice = { campaign: string, reward: Reward }

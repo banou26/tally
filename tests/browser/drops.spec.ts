@@ -50,7 +50,15 @@ const home = async (page: Page, { guest = false, cloud = false, mode = '' } = {}
           return { currentUser: { id: who, inventory: { dropCampaignsInProgress: state === 'empty' ? [] : [row], gameEventDrops } } }
         }
         if (name === 'TallyDropCampaigns') return { currentUser: { id: who, dropCampaigns: [
-          row, { ...row, name: 'Summit', id: 'mountain', game: { displayName: 'Hiking', slug: 'hiking' } },
+          row, { ...row, name: 'Summit', id: 'mountain', game: { displayName: 'Hiking', slug: 'hiking' }, timeBasedDrops: [] },
+          ...(state === 'grouped' ? [
+            { ...row, id: 'art-2', name: 'Second weekend', timeBasedDrops: [
+              { id: 'paint', name: 'Paint', requiredMinutesWatched: 60, requiredSubs: 1,
+                benefitEdges: [{ benefit: { name: 'Blue palette', imageAssetURL: cover } }] },
+            ] },
+            { ...row, id: 'long', name: 'Letters'.repeat(20), game: { displayName: 'Wide'.repeat(35) },
+              timeBasedDrops: [{ id: 'print', name: 'Print'.repeat(30), requiredMinutesWatched: 120 }] },
+          ] : []),
         ] } }
         if (name === 'TallyDropCampaign') return { currentUser: { id: who, dropCampaign: variables.id === 'river' ? row : null } }
         if (name !== 'TallyClaimDrop') return
@@ -126,6 +134,44 @@ test('All campaigns opens a separate searchable page and keeps the filter when a
   await expect(find).toHaveValue('ART')
   await page.goBack()
   await expect(page).toHaveURL(/#\/library$/)
+  expect(await writes(page)).toEqual([])
+})
+
+test('All campaigns groups games once, nests rewards and searches them without more account reads', async ({ page }) => {
+  await home(page, { mode: 'grouped' })
+  await page.goto('/#/drops/campaigns')
+  const main = page.getByRole('main')
+  const art = main.getByRole('region', { name: 'Art', exact: true })
+  await expect(art).toBeVisible()
+  await expect(art.locator('.drop-cover img')).toHaveCount(1)
+  await expect(art.getByRole('button')).toHaveCount(2)
+  await expect(art.getByRole('button').first()).toContainText('Holiday stream')
+  await expect(art.getByRole('button').last()).toContainText('Second weekend')
+  const list = (name: string) => art.getByRole('list', { name: 'Rewards for ' + name })
+  await expect(list('Holiday stream').getByRole('listitem')).toHaveCount(3)
+  await expect(list('Holiday stream')).toContainText('10 min')
+  await expect(list('Holiday stream')).toContainText('2 subs')
+  await expect(list('Second weekend')).toContainText('Blue palette')
+  await expect(list('Second weekend')).toContainText('60 min')
+  await expect(list('Second weekend')).toContainText('1 sub')
+  await expect(main.getByRole('button', { name: /^Claim / })).toHaveCount(0)
+  await expect(main.getByRole('region', { name: 'Hiking' })).toContainText('Summit')
+  await expect(main.getByRole('region', { name: 'Hiking' }).getByRole('list', { name: /Rewards for/ })).toHaveCount(0)
+  for (const width of [1500, 780, 390, 320, 280]) {
+    await page.setViewportSize({ width, height: 800 })
+    expect(await main.evaluate(el => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  const find = main.getByRole('searchbox', { name: 'Search campaigns' })
+  await find.fill('PALETTE')
+  await expect(art.getByRole('button')).toHaveCount(1)
+  await expect(list('Second weekend')).toContainText('Blue palette')
+  await expect(main).not.toContainText('Holiday stream')
+  await expect(main).not.toContainText('Summit')
+  await find.fill('not a campaign')
+  await expect(main).toContainText('No campaigns found.')
+  await find.clear()
+  await expect(art.getByRole('button')).toHaveCount(2)
+  expect((await operations(page)).map(op => op.name)).toEqual(['TallyDropCampaigns'])
   expect(await writes(page)).toEqual([])
 })
 

@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { refusal, retryAccess, type Session } from './auth'
 import { isFatalFrameError } from './card-fields'
 import { declined } from './chat/account'
-import { twitchDrops, type Campaign, type ClaimedDrop, type DropChoice, type DropList, type DropView } from './drops'
+import { campaignGroups, twitchDrops, type Campaign, type ClaimedDrop, type DropChoice, type DropList, type DropView } from './drops'
 import { Sheet } from './sheet'
 import './drops.css'
 
@@ -12,16 +12,22 @@ const inventory = '#/drops/inventory'
 const campaigns = '#/drops/campaigns'
 const uncertain = 'Claim not confirmed. Check Inventory.'
 
-const Summary = ({ campaign }: { campaign: Campaign }) => {
-  const { name, game, cover, start, end } = campaign
+const schedule = ({ start, end }: Campaign) => {
   const now = Date.now()
-  const when = start && start > now ? 'Starts ' + date.format(start) : end && (end <= now ? 'Ended ' : 'Ends ') + date.format(end)
+  return start && start > now ? 'Starts ' + date.format(start) : end && (end <= now ? 'Ended ' : 'Ends ') + date.format(end)
+}
+
+const Cover = ({ game, cover }: Pick<Campaign, 'game' | 'cover'>) => <span class="drop-cover">
+  <Gamepad2 size={22} aria-hidden="true" />
+  {cover && <img key={cover} alt={game} loading="lazy" referrerPolicy="no-referrer" src={cover}
+    onError={event => { event.currentTarget.hidden = true }} />}
+</span>
+
+const Summary = ({ campaign }: { campaign: Campaign }) => {
+  const { name, game, cover } = campaign
+  const when = schedule(campaign)
   return <span class="drop-summary">
-    <span class="drop-cover">
-      <Gamepad2 size={22} aria-hidden="true" />
-      {cover && <img key={cover} alt={game} loading="lazy" referrerPolicy="no-referrer" src={cover}
-        onError={event => { event.currentTarget.hidden = true }} />}
-    </span>
+    <Cover game={game} cover={cover} />
     <span><strong>{name}</strong>
       <small>{game && game !== name && <span>{game}</span>}{when && <span>{when}</span>}</small>
     </span>
@@ -32,6 +38,33 @@ const Artwork = ({ icon }: { icon: string }) => <span class="drop-icon">
   <Gift size={22} aria-hidden="true" />
   {icon && <img key={icon} loading="lazy" alt="" referrerPolicy="no-referrer" src={icon} onError={event => { event.currentTarget.hidden = true }} />}
 </span>
+
+const Campaigns = ({ groups, busy, select }: {
+  groups: ReturnType<typeof campaignGroups>, busy: boolean, select?: (id: string) => void
+}) => <ul class="drop-catalog">
+  {groups.map(({ game, cover, rows }) => <li key={game}>
+    <section class="drop-game" aria-label={game}>
+      <header>
+        <Cover game={game} cover={cover} />
+        <div><h2>{game}</h2><small>{rows.length} {rows.length === 1 ? 'campaign' : 'campaigns'}</small></div>
+      </header>
+      <ul class="drop-offers">
+        {rows.map(row => <li key={row.id}>
+          <button type="button" disabled={busy} aria-haspopup="dialog" onClick={() => select?.(row.id)}>
+            <strong>{row.name}</strong><small>{schedule(row)}</small><ChevronRight size={16} aria-hidden="true" />
+          </button>
+          {!!row.rewards.length && <ul class="drop-prizes" aria-label={'Rewards for ' + row.name}>
+            {row.rewards.map(item => <li key={item.id}>
+              <Artwork icon={item.icon} />
+              <span>{item.name}</span>
+              <small>{item.goals.map(({ unit, total }) => total + ' ' + (unit === 'subs' && total === 1 ? 'sub' : unit)).join(' · ')}</small>
+            </li>)}
+          </ul>}
+        </li>)}
+      </ul>
+    </section>
+  </li>)}
+</ul>
 
 const Claimed = ({ items }: { items?: ClaimedDrop[] }) => <>
   <h2>Claimed</h2>
@@ -146,9 +179,8 @@ const Drops = ({ view, session, signIn, close, select }: Access & {
   const [filter, setFilter] = useState('')
   const { list, busy, message, guest, request } = useDrops(session, view, !!close)
   const browse = view === 'campaigns'
-  const term = filter.trim().toLowerCase()
   const rows = list?.campaigns
-  const visible = browse && term ? rows?.filter(row => (row.game + ' ' + row.name).toLowerCase().includes(term)) : rows
+  const groups = useMemo(() => browse && rows ? campaignGroups(rows, filter) : [], [browse, rows, filter])
   return <div class="drops" aria-busy={busy}>
     <div class="drops-bar">
       {close ? <><strong>{view === 'progress' ? 'In progress' : 'Campaign'}</strong>
@@ -168,13 +200,10 @@ const Drops = ({ view, session, signIn, close, select }: Access & {
     {guest && <button type="button" class="primary" onClick={signIn}>Sign in</button>}
     {busy && !rows && <p role="status" class="drop-message">Loading Drops…</p>}
     {view === 'inventory' && list && <h2>In progress</h2>}
-    {!busy && visible?.length === 0 && <p class="sheet-empty">{browse ? 'No campaigns found.' :
+    {!busy && rows && !(browse ? groups : rows).length && <p class="sheet-empty">{browse ? 'No campaigns found.' :
       typeof view === 'string' ? 'No Drops in progress.' : 'Campaign unavailable.'}</p>}
-    {browse ? <div class="drop-catalog">{visible?.map(row =>
-      <button type="button" key={row.id} disabled={busy} aria-haspopup="dialog" onClick={() => select?.(row.id)}>
-        <Summary campaign={row} />
-      </button>)}</div> :
-      <div class="drop-progress">{visible?.map(row =>
+    {browse ? <Campaigns groups={groups} busy={busy} select={select} /> :
+      <div class="drop-progress">{rows?.map(row =>
         <section class="drop-campaign" key={row.id} aria-label={row.name}>
           <Summary campaign={row} />
           {row.rewards.map(reward => <div key={reward.id} class="drop-reward">

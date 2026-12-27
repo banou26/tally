@@ -118,6 +118,11 @@ export const mountAccount = (doc, path, account, record, options = {}) => {
     if (fetchPolicy !== 'no-cache') throw Error('Unexpected caching')
     const operation = (query ?? mutation).definitions[0]
     const name = operation.name.value
+    if (name === 'TallyDropCampaigns') {
+      const fields = JSON.stringify(operation)
+      if (!['timeBasedDrops', 'requiredMinutesWatched', 'requiredSubs', 'imageAssetURL'].every(key => fields.includes(key)) ||
+        fields.includes('dropInstanceID')) throw Error('Expected only the catalog reward fields')
+    }
     const { login, input } = variables
     const config = options.chat ?? {}
     const channelID = config.channelID ?? '1'
