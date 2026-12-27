@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { button, clocks, inStep, main, picture, play, position, reads, soundHeld, status } from './continuity'
 import { choose } from './fixture'
 
@@ -15,20 +15,48 @@ const sample = (page: Page) => page.locator('.player').evaluate(root =>
     muted: video.muted, paused: video.paused, ready: video.readyState, width: video.videoWidth,
   })))
 
-const startMeter = async (page: Page) => {
-  // Firefox and WebKit require a trusted gesture to start an audio context.
-  await page.evaluate(() => document.addEventListener('click', () => {
+const startMeter = async (page: Page, browserName: string) => {
+  // Routing an MSE element into Web Audio returns silence on Apple WebKit and actually
+  // mutes the element on WebKitGTK. That mute would follow the viewer into the next break.
+  const native = browserName === 'webkit'
+  if (!native) await page.evaluate(() => document.addEventListener('click', () => {
     const context = new AudioContext()
     Reflect.set(window, 'testMeter', context)
     void context.resume()
   }, { once: true }))
   await page.getByLabel('Volume', { exact: true }).click()
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'testMeter')?.state)).toBe('running')
+  if (!native) await expect.poll(() => page.evaluate(() => Reflect.get(window, 'testMeter')?.state)).toBe('running')
+  return async (locator: Locator, color: 'blue' | 'red', volume: number) => {
+    const hz = native ? undefined : await tone(locator)
+    if (hz !== undefined) expect(Math.abs(hz - (color === 'blue' ? 880 : 440))).toBeLessThan(24)
+    const read = () => locator.evaluate((v: HTMLVideoElement, native) => {
+      const paint = document.createElement('canvas').getContext('2d')!
+      paint.drawImage(v, 0, 0)
+      const pixel = paint.getImageData(4, 4, 1, 1).data
+      const playing = (video: HTMLVideoElement) => !video.paused && !video.muted && video.volume > 0
+      return {
+        color: pixel[0]! > pixel[2]! ? 'red' : 'blue', volume: v.volume, playing: playing(v), time: v.currentTime,
+        sources: Array.from(v.closest('.player')!.querySelectorAll('video')).filter(playing).length,
+        track: native ? Reflect.get(v, 'audioTracks')?.[0]?.enabled : undefined,
+      }
+    }, native)
+    const first = await read()
+    const output = { color, volume: expect.closeTo(volume, 3), playing: true, sources: 1 }
+    expect(first).toMatchObject(output)
+    if (native) {
+      expect(first.track).toBe(true)
+      await expect.poll(async () => {
+        const next = await read()
+        return { ...next, advanced: next.time > first.time + 0.2 }
+      }, { timeout: 1800 }).toMatchObject({ ...output, track: true, advanced: true })
+    }
+    return { ...first, hz }
+  }
 }
 
-// Sample the generated corner and strongest tone. Prefer a passive capture. A routed element
+// Sample the strongest tone. Prefer a passive capture. A routed element
 // stays connected at unity gain to the muted test device for the rest of its lifetime.
-const tone = (locator: ReturnType<typeof main>) => locator.evaluate(async (video: HTMLVideoElement) => {
+const tone = (locator: Locator) => locator.evaluate(async (video: HTMLVideoElement) => {
   const context = Reflect.get(window, 'testMeter') as AudioContext
   const capture = (video as HTMLVideoElement & { captureStream?: () => MediaStream }).captureStream?.()
   const routed = Reflect.get(video, 'meterSource') as MediaElementAudioSourceNode | undefined
@@ -52,12 +80,7 @@ const tone = (locator: ReturnType<typeof main>) => locator.evaluate(async (video
         break
       }
     }
-    const canvas = document.createElement('canvas')
-    const paint = canvas.getContext('2d')!
-    paint.drawImage(video, 0, 0)
-    const pixel = paint.getImageData(4, 4, 1, 1).data
-    return { color: pixel[0]! > pixel[2]! ? 'red' : 'blue', hz: Math.round(hz), muted: video.muted,
-      context: context.state, clock: context.currentTime, volume: video.volume }
+    return Math.round(hz)
   } finally {
     source.disconnect(meter)
     capture?.getTracks().forEach(track => track.stop())
@@ -292,10 +315,10 @@ test('a timed-out cold preview restores sound without saving an automatic mute',
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tally.prefs') || '{}').muted)).not.toBe(true)
 })
 
-test('a moving mid-roll plays the blue 880 Hz programme and returns to the red 440 Hz source', async ({ page }) => {
+test('a moving mid-roll plays the blue 880 Hz programme and returns to the red 440 Hz source', async ({ page, browserName }) => {
   await play(page, { start: 14, end: 20 })
   const original = await main(page).elementHandle()
-  await startMeter(page)
+  const measure = await startMeter(page, browserName)
   await page.getByLabel('Volume', { exact: true }).fill('0.65')
   await expect(picture(page)).toBeVisible({ timeout: 7500 })
   // Tally asks two and a half seconds before the break, never earlier.
@@ -304,9 +327,7 @@ test('a moving mid-roll plays the blue 880 Hz programme and returns to the red 4
   // Sample alignment before routing an element through Web Audio, which has its own output clock.
   const [red, blue] = await clocks(page)
   expect(Math.abs(blue! - red!)).toBeLessThan(inStep)
-  const live = await tone(picture(page))
-  expect(live).toMatchObject({ color: 'blue', muted: false })
-  expect(Math.abs(live.hz - 880)).toBeLessThan(24)
+  const live = await measure(picture(page), 'blue', 0.65)
   await advanced(page)
   await page.getByRole('checkbox', { name: 'Video Stats' }).click()
   const stats = page.getByRole('region', { name: 'Video Stats' })
@@ -315,10 +336,7 @@ test('a moving mid-roll plays the blue 880 Hz programme and returns to the red 4
   await expect(stats).toContainText('Clock difference')
   await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 10_000 })
   await expect(page.locator('.break-preview')).toBeHidden()
-  const back = await tone(main(page))
-  expect(back).toMatchObject({ color: 'red', muted: false })
-  expect(Math.abs(back.hz - 440)).toBeLessThan(24)
-  expect(back.volume).toBeCloseTo(0.65, 3)
+  const back = await measure(main(page), 'red', 0.65)
   expect(await original!.evaluate(node => node.isConnected && (node as HTMLVideoElement).currentTime >= 20)).toBe(true)
   expect(await reads(page)).toEqual(['twitchdev'])
   const metrics = await page.evaluate(() => Reflect.get(window, 'clockStats'))
@@ -326,27 +344,25 @@ test('a moving mid-roll plays the blue 880 Hz programme and returns to the red 4
   expect(metrics.wait).toBe(0)
   expect(metrics.presented).toBeGreaterThan(30)
   expect(metrics.longestGap).toBeLessThan(1000)
-  await page.evaluate(() => Reflect.get(window, 'testMeter').close())
+  await page.evaluate(() => Reflect.get(window, 'testMeter')?.close())
 })
 
-test('sound follows the large picture through two breaks and a change of source', async ({ page }) => {
+test('sound follows the large picture through two breaks and a change of source', async ({ page, browserName }) => {
   test.setTimeout(38_000)
   await play(page, { start: 12, end: 16, again: [26, 32], recording: 'refused' })
-  await startMeter(page)
+  const measure = await startMeter(page, browserName)
   const volume = page.getByLabel('Volume', { exact: true })
   await volume.fill('0.45')
   await expect(picture(page)).toBeVisible({ timeout: 7000 })
-  expect(Math.abs((await tone(picture(page))).hz - 880)).toBeLessThan(24)
+  await measure(picture(page), 'blue', 0.45)
   await expect(status(page)).toHaveAttribute('data-break-state', 'original_restored', { timeout: 10_000 })
-  expect(Math.abs((await tone(main(page))).hz - 440)).toBeLessThan(24)
+  await measure(main(page), 'red', 0.45)
   await page.evaluate(() => Reflect.set(window, 'recordingStatus', 0))
   await expect(picture(page)).toBeVisible({ timeout: 12_000 })
-  const again = await tone(picture(page))
-  expect(again).toMatchObject({ color: 'blue', muted: false, volume: expect.closeTo(0.45, 3) })
-  expect(Math.abs(again.hz - 880)).toBeLessThan(24)
+  await measure(picture(page), 'blue', 0.45)
   await expect(main(page)).toHaveJSProperty('muted', true)
   expect(await reads(page)).toEqual(['twitchdev'])
-  await page.evaluate(() => Reflect.get(window, 'testMeter').close())
+  await page.evaluate(() => Reflect.get(window, 'testMeter')?.close())
 })
 
 test('a small clock offset is aligned before switching and a pause releases the second decoder', async ({ page }) => {
