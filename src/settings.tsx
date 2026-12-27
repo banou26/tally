@@ -11,6 +11,7 @@ import type { AmbientOptions } from './player/ambient'
 import { channelHref } from './routes'
 import type { Channel } from './twitch'
 import type { useSettingsSync } from './settings-sync'
+import type { useTwitchWatch } from './twitch-watch'
 import { TwitchLinks } from './website-links'
 
 const commands = [
@@ -35,6 +36,7 @@ type Props = {
   light: boolean
   toggleTheme: () => void
   keepPlaying: boolean
+  twitchWatch: ReturnType<typeof useTwitchWatch>
   activity: ActivityOptions
   setActivity: (patch: Partial<ActivityOptions>) => void
   togglePlaying: () => void
@@ -72,7 +74,7 @@ const Notifications = ({ channels, close, connected }: Pick<Props, 'channels' | 
 }
 
 /** Group the same controls used in playback, live chat and the directory. */
-export const Settings = ({ page, show, prefs, change, light, toggleTheme, keepPlaying, togglePlaying, ambient, setAmbient, previews, setPreviews,
+export const Settings = ({ page, show, prefs, change, light, toggleTheme, keepPlaying, togglePlaying, twitchWatch, ambient, setAmbient, previews, setPreviews,
   activity, setActivity, closeMiniOnHome, toggleCloseMini, quality, setQuality, playing, openChat, channels, connected, sync }: Props) => {
   const { settings } = useCollection()
   const [levels, setLevels] = useState(false)
@@ -96,6 +98,8 @@ export const Settings = ({ page, show, prefs, change, light, toggleTheme, keepPl
         }}>{tab}</button>)}
     </div>
     {page === 'Playback' && <>
+      <OptionSwitch label="Twitch watch time" checked={twitchWatch.enabled} toggle={twitchWatch.toggle}
+        disabled={!!twitchWatch.reason} description={twitchWatch.reason ?? 'Use Twitch’s player and chat for live channels in this tab.'} />
       <OptionSwitch label="Keep chat with rewound video" description="Hold later messages until their moment."
         checked={prefs.sync} toggle={() => change({ sync: !prefs.sync })} />
       <OptionSwitch label="Full-page ambient mode" checked={lit}

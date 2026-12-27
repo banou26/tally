@@ -51,7 +51,11 @@ Twitch handles account requests inside its own pages. Tally never reads or store
 
 Open **User menu > Drops & Rewards** to check progress without leaving a stream. Choose **Claim** for a ready reward. [Inventory](https://tally.fkn.app/#/drops/inventory) includes past rewards. [All campaigns](https://tally.fkn.app/#/drops/campaigns) lets you search by game or campaign and check the requirements. You can also paste a Twitch campaign link into search. If a game requires account linking, **Connect game account** opens the publisher’s site.
 
-Tally refreshes Twitch’s progress while the inventory or campaign is visible. Tally does not report minutes watched. A reward advances when Twitch credits eligible viewing or subscriptions.
+Tally refreshes Twitch’s progress while the inventory or campaign is visible. A reward advances when Twitch credits eligible viewing or subscriptions.
+
+After signing in, choose **Settings > Playback > Twitch watch time** to use Twitch’s own channel page, player and chat for live channels inside Tally. Twitch measures viewing directly. Tally sends no separate watch-time reports. Channel Points, streaks and Drops credit have not been verified.
+
+This option starts off and lasts for the current tab and sign-in. Hiding the tab stops the channel. Choose **Resume watching** when you return. Only one Tally tab in the same browser storage partition can use this option at a time. Recordings and clips still use Tally’s player. Anonymous chat and Watch Together turn the option off.
 
 ### Following
 

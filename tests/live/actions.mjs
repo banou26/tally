@@ -28,6 +28,7 @@ export const checkActions = async (page, stories = false) => {
     const url = new URL(route.request().url())
     if (url.protocol === 'chrome-extension:') return route.continue()
     if (url.origin === 'https://www.twitch.tv') {
+      if (url.pathname === '/fixturelake') return viewerPage(context, route, '<!doctype html><main>Live on the signed-in channel</main>')
       if (url.pathname === '/directory') return viewerPage(context, route,
         '<!doctype html><nav><a href="/directory">Browse</a><button data-a-target="user-menu-toggle"><img alt="Account" width="30" height="30"></button></nav>')
       if (stories && url.pathname === '/directory/following') return viewerPage(context, route,
@@ -88,8 +89,20 @@ export const checkActions = async (page, stories = false) => {
   await expect(page.locator('iframe.catalog-source')).toHaveCount(0)
   expect(context.pages()).toHaveLength(1)
   console.log('The real extension changed one bell, cancelled once, unfollowed and followed the local account')
+  const watch = page.getByRole('switch', { name: 'Twitch watch time' })
+  await button('Settings').click()
+  await expect(watch).toHaveAttribute('aria-checked', 'false')
+  await watch.click()
+  await page.keyboard.press('Escape')
+  const twitch = page.locator('iframe[title="Twitch live channel"]')
+  await expect(twitch.contentFrame().getByText('Live on the signed-in channel')).toBeVisible({ timeout: 12000 })
+  await expect(twitch).toBeInViewport({ ratio: 0.95 })
+  await expect(page.locator('video.main-video, aside.chat')).toHaveCount(0)
+  expect(context.pages()).toHaveLength(1)
+  console.log('One visible Twitch channel used the signed-in session without a second Tally player')
   await button('User menu').click()
   await page.getByRole('link', { name: 'Broadcast timeline' }).click()
+  await expect(twitch).toHaveCount(0)
   const titles = page.locator('main .broadcasts .media-title')
   await expect(titles).toHaveText(['Sunset study'], { timeout: 12_000 })
   await expect(page.getByRole('region', { name: 'Followed Channels' }).getByRole('link', { name: /Paintings.*620/ })).toBeVisible()

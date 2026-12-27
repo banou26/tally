@@ -150,6 +150,8 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
   // FKN Desktop at the attachment, the extension at the navigation too.
   let lifted = domains
   const storyFrame = iframe.title === 'Stories viewer'
+  const watchFrame = iframe.title === 'Twitch live channel'
+  if (watchFrame && window.delayLivePage) await new Promise(resolve => { window.finishLivePage = resolve })
   let storyChecks = 0
   const purchaseFrame = iframe.title === 'Twitch subscriptions' || iframe.title === 'Purchase Bits'
   const leavingFrame = iframe.title === 'Twitch sign-out'
@@ -276,6 +278,15 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
       if (!signedIn && !extPanel && pathname !== '/login' && pathname !== '/signup') {
         current = url
         doc.body.innerHTML = login
+        return
+      }
+      if (watchFrame) {
+        if (!connected || !signedIn || new URL(url).origin !== 'https://www.twitch.tv' ||
+          !/^\/[a-z0-9_]{1,25}$/.test(pathname) || document.hidden) throw Error('Unexpected live channel')
+        ;(window.livePages ??= []).push({ pathname, cookies })
+        if (window.denyLivePage) throw Object.assign(Error(), { name: 'PermissionDeniedError' })
+        current = url
+        doc.body.textContent = 'Twitch live ' + pathname
         return
       }
       if (accountAPI) {
