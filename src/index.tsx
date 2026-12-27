@@ -128,8 +128,12 @@ const App = () => {
   const [{ hash, seconds, invite }, setRoute] = useState(initialRoute)
   const setHash = (hash: string) => setRoute({ hash })
   const selectedRoute = useRef(hash)
-  // A recording with live chat keeps the channel address. Selecting it again returns to live.
-  const returnLive = () => setRecording(undefined)
+  // A recording with live chat and a link followed inside Twitch can both leave the channel address unchanged.
+  const [channelVisit, revisit] = useState(0)
+  const returnLive = () => {
+    setRecording(undefined)
+    revisit(n => n + 1)
+  }
   const select = (next: string) => {
     if (selectedRoute.current === next) returnLive()
     else location.hash = next
@@ -704,7 +708,7 @@ const App = () => {
         groups={groups} theater={!!selected && prefs.theater} surface={selected && !compact ? videoWrap : null}
         openStories={openStories} stories={directory.stories}
         followOrder={railOrder} onFollowOrder={updateRailOrder}
-        lists={rail} reselect={archive ? returnLive : undefined} />}
+        lists={rail} reselect={archive || twitchPage ? returnLive : undefined} />}
       <div class="content" style={compact && view?.kind === 'clips' ? {
         '--clips-left': dock && dock.x < .5 ? dock.width + 16 + 'px' : '0px',
         '--clips-right': !dock || dock.x >= .5 ? (dock ?? defaultDock).width + 16 + 'px' : '0px',
@@ -724,8 +728,8 @@ const App = () => {
             <h1>Following</h1>
             <button class="primary" {...chatSignIn}>Sign in to see followed channels</button>
           </main> : view && <Explore key={hash} openSearch={() => setSearch(n => n + 1)} view={view} directory={directory} />}
-        {twitchPage && session && !leaving &&
-          <TwitchWatch key={twitchPage.id} session={session} login={twitchPage.id} leave={twitchWatch.toggle} />}
+        {twitchPage && session && <TwitchWatch key={twitchPage.id + '/' + channelVisit} session={session} login={twitchPage.id}
+          suspended={leaving || !!stories} leave={twitchWatch.toggle} />}
         {selected && <div ref={watchPage} class={watchClass} role={compact ? 'complementary' : 'main'} aria-label={compact ? 'Mini player' : undefined}>
           <article>
             <div class="video-wrap" ref={setVideoWrap}>

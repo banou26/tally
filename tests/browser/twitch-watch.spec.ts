@@ -57,19 +57,20 @@ for (const cloud of [false, true]) test('live viewing uses only the selected Twi
   await expect(option(page)).toHaveAttribute('aria-checked', 'false')
 })
 
-test('guests and anonymous chat never open an account channel', async ({ page, context }) => {
+test('guests never open an account channel', async ({ page }) => {
   await open(page, { guest: true })
   await button(page, 'Settings').click()
   await expect(option(page)).toBeDisabled()
   expect(await visits(page)).toEqual([])
-  const other = await context.newPage()
-  try {
-    await choose(other, { chat: { anonymous: true } })
-    await open(other)
-    await button(other, 'Settings').click()
-    await expect(option(other)).toBeDisabled()
-    expect(await visits(other)).toEqual([])
-  } finally { await other.close() }
+})
+
+test('anonymous chat keeps Twitch watch time off for a signed-in viewer', async ({ page }) => {
+  await choose(page, { chat: { anonymous: true } })
+  await open(page)
+  await button(page, 'Settings').click()
+  await expect(option(page)).toBeDisabled()
+  await expect(option(page)).toContainText('Turn off Anonymous chat first.')
+  expect(await visits(page)).toEqual([])
 })
 
 test('blocked tab coordination disables only the switch', async ({ page }) => {
@@ -136,6 +137,31 @@ test('leaving during a slow attachment prevents late Twitch navigation', async (
   expect(await visits(page)).toEqual([])
   await expect.poll(() => page.evaluate(async () =>
     (await navigator.locks.query()).held?.filter(lock => lock.name === 'tally.twitch-watch').length)).toBe(0)
+})
+
+test('a failed sign-out does not restart a paused Twitch page', async ({ page }) => {
+  await page.addInitScript(() => Reflect.set(window, 'failLogout', true))
+  await open(page)
+  await enable(page)
+  await visible(page, 'lake')
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  await expect(frame(page)).toHaveCount(0)
+  await button(page, 'User menu').click()
+  await button(page, 'Log Out').click()
+  await expect(page.getByRole('alert')).toContainText('Couldn’t log out of Twitch.')
+  await expect(button(page, 'Resume watching')).toBeVisible()
+  expect(await visits(page)).toHaveLength(1)
+  await expect(frame(page)).toHaveCount(0)
+})
+
+for (const cloud of [false, true]) test('reselecting the same live channel restores its original page on ' + (cloud ? 'cloud' : 'native'), async ({ page }) => {
+  await open(page, { cloud })
+  await enable(page)
+  await visible(page, 'lake')
+  await frame(page).contentFrame().locator('body').evaluate(body => { body.textContent = 'Different channel' })
+  await page.locator('a.rail-row[aria-current="page"]').click()
+  await visible(page, 'lake')
+  expect(await visits(page)).toHaveLength(2)
 })
 
 test('only one tab can use Twitch for live viewing, and hiding it releases the channel', async ({ page, context }) => {

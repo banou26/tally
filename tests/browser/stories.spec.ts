@@ -22,6 +22,21 @@ const setup = async (page: Page, mode = 'new') => {
   await expect(entry(page)).toBeVisible({ timeout: 1200 })
 }
 
+test('opening Stories stops the visible Twitch channel until the viewer resumes it', async ({ page }) => {
+  await setup(page)
+  await button(page, 'Settings').click()
+  await page.getByRole('switch', { name: 'Twitch watch time' }).click()
+  await page.keyboard.press('Escape')
+  const channel = page.locator('iframe[title="Twitch live channel"]')
+  await expect(channel).toBeVisible()
+  await entry(page).click()
+  await expect(page.frameLocator('iframe[title="Stories viewer"]').getByText('Painting day')).toBeVisible()
+  await expect(channel).toHaveCount(0)
+  await button(page, 'Close stories').click()
+  await button(page, 'Resume watching').click()
+  await expect(channel).toBeVisible()
+})
+
 test('stories are opt-in, open once inside Tally and close back onto the same live video', async ({ page }) => {
   await setup(page)
   const current = await page.locator('.main-video').elementHandle()

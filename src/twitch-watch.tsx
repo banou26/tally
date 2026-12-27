@@ -29,13 +29,16 @@ export const useTwitchWatch = (session: Session | undefined, anonymous: boolean,
 type State = 'opening' | 'open' | 'busy' | 'paused' | 'failed'
 
 /** Twitch's visible channel page owns playback, chat and watch time. Tally sends no viewing events. */
-export const TwitchWatch = ({ session, login, leave }: { session: Session, login: string, leave: () => void }) => {
+export const TwitchWatch = ({ session, login, suspended, leave }: {
+  session: Session, login: string, suspended: boolean, leave: () => void,
+}) => {
   const host = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<State>('opening')
-  const [attempt, retry] = useState(0)
+  const active = state === 'opening' || state === 'open'
 
   useLayoutEffect(() => {
-    if (session.signal.aborted) return
+    if (!active || session.signal.aborted) return
+    if (suspended) return setState('paused')
     const stop = new AbortController()
     const signal = AbortSignal.any([stop.signal, session.signal])
     const end = (next: State) => {
@@ -49,7 +52,6 @@ export const TwitchWatch = ({ session, login, leave }: { session: Session, login
 
     const open = async () => {
       if (document.hidden) return pause()
-      setState('opening')
       // Closing or switching channels can leave the old tab's lock held briefly.
       // Do not queue a new player that could start much later without another press.
       const wait = AbortSignal.timeout(500)
@@ -84,13 +86,13 @@ export const TwitchWatch = ({ session, login, leave }: { session: Session, login
     }
     void open()
     return () => stop.abort()
-  }, [session, login, attempt])
+  }, [session, login, active, suspended])
 
   return <main class="watch twitch-watch">
     <div class="twitch-watch-frame" ref={host} />
     {state !== 'open' && <div class="twitch-watch-state">
       <p role="status">{{ opening: 'Opening Twitch…', busy: 'Watching in another tab.', paused: 'Playback paused.', failed: 'Couldn’t open Twitch.' }[state]}</p>
-      {state !== 'opening' && <button type="button" class="primary" onClick={() => retry(n => n + 1)}>
+      {state !== 'opening' && <button type="button" class="primary" disabled={suspended} onClick={() => setState('opening')}>
         {state === 'paused' ? 'Resume watching' : 'Retry'}</button>}
       <button type="button" onClick={leave}>Use Tally player</button>
     </div>}

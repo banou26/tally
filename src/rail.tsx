@@ -253,6 +253,7 @@ export const Rail = ({ connected, loading, stories, openStories, current, curren
       }}
       onClick={active && reselect ? e => {
         if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return
+        e.preventDefault()
         reselect()
       } : undefined}>
       {partner ? <span class="rail-partners">
