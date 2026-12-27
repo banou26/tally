@@ -313,7 +313,20 @@ export const startRecording = (
   })
   // A channel that went live again keeps its earlier recording on the page for a moment.
   hls.on(Hls.Events.LEVEL_UPDATED, (_, { details }) => { if (!details.live) fail('Recording ended') })
-  hls.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) fail('Picture unavailable') })
+  // A recording can report playing at its initial seek and stay there with a full buffer.
+  // hls.js nudges gaps between ranges, but leaves a single continuous range alone.
+  let nudged = false
+  hls.on(Hls.Events.ERROR, (_, data) => {
+    if (data.fatal) return fail('Picture unavailable')
+    if (data.details !== Hls.ErrorDetails.BUFFER_STALLED_ERROR || signal.aborted || presented ||
+      main.paused || main.seeking || video.paused || video.seeking || video.readyState < 3 ||
+      video.currentTime !== firstTime || video.buffered.length !== 1 || bufferedAhead(video) < 1) return
+    if (nudged) return fail('Playback interrupted')
+    nudged = true
+    // A seek is not evidence that the recording started moving.
+    firstTime = undefined
+    video.currentTime += hls.config.nudgeOffset
+  })
   const verify = () => {
     if (signal.aborted || presented || video.paused || video.seeking || video.readyState < 3 || !video.videoWidth) return
     firstTime ??= video.currentTime

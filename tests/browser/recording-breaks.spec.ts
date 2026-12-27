@@ -72,6 +72,42 @@ test('the next break asks for the recording again', async ({ page }) => {
   expect(await reads(page)).toEqual(['twitchdev'])
 })
 
+test('a fully buffered recording stuck on its first frame gets one retry and must move before taking sound', async ({ page }) => {
+  await page.addInitScript(() => {
+    const hold = (event: Event) => {
+      const video = event.target
+      if (!(video instanceof HTMLVideoElement) || !video.matches('.break-preview') || video.seeking ||
+        video.readyState < 3 || video.paused || Reflect.has(window, 'stuckRecording')) return
+      const attempts: number[] = []
+      Reflect.set(window, 'stuckRecording', attempts)
+      // Simulate a decoder that reports playing but never leaves the initial seek.
+      // The seek itself moves the clock once. A frame still has to follow it.
+      let at = video.currentTime
+      Object.defineProperty(video, 'currentTime', {
+        configurable: true, get: () => at, set(value: number) {
+          attempts.push(value - at)
+          at = value
+          video.dispatchEvent(new Event('timeupdate'))
+        },
+      })
+    }
+    for (const type of ['playing', 'timeupdate', 'seeked']) document.addEventListener(type, hold, true)
+  })
+  await play(page, { windowSegments: 15, start: 4, recording: 'public', anotherBreak: true })
+  await page.getByLabel('Volume', { exact: true }).fill('0.6')
+  const attempts = () => page.evaluate(() => Reflect.get(window, 'stuckRecording') as number[] | undefined)
+  await expect.poll(attempts, { timeout: 6500 }).toEqual([expect.closeTo(0.1, 3)])
+  const preview = page.locator('video.break-preview')
+  await expect(preview).toHaveJSProperty('muted', true)
+  await expect(picture(page)).toHaveCount(0)
+  await preview.evaluate(video => Reflect.deleteProperty(video, 'currentTime'))
+  await expect(picture(page)).toBeVisible()
+  await expect(picture(page)).toHaveJSProperty('muted', false)
+  await expect(main(page)).toHaveJSProperty('muted', true)
+  expect(await attempts()).toHaveLength(1)
+  expect(await reads(page)).toEqual([])
+})
+
 test('the recording stays as small as the quality the viewer chose', async ({ page }) => {
   await page.addInitScript(() => Reflect.set(window, 'recordingLevels', [160, 360, 480, 720, 1080]))
   await choose(page, { quality: 160 })

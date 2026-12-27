@@ -28,6 +28,7 @@ vi.mock('../../../src/player/live-hls', async original => {
     static last?: Recording
     static heights = [180]
     static silent = false
+    config = Hls.DefaultConfig
     override levels = Recording.heights.map(height => ({ width: 2 * height, height, bitrate: 1000 * height }))
     startLevel = -1
     constructor() {
@@ -40,7 +41,7 @@ vi.mock('../../../src/player/live-hls', async original => {
   return { ...actual, LiveHls: Decoder, RecordingHls: Recording }
 })
 const mocked = RecordingHls as unknown as {
-  heights: number[], silent: boolean, last: { levels: { height: number }[], startLevel: number, emit: (name: string) => void },
+  heights: number[], silent: boolean, last: { levels: { height: number }[], startLevel: number, emit: (name: string, ...args: unknown[]) => void },
 }
 
 afterEach(() => { vi.restoreAllMocks() })
@@ -81,6 +82,65 @@ const setup = (initialDelay = 0) => {
   expect(show).toHaveBeenCalledExactlyOnceWith(true, expect.closeTo(-initialDelay))
   return { main, preview, advance, unmute, show, fail, stop, stream }
 }
+
+const recordingStart = () => {
+  const stop = new AbortController()
+  const main = media()
+  const video = media()
+  const show = vi.fn(() => true)
+  const fail = vi.fn()
+  startRecording(video, { type: 'hls', url: recordingRoot + '42.m3u8' }, vi.fn(), stop.signal,
+    { channel: 'lake', main, stream: { live: true, window: () => undefined }, show, fail })
+  const stall = () => mocked.last.emit(Hls.Events.ERROR, null, { details: Hls.ErrorDetails.BUFFER_STALLED_ERROR, fatal: false })
+  video.dispatchEvent(new Event('playing'))
+  return { stop, main, video, show, fail, stall }
+}
+
+it('the small recovery seek cannot count as playback or move the main stream', () => {
+  const { video, main, stall, show, fail, stop } = recordingStart()
+  stall()
+  expect(video.currentTime).toBeCloseTo(10.1)
+  expect(main.currentTime).toBe(10)
+  video.dispatchEvent(new Event('seeked'))
+  video.dispatchEvent(new Event('timeupdate'))
+  expect(show).not.toHaveBeenCalled()
+  video.currentTime += 0.2
+  video.dispatchEvent(new Event('timeupdate'))
+  expect(show).toHaveBeenCalledExactlyOnceWith(true)
+  stall()
+  expect(video.currentTime).toBeCloseTo(10.3)
+  expect(fail).not.toHaveBeenCalled()
+  stop.abort()
+})
+
+it('a recording that stays stuck after its one seek gives the next source a turn', () => {
+  const { video, stall, fail, show, stop } = recordingStart()
+  stall()
+  video.dispatchEvent(new Event('seeked'))
+  stall()
+  expect(video.currentTime).toBeCloseTo(10.1)
+  expect(fail).toHaveBeenCalledExactlyOnceWith('Playback interrupted')
+  expect(show).not.toHaveBeenCalled()
+  stop.abort()
+})
+
+it('a pause, seek, gap or empty buffer leaves the preview position alone', () => {
+  for (const [mainState, pictureState] of [
+    [{ paused: true }, {}], [{ seeking: true }, {}], [{}, { paused: true }], [{}, { seeking: true }],
+    [{}, { readyState: 2 }], [{}, { buffered: { length: 0 } }], [{}, { buffered: { length: 2 } }],
+    [{}, { buffered: { length: 1, start: () => 11, end: () => 20 } }],
+    [{}, { buffered: { length: 1, start: () => 4, end: () => 10.05 } }],
+  ]) {
+    const { main, video, stall, show, fail, stop } = recordingStart()
+    Object.assign(main, mainState)
+    Object.assign(video, pictureState)
+    stall()
+    expect(video.currentTime).toBe(10)
+    expect(fail).not.toHaveBeenCalled()
+    expect(show).not.toHaveBeenCalled()
+    stop.abort()
+  }
+})
 
 it('a recording on the screen may wait ten seconds for its next step', () => {
   vi.stubGlobal('window', globalThis)
