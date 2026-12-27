@@ -173,6 +173,20 @@ const useDrops = (session: Session, view: DropView, explicit: boolean) => {
   return { list, message, busy, guest, request }
 }
 
+/** Show only a time goal supplied by Twitch for the game currently on screen. */
+export const LiveDrop = ({ session, game }: { session: Session, game: string }) => {
+  const { list } = useDrops(session, 'progress', false)
+  for (const row of list?.campaigns ?? []) {
+    if (row.game.toLowerCase() !== game.toLowerCase()) continue
+    for (const reward of row.rewards) {
+      if (reward.claimed) continue
+      const goal = reward.goals.find(item => item.unit === 'min' && item.value < item.total)
+      if (goal) return <span class="watch-drop" title={reward.name}>Twitch · {goal.value} / {goal.total} min</span>
+    }
+  }
+  return null
+}
+
 const Drops = ({ view, session, signIn, close, select }: Access & {
   view: DropView, close?: () => void, select?: (id: string) => void
 }) => {

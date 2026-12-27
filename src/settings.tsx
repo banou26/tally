@@ -98,8 +98,8 @@ export const Settings = ({ page, show, prefs, change, light, toggleTheme, keepPl
         }}>{tab}</button>)}
     </div>
     {page === 'Playback' && <>
-      <OptionSwitch label="Twitch watch time" checked={twitchWatch.enabled} toggle={twitchWatch.toggle}
-        disabled={!!twitchWatch.reason} description={twitchWatch.reason ?? 'Use Twitch’s player and chat for live channels in this tab.'} />
+      <OptionSwitch label="Watch time and Drops" checked={twitchWatch.enabled} toggle={twitchWatch.toggle}
+        disabled={!!twitchWatch.reason} description={twitchWatch.reason ?? 'Time watched in this tab and reward progress from Twitch.'} />
       <OptionSwitch label="Keep chat with rewound video" description="Hold later messages until their moment."
         checked={prefs.sync} toggle={() => change({ sync: !prefs.sync })} />
       <OptionSwitch label="Full-page ambient mode" checked={lit}

@@ -97,7 +97,7 @@ const visit = async (page: Page, input: string) => {
   await page.getByLabel('Channel or Twitch link').press('Enter')
 }
 
-test('starting Watch Together gives the live channel back to Tally and keeps the Twitch page off', async ({ page, context }) => {
+test('starting Watch Together stops watch-time tracking and keeps the Tally player', async ({ page, context }) => {
   const guest = await context.newPage()
   try {
     await rooms(page, guest)
@@ -109,16 +109,16 @@ test('starting Watch Together gives the live channel back to Tally and keeps the
     await page.goto('/#/live/lake')
     await expect(page.getByRole('link', { name: 'Following', exact: true })).toBeVisible()
     const settings = page.getByRole('button', { name: 'Settings', exact: true })
-    const option = page.getByRole('switch', { name: 'Twitch watch time' })
+    const option = page.getByRole('switch', { name: 'Watch time and Drops' })
     await settings.click()
     await option.click()
     await page.keyboard.press('Escape')
-    const channel = page.locator('iframe[title="Twitch live channel"]')
-    await expect(channel).toBeVisible()
+    const tracker = page.getByRole('button', { name: 'Watch time and Drops' })
+    await expect(tracker).toBeAttached()
     await open(page)
     await page.getByText('Start a party').click()
     await expect(page.getByText('Leave party')).toBeVisible()
-    await expect(channel).toHaveCount(0)
+    await expect(tracker).toHaveCount(0)
     await expect(page.locator('video.main-video')).toHaveCount(1)
     await page.getByText('Leave party').click()
     await expect(page.getByText('Start a party')).toBeVisible()
@@ -126,7 +126,7 @@ test('starting Watch Together gives the live channel back to Tally and keeps the
     await settings.click()
     await expect(option).toHaveAttribute('aria-checked', 'false')
     await expect(option).toBeEnabled()
-    await expect(channel).toHaveCount(0)
+    await expect(tracker).toHaveCount(0)
   } finally { await guest.close() }
 })
 

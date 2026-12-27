@@ -151,7 +151,6 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
   let lifted = domains
   const storyFrame = iframe.title === 'Stories viewer'
   const watchFrame = iframe.title === 'Twitch live channel'
-  if (watchFrame && window.delayLivePage) await new Promise(resolve => { window.finishLivePage = resolve })
   let storyChecks = 0
   const purchaseFrame = iframe.title === 'Twitch subscriptions' || iframe.title === 'Purchase Bits'
   const leavingFrame = iframe.title === 'Twitch sign-out'
@@ -284,7 +283,6 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
         if (!connected || !signedIn || new URL(url).origin !== 'https://www.twitch.tv' ||
           !/^\/[a-z0-9_]{1,25}$/.test(pathname) || document.hidden) throw Error('Unexpected live channel')
         ;(window.livePages ??= []).push({ pathname, cookies })
-        if (window.denyLivePage) throw Object.assign(Error(), { name: 'PermissionDeniedError' })
         current = url
         doc.body.textContent = 'Twitch live ' + pathname
         return

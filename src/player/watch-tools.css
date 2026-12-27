@@ -28,6 +28,19 @@
 .player .watch-actions .previous-room span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 .player .watch-actions svg { flex: none }
 .player .watch-actions .spacer { flex: 1 }
+.watch-clock { white-space: nowrap; font-variant-numeric: tabular-nums }
+/* A long channel name or extra controls can leave room for only the clock. */
+.watch-values {
+  display: flex; flex-wrap: wrap; gap: 8px; min-width: 0;
+  overflow: hidden; line-height: 18px; height: 18px;
+}
+.watch-clock .watch-drop { border-left: 1px solid #ffffff55; padding-left: 8px }
+@container (max-width: 820px) {
+  .watch-clock .watch-label { display: none }
+}
+@container (max-width: 575px) {
+  .watch-actions:has(.watch-clock) :is(.switch-channels, .previous-room) span { display: none }
+}
 .player .watch-actions button:hover { background: #0c0c15e8 }
 .player .watch-actions button:focus-visible { outline-color: #d8c6ff }
 .video-wrap:has(> .show-chat) .player:not(:fullscreen) .watch-actions { right: 54px }
