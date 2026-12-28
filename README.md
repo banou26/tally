@@ -55,7 +55,9 @@ Tally refreshes Twitch’s progress while the inventory or campaign is visible. 
 
 After signing in, turn on **Settings > Playback > Watch time and Drops**. The gift button in the live player shows how long you’ve watched this channel in Tally. When Twitch reports a time goal for the current game, its count appears separately. Choose the button to open **Drops & Rewards** without interrupting the stream or chat.
 
-The clock runs only while the visible live video advances. Pauses, stalls and seeks add no time. Only one Tally tab in the same browser storage partition can count at once. The option starts off and resets on reload, sign-out, Anonymous chat or Watch Together. The clock stays in this tab. It does not award Drops, Channel Points or streaks.
+The clock runs while the live stream advances, including in the mini player. When the tab is hidden or the screen goes dark, playback counts only with sound on. Muting or turning the volume down to zero stops background counting. Pauses, stalls and seeks add no time. Only one Tally tab in the same browser storage partition can count at once. The option starts off and resets on reload, sign-out, Anonymous chat or Watch Together.
+
+Your clock stays in this tab. It does not award Drops, Channel Points or streaks. Tally checks Twitch’s progress and looks for free bonuses when you return. A bonus that expires while you are away can be missed.
 
 ### Following
 

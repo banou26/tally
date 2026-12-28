@@ -77,7 +77,7 @@ const Privacy = () => <main class="privacy">
     <dt>{purpose}</dt><dd>{hosts.join(', ')}</dd>
   </div>)}</dl>
   <p>Twitch handles sign-in and purchases in its own pages. If you sign in with the FKN extension or in FKN Desktop 0.1.0-alpha.3 or later, they open with the Twitch session you have there. Otherwise they load through FKN, which keeps Twitch’s cookies in this browser, and other fkn.app apps use the same Twitch sign-in. Tally keeps to the way you signed in until you log out. With your permission, Tally reads your profile, channel lists, recent broadcasts from channels you follow, playback progress, follow status, notification settings and subscription status. Tally applies your follow and notification choices through the connected channel controls. When you open Drops, Tally reads your campaign progress and claimed rewards from Twitch and sends Twitch the claims you choose. Subscribe, Gift a Sub and Get Bits open Twitch’s own subscription and Bits pages inside an attached frame where Twitch handles payment details directly; Tally never reads or stores payment methods.</p>
-  <p>Watch time and Drops keeps your playback time in this tab and checks your reward progress with Twitch. Tally does not send your local count to Twitch.</p>
+  <p>Watch time and Drops counts playback in this tab, including background listening. Tally checks reward progress with Twitch while visible and never sends your local count.</p>
   <p>If you enable earlier guest messages, Tally sends the channel name to recent-messages.robotty.de without cookies. You can turn this off in Chat settings.</p>
   <p>With an FKN account, Tally syncs your theme, playback, previews, chat preferences and filters, sidebar and feed layout through encrypted FKN storage. The first sync can use settings saved in this browser. Signed-out preferences stay on this device.</p>
   <p>Tally keeps your Library: your bookmarks and saved clips, what you played and your place in recordings, which recordings you removed from Continue watching, moments you saved in recordings, reminders, pinned and hidden channels and the categories you follow in Tally. For each item it keeps the public title, channel, picture and category, the name and times you gave a moment, when you changed it, and, after you remove it, that it was removed. The newest 100 recordings and 50 live channels and clips stay in History, and newer ones replace them. Without an FKN account the Library is in this browser only, until you remove it or clear this site’s data. When you connect an FKN account, it moves there, encrypted in your browser before it is sent, and every device with Tally and that account shows it. FKN sees the size of the file and when it changes, not what is in it. A copy stays in this browser, and Tally removes it when it sees that you signed out of FKN. You can remove each item, clear your history, or turn off Save watch history, after which new plays stay in the open tab. What you removed from Continue watching stays removed after you clear your history. Deleting Tally’s data in FKN or your FKN account deletes the Library there.</p>
@@ -290,7 +290,6 @@ const App = () => {
   // The mini player keeps the same decoder. Its playback subscription must
   // outlive the toolbar, including while another channel profile is open.
   const playingChannel = pageTarget?.kind === 'live' ? pageTarget.id : undefined
-  const twitchWatch = useTwitchWatch(session, prefs.anonymous, watch.party, playingChannel)
   const directory = useDirectory(view?.kind === 'clips' ? undefined : view, session, disconnect, restoring, panel === 'Notifications', playingChannel)
   const revoke = () => {
     directory.revoke()
@@ -426,6 +425,10 @@ const App = () => {
     if (entry.target.kind === 'video') setDownload({ target: entry.target, title: entry.title, initialRange })
   }
   const playingStream = active && published ? stream : undefined
+  const twitchWatch = useTwitchWatch(session, prefs.anonymous, watch.party, {
+    channel: playingChannel, video: playerVideo, stream: selected?.kind === 'live' ? playingStream : undefined,
+    audio, suspended: leaving || !!stories,
+  })
   // Its times count in this stream only, whoever is signed in.
   useLayoutEffect(() => setClipRange(undefined), [hash, playingStream?.live])
   const chatVisible = full ? prefs.fullscreenChat : showChat
@@ -442,8 +445,8 @@ const App = () => {
     badge: <>
       <PartyBadge watch={watch} sharing={sharing} />
       {twitchWatch.enabled && session && playerVideo && selected?.kind === 'live' &&
-        <TwitchWatch key={selected.id} session={session} video={playerVideo} counter={twitchWatch.counter}
-          game={details.game} suspended={leaving || !!stories} showing={!!drops} open={() => openDrops()} />}
+        <TwitchWatch key={selected.id} session={session} counter={twitchWatch.counter}
+          game={details.game} showing={!!drops} open={() => openDrops()} />}
       {theaterDetails && <button type="button" aria-label="Channel details" title="Channel details" aria-expanded={showDetails}
         onClick={() => setShowDetails(value => !value)}><Info size={17} /></button>}
     </>,
