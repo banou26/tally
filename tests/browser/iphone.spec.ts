@@ -7,6 +7,7 @@ import { choose, serve } from './fixture'
  * full screen but the phone's own player around one video, which nothing else of the page gets into.
  */
 const iphone = (page: Page, player = true) => page.addInitScript(player => {
+  Object.defineProperties(Navigator.prototype, { vendor: { get: () => 'Apple Computer, Inc.' }, maxTouchPoints: { get: () => 5 } })
   class ManagedMediaSource extends MediaSource { streaming = true }
   const managed = new Set<string>()
   const create = URL.createObjectURL.bind(URL)
@@ -26,13 +27,26 @@ const iphone = (page: Page, player = true) => page.addInitScript(player => {
   for (const target of [Document.prototype, Element.prototype]) {
     for (const name of Object.keys(target)) if (/full-?screen/i.test(name)) Reflect.deleteProperty(target, name)
   }
+  // Pauses are told apart by their time. Here it is the test's, so that nothing depends on the speed of the machine.
+  let now = 0
+  Reflect.set(window, 'later', (milliseconds: number) => { now += milliseconds })
+  const stamp = (event: Event) => Object.defineProperty(event, 'timeStamp', { value: now })
   let pauses = 0
-  addEventListener('pause', () => Reflect.set(window, 'pauses', ++pauses), true)
+  addEventListener('pause', event => {
+    stamp(event)
+    Reflect.set(window, 'pauses', ++pauses)
+  }, true)
   if (!player) return
   let shown: HTMLVideoElement | undefined
   const show = (video?: HTMLVideoElement) => { shown = video }
+  for (const type of ['enterpictureinpicture', 'leavepictureinpicture']) {
+    addEventListener(type, event => event.target!.dispatchEvent(new Event('webkitpresentationmodechanged')), true)
+  }
   Object.defineProperties(HTMLVideoElement.prototype, {
     webkitSupportsFullscreen: { get(this: HTMLVideoElement) { return this.readyState > 0 } },
+    webkitPresentationMode: { get(this: HTMLVideoElement) {
+      return this === document.pictureInPictureElement ? 'picture-in-picture' : this === shown ? 'fullscreen' : 'inline'
+    } },
     webkitDisplayingFullscreen: { get(this: HTMLVideoElement) { return this === shown || this === document.pictureInPictureElement } },
     webkitEnterFullscreen: { value(this: HTMLVideoElement) {
       if (!this.readyState || !navigator.userActivation.isActive) throw new DOMException('Not now', 'InvalidStateError')
@@ -43,14 +57,27 @@ const iphone = (page: Page, player = true) => page.addInitScript(player => {
   const close = () => {
     const video = shown!
     show()
-    video.dispatchEvent(new Event('webkitendfullscreen'))
+    video.dispatchEvent(stamp(new Event('webkitendfullscreen')))
+    return !video.paused
   }
   Reflect.set(HTMLVideoElement.prototype, 'webkitExitFullscreen', () => shown ? close() : document.exitPictureInPicture())
   Reflect.set(window, 'closePlayer', close)
 }, player)
 
 const pauses = (page: Page) => page.evaluate(() => Reflect.get(window, 'pauses') as number ?? 0)
-const closed = (page: Page) => page.evaluate(() => Reflect.get(window, 'closePlayer')())
+/** The phone's player closes, so many milliseconds after what happened last. Tells whether the video plays on. */
+const closed = (page: Page, after = 0) => page.evaluate(after => {
+  Reflect.get(window, 'later')(after)
+  return Reflect.get(window, 'closePlayer')() as boolean
+}, after)
+/** The same for something that pauses the video. */
+const paused = (page: Page, after: number) => main(page).evaluate(async (video: HTMLVideoElement, after) => {
+  Reflect.get(window, 'later')(after)
+  const heard = new Promise(done => video.addEventListener('pause', done, { once: true }))
+  video.pause()
+  await heard
+  return !video.paused
+}, after)
 const filled = (page: Page) => expect(main(page)).toHaveJSProperty('webkitDisplayingFullscreen', true)
 const seconds = (page: Page) => main(page).evaluate((v: HTMLVideoElement) => v.currentTime)
 const watch = async (page: Page, path: string, flags = {}) => {
@@ -135,6 +162,25 @@ test('Safari’s picture in picture waits for a stream that breaks off', async (
   expect(await main(page).evaluate(v => v === document.pictureInPictureElement)).toBe(true)
 })
 
+test('a stream plays on once the full screen of an iPhone is closed', async ({ page }) => {
+  await iphone(page)
+  await watch(page, 'live/twitchdev')
+  await button(page, 'Fullscreen').click()
+  await filled(page)
+  // The phone pauses it right before the end and once more after that. The next pause is the viewer's.
+  expect(await paused(page, 1000)).toBe(false)
+  expect(await closed(page, 20)).toBe(true)
+  expect(await paused(page, 600)).toBe(true)
+  expect(await paused(page, 600)).toBe(false)
+})
+
+test('an iPhone has a button for the sound, but no slider, which would change nothing', async ({ page }) => {
+  await iphone(page)
+  await watch(page, 'live/twitchdev')
+  await expect(page.getByRole('button', { name: /^(Un)?mute$/i })).toBeVisible()
+  await expect(page.getByRole('slider', { name: 'Volume' })).toHaveCount(0)
+})
+
 test('a double click with a mouse opens the full screen of an iPhone without a pause', async ({ page }) => {
   await iphone(page)
   await watch(page, 'live/twitchdev')
@@ -171,6 +217,7 @@ test('Safari’s picture in picture still gets the live picture when a break sta
   await play(page, { start: 14 })
   await main(page).evaluate((v: HTMLVideoElement) => v.requestPictureInPicture())
   await expect(main(page)).toHaveJSProperty('webkitDisplayingFullscreen', true)
+  await expect(button(page, 'Fullscreen')).toBeVisible()
   await expect(picture(page)).toBeVisible({ timeout: 8000 })
 })
 

@@ -337,9 +337,8 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
     if (phase === 'loading' || phase === 'resolving' || phase === 'active') return
     clearStill()
     // An iPhone's full screen holds the video alone, without the words that the page has now.
-    // Safari calls picture in picture full screen too, and that window waits for the stream.
     const video = element.current!
-    if (!document.pictureInPictureElement && fullscreenElement(document, video) === video) void exitFullscreen(document, video).catch(() => {})
+    if (fullscreenElement(document, video) === video) void exitFullscreen(document, video).catch(() => {})
     // A stream that is over can come back later.
     if (lost.current) pauseAfterSeek.current = lost.current.paused
     lost.current = undefined

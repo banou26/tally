@@ -154,9 +154,9 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
   const mini = useRef(minimize)
   mini.current = restore ?? minimize
   const player = usePlayer()
-  const { paused, waiting, fullscreen: full, playbackRate, userActive } = usePlayer(state => ({
+  const { paused, waiting, fullscreen: full, playbackRate, userActive, volumeAvailability } = usePlayer(state => ({
     paused: state.paused, waiting: state.waiting, fullscreen: state.fullscreen,
-    playbackRate: state.playbackRate, userActive: state.userActive,
+    playbackRate: state.playbackRate, userActive: state.userActive, volumeAvailability: state.volumeAvailability,
   }))
   const [state, setState] = useState(() => snapshot(video, stream, audio))
   const archive = stream.live ? watchTools?.archive : undefined
@@ -654,9 +654,10 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
           <button aria-label={silent ? 'Unmute' : 'Mute'} title={silent ? 'Unmute' : 'Mute'} onClick={mute}>
             {silent ? <VolumeX /> : state.volume < 0.5 ? <Volume1 /> : <Volume2 />}
           </button>
-          <input type="range" aria-label="Volume" min="0" max="1" step="0.01" value={silent ? 0 : state.volume}
-            aria-valuetext={Math.round((silent ? 0 : state.volume) * 100) + '%'}
-            onInput={event => { audio.set(video, event.currentTarget.valueAsNumber); volumeHint.reveal() }} />
+          {/* An iPhone or iPad leaves the volume to its own buttons. */}
+          {volumeAvailability !== 'unsupported' && <input type="range" aria-label="Volume" min="0" max="1" step="0.01"
+            value={silent ? 0 : state.volume} aria-valuetext={Math.round((silent ? 0 : state.volume) * 100) + '%'}
+            onInput={event => { audio.set(video, event.currentTarget.valueAsNumber); volumeHint.reveal() }} />}
         </div>
         {watchTools?.returnLive ? <button class="edge" onClick={watchTools.returnLive} aria-label="Go live" title="Return to live">
           <b>{clock(pos - start)}</b><FastForward fill="currentColor" /><span>Go live</span>
