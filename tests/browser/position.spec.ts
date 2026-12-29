@@ -1,5 +1,5 @@
 import { expect, test, type FrameLocator, type Page } from '@playwright/test'
-import { serve } from './fixture'
+import { reloadDocument, serve } from './fixture'
 
 test('a timestamp change on the same recording seeks in place and keeps player settings', async ({ page }) => {
   await serve(page, 'dist')
@@ -49,7 +49,7 @@ test('a reload goes on with a recording and its chat where they were, and the ad
   await video.evaluate((v: HTMLVideoElement) => { v.pause(); v.currentTime = 15 })
   await expect.poll(() => page.evaluate(() => history.state?.tallySeconds)).toBe(15)
   offsets.length = 0
-  await page.reload()
+  await reloadDocument(page)
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThanOrEqual(15)
   expect(offsets[0]).toBe(15)
   await expect(page).toHaveURL(/#\/video\/123\?t=2s$/)

@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { invite as code, anotherInvite } from '../fixtures/party'
-import { androidBack, choose, serve, slowEnd } from './fixture'
+import { androidBack, choose, reloadDocument, serve, slowEnd } from './fixture'
 import { allow, calls, flip, partySwitch, shareSwitch, sharingIcon, showing, shown, stubSocial, tellSocial } from './social'
 
 // Only the FKN room transport is simulated. Each page has its own app, Watch Together and decoder.
@@ -995,7 +995,7 @@ test('host and guest are back in the party after a reload, at the leader’s pag
     await guest.goto('https://tally.test/party#' + code)
     await follows(11)
 
-    await page.reload()
+    await reloadDocument(page)
     await inParty(page)
     await expect.poll(async () => (await state(page)).time).toBeGreaterThanOrEqual(11)
     await expect(page).toHaveURL(/#\/video\/123$/)
@@ -1005,12 +1005,12 @@ test('host and guest are back in the party after a reload, at the leader’s pag
     await visit(guest, 'clips.twitch.tv/Demo')
     await expect(guest).toHaveURL(/#\/clip\/Demo$/)
     const before = traffic.length
-    await page.reload()
+    await reloadDocument(page)
     // What the host says again after a reload moves nobody. Whatever was sent has reached the guest before this question does.
     await expect.poll(() => traffic.slice(before).some(({ from, text }) => from === 'host' && text.includes('"tally"'))).toBe(true)
     expect(await guest.evaluate(() => location.hash)).toBe('#/clip/Demo')
     await hold(8)
-    await guest.reload()
+    await reloadDocument(guest)
     await expect(guest).toHaveURL(/#\/video\/123$/)
     await follows(8)
     await inParty(guest)

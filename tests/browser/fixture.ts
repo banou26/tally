@@ -57,6 +57,15 @@ export const serve = async (page: Page, dir = 'build', realClient = false, media
   await page.routeWebSocket('wss://hermes.twitch.tv/**', () => {})
 }
 
+/** Playwright's Firefox page.reload() makes a new visit and discards the recording position in history.state. */
+export const reloadDocument = async (page: Page) => {
+  await Promise.all([
+    page.waitForEvent('domcontentloaded'),
+    page.evaluate(() => location.reload()),
+  ])
+  expect(await page.evaluate(() => (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).type)).toBe('reload')
+}
+
 /** A clock that the test can move, and the browser's own time limits with it. */
 export const movableClock = async (page: Page) => {
   await page.clock.install()

@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { coBroadcast } from '../fixtures/co-stream'
 import { invite } from '../fixtures/party'
-import { choose, serve, stored } from './fixture'
+import { choose, reloadDocument, serve, stored } from './fixture'
 import { showing, shown, stubSocial } from './social'
 
 const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
@@ -468,13 +468,7 @@ test('reload resumes this recording without changing its URL', async ({ page }) 
   await playRecording(page, '/#/video/321?t=7s')
   await pauseAt(page, 42)
   const url = page.url()
-  // Playwright's Firefox page.reload() starts a new navigation and discards
-  // the entry's state. Use the document's reload action in every browser.
-  await Promise.all([
-    page.waitForEvent('domcontentloaded'),
-    page.evaluate(() => location.reload()),
-  ])
-  expect(await page.evaluate(() => (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).type)).toBe('reload')
+  await reloadDocument(page)
   await expect.poll(() => position(page)).toBeGreaterThanOrEqual(41.9)
   expect(await position(page)).toBeLessThan(46)
   await expect(page).toHaveURL(url)
