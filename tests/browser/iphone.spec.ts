@@ -181,6 +181,30 @@ test('an iPhone has a button for the sound, but no slider, which would change no
   await expect(page.getByRole('slider', { name: 'Volume' })).toHaveCount(0)
 })
 
+test('a device with hardware volume keeps its level and mute through arrow keys and the wheel', async ({ page }) => {
+  await iphone(page)
+  await choose(page, { volume: 0.4, muted: true })
+  await watch(page, 'live/twitchdev')
+  const speaker = button(page, 'Unmute')
+  await expect(speaker).toBeVisible()
+  const inputs = await page.locator('.player').evaluate(root => {
+    const key = (key: string) => root.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    const wheel = root.querySelector('.volume-control')!
+    return [
+      key('ArrowDown'), key('ArrowUp'),
+      wheel.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, cancelable: true, bubbles: true })),
+    ]
+  })
+  expect(inputs).toEqual([true, true, true])
+  await expect(page.locator('.volume-hint')).toHaveCount(0)
+  await expect(main(page)).toHaveJSProperty('muted', true)
+  await speaker.click()
+  await expect(main(page)).toHaveJSProperty('muted', false)
+  await expect(main(page)).toHaveJSProperty('volume', 0.4)
+  await page.keyboard.press('m')
+  await expect(main(page)).toHaveJSProperty('muted', true)
+})
+
 test('a double click with a mouse opens the full screen of an iPhone without a pause', async ({ page }) => {
   await iphone(page)
   await watch(page, 'live/twitchdev')

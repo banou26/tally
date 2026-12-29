@@ -159,6 +159,7 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
     playbackRate: state.playbackRate, userActive: state.userActive, volumeAvailability: state.volumeAvailability,
   }))
   const [state, setState] = useState(() => snapshot(video, stream, audio))
+  const canAdjustVolume = volumeAvailability !== 'unsupported'
   const archive = stream.live ? watchTools?.archive : undefined
   const origin = recordingOrigin(state, state.broadcastEnd, archive)
   const earlier = useRef<{ open: (seconds: number) => void, start: number } | undefined>(undefined)
@@ -373,8 +374,11 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
           else seek(video.currentTime + 10)
           break
         case 'arrowright': seek(video.currentTime + (recording ? 15 : 10)); break
-        case 'arrowup': audio.step(video, 1); volumeHint.reveal(); break
-        case 'arrowdown': audio.step(video, -1); volumeHint.reveal(); break
+        case 'arrowup': case 'arrowdown':
+          if (!canAdjustVolume) return
+          audio.step(video, lower === 'arrowup' ? 1 : -1)
+          volumeHint.reveal()
+          break
         default:
           if (!/^[0-9]$/.test(lower) || stream.live || !Number.isFinite(video.duration) || video.duration <= 0) return
           seek(video.duration * (Number(lower) / 10))
@@ -387,7 +391,7 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
     for (const name of events) video.addEventListener(name, refresh)
     document.addEventListener('keydown', key)
     pip.child?.document.addEventListener('keydown', key)
-    volumeControl.addEventListener('wheel', wheel, { passive: false })
+    if (canAdjustVolume) volumeControl.addEventListener('wheel', wheel, { passive: false })
     refresh()
     refreshTracks()
     return () => {
@@ -399,7 +403,7 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
       pip.child?.document.removeEventListener('keydown', key)
       volumeControl.removeEventListener('wheel', wheel)
     }
-  }, [video, stream, audio, player, recording, pip.child])
+  }, [video, stream, audio, player, recording, pip.child, canAdjustVolume])
 
   useLayoutEffect(() => {
     if (restore) {
@@ -655,7 +659,7 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
             {silent ? <VolumeX /> : state.volume < 0.5 ? <Volume1 /> : <Volume2 />}
           </button>
           {/* An iPhone or iPad leaves the volume to its own buttons. */}
-          {volumeAvailability !== 'unsupported' && <input type="range" aria-label="Volume" min="0" max="1" step="0.01"
+          {canAdjustVolume && <input type="range" aria-label="Volume" min="0" max="1" step="0.01"
             value={silent ? 0 : state.volume} aria-valuetext={Math.round((silent ? 0 : state.volume) * 100) + '%'}
             onInput={event => { audio.set(video, event.currentTarget.valueAsNumber); volumeHint.reveal() }} />}
         </div>
