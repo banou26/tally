@@ -427,8 +427,20 @@ const check = async (page, path) => {
     await link.click()
     await expect(link).toHaveAttribute('aria-current', 'page')
   } else if (kind === 'phone') {
+    const phone = { width: 390, height: 844 }
+    await page.setViewportSize(phone)
+    if (mode === '--fkn') {
+      // Headless Chrome can count its toolbar in the window height after a resize.
+      // A tap on Browse then reaches the parent frame instead of Tally.
+      const session = await page.context().newCDPSession(page)
+      try {
+        const { windowId } = await session.send('Browser.getWindowForTarget')
+        await session.send('Browser.setContentsSize', { windowId, ...phone })
+      } finally {
+        await session.detach()
+      }
+    }
     // Let the real broker connect before tapping. Its folded handle can cover the search target.
-    await page.setViewportSize({ width: 390, height: 844 })
     await expect(app.locator('.streams .tile').first()).toBeVisible({ timeout: 20_000 })
     const search = app.getByRole('search')
     await search.getByRole('button', { name: 'Search', exact: true }).tap()
