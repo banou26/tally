@@ -66,8 +66,9 @@ const roomPair = (tellsOwner = true) => {
           // The library replaces this record too, so one read earlier stays without the permission.
           selves.set(target, { ...member(target), permissions: { ...selves.get(target)!.permissions, [permission]: true } })
         },
-        remove: async () => {
+        remove: async target => {
           if (id !== owner && !selves.get(id)!.permissions.remove) throw Error('Permission denied')
+          emit({ type: 'left', id: target })
         },
         block: vi.fn(), closed: new Promise(() => {}),
       }
@@ -459,6 +460,7 @@ for (const tellsOwner of [true, false]) {
     const follow = vi.fn()
     const host = watchParty(lead, rooms('host'))
     const friend = watchParty(follow, rooms('friend'))
+    const late = watchParty(vi.fn(), rooms('late'))
     const { session, stop, tell } = share(host, { invite: true })
     try {
       host.select('#/live/lake')
@@ -475,9 +477,14 @@ for (const tellsOwner of [true, false]) {
       expect(host.party.getState()).toMatchObject({ isOwner: true, isLeader: true })
       expect(lead).not.toHaveBeenCalled()
       expect(session.set.mock.calls).toEqual([[normal], [invited]])
+      // The friend opened a fresh room while the host was away.
+      await late.party.join(host.party.invite()!)
+      expect(host.party.getState()).toMatchObject({ members: ['friend', 'host', 'late'] })
+      await host.party.kick('late')
+      expect(host.party.getState()).toMatchObject({ members: ['friend', 'host'] })
     } finally {
       stop()
-      await Promise.all([host.party.leave(), friend.party.leave()])
+      await Promise.all([host.party.leave(), friend.party.leave(), late.party.leave()])
     }
   })
 }

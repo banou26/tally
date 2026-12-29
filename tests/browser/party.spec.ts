@@ -1082,6 +1082,32 @@ test('a broken invitation forgets the previous party, including on reload, and a
   } finally { await guest.close() }
 })
 
+test('a cut-off party link or code stops before joining a room', async ({ page, browser }) => {
+  const guest = await browser.newPage()
+  try {
+    await rooms(page, guest, 'build')
+    const short = code.replace('https://tally.test/', '')
+    await guest.goto('https://tally.test/party#' + short.slice(0, -1))
+    await expect(guest.getByRole('heading', { name: 'Link unavailable' })).toBeVisible()
+    await expect(guest).toHaveURL('https://tally.test/')
+    const field = guest.getByLabel('Invite link or code')
+    const join = guest.getByText('Join party')
+    for (const input of [invitation, short]) {
+      await open(guest)
+      await field.fill(input.slice(0, -1))
+      await join.click()
+      await expect(guest.getByRole('alert')).toHaveText('Check the invite.')
+      expect(await guest.evaluate(() => Reflect.has(window, 'joined'))).toBe(false)
+      await close(guest)
+    }
+    await open(guest)
+    await field.fill(short)
+    await join.click()
+    await expect(guest.getByText('Leave party')).toBeVisible()
+    expect(await guest.evaluate(() => Reflect.get(window, 'joined'))).toBe(code)
+  } finally { await guest.close() }
+})
+
 test('the link of another party counts more than the party before, and a chat in its own window has none', async ({ page, browser }) => {
   const guest = await browser.newPage()
   try {
