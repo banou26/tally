@@ -46,6 +46,7 @@ export type DirectVideo = { kind: 'direct', source: Source, sequence: number }
 
 type Props = PlayerSettings & {
   target: Target | DirectVideo
+  channelLogin?: string
   /** Where a page that comes back goes on. Its address, which is also what a party hears, stays as it was. */
   resume?: number
   backToLive?: () => void
@@ -128,7 +129,7 @@ type Stage = {
 }
 
 const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscription, recorded, recordingSession, signInForRecording, restoring, storiesOpen, prefs, change, ambient, onAmbient, overlay, details, activity,
-  storyboardUrl, chapters, mediaMeta, onPhase, onVideo, onStream, onStoryboard, onPublished, watchTools, fullscreenChat, openOverlay, minimize, restore, handoff,
+  storyboardUrl, chapters, mediaMeta, channelLogin, onPhase, onVideo, onStream, onStoryboard, onPublished, watchTools, fullscreenChat, openOverlay, minimize, restore, handoff,
   lowLatency = true, onLowLatency, preferredQuality, onQuality, playbackRate = 1, onPlaybackRate, keepPlaying, onKeepPlaying,
   autoMusic, onAutoMusic, backToLive, offline, again, element, second, picture, onPicture, pip, voice, sleep, onSleep }: Props & Stage) => {
   const still = useRef<HTMLCanvasElement>(null)
@@ -468,6 +469,11 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
 
   const share = source && source === published.current && target.kind !== 'direct'
     ? route(target) : undefined
+  const musicChannel = () => {
+    if (!share || restricted || source?.cdnArchive || storiesOpen) return
+    const { status } = party.getState()
+    if (status !== 'active' && status !== 'joining') return channelLogin
+  }
   useLayoutEffect(() => {
     if (!stream || !share) return
     onPublished?.(true)
@@ -754,7 +760,7 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
     {phase === 'active' && stream && <Controls video={element.current!} stream={stream} audio={audio} recording={target.kind === 'video'}
       fullscreenChat={fullscreenChat} openOverlay={openOverlay} pip={pip} voice={voice}
       watchTools={share && watchTools ? { ...watchTools, returnLive: backToLive } : undefined} title={mediaMeta?.title}
-      picture={picture} hasPreview={live && !!source?.preview} allowAutomaticMusic={!!share && !restore && !storiesOpen}
+      picture={picture} hasPreview={live && !!source?.preview} allowAutomaticMusic={!!share && !restore && !storiesOpen} musicChannel={musicChannel}
       storyboard={board} chapters={chapters}
       minimize={share ? minimize : undefined} restore={restore}
       onLowLatency={onLowLatency} onPlaybackRate={onPlaybackRate} keepPlaying={keepPlaying} onKeepPlaying={onKeepPlaying}

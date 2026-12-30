@@ -138,6 +138,7 @@ type Props = PlayerSettings & {
   audio: PlayerAudio
   hasPreview: boolean
   allowAutomaticMusic: boolean
+  musicChannel: () => string | undefined
   storyboard?: VodStoryboard
   /** When the viewer wants it to pause. It outlives these controls, which go while the player reconnects. */
   sleep?: Sleep
@@ -147,7 +148,7 @@ type Props = PlayerSettings & {
 }
 
 /** Keep the main watch page independent of playback events. All clock and control state stays here. */
-export const Controls = ({ video, picture, stream, recording, audio, prefs, change, ambient, onAmbient, minimize, restore, hasPreview, allowAutomaticMusic,
+export const Controls = ({ video, picture, stream, recording, audio, prefs, change, ambient, onAmbient, minimize, restore, hasPreview, allowAutomaticMusic, musicChannel,
   storyboard, chapters, title, watchTools, fullscreenChat, openOverlay, onLowLatency, onPlaybackRate, keepPlaying, onKeepPlaying,
   autoMusic, onAutoMusic, sleep, onSleep, pip, voice }: Props) => {
   usePictureInsets(picture ?? video)
@@ -177,7 +178,7 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
     if (!canSwitch && tool === 'switch') closeTool()
   }, [canSwitch, tool])
   const music = canListen(video)
-  const automatic = useAutomaticMusic(video, audio, stream, allowAutomaticMusic && music, autoMusic, onAutoMusic)
+  const automatic = useAutomaticMusic(video, audio, stream, allowAutomaticMusic && music, autoMusic, onAutoMusic, musicChannel)
   const [stats, setStats] = useState(false)
   const backToAdvanced = useRef(false)
   const back = () => { backToAdvanced.current = true; setOptions('main') }
@@ -533,7 +534,7 @@ export const Controls = ({ video, picture, stream, recording, audio, prefs, chan
         setMusicOpen(false)
       }} />}
     {musicOpen && !restore && <IdentifyMusic open={musicOpen} close={() => setMusicOpen(false)} automatic={automatic}
-      trigger={musicButton} video={video} output={() => {
+      trigger={musicButton} video={video} getChannel={musicChannel} output={() => {
         const current = audio.output(video)
         return current instanceof HTMLVideoElement ? current : undefined
       }} />}

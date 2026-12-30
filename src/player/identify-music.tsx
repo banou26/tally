@@ -14,6 +14,7 @@ type Props = {
   close: () => void
   trigger: RefObject<HTMLButtonElement | null>
   output: () => HTMLVideoElement | undefined
+  getChannel: () => string | undefined
   video: HTMLVideoElement
   automatic: ReturnType<typeof useAutomaticMusic>
 }
@@ -27,7 +28,10 @@ const disclosures: Record<Selection, string> = {
 
 /** Use the installed plugin by default on eligible public videos. Only a direct user choice can install it. */
 export const useAutomaticMusic = (video: HTMLVideoElement, audio: PlayerAudio, stream: StreamControls, allowed: boolean,
-  preference: Selection | false = 'all', save: (value: Selection | false) => void) => {
+  preference: Selection | false = 'all', save: (value: Selection | false) => void, getChannel: Props['getChannel']) => {
+  // Public clip and recording metadata can arrive between samples. Keep the existing monitor and its cooldown.
+  const channel = useRef(getChannel)
+  channel.current = getChannel
   const [service, setService] = useState<Selection>()
   const [installing, setInstalling] = useState(false)
   const [result, setResult] = useState<Result>()
@@ -85,7 +89,7 @@ export const useAutomaticMusic = (video: HTMLVideoElement, audio: PlayerAudio, s
     const eligible = () => audio.output(video) === video && stream.broadcast?.kind !== 'break'
     void import('./automatic-music').then(({ watchMusic }) => {
       if (controller.signal.aborted) return
-      watchMusic(video, service, eligible, controller.signal, report)
+      watchMusic(video, service, eligible, controller.signal, report, () => channel.current())
     }).catch(() => report({ status: 'error', reason: 'plugin' }))
     return () => controller.abort()
   }, [video, audio, stream, service, allowed])
@@ -112,7 +116,8 @@ const linksOf = (song: Recording) => {
     entries.push({ label, url, key })
   }
   for (const track of sources(song)) {
-    push(names[track.provider], track.url, track.provider + '-main')
+    const label = track.provider === 'google' ? track.youtubeId ? 'FTube' : 'Search FTube' : names[track.provider]
+    push(label, track.url, track.provider + '-main')
     if (track.appleMusic) push('Apple Music', track.appleMusic, track.provider + '-apple')
     if (track.spotify) push('Spotify', track.spotify, track.provider + '-spotify')
   }
@@ -120,7 +125,7 @@ const linksOf = (song: Recording) => {
 }
 
 /** In-player music identification through the opt-in Magni FKN plugin (`magni@1`). */
-export const IdentifyMusic = ({ open, close, trigger, output, video, automatic }: Props) => {
+export const IdentifyMusic = ({ open, close, trigger, output, video, automatic, getChannel }: Props) => {
   const panel = useRef<HTMLDivElement>(null)
   const active = useRef<AbortController | undefined>(undefined)
   const [provider, setProvider] = useState<Selection>(automatic.service ?? 'all')
@@ -205,7 +210,7 @@ export const IdentifyMusic = ({ open, close, trigger, output, video, automatic }
     setResult(undefined)
     setPhase('listening')
     const answer = await identifyPlayback(target, {
-      provider,
+      provider, channel: getChannel(),
       signal: controller.signal,
       onPhase: next => { if (active.current === controller) setPhase(next) },
     })

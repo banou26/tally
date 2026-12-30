@@ -73,11 +73,13 @@ describe('trackOf', () => {
     })).toMatchObject({ provider: 'audd', title: 'Echo', artist: 'Nova', url: undefined, spotify: undefined })
   })
 
-  it('builds safe YouTube links for Google matches with or without an 11-char ID', () => {
+  it('builds FTube links from Google metadata even when an older plugin supplies a different destination', () => {
     expect(trackOf({ provider: 'google', title: 'Sky', artist: 'Ray', youtubeId: 'abcDEF123_-' }))
-      .toMatchObject({ url: 'https://youtu.be/abcDEF123_-', youtubeId: 'abcDEF123_-' })
-    expect(trackOf({ provider: 'google', title: 'Sky', artist: 'Ray', youtubeId: 'bad' }))
-      .toMatchObject({ url: 'https://www.youtube.com/results?search_query=Ray+Sky', youtubeId: undefined })
+      .toMatchObject({ url: 'https://ftube.fkn.app/watch?v=abcDEF123_-', youtubeId: 'abcDEF123_-' })
+    for (const youtubeId of [undefined, 'bad', 'abcDEF123_-&x=1', 'abcDEF123_?']) {
+      const track = trackOf({ provider: 'google', title: ' A+B #2 ', artist: ' Sun & Sky ', youtubeId, url: 'https://youtu.be/abcDEF123_-' })
+      expect(track).toMatchObject({ url: 'https://ftube.fkn.app/results?search_query=Sun+%26+Sky+A%2BB+%232', youtubeId: undefined })
+    }
   })
 })
 
@@ -91,7 +93,7 @@ describe('recordings, report and combined', () => {
       },
       google: {
         status: 'match' as const,
-        track: { provider: 'google' as const, title: 'Shared', artist: 'B', url: 'https://youtu.be/abcDEF123_-' },
+        track: { provider: 'google' as const, title: 'Shared', artist: 'B', url: 'https://ftube.fkn.app/watch?v=abcDEF123_-' },
       },
       audd: {
         status: 'match' as const,
@@ -118,6 +120,34 @@ describe('recordings, report and combined', () => {
 })
 
 describe('identifyPlayback', () => {
+  it('only tags a known public channel and preserves untagged RPC argument counts', async () => {
+    const samples = sineClip()
+    const identify = vi.fn<MagniPlugin['identify']>(async (_, provider) => ({ status: 'no-match', provider }))
+    const identifyAll = vi.fn<MagniPlugin['identifyAll']>(async () => ({}))
+    const packages: PackagesClient = {
+      connect: async () => ({ remote: { identify, identifyAll }, closed: new Promise<void>(() => {}) }),
+      install: async () => null,
+    }
+    const listen = (channel?: string, provider: 'all' | 'shazam' = 'shazam', uri?: string) => identifyPlayback(dummyVideo, {
+      channel, provider, uri, capture: async () => samples, loadPackages: async () => packages,
+    })
+    await listen('Blue_Lake')
+    await listen('studio', 'all')
+    expect(identify.mock.calls[0]?.[0]).toBe(samples)
+    expect(identifyAll.mock.calls[0]?.[0]).toBe(samples)
+    expect(identify.mock.calls[0]?.slice(1)).toEqual(['shazam', 'https://tally.fkn.app/blue_lake'])
+    expect(identifyAll.mock.calls[0]?.slice(1)).toEqual(['https://tally.fkn.app/studio'])
+    for (const input of [undefined, '', 'party', 'privacy', 'a/b', 'media/123', 'foo?sig=one', 'https://other.test/live',
+      'https://user:pw@tally.fkn.app/foo', 'foo#party', 'a'.repeat(26)]) {
+      await listen(input)
+      await listen(input, 'all')
+      expect(identify.mock.calls.at(-1)?.slice(1)).toEqual(['shazam'])
+      expect(identifyAll.mock.calls.at(-1)?.slice(1)).toEqual([])
+    }
+    await listen('studio', 'all', 'https:other.test')
+    expect(identifyAll.mock.calls.at(-1)?.slice(1)).toEqual([])
+  })
+
   it('defaults to Shazam, installs on not-installed, and reconnects cleanly', async () => {
     const clip = sineClip(4)
     const calls: string[] = []
@@ -177,6 +207,7 @@ describe('identifyPlayback', () => {
     expect(answer.status).toBe('match')
     expect(answer.matches).toHaveLength(1)
     expect(answer.matches![0]!.otherSources).toHaveLength(1)
+    expect(answer.matches![0]!.otherSources![0]?.url).toBe('https://ftube.fkn.app/watch?v=12345678901')
   })
 
   it('a background lookup cannot reinstall Magni after it was removed', async () => {

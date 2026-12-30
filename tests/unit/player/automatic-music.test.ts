@@ -10,7 +10,7 @@ const chord = Float32Array.from({ length: 64_000 }, (_, i) =>
   [220, 329.63, 440, 554.37, 659.25].reduce((sum, hz) => sum + Math.sin(2 * Math.PI * hz * i / 16000) / 6, 0))
 
 const match = { status: 'match', track: { title: 'Test', artist: 'Band', provider: 'shazam' } } as const
-const start = (muted = false) => {
+const start = (muted = false, channel?: () => string | undefined) => {
   vi.useFakeTimers()
   const doc = Object.assign(new EventTarget(), { hidden: false })
   vi.stubGlobal('document', doc)
@@ -20,7 +20,7 @@ const start = (muted = false) => {
   const stop = new AbortController()
   const report = vi.fn()
   let eligible = true
-  watchMusic(video as HTMLVideoElement, 'all', () => eligible, stop.signal, report)
+  watchMusic(video as HTMLVideoElement, 'all', () => eligible, stop.signal, report, channel)
   return { doc, report, video, stop, setEligible: (value: boolean) => {
     eligible = value
     video.dispatchEvent(new Event('timeupdate'))
@@ -31,6 +31,19 @@ afterEach(() => {
   vi.useRealTimers()
   vi.resetAllMocks()
   vi.unstubAllGlobals()
+})
+
+it('takes the channel at the start of the captured sample, before recognition or late metadata', async () => {
+  const pending = Promise.withResolvers<Float32Array>()
+  vi.mocked(captureElement).mockReturnValueOnce(pending.promise)
+  const identify = vi.mocked(identifyPlayback).mockResolvedValue(match)
+  let login = 'lake'
+  const { stop } = start(false, () => login)
+  login = 'studio'
+  pending.resolve(chord)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(identify.mock.calls[0]?.[1]?.channel).toBe('lake')
+  stop.abort()
 })
 
 it('checks locally and reuses one captured sample only after music is detected', async () => {

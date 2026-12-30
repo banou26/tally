@@ -1,15 +1,21 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
+import { invite } from '../fixtures/party'
 import { choose, olderFirefox, serve } from './fixture'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
-const openChannel = async (page: Page, dir = 'build', muted = false, preinstalled = false) => {
+type MagniCall = {
+  kind: string, uri?: string, protocol?: string, provider?: string, samples?: number, sourceUrl?: string, noConfirm?: boolean
+}
+const magniCalls = (page: Page) => page.evaluate(() => Reflect.get(window, 'magniCalls') as MagniCall[])
+
+const prepare = async (page: Page, dir = 'build', muted = false, preinstalled = false) => {
   await serve(page, dir)
   await choose(page, { muted })
   await page.addInitScript(preinstalled => {
     Object.assign(window, { mediaPage: true, broadcastEnded: true })
-    const calls: { kind: string, uri?: string, protocol?: string, provider?: string, samples?: number, noConfirm?: boolean }[] = []
+    const calls: MagniCall[] = []
     let installed = preinstalled
     Reflect.set(window, 'magniCalls', calls)
     Reflect.set(window, 'magniDeclineInstall', false)
@@ -27,10 +33,14 @@ const openChannel = async (page: Page, dir = 'build', muted = false, preinstalle
         return {
           closed: new Promise<void>(() => {}),
           remote: {
-            identify: async (samples: Float32Array, provider: string) => {
-              calls.push({ kind: 'identify', provider, samples: samples.length })
+            identify: async (samples: Float32Array, provider: string, sourceUrl?: string) => {
+              calls.push({ kind: 'identify', provider, samples: samples.length, sourceUrl })
               if (Reflect.get(window, 'magniHold')) {
                 await new Promise(resolve => Reflect.set(window, 'magniRelease', resolve))
+              }
+              if (provider === 'google') return {
+                status: 'match',
+                track: { provider, title: 'Night #2', artist: 'R&B + Co', url: 'https://www.youtube.com/results?search_query=old' },
               }
               return {
                 status: 'match',
@@ -44,8 +54,8 @@ const openChannel = async (page: Page, dir = 'build', muted = false, preinstalle
                 },
               }
             },
-            identifyAll: async (samples: Float32Array) => {
-              calls.push({ kind: 'identifyAll', samples: samples.length })
+            identifyAll: async (samples: Float32Array, sourceUrl?: string) => {
+              calls.push({ kind: 'identifyAll', samples: samples.length, sourceUrl })
               return {
                 shazam: {
                   status: 'match',
@@ -73,12 +83,17 @@ const openChannel = async (page: Page, dir = 'build', muted = false, preinstalle
     const bytes = readFileSync(dirPath + '.mp4')
     const range = /^bytes=(\d+)-(\d+)$/.exec(route.request().headers().range ?? '')
     if (!range) return route.fulfill({ body: bytes })
+    const end = Math.min(Number(range[2]), bytes.length - 1)
     return route.fulfill({
       status: 206,
-      body: bytes.subarray(Number(range[1]), Number(range[2]) + 1),
-      headers: { 'Content-Range': 'bytes ' + range[1] + '-' + range[2] + '/' + bytes.length },
+      body: bytes.subarray(Number(range[1]), end + 1),
+      headers: { 'Content-Range': 'bytes ' + range[1] + '-' + end + '/' + bytes.length },
     })
   })
+}
+
+const openChannel = async (page: Page, dir?: string, muted?: boolean, preinstalled?: boolean) => {
+  await prepare(page, dir, muted, preinstalled)
   await page.goto('/#/live/twitchdev')
   const video = page.locator('video.main-video')
   await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0.1)
@@ -109,14 +124,14 @@ test('defaults to All services and waits for Listen before sending one sample', 
   await expect.poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(100)
   expect(covers).toEqual(['is1-ssl.mzstatic.com', 'encrypted-tbn0.gstatic.com'])
   await expect(panel.getByRole('link', { name: 'Shazam', exact: true })).toHaveAttribute('href', 'https://www.shazam.com/track/77')
-  await expect(panel.getByRole('link', { name: 'Google', exact: true })).toHaveAttribute('href', 'https://youtu.be/abcDEF123_-')
+  await expect(panel.getByRole('link', { name: 'FTube', exact: true })).toHaveAttribute('href', 'https://ftube.fkn.app/watch?v=abcDEF123_-')
   await expect(panel.getByText('AudD · Search limit reached. Try again later.')).toBeVisible()
-  const calls = await page.evaluate(() => Reflect.get(window, 'magniCalls') as { kind: string, uri?: string, protocol?: string, provider?: string, samples?: number }[])
+  const calls = await magniCalls(page)
   expect(calls[0]).toEqual({ kind: 'connect', uri: 'https:magni.fkn.app', protocol: 'magni@1' })
   expect(calls[1]).toEqual({ kind: 'install', uri: 'https:magni.fkn.app' })
   expect(calls[2]).toEqual({ kind: 'connect', uri: 'https:magni.fkn.app', protocol: 'magni@1' })
   expect(calls).toHaveLength(4)
-  expect(calls[3]?.kind).toBe('identifyAll')
+  expect(calls[3]).toMatchObject({ kind: 'identifyAll', sourceUrl: 'https://tally.fkn.app/twitchdev' })
   expect(calls[3]?.samples).toBeGreaterThan(16_000 * 3)
   expect(await video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(false)
 })
@@ -131,9 +146,83 @@ test('a viewer can still choose Shazam alone before capturing audio', async ({ p
   await expect(panel.getByText('Night Drive')).toBeVisible({ timeout: 14_000 })
   await expect(panel.locator('.music-match img')).toHaveCount(0)
   await expect(panel.getByRole('link', { name: 'Shazam', exact: true })).toHaveAttribute('href', 'https://www.shazam.com/track/42')
-  const calls = await page.evaluate(() => Reflect.get(window, 'magniCalls'))
-  expect(calls.at(-1)).toMatchObject({ kind: 'identify', provider: 'shazam' })
+  const calls = await magniCalls(page)
+  expect(calls.at(-1)).toMatchObject({ kind: 'identify', provider: 'shazam', sourceUrl: 'https://tally.fkn.app/twitchdev' })
   expect(calls).toHaveLength(4)
+})
+
+for (const media of ['clip', 'public recording', 'subscriber recording']) {
+  test('Magni gets only a public broadcaster when identifying a ' + media, async ({ page }) => {
+    const restricted = media === 'subscriber recording'
+    await prepare(page)
+    await page.addInitScript(restricted => {
+      Reflect.set(window, 'catalogPage', true)
+      if (restricted) {
+        localStorage.setItem('tally.reconnect', '1')
+        Object.assign(window, { fixtureReturning: true, recordingStatus: 403, recordingAllowed: true })
+      }
+    }, restricted)
+    await page.route('https://gql.twitch.tv/gql', route => {
+      const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+      const { query } = route.request().postDataJSON()
+      const owner = { id: '77', login: 'Painter_1', displayName: 'Painter' }
+      const data = query.includes('query TallyClip(') ? { clip: { broadcaster: owner, curator: { login: 'editor' } } }
+        : query.includes('query TallyVideo(') ? { video: { owner } } : {}
+      return route.fulfill({ headers, json: { data } })
+    })
+    await page.goto(media === 'clip' ? '/#/clip/Demo' : '/#/video/123')
+    await expect(page.getByRole('link', { name: 'Painter', exact: true })).toHaveAttribute('href', '#/channel/painter_1')
+    await expect.poll(() => page.locator('video.main-video').evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0.1)
+    if (restricted) expect(await page.evaluate(() => Reflect.get(window, 'recordingChecks'))).toMatchObject([{ id: '123' }])
+    await button(page, 'Identify music').click()
+    await button(page, 'Listen').click()
+    await expect(page.getByText('Echoes', { exact: true })).toBeVisible({ timeout: 14_000 })
+    expect((await magniCalls(page)).at(-1)).toMatchObject({
+      kind: 'identifyAll', sourceUrl: restricted ? undefined : 'https://tally.fkn.app/painter_1',
+    })
+  })
+}
+
+test('a direct stream keeps its address and the previous channel out of a Google search', async ({ page }) => {
+  const video = await openChannel(page)
+  const field = page.getByRole('combobox', { name: /Channel or Twitch link/ })
+  await field.fill('https://media.test/master.m3u8?private=example')
+  await field.press('Enter')
+  await expect(page.getByRole('heading', { name: 'HLS stream' })).toBeVisible()
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0.1)
+  await button(page, 'Identify music').click()
+  const panel = page.getByRole('group', { name: 'Identify music' })
+  await expect(panel.getByLabel('Auto-identify songs')).toHaveCount(0)
+  await panel.getByLabel('Recognition service').selectOption('google')
+  await expect(panel).toContainText('Google Sound Search')
+  await button(page, 'Listen').click()
+  await expect(panel.getByText('Night #2')).toBeVisible({ timeout: 14_000 })
+  expect((await magniCalls(page)).at(-1)).toMatchObject({ kind: 'identify', provider: 'google', sourceUrl: undefined })
+  await expect(panel.getByRole('link', { name: 'Search FTube', exact: true })).toHaveAttribute('href',
+    'https://ftube.fkn.app/results?search_query=R%26B+%2B+Co+Night+%232')
+})
+
+test('a search during Watch Together sends no channel or party link to Magni', async ({ page }) => {
+  await openChannel(page)
+  await page.route(/\/assets\/rooms-[\w-]{8}\.js$/, route => route.fulfill({
+    contentType: 'text/javascript',
+    body: `
+      const self = { id: 'host', maxMessageBytes: 4096, permissions: {} }
+      export const create = async () => ({
+        id: 'test', self, owner: 'host', invite: ${JSON.stringify(invite)}, members: async () => [self],
+        on: async () => () => {}, send: async () => {}, leave: async () => {}, closed: new Promise(() => {}),
+      })
+    `,
+  }))
+  await button(page, 'Watch together').click()
+  await button(page, 'Start a party').click()
+  await expect(button(page, 'Leave party')).toBeVisible()
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
+  await button(page, 'Identify music').click()
+  await button(page, 'Listen').click()
+  await expect(page.getByText('Echoes', { exact: true })).toBeVisible({ timeout: 14_000 })
+  expect((await magniCalls(page)).at(-1)).toMatchObject({ kind: 'identifyAll', sourceUrl: undefined })
 })
 
 test('phone viewers can see the disclosure and the automatic option, and press Listen', async ({ page }) => {
@@ -185,8 +274,8 @@ test('a browser that could only silence the player never listens to it, not even
   await expect(page.locator('.player-settings').getByText('Identify music')).toHaveCount(0)
 })
 
-test('automatic identification waits for music, keeps its title in the bar, and stops on request', async ({ page }) => {
-  test.setTimeout(40_000)
+test('automatic identification waits for music, follows a reused player, and stops on request', async ({ page }) => {
+  test.setTimeout(50_000)
   const video = await openChannel(page)
   const music = button(page, 'Identify music')
   await music.click()
@@ -220,7 +309,8 @@ test('automatic identification waits for music, keeps its title in the bar, and 
       return stream
     }
   })
-  const calls = () => page.evaluate(() => Reflect.get(window, 'magniCalls') as { kind: string }[])
+  const calls = () => magniCalls(page)
+  const channels = async () => (await calls()).filter(call => call.kind === 'identifyAll').map(call => call.sourceUrl)
   expect(await calls()).toEqual([])
   await auto.check()
   await expect.poll(calls).toEqual([{ kind: 'install', uri: 'https:magni.fkn.app', noConfirm: true }])
@@ -232,6 +322,11 @@ test('automatic identification waits for music, keeps its title in the bar, and 
   await expect(page.locator('.now-playing')).toHaveText('Echoes · Dawn', { timeout: 13_000 })
   await expect(music).toHaveAttribute('title', 'Echoes · Dawn')
   expect((await calls()).map(call => call.kind)).toEqual(['install', 'connect', 'identifyAll'])
+  expect(await channels()).toEqual(['https://tally.fkn.app/twitchdev'])
+  const playing = await video.elementHandle()
+  await page.evaluate(() => { location.hash = '#/live/studio' })
+  await expect.poll(channels, { timeout: 15_000 }).toEqual(['https://tally.fkn.app/twitchdev', 'https://tally.fkn.app/studio'])
+  expect(await playing!.evaluate(node => node.isConnected)).toBe(true)
   await page.locator('.player').hover()
   await music.click()
   await expect(auto).toBeChecked()

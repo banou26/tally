@@ -1,9 +1,11 @@
+import { channelPath, shareLink } from '../routes'
+
 /** The hosted FKN source shared by Magni clients. */
 export const MAGNI_URI = 'https:magni.fkn.app'
 /** The protocol stays stable across compatible website releases. */
 export const MAGNI_PROTOCOL = 'magni@1'
 
-/** The plugin receives only a short mono clip, in 16 kHz floating-point PCM. */
+/** The audio is a short mono clip in 16 kHz floating-point PCM. */
 export const RATE = 16_000
 export const MIN_SECONDS = 3
 export const MAX_SECONDS = 12
@@ -72,17 +74,14 @@ export type Result = (ProviderResult | { status: 'no-match', provider: 'all' }) 
 }
 
 /** RPC implemented in the Magni package frame. */
-export type MagniPlugin = {
-  identify: (samples: Float32Array, provider: Provider) => Promise<ProviderResult>
-  identifyAll: (samples: Float32Array) => Promise<Outcomes>
+export type MagniPlugin<One = ProviderResult, All = Outcomes> = {
+  identify: (samples: Float32Array, provider: Provider, sourceUrl?: string) => Promise<One>
+  identifyAll: (samples: Float32Array, sourceUrl?: string) => Promise<All>
 }
 
 export type PackagesClient = {
   connect: (uri: string, options: { protocol: string, signal?: AbortSignal }) => Promise<{
-    remote: {
-      identify: (samples: Float32Array, provider: Provider) => Promise<unknown>
-      identifyAll: (samples: Float32Array) => Promise<unknown>
-    }
+    remote: MagniPlugin<unknown, unknown>
     closed: Promise<void>
   }>
   install: (uri: string) => Promise<{ uri: string } | null>
@@ -91,6 +90,8 @@ export type PackagesClient = {
 export type IdentifyOptions = {
   uri?: string
   provider?: Selection
+  /** Public broadcaster login at the start of this sample, for Magni History. */
+  channel?: string
   seconds?: number
   signal?: AbortSignal
   onPhase?: (phase: 'listening' | 'searching') => void
@@ -138,8 +139,8 @@ export const trackOf = (value: unknown): Track | undefined => {
       provider, title: song, artist: by, album: text(album),
       artwork: link(artwork, 'gstatic.com', 'ytimg.com', 'googleusercontent.com'),
       youtubeId: id,
-      url: id ? 'https://youtu.be/' + id
-        : 'https://www.youtube.com/results?' + new URLSearchParams({ search_query: by + ' ' + song }),
+      url: id ? 'https://ftube.fkn.app/watch?v=' + id
+        : 'https://ftube.fkn.app/results?' + new URLSearchParams({ search_query: by + ' ' + song }),
       trackOffsetMs: typeof trackOffsetMs === 'number' && Number.isSafeInteger(trackOffsetMs) && trackOffsetMs >= 0 ? trackOffsetMs : undefined,
       score: typeof score === 'number' && Number.isFinite(score) ? score : undefined,
     }
@@ -375,12 +376,14 @@ const connect = async (packages: PackagesClient, uri: string, signal: AbortSigna
  * Defaults to Shazam fingerprint-only mode; callers must disclose Google/AudD audio uploads first.
  */
 export const identifyPlayback = async (video: HTMLVideoElement, options: IdentifyOptions = {}): Promise<Result> => {
-  const { uri = MAGNI_URI, provider = 'shazam', seconds = LISTEN_SECONDS, signal: caller } = options
+  const { uri = MAGNI_URI, provider = 'shazam', channel, seconds = LISTEN_SECONDS, signal: caller } = options
   const session = new AbortController()
   const signal = AbortSignal.any([session.signal, AbortSignal.timeout(75_000), ...(caller ? [caller] : [])])
   let capturing = true
   try {
     signal.throwIfAborted()
+    const target = channel && channelPath('/' + channel)
+    const link: [string?] = target && target.id !== 'party' && uri === MAGNI_URI ? [shareLink(target)] : []
     options.onPhase?.('listening')
     const samples = await (options.capture ?? captureElement)(video, signal, seconds)
     capturing = false
@@ -390,7 +393,7 @@ export const identifyPlayback = async (video: HTMLVideoElement, options: Identif
     if (!connection) return { status: 'cancelled' }
     signal.throwIfAborted()
     const rawResult = await untilAborted(Promise.race([
-      provider === 'all' ? connection.remote.identifyAll(samples) : connection.remote.identify(samples, provider),
+      provider === 'all' ? connection.remote.identifyAll(samples, ...link) : connection.remote.identify(samples, provider, ...link),
       connection.closed.then(() => undefined),
     ]), signal)
     if (provider !== 'all') {

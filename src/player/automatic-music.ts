@@ -7,7 +7,7 @@ import { musicChanges, musicProfile } from './music-profile'
  * microphone, no history. Only a music change can pass that same sample to Magni.
  */
 export const watchMusic = (video: HTMLVideoElement, provider: Selection, eligible: () => boolean,
-  signal: AbortSignal, report: (result?: Result) => void) => {
+  signal: AbortSignal, report: (result?: Result) => void, getChannel?: () => string | undefined) => {
   if (signal.aborted) return
   const { decide, reset } = musicChanges()
   const ready = () => !document.hidden && !video.paused && !video.ended && !video.seeking &&
@@ -16,6 +16,7 @@ export const watchMusic = (video: HTMLVideoElement, provider: Selection, eligibl
   let disabled = false
 
   const sample = async (stop: AbortSignal) => {
+    const channel = getChannel?.()
     const clip = await captureElement(video, stop).catch(error => {
       if (error !== 'no-audio' && error !== 'sparse' && error !== 'too-short') throw error
     })
@@ -23,7 +24,7 @@ export const watchMusic = (video: HTMLVideoElement, provider: Selection, eligibl
     const decision = decide(clip ? musicProfile(clip) : undefined, performance.now())
     if (decision !== 'keep') report()
     if (decision !== 'search' || !clip) return
-    const result = await identifyPlayback(video, { provider, signal: stop, installedOnly: true, capture: async () => clip })
+    const result = await identifyPlayback(video, { provider, channel, signal: stop, installedOnly: true, capture: async () => clip })
     // An interrupted lookup has no usable answer. Allow the same music to be
     // recognized after the cooldown when playback resumes.
     if (stop.aborted || !ready()) return reset()
