@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { invite } from '../fixtures/party'
-import { choose, olderFirefox, played, saved, serve } from './fixture'
+import { choose, olderFirefox, serve } from './fixture'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
@@ -211,21 +211,22 @@ for (const from of ['Search', 'Search suggestion', 'Watch with live chat']) {
         : query.includes('query TallyBroadcasts') ? { user: { ...user, videos: { edges: [{ node: video }] } } } : {}
       return route.fulfill({ headers, json: { data } })
     })
-    if (from === 'Search') {
-      await page.goto('/#/search?term=twitchdev')
-      await page.getByRole('link', { name: 'Evening sketch', exact: true }).click()
-      await expect(page).toHaveURL(/#\/video\/321$/)
-    } else if (from === 'Search suggestion') {
-      await saved(page, played(321, 'Evening sketch', 0, 0, { channel: 'twitchdev' }))
-      await page.goto('/')
-      await page.getByRole('combobox', { name: /Channel or Twitch link/ }).fill('Evening')
-      await page.getByRole('option', { name: /Evening sketch/ }).click()
-      await expect(page).toHaveURL(/#\/video\/321$/)
-    } else {
+    if (from === 'Watch with live chat') {
       await page.goto('/#/live/twitchdev')
       await button(page, 'Recent broadcasts').click()
       await button(page, 'Watch with live chat').click()
       await expect(page.getByText('Recording · Evening sketch')).toBeVisible()
+    } else {
+      await page.goto('/#/search?term=twitchdev')
+      await page.getByRole('link', { name: 'Evening sketch', exact: true }).click()
+      await expect(page).toHaveURL(/#\/video\/321$/)
+    }
+    if (from === 'Search suggestion') {
+      await expect.poll(() => page.evaluate(() => localStorage.getItem('tally.library'))).toContain('history/video/321')
+      await page.goto('/')
+      await page.getByRole('combobox', { name: /Channel or Twitch link/ }).fill('Evening')
+      await page.getByRole('option', { name: /Evening sketch/ }).click()
+      await expect(page).toHaveURL(/#\/video\/321(?:\?t=\d+s)?$/)
     }
     await expect.poll(() => page.locator('video.main-video').evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0.1)
     await button(page, 'Identify music').click()

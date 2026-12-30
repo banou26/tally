@@ -411,11 +411,12 @@ const App = () => {
   // The last play of a live channel can be days old. Only the mini player, which asks for no details, needs it.
   const previousEntry = publicTarget && recent.find(({ target }) =>
     (compact || target.kind !== 'live') && entryKey(target) === entryKey(publicTarget))
+  const broadcaster = playingChannel ?? details.login ?? recording?.channel ?? saved?.channel
   const entry = publicTarget && active && published ? {
     target: publicTarget, title: details.title || previousEntry?.title || details.name || label,
     thumbnail: media?.thumbnail || saved?.thumbnail || previousEntry?.thumbnail || (publicTarget.kind === 'live' ? previewURL(publicTarget.id) : ''),
     avatar: details.avatar || previousEntry?.avatar, name: compact ? previousEntry?.name || details.name : details.name || previousEntry?.name,
-    verified: details.verified ?? previousEntry?.verified, channel: owner || previousEntry?.channel,
+    verified: details.verified ?? previousEntry?.verified, channel: broadcaster ?? previousEntry?.channel,
     game: details.game || previousEntry?.game, views: media?.views, date: media?.date,
     duration: media?.duration ? clock(media.duration) : saved?.duration || previousEntry?.duration,
     chapters: media?.chapters ?? saved?.chapters ?? previousEntry?.chapters,
@@ -743,7 +744,7 @@ const App = () => {
                 banner={extra?.banner} fallback={offlineImage} latest={offlinePage?.items[0]}
                 remember={setArchiveLabel} retry={() => lookAgain.current?.(true)} raid={raid} />}
               <Player target={selected} resume={seconds} offline={offline} again={lookAgain} onPublished={setPublished} onStream={setStream} onStoryboard={setBoard}
-                channelLogin={playingChannel ?? details.login ?? recording?.channel ?? saved?.channel}
+                channelLogin={broadcaster}
                 watchTools={extras.tools && { ...extras.tools,
                   archive: live && replay ? { ...replay, open: seconds => setRecording({
                     currentBroadcast: true,
