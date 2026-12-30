@@ -579,7 +579,7 @@
   width: min(300px, calc(100% - 20px));
   max-height: calc(100% - 80px);
   padding: 10px 12px;
-  background: #18181bfa;
+  background: #18181b;
   color: #fff;
   border-radius: 6px;
   box-shadow: 0 4px 18px #0008;

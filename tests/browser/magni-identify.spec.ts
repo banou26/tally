@@ -125,6 +125,19 @@ test('defaults to All services and waits for Listen before sending one sample', 
   expect(covers).toEqual(['is1-ssl.mzstatic.com', 'encrypted-tbn0.gstatic.com'])
   await expect(panel.getByRole('link', { name: 'Shazam', exact: true })).toHaveAttribute('href', 'https://www.shazam.com/track/77')
   await expect(panel.getByRole('link', { name: 'FTube', exact: true })).toHaveAttribute('href', 'https://ftube.fkn.app/watch?v=abcDEF123_-')
+  // Firefox can give the video its menu even when the link receives contextmenu through a translucent panel.
+  await expect(panel).toHaveCSS('background-color', /^rgb\(/)
+  await expect(panel).toHaveCSS('opacity', '1')
+  for (const link of await panel.getByRole('link').all()) {
+    await link.evaluate(node => {
+      node.addEventListener('contextmenu', event => Reflect.set(node, 'menuEvent', event), { once: true })
+    })
+    await link.click({ button: 'right' })
+    expect(await link.evaluate(node => {
+      const event = Reflect.get(node, 'menuEvent') as MouseEvent
+      return !event.defaultPrevented && document.elementsFromPoint(event.clientX, event.clientY).some(el => el instanceof HTMLVideoElement)
+    })).toBe(true)
+  }
   await expect(panel.getByText('AudD · Search limit reached. Try again later.')).toBeVisible()
   const calls = await magniCalls(page)
   expect(calls[0]).toEqual({ kind: 'connect', uri: 'https:magni.fkn.app', protocol: 'magni@1' })
