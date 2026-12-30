@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { watchMusic } from '../../../src/player/automatic-music'
-import { captureElement, identifyPlayback, type Result } from '../../../src/player/magni-client'
+import { captureElement, identifyPlayback, type MusicChannel, type Result } from '../../../src/player/magni-client'
 
 vi.mock('../../../src/player/magni-client', () => ({
   captureElement: vi.fn(), identifyPlayback: vi.fn(), RATE: 16_000, MAX_SECONDS: 12, MIN_SECONDS: 3,
@@ -10,7 +10,7 @@ const chord = Float32Array.from({ length: 64_000 }, (_, i) =>
   [220, 329.63, 440, 554.37, 659.25].reduce((sum, hz) => sum + Math.sin(2 * Math.PI * hz * i / 16000) / 6, 0))
 
 const match = { status: 'match', track: { title: 'Test', artist: 'Band', provider: 'shazam' } } as const
-const start = (muted = false, channel?: () => string | undefined) => {
+const start = (muted = false, channel?: () => MusicChannel | undefined) => {
   vi.useFakeTimers()
   const doc = Object.assign(new EventTarget(), { hidden: false })
   vi.stubGlobal('document', doc)
@@ -38,11 +38,11 @@ it('takes the channel at the start of the captured sample, before recognition or
   vi.mocked(captureElement).mockReturnValueOnce(pending.promise)
   const identify = vi.mocked(identifyPlayback).mockResolvedValue(match)
   let login = 'lake'
-  const { stop } = start(false, () => login)
+  const { stop } = start(false, () => ({ login, stillPublic: () => true }))
   login = 'studio'
   pending.resolve(chord)
   await vi.advanceTimersByTimeAsync(1)
-  expect(identify.mock.calls[0]?.[1]?.channel).toBe('lake')
+  expect(identify.mock.calls[0]?.[1]?.channel?.login).toBe('lake')
   stop.abort()
 })
 

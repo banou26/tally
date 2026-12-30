@@ -128,8 +128,9 @@ describe('identifyPlayback', () => {
       connect: async () => ({ remote: { identify, identifyAll }, closed: new Promise<void>(() => {}) }),
       install: async () => null,
     }
-    const listen = (channel?: string, provider: 'all' | 'shazam' = 'shazam', uri?: string) => identifyPlayback(dummyVideo, {
-      channel, provider, uri, capture: async () => samples, loadPackages: async () => packages,
+    const listen = (login?: string, provider: 'all' | 'shazam' = 'shazam', uri?: string) => identifyPlayback(dummyVideo, {
+      channel: login === undefined ? undefined : { login, stillPublic: () => true },
+      provider, uri, capture: async () => samples, loadPackages: async () => packages,
     })
     await listen('Blue_Lake')
     await listen('studio', 'all')
@@ -146,6 +147,13 @@ describe('identifyPlayback', () => {
     }
     await listen('studio', 'all', 'https:other.test')
     expect(identifyAll.mock.calls.at(-1)?.slice(1)).toEqual([])
+    identify.mockClear()
+    let solo = true
+    await identifyPlayback(dummyVideo, {
+      channel: { login: 'studio', stillPublic: () => solo }, capture: async () => samples,
+      loadPackages: async () => { solo = false; return packages },
+    })
+    expect(identify.mock.calls.at(-1)?.slice(1)).toEqual(['shazam'])
   })
 
   it('defaults to Shazam, installs on not-installed, and reconnects cleanly', async () => {

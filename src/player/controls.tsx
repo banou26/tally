@@ -21,7 +21,7 @@ import { VideoStats } from './video-stats'
 import { AmbientSettings, type AmbientOptions } from './ambient'
 import { IdentifyMusic, useAutomaticMusic } from './identify-music'
 import { canListen } from './magni-client'
-import type { Selection } from './magni-client'
+import type { MusicChannel, Selection } from './magni-client'
 import { ChapterMenu, LiveTiming, QualityMenu, SaveMoment, SwitchChannels, qualityLabel, type WatchTools } from './watch-tools'
 
 export type { WatchTools } from './watch-tools'
@@ -138,7 +138,7 @@ type Props = PlayerSettings & {
   audio: PlayerAudio
   hasPreview: boolean
   allowAutomaticMusic: boolean
-  musicChannel: () => string | undefined
+  musicChannel: () => MusicChannel | undefined
   storyboard?: VodStoryboard
   /** When the viewer wants it to pause. It outlives these controls, which go while the player reconnects. */
   sleep?: Sleep

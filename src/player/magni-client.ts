@@ -87,11 +87,13 @@ export type PackagesClient = {
   install: (uri: string) => Promise<{ uri: string } | null>
 }
 
+/** Capture the login once, but withhold it if this playback becomes private before the plugin call. */
+export type MusicChannel = { login: string, stillPublic: () => boolean }
+
 export type IdentifyOptions = {
   uri?: string
   provider?: Selection
-  /** Public broadcaster login at the start of this sample, for Magni History. */
-  channel?: string
+  channel?: MusicChannel
   seconds?: number
   signal?: AbortSignal
   onPhase?: (phase: 'listening' | 'searching') => void
@@ -382,8 +384,6 @@ export const identifyPlayback = async (video: HTMLVideoElement, options: Identif
   let capturing = true
   try {
     signal.throwIfAborted()
-    const target = channel && channelPath('/' + channel)
-    const link: [string?] = target && target.id !== 'party' && uri === MAGNI_URI ? [shareLink(target)] : []
     options.onPhase?.('listening')
     const samples = await (options.capture ?? captureElement)(video, signal, seconds)
     capturing = false
@@ -392,6 +392,8 @@ export const identifyPlayback = async (video: HTMLVideoElement, options: Identif
     const connection = await untilAborted(connect(packages, uri, signal, options.installedOnly), signal)
     if (!connection) return { status: 'cancelled' }
     signal.throwIfAborted()
+    const target = uri === MAGNI_URI && channel?.stillPublic() && channelPath('/' + channel.login)
+    const link: [string?] = target && target.id !== 'party' ? [shareLink(target)] : []
     const rawResult = await untilAborted(Promise.race([
       provider === 'all' ? connection.remote.identifyAll(samples, ...link) : connection.remote.identify(samples, provider, ...link),
       connection.closed.then(() => undefined),

@@ -1,5 +1,5 @@
 import { delay } from '../delay'
-import { captureElement, identifyPlayback, type Result, type Selection } from './magni-client'
+import { captureElement, identifyPlayback, type MusicChannel, type Result, type Selection } from './magni-client'
 import { musicChanges, musicProfile } from './music-profile'
 
 /**
@@ -7,7 +7,7 @@ import { musicChanges, musicProfile } from './music-profile'
  * microphone, no history. Only a music change can pass that same sample to Magni.
  */
 export const watchMusic = (video: HTMLVideoElement, provider: Selection, eligible: () => boolean,
-  signal: AbortSignal, report: (result?: Result) => void, getChannel?: () => string | undefined) => {
+  signal: AbortSignal, report: (result?: Result) => void, getChannel?: () => MusicChannel | undefined) => {
   if (signal.aborted) return
   const { decide, reset } = musicChanges()
   const ready = () => !document.hidden && !video.paused && !video.ended && !video.seeking &&

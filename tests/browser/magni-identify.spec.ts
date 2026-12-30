@@ -216,8 +216,7 @@ test('a direct stream keeps its address and the previous channel out of a Google
     'https://ftube.fkn.app/results?search_query=R%26B+%2B+Co+Night+%232')
 })
 
-test('a search during Watch Together sends no channel or party link to Magni', async ({ page }) => {
-  await openChannel(page)
+const startParty = async (page: Page) => {
   await page.route(/\/assets\/rooms-[\w-]{8}\.js$/, route => route.fulfill({
     contentType: 'text/javascript',
     body: `
@@ -232,6 +231,11 @@ test('a search during Watch Together sends no channel or party link to Magni', a
   await button(page, 'Start a party').click()
   await expect(button(page, 'Leave party')).toBeVisible()
   await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
+}
+
+test('a search during Watch Together sends no channel or party link to Magni', async ({ page }) => {
+  await openChannel(page)
+  await startParty(page)
   await button(page, 'Identify music').click()
   await button(page, 'Listen').click()
   await expect(page.getByText('Echoes', { exact: true })).toBeVisible({ timeout: 14_000 })
@@ -287,18 +291,9 @@ test('a browser that could only silence the player never listens to it, not even
   await expect(page.locator('.player-settings').getByText('Identify music')).toHaveCount(0)
 })
 
-test('automatic identification waits for music, follows a reused player, and stops on request', async ({ page }) => {
-  test.setTimeout(50_000)
-  const video = await openChannel(page)
-  const music = button(page, 'Identify music')
-  await music.click()
-  const panel = page.getByRole('group', { name: 'Identify music' })
-  const auto = panel.getByRole('checkbox', { name: 'Auto-identify songs' })
-  await expect(auto).not.toBeChecked()
-  await expect(panel.getByLabel('Recognition service')).toHaveValue('all')
-  await video.evaluate(async node => {
-    // The first window is the fixture's single tone. Feed a real audio track
-    // with several sustained pitches to the next MediaRecorder.
+const feedMusic = async (page: Page, toneFirst = false) => {
+  const video = page.locator('video.main-video')
+  await video.evaluate(async (node, toneFirst) => {
     const player = node as HTMLVideoElement & { captureStream: () => MediaStream }
     const capture = player.captureStream.bind(player)
     const context = new AudioContext()
@@ -317,11 +312,38 @@ test('automatic identification waits for music, follows a reused player, and sto
     Reflect.set(window, 'musicWindows', windows)
     Reflect.set(window, 'closeMusic', () => context.close())
     player.captureStream = () => {
-      const stream = windows.length ? sink.stream.clone() : capture()
+      const stream = toneFirst && !windows.length ? capture() : sink.stream.clone()
       windows.push(stream.getTracks())
       return stream
     }
-  })
+  }, toneFirst)
+}
+
+test('starting a party during automatic capture keeps the solo channel out of Magni', async ({ page }) => {
+  await openChannel(page)
+  await button(page, 'Identify music').click()
+  await feedMusic(page)
+  await page.getByLabel('Auto-identify songs').check()
+  await button(page, 'Close identify music').click()
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'musicWindows').length)).toBe(1)
+  await startParty(page)
+  expect((await magniCalls(page)).some(call => call.kind === 'identifyAll')).toBe(false)
+  await expect(page.locator('.now-playing')).toHaveText('Echoes · Dawn', { timeout: 13_000 })
+  expect((await magniCalls(page)).at(-1)).toMatchObject({ kind: 'identifyAll', sourceUrl: undefined })
+  await page.evaluate(() => Reflect.get(window, 'closeMusic')())
+})
+
+test('automatic identification waits for music, follows a reused player, and stops on request', async ({ page }) => {
+  test.setTimeout(50_000)
+  const video = await openChannel(page)
+  const music = button(page, 'Identify music')
+  await music.click()
+  const panel = page.getByRole('group', { name: 'Identify music' })
+  const auto = panel.getByRole('checkbox', { name: 'Auto-identify songs' })
+  await expect(auto).not.toBeChecked()
+  await expect(panel.getByLabel('Recognition service')).toHaveValue('all')
+  // The fixture's single tone must be ignored before the first search.
+  await feedMusic(page, true)
   const calls = () => magniCalls(page)
   const channels = async () => (await calls()).filter(call => call.kind === 'identifyAll').map(call => call.sourceUrl)
   expect(await calls()).toEqual([])

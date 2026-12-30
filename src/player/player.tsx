@@ -470,9 +470,11 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
   const share = source && source === published.current && target.kind !== 'direct'
     ? route(target) : undefined
   const musicChannel = () => {
-    if (!share || restricted || source?.cdnArchive || storiesOpen) return
-    const { status } = party.getState()
-    if (status !== 'active' && status !== 'joining') return channelLogin
+    if (!channelLogin || !share || restricted || source?.cdnArchive || storiesOpen) return
+    const state = party.getState()
+    if (state.status === 'active' || state.status === 'joining') return
+    // A party can start and end during the sample. Its previous state never comes back.
+    return { login: channelLogin, stillPublic: () => party.getState() === state && published.current === source }
   }
   useLayoutEffect(() => {
     if (!stream || !share) return

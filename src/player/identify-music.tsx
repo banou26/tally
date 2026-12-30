@@ -6,7 +6,7 @@ import type { StreamControls } from './engine'
 import { onPress, useBack } from '../ui'
 import {
   identifyPlayback, MAGNI_URI, messages, names, report, sources,
-  type Recording, type Result, type Selection,
+  type MusicChannel, type Recording, type Result, type Selection,
 } from './magni-client'
 
 type Props = {
@@ -14,7 +14,7 @@ type Props = {
   close: () => void
   trigger: RefObject<HTMLButtonElement | null>
   output: () => HTMLVideoElement | undefined
-  getChannel: () => string | undefined
+  getChannel: () => MusicChannel | undefined
   video: HTMLVideoElement
   automatic: ReturnType<typeof useAutomaticMusic>
 }
