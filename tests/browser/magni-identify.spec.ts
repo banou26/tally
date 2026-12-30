@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { invite } from '../fixtures/party'
-import { choose, olderFirefox, serve } from './fixture'
+import { choose, olderFirefox, played, saved, serve } from './fixture'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
@@ -197,26 +197,43 @@ for (const media of ['clip', 'public recording', 'subscriber recording']) {
   })
 }
 
-test('Watch with live chat keeps the channel from the public shelf when recording details are missing', async ({ page }) => {
-  await openChannel(page)
-  await page.route('https://gql.twitch.tv/gql', route => {
-    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
-    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
-    const { query } = route.request().postDataJSON()
-    const video = { id: '321', title: 'Evening sketch', lengthSeconds: 30, resourceRestriction: null }
-    const data = query.includes('query TallyBroadcasts') ?
-      { user: { login: 'twitchdev', videos: { edges: [{ node: video }] } } } : {}
-    return route.fulfill({ headers, json: { data } })
+for (const from of ['Search', 'Search suggestion', 'Watch with live chat']) {
+  test(from + ' keeps the public channel when recording details are missing', async ({ page }) => {
+    await prepare(page)
+    await page.addInitScript(() => Reflect.set(window, 'catalogPage', true))
+    await page.route('https://gql.twitch.tv/gql', route => {
+      const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+      const { query } = route.request().postDataJSON()
+      const video = { id: '321', title: 'Evening sketch', lengthSeconds: 30, resourceRestriction: null }
+      const user = { login: 'twitchdev', displayName: 'TwitchDev' }
+      const data = query.includes('query TallySearch') ? { searchUsers: { edges: [{ node: user }] } }
+        : query.includes('query TallyBroadcasts') ? { user: { ...user, videos: { edges: [{ node: video }] } } } : {}
+      return route.fulfill({ headers, json: { data } })
+    })
+    if (from === 'Search') {
+      await page.goto('/#/search?term=twitchdev')
+      await page.getByRole('link', { name: 'Evening sketch', exact: true }).click()
+      await expect(page).toHaveURL(/#\/video\/321$/)
+    } else if (from === 'Search suggestion') {
+      await saved(page, played(321, 'Evening sketch', 0, 0, { channel: 'twitchdev' }))
+      await page.goto('/')
+      await page.getByRole('combobox', { name: /Channel or Twitch link/ }).fill('Evening')
+      await page.getByRole('option', { name: /Evening sketch/ }).click()
+      await expect(page).toHaveURL(/#\/video\/321$/)
+    } else {
+      await page.goto('/#/live/twitchdev')
+      await button(page, 'Recent broadcasts').click()
+      await button(page, 'Watch with live chat').click()
+      await expect(page.getByText('Recording · Evening sketch')).toBeVisible()
+    }
+    await expect.poll(() => page.locator('video.main-video').evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0.1)
+    await button(page, 'Identify music').click()
+    await button(page, 'Listen').click()
+    await expect(page.getByText('Echoes', { exact: true })).toBeVisible({ timeout: 14_000 })
+    expect((await magniCalls(page)).at(-1)).toMatchObject({ kind: 'identifyAll', sourceUrl: 'https://tally.fkn.app/twitchdev' })
   })
-  await button(page, 'Recent broadcasts').click()
-  await button(page, 'Watch with live chat').click()
-  await expect(page.getByText('Recording · Evening sketch')).toBeVisible()
-  await expect(page.locator('.player .edge')).toHaveCount(0)
-  await button(page, 'Identify music').click()
-  await button(page, 'Listen').click()
-  await expect(page.getByText('Echoes', { exact: true })).toBeVisible({ timeout: 14_000 })
-  expect((await magniCalls(page)).at(-1)).toMatchObject({ kind: 'identifyAll', sourceUrl: 'https://tally.fkn.app/twitchdev' })
-})
+}
 
 test('a direct stream keeps its address and the previous channel out of a Google search', async ({ page }) => {
   const video = await openChannel(page)

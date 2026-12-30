@@ -10,7 +10,7 @@ import { Avatar, Logo, Menu, TEXT_FIELDS, useBack } from './ui'
 
 import type { AppPanel } from './settings'
 import { openFromButton } from './sheet'
-import { atLastPlace, useCollection } from './collection'
+import { atLastPlace, useCollection, type LibraryEntry } from './collection'
 
 type Props = {
   searchTick: number
@@ -31,6 +31,7 @@ type Props = {
   games: Category[]
   children: ComponentChildren
   open: (value: string) => void
+  remember: (entry: LibraryEntry) => void
   light: boolean
   toggleTheme: () => void
   keepPlaying: boolean
@@ -38,7 +39,8 @@ type Props = {
 }
 
 /** Search visible cards locally as the viewer types. Only a submitted public term gets a results page. */
-const SearchBox = ({ known, games, open, view, searchTick }: Pick<Props, 'known' | 'games' | 'open' | 'view' | 'searchTick'>) => {
+const SearchBox = ({ known, games, open, view, searchTick, remember }:
+  Pick<Props, 'known' | 'games' | 'open' | 'view' | 'searchTick' | 'remember'>) => {
   const trigger = useRef<HTMLButtonElement>(null)
   const field = useRef<HTMLInputElement>(null)
   const entered = view?.kind === 'search' ? view.query : ''
@@ -59,6 +61,7 @@ const SearchBox = ({ known, games, open, view, searchTick }: Pick<Props, 'known'
     games.filter(game => game.name.toLowerCase().includes(query)).slice(0, 3) : []
   const videos = searchable ? [...new Map(typed.filter(row => row.title.toLowerCase().includes(query))
     .map(row => [row.target.id, row])).values()].slice(0, 3).map(row => atLastPlace(row, state)) : []
+  const videoAt = (index: number) => videos[index - rows.length - categories.length]
   const choices = [...rows.map(row => route({ kind: 'live', id: row.login })), ...categories.map(game => categoryLink(game.slug)), ...videos.map(item => route(item.target))]
   if (searchable) choices.push(searchLink(term))
   const close = (back = false) => {
@@ -69,6 +72,8 @@ const SearchBox = ({ known, games, open, view, searchTick }: Pick<Props, 'known'
   }
   const select = (index: number) => {
     const hash = choices[index] ?? results
+    const video = videoAt(index)
+    if (video) remember(video)
     if (rows[index]) open(rows[index]!.login)
     else if (hash) location.hash = hash
     else if (chat) openChatWindow(chat)
@@ -138,7 +143,7 @@ const SearchBox = ({ known, games, open, view, searchTick }: Pick<Props, 'known'
       {choices.map((path, index) => {
         const row = rows[index]
         const game = categories[index - rows.length]
-        const video = videos[index - rows.length - categories.length]
+        const video = videoAt(index)
         return <button key={path} id={'suggestion-' + index} type="button" role="option" aria-selected={active === index}
           tabIndex={-1} onMouseDown={e => e.preventDefault()} onClick={() => select(index)}>
           {row ? <><Avatar name={row.name} src={row.avatar} size={30} /><strong>{row.name}</strong>
@@ -164,7 +169,7 @@ export const PhoneNav = ({ view, library, watch, watching }: {
 </nav>
 
 /** Stable top-level navigation shared by watch, discovery and saved items. */
-export const Header = ({ view, known, games, connected, loading, avatar, logOut, leaving, openStories, openBits, openDrops, open, children,
+export const Header = ({ view, known, games, connected, loading, avatar, logOut, leaving, openStories, openBits, openDrops, open, remember, children,
   light, toggleTheme, keepPlaying, togglePlaying, searchTick, show, library, started }: Props) => {
   const browse = view && ['browse', 'live', 'game'].includes(view.kind)
   const { reminders } = useCollection()
@@ -186,7 +191,7 @@ export const Header = ({ view, known, games, connected, loading, avatar, logOut,
       <a class="nav-link browse-link" href="#/directory" aria-current={browse ? 'page' : undefined}>Browse</a>
       <a class="nav-link" href="#/library" aria-current={library ? 'page' : undefined}>Library</a>
     </div>
-    <SearchBox view={view} known={known} games={games} open={open} searchTick={searchTick} />
+    <SearchBox view={view} known={known} games={games} open={open} searchTick={searchTick} remember={remember} />
     <nav aria-label="Your account">
       {children}
       <button type="button" class="icon-button notices" title="Notifications" aria-label="My notifications"

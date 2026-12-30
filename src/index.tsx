@@ -658,7 +658,7 @@ const App = () => {
     <Header view={view} library={library} show={setPanel} searchTick={search}
       started={followed.some(row => row.live && directory.started?.includes(row.login) && !hidden.includes(row.login))} loading={directory.loadingLists} connected={!!session} avatar={directory.avatar} logOut={() => void logOut()} leaving={leaving} openStories={openStories} openBits={() => openPurchase({ kind: 'bits' })}
       openDrops={() => openDrops()}
-      known={[...directory.known, ...current?.channels ?? []]} games={directory.games} open={open}
+      known={[...directory.known, ...current?.channels ?? []]} games={directory.games} open={open} remember={mediaActions.remember}
       keepPlaying={keepPlaying} togglePlaying={() => updateKeepPlaying(!keepPlaying)}
       light={light} toggleTheme={toggleTheme}>
       <Together target={publicTarget} page={pasted ? undefined : publicPage} here={pageKey} surface={compact ? null : videoWrap} watch={watch} invite={invite}
@@ -734,7 +734,8 @@ const App = () => {
               onDownload={(item, title) => setDownload({ target: item.target, title })} /> : <main class="directory">
             <h1>Following</h1>
             <button class="primary" {...chatSignIn}>Sign in to see followed channels</button>
-          </main> : view && <Explore key={hash} openSearch={() => setSearch(n => n + 1)} view={view} directory={directory} />}
+          </main> : view && <Explore key={hash} openSearch={() => setSearch(n => n + 1)} view={view} directory={directory}
+            remember={mediaActions.remember} />}
         {selected && <div ref={watchPage} class={watchClass} role={compact ? 'complementary' : 'main'} aria-label={compact ? 'Mini player' : undefined}>
           <article>
             <div class="video-wrap" ref={setVideoWrap}>

@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Heart } from 'lucide-preact'
 import { refusal } from './auth'
 import type { View, useDirectory } from './directory'
 import { compactCount, smallerRooms, type Category } from './catalog'
-import { collection, useCollection } from './collection'
+import { collection, useCollection, type LibraryEntry } from './collection'
 import type { Channel } from './twitch'
 import { Categories, Channels, Featured, useSpotlight } from './featured'
 import { Genres, inGroup, relatedCategories, roomInGroup, type Genre } from './genres'
@@ -16,6 +16,7 @@ type Props = {
   view: Exclude<View, { kind: 'following' | 'clips' }>
   directory: Directory
   openSearch?: () => void
+  remember: (entry: LibraryEntry) => void
 }
 
 const chooseLanguages = (languages: string[]) => collection.configure({ languages })
@@ -118,7 +119,7 @@ const Game = ({ game }: { game?: Category }) => {
 }
 
 /** Public categories and the connected viewer's own lists use the same cards and keyboard links. */
-export const Explore = ({ view, directory, openSearch }: Props) => {
+export const Explore = ({ view, directory, openSearch, remember }: Props) => {
   const { data, failed, loading } = directory
   const { hidden, pins, categories: followed, settings: { languages } } = useCollection()
   const [sort, setSort] = useState<SortOrder>('')
@@ -129,7 +130,8 @@ export const Explore = ({ view, directory, openSearch }: Props) => {
     <Home directory={directory} />
   </main>
   if (view.kind === 'search') return <main class="directory">
-    <SearchResults query={view.query} data={data} retrySearch={directory.retry} pending={loading} partial={directory.partial} edit={openSearch} />
+    <SearchResults query={view.query} data={data} retrySearch={directory.retry} pending={loading} partial={directory.partial}
+      edit={openSearch} remember={remember} />
     {failed && <DirectoryError directory={directory} />}
   </main>
   if (view.kind === 'live' && view.small) return <main class="directory"><SmallRooms directory={directory} shelf={false} /></main>

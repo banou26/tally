@@ -40,8 +40,9 @@ const useBroadcasts = (data?: Catalog) => {
 }
 
 /** Public directory results plus recordings from the Library and this tab. Search never starts media. */
-export const SearchResults = ({ query, data, retrySearch, edit, pending, partial }: {
+export const SearchResults = ({ query, data, retrySearch, edit, pending, partial, remember }: {
   query: string, data?: Catalog, retrySearch: () => void, edit?: () => void, pending: boolean, partial?: boolean,
+  remember: (entry: LibraryEntry) => void
 }) => {
   const [languages, choose] = useState<string[]>([])
   const [tab, setTab] = useState<typeof tabs[number]>('Top')
@@ -65,7 +66,7 @@ export const SearchResults = ({ query, data, retrySearch, edit, pending, partial
   const videos = [...new Map((show('Videos') ? [...overview ? own.slice(0, 2) : own, ...found, ...own] : [])
     .map(row => [row.target.id, row])).values()]
   const cards = (entries: LibraryEntry[]) => <div class={'media-grid' + (settings.compact ? ' dense' : '')}>
-    {entries.map(entry => <VideoCard key={entry.target.id} entry={entry} />)}
+    {entries.map(entry => <VideoCard key={entry.target.id} entry={entry} remember={remember} />)}
   </div>
   const empty = !channels.length && !live.length && !games.length && !videos.length
   return <>
