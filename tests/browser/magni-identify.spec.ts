@@ -197,6 +197,27 @@ for (const media of ['clip', 'public recording', 'subscriber recording']) {
   })
 }
 
+test('Watch with live chat keeps the channel from the public shelf when recording details are missing', async ({ page }) => {
+  await openChannel(page)
+  await page.route('https://gql.twitch.tv/gql', route => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type,Client-ID' }
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    const { query } = route.request().postDataJSON()
+    const video = { id: '321', title: 'Evening sketch', lengthSeconds: 30, resourceRestriction: null }
+    const data = query.includes('query TallyBroadcasts') ?
+      { user: { login: 'twitchdev', videos: { edges: [{ node: video }] } } } : {}
+    return route.fulfill({ headers, json: { data } })
+  })
+  await button(page, 'Recent broadcasts').click()
+  await button(page, 'Watch with live chat').click()
+  await expect(page.getByText('Recording · Evening sketch')).toBeVisible()
+  await expect(page.locator('.player .edge')).toHaveCount(0)
+  await button(page, 'Identify music').click()
+  await button(page, 'Listen').click()
+  await expect(page.getByText('Echoes', { exact: true })).toBeVisible({ timeout: 14_000 })
+  expect((await magniCalls(page)).at(-1)).toMatchObject({ kind: 'identifyAll', sourceUrl: 'https://tally.fkn.app/twitchdev' })
+})
+
 test('a direct stream keeps its address and the previous channel out of a Google search', async ({ page }) => {
   const video = await openChannel(page)
   const field = page.getByRole('combobox', { name: /Channel or Twitch link/ })

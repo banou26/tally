@@ -18,7 +18,6 @@ export const oldAfter = 150_000
 export type AccountRail = { avatar?: string, follows?: Channel[], whole?: boolean, stories?: StoryHint }
 export type FollowedVideo = Recording & {
   target: { kind: 'video', id: string, seconds: number }
-  channel?: string
   name: string
   verified?: boolean
   verifiedAt?: number[]

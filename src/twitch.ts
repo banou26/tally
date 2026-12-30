@@ -39,6 +39,7 @@ export type Channel = {
 /** A recording or clip that Twitch lists on the selected channel. */
 export type Recording = {
   target: Exclude<Target, { kind: 'live' }>
+  channel?: string
   chapters?: Chapter[]
   title: string
   thumbnail: string

@@ -742,7 +742,7 @@ const App = () => {
                 banner={extra?.banner} fallback={offlineImage} latest={offlinePage?.items[0]}
                 remember={setArchiveLabel} retry={() => lookAgain.current?.(true)} raid={raid} />}
               <Player target={selected} resume={seconds} offline={offline} again={lookAgain} onPublished={setPublished} onStream={setStream} onStoryboard={setBoard}
-                channelLogin={playingChannel ?? details.login}
+                channelLogin={playingChannel ?? details.login ?? recording?.channel ?? saved?.channel}
                 watchTools={extras.tools && { ...extras.tools,
                   archive: live && replay ? { ...replay, open: seconds => setRecording({
                     currentBroadcast: true,

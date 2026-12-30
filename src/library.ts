@@ -82,6 +82,7 @@ export const publicRecordingsPage = async (
       ? node.publishedAt : node.createdAt
     cards.set(id, {
       target: videos ? { kind: 'video', id, seconds: 0 } : { kind: 'clip', id },
+      channel: !videos || node.resourceRestriction === null ? login : undefined,
       title: title.slice(0, 200), thumbnail: thumbnail(videos ? node.previewThumbnailURL : node.thumbnailURL),
       duration: seconds && Number.isFinite(seconds) && seconds > 0 ? clock(seconds) : '',
       ...(videos && { chapters: chaptersOf(node.moments?.edges, seconds) ?? [] }),

@@ -23,6 +23,7 @@ it('publishes public and subscriber-only recording IDs while excluding unknown r
     { ...archive, id: '104', title: '18+ Late show' }, { ...archive, id: '105', game: { slug: 'slots' } },
   ])
   expect(rows.map(row => row.target.id)).toEqual(['424', '99', '100', '104'])
+  expect(rows.map(row => row.channel)).toEqual(['studio', undefined, undefined, 'studio'])
   expect(rows[0]).toMatchObject({
     target: { kind: 'video', id: '424', seconds: 0 }, duration: '2:01:00', title: archive.title,
     thumbnail: preview, game: 'Art', views: '2.2K views',
@@ -59,7 +60,7 @@ it('keeps public clips with missing pictures, ignoring malformed slugs and off-s
     { ...clip, slug: 'F', game: { slug: 'poker' } },
   ])
   expect(rows).toHaveLength(4)
-  expect(rows[0]).toMatchObject({ target: { kind: 'clip', id: clip.slug }, duration: '0:08', views: '1 view', thumbnail: preview })
+  expect(rows[0]).toMatchObject({ target: { kind: 'clip', id: clip.slug }, channel: 'studio', duration: '0:08', views: '1 view', thumbnail: preview })
   expect(rows[1]).toMatchObject({ duration: '', views: '' })
   expect(rows.slice(1).map(row => row.thumbnail)).toEqual(['', '', ''])
 })
