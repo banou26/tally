@@ -30,7 +30,7 @@
   "dependencies": {
     "@0no-co/graphql.web": "^1.3.4",
     "@banou/media-player": "^0.10.86",
-    "@banou/ponyfill": "0.0.23",
+    "@banou/ponyfill": "0.0.24",
     "@banou/social": "0.1.5",
     "@banou/watch-together": "0.0.5",
     "@fkn/lib": "0.9.116",
@@ -55,6 +55,7 @@
     "vitest": "4.1.11"
   },
   "overrides": {
+    "@banou/ponyfill": "$@banou/ponyfill",
     "vite": "npm:@voidzero-dev/vite-plus-core@0.3.3",
     "vitest": "4.1.11"
   },
