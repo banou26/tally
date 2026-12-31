@@ -88,7 +88,7 @@ export const MessageStage = ({ items, settings, badges, discard, party }: StageP
         return <div class="screen-message" key={item.id} data-effect={item.effect} data-emoji={item.emojiOnly || undefined}
           style={{ '--size': size + 'px', '--scaled': size / 5 + 'cqw', '--duration': item.duration + 'ms', opacity: settings.opacity }}>
           {settings.showBadges && !!item.badges?.length && <span class="screen-badges">
-            {item.badges.map(badge => <BadgeIcon key={badge.set} badge={badge} badges={badges} />)}
+            {item.badges.map(badge => <BadgeIcon key={badge.set} badge={badge} badges={badges} cors />)}
           </span>}
           {settings.showAuthor && <bdi class="screen-author" style={{ color: nameColor(item.color, true) }}>{item.name}</bdi>}
           <bdi class="screen-body">{renderEmotes(item.tokens)}</bdi>
@@ -127,14 +127,23 @@ export const OverScreen = ({ projection, timeline, visible, held, emotes, hideEm
     const stop = new AbortController()
     const options = { signal: stop.signal }
     for (const type of ['pause', 'seeking', 'ended', 'emptied']) video.addEventListener(type, clear, options)
-    document.addEventListener('visibilitychange', () => { if (video.ownerDocument === document) clear() }, options)
+    const compositedPip = () => {
+      const mode = video.parentElement?.getAttribute('data-pip')
+      return mode === 'window' || mode === 'burn-in'
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (video.ownerDocument === document && !compositedPip()) clear()
+    }, options)
     return () => stop.abort()
   }, [video, settings, held, hideEmotes])
 
   useLayoutEffect(() => {
     const previous = seen.current
     seen.current = new Set(timeline.map(row => row.id))
-    if (!previous || held || video.paused || video.seeking || video.ended || video.ownerDocument.hidden) return
+    const pipMode = video.parentElement?.getAttribute('data-pip')
+    const compositedPip = pipMode === 'window' || pipMode === 'burn-in'
+    if (!previous || held || video.paused || video.seeking || video.ended ||
+      (video.ownerDocument.hidden && !compositedPip)) return
     const allowed = new Set(visible.filter(row => !row.removed).map(row => row.id))
     const next = items.filter(item => allowed.has(item.id))
     const now = performance.now()

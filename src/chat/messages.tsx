@@ -13,6 +13,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 
 import { tokenize } from './emotes'
 import { renderEmotes } from './emote-images'
+import { isCorsImageOrigin } from '../player/pip-composite'
 import { ChatterList, groupRecent } from './chatter-groups'
 import { linkOrMention, previewText, primaryRole, splitSpoilers } from './filters'
 import { classify, nameColor } from './preferences'
@@ -39,8 +40,9 @@ const symbols: Record<string, [string, typeof Badge, string]> = {
 }
 
 /** Use the room's exact badge version, with the same local fallback on video and in chat. */
-export const BadgeIcon = ({ badge, badges }: { badge: ChatBadge, badges?: ChatBadges }) => {
+export const BadgeIcon = ({ badge, badges, cors }: { badge: ChatBadge, badges?: ChatBadges, cors?: boolean }) => {
   const [failed, setFailed] = useState('')
+  const [noCors, setNoCors] = useState('')
   const { set, months } = badge
   const image = badges?.get(set + '/' + badge.version) ?? (badge.url ? { url: badge.url, title: badge.title ?? '' } : undefined)
   const id = set === 'bot' || set === 'chatbot' ? 'bot-badge' : set
@@ -48,8 +50,10 @@ export const BadgeIcon = ({ badge, badges }: { badge: ChatBadge, badges?: ChatBa
     ? symbols[id]!
     : [badge.title || (set.startsWith('twitch:') ? 'Badge' : id.replace(/[-_]/g, ' ')), Badge, '#53535f'] as const
   const title = image?.title || (months ? name + ' (' + months + (months === 1 ? ' month)' : ' months)') : name)
-  if (image && image.url !== failed) return <img class="chat-badge" alt={title} title={title}
-    loading="lazy" referrerPolicy="no-referrer" src={image.url} onError={() => setFailed(image.url)} />
+  const useCors = !!cors && !!image && noCors !== image.url && isCorsImageOrigin(image.url)
+  if (image && image.url !== failed) return <img key={useCors ? 'cors' : 'nocors'} class="chat-badge" alt={title} title={title}
+    loading="lazy" referrerPolicy="no-referrer" crossOrigin={useCors ? 'anonymous' : undefined} src={image.url}
+    onError={() => { if (useCors) setNoCors(image.url); else setFailed(image.url) }} />
   return <span class="chat-badge" style={{ background }} title={title} role="img" aria-label={title}>
     <Icon size={15} strokeWidth={2.5} aria-hidden="true" />
   </span>

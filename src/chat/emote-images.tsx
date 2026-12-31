@@ -1,13 +1,20 @@
 import type { ComponentChildren } from 'preact'
 import { useState } from 'preact/hooks'
+import { isCorsImageOrigin } from '../player/pip-composite'
 import type { Emote } from './emotes'
 
 export const EmoteImage = ({ emote, lazy, overlay }: { emote: Emote, lazy?: boolean, overlay?: boolean }) => {
   const [failed, setFailed] = useState<string>()
+  const [noCors, setNoCors] = useState<string>()
   const { code, provider, url, fallback } = emote
   if (failed === url) return <>{code}</>
-  return <img class={lazy || overlay ? undefined : 'emote'} alt={code} title={code + ' · ' + provider} loading={lazy ? 'lazy' : undefined}
-    referrerPolicy="no-referrer" src={url} onError={event => {
+  const useCors = !!overlay && noCors !== url && isCorsImageOrigin(url)
+  return <img key={useCors ? 'cors' : 'nocors'} class={lazy || overlay ? undefined : 'emote'} alt={code} title={code + ' · ' + provider} loading={lazy ? 'lazy' : undefined}
+    referrerPolicy="no-referrer" crossOrigin={useCors ? 'anonymous' : undefined} src={url} onError={event => {
+      if (useCors) {
+        setNoCors(url)
+        return
+      }
       const image = event.currentTarget
       if (fallback && image.src === url) image.src = fallback
       else if (overlay) setFailed(url)

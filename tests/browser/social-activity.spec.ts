@@ -114,22 +114,20 @@ test('a direct video is never shared', async ({ page }) => {
   await expect(sharingIcon(page)).toHaveCount(0)
 })
 
-test('ending a recording in the floating chat window takes the activity down', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'Document Picture-in-Picture needs desktop Chromium')
+test('ending a recording in native PiP takes the activity down', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Native video PiP requires Chromium in this suite')
   await serve(page, 'dist')
   await stubSocial(page)
   await choose(page, { shareActivity: true, overScreen: { enabled: true } })
   await openVod(page)
   await expect(page.locator('.player .over-screen')).toBeAttached()
   await expect.poll(() => showing(page)).toMatchObject({ title: 'Morning Sketch' })
-  const [pip] = await Promise.all([
-    page.context().waitForEvent('page', { timeout: 4500 }),
-    page.getByRole('button', { name: 'Picture in picture', exact: true }).click(),
-  ])
-  try {
-    await pip.locator('.main-video').evaluate((v: HTMLVideoElement) => { v.currentTime = v.duration - .2 })
-    await expect.poll(() => showing(page)).toBeNull()
-  } finally { if (!pip.isClosed()) await pip.close() }
+  await page.getByRole('button', { name: 'Picture in picture', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.className)).toBe('pip-mirror')
+  expect(page.context().pages()).toHaveLength(1)
+  await page.locator('.main-video').evaluate((v: HTMLVideoElement) => { v.currentTime = v.duration - .2 })
+  await expect.poll(() => showing(page)).toBeNull()
+  await page.evaluate(() => document.exitPictureInPicture())
 })
 
 const states = [

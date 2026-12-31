@@ -204,19 +204,15 @@ test('replay over-screen messages follow playback, skip history and reappear onl
   await expect(lines).toHaveCount(1)
   if (browserName === 'chromium') {
     await video.hover()
-    const [pip] = await Promise.all([
-      page.context().waitForEvent('page', { timeout: 4500 }),
-      page.getByRole('button', { name: 'Picture in picture', exact: true }).click(),
-    ])
-    try {
-      const picture = pip.locator('.main-video')
-      await picture.evaluate((v: HTMLVideoElement) => { v.currentTime = 9.25 })
-      await expect(pip.locator('.screen-message')).toContainText('At second 10')
-      await expect(pip.locator('.screen-message')).not.toContainText('At second 18')
-      await picture.hover()
-      await pip.getByRole('button', { name: 'Return video to tab' }).click()
-      await expect(video).toHaveJSProperty('paused', false)
-    } finally { if (!pip.isClosed()) await pip.close() }
+    await page.getByRole('button', { name: 'Picture in picture', exact: true }).click()
+    await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.className)).toBe('pip-mirror')
+    expect(page.context().pages()).toHaveLength(1)
+    await video.evaluate((v: HTMLVideoElement) => { v.currentTime = 9.25 })
+    await expect(page.locator('.screen-message')).toContainText('At second 10')
+    await expect(page.locator('.screen-message')).not.toContainText('At second 18')
+    await page.getByRole('button', { name: 'Return video to tab' }).click()
+    await expect.poll(() => page.evaluate(() => document.pictureInPictureElement)).toBeNull()
+    await expect(video).toHaveJSProperty('paused', false)
   }
 })
 

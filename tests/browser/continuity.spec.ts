@@ -453,7 +453,10 @@ const stalledReturn = async (page: Page, nextLive?: Promise<void>) => {
   let pip = true
   if (test.info().project.use.browserName === 'chromium') {
     await button(page, 'Picture in picture').click()
-    await expect.poll(() => picture(page).evaluate(v => v === document.pictureInPictureElement)).toBe(true)
+    await expect.poll(() => page.evaluate(() => {
+      const el = document.pictureInPictureElement as HTMLElement | null
+      return el?.className === 'pip-mirror' ? el.dataset.source : ''
+    })).toBe('preview')
   } else {
     pip = await picture(page).evaluate(async (video: HTMLVideoElement) => {
       if (!document.pictureInPictureEnabled) return false
@@ -488,7 +491,10 @@ test('a refill between two live fragments preserves the first confirmation and r
   await expect.poll(() => main(page).evaluate((v: HTMLVideoElement) => v.currentTime > 17.8 && v.readyState < 3),
     { timeout: 6000, intervals: [80] }).toBe(true)
   await expect(picture(page)).toHaveJSProperty('muted', false)
-  if (pip) expect(await picture(page).evaluate(v => v === document.pictureInPictureElement)).toBe(true)
+  if (pip) expect(await page.evaluate(() => {
+    const el = document.pictureInPictureElement as HTMLElement | null
+    return el?.className === 'pip-mirror' ? el.dataset.source : el?.className
+  })).toBe(test.info().project.use.browserName === 'chromium' ? 'preview' : 'break-preview')
   // Keep the first live fragment exhausted through a preview clock update.
   const before = (await sample(page))[1]!.time
   await expect.poll(async () => (await sample(page))[1]?.time, { timeout: 1200, intervals: [80] }).toBeGreaterThan(before + 0.28)
@@ -498,7 +504,10 @@ test('a refill between two live fragments preserves the first confirmation and r
   await expect(main(page)).toHaveJSProperty('muted', false)
   expect(await original!.evaluate(node => node.isConnected)).toBe(true)
   if (pip) {
-    await expect.poll(() => main(page).evaluate(v => v === document.pictureInPictureElement)).toBe(true)
+    await expect.poll(() => page.evaluate(() => {
+      const el = document.pictureInPictureElement as HTMLElement | null
+      return el?.className === 'pip-mirror' ? el.dataset.source : el?.className
+    })).toBe(test.info().project.use.browserName === 'chromium' ? 'main' : 'main-video')
     await page.evaluate(() => document.exitPictureInPicture())
   }
   expect(await reads(page)).toEqual(['twitchdev'])

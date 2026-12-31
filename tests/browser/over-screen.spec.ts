@@ -201,8 +201,8 @@ test('mini messages fit the picture above the controls and the phone title after
   await expect(messages(page)).toHaveCount(1)
 })
 
-test('picture in picture carries the same live player, moderated overlay and draft through a hidden tab', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'Document Picture-in-Picture needs desktop Chromium')
+test('picture in picture keeps the same live player, moderated overlay and draft through a hidden tab', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Native video PiP requires Chromium in this suite')
   const { push, draft } = await open(page)
   await draft.fill('Keep in the original tab')
   await button(page, 'Over-screen chat messages').click()
@@ -212,103 +212,83 @@ test('picture in picture carries the same live player, moderated overlay and dra
     return video.currentTime
   })
   await movie.hover()
-  const [pip] = await Promise.all([
-    page.context().waitForEvent('page', { timeout: 3600 }),
-    button(page, 'Picture in picture').click(),
-  ])
-  try {
-    await expect(pip.locator('.player video.main-video')).toBeVisible()
-    await expect(overlay(pip)).toHaveCSS('position', 'absolute', { timeout: 1500 })
-    await expect(pip.locator('.player .watch-actions')).toBeHidden()
-    await expect(pip.locator('.chat, .compose')).toHaveCount(0)
-    await expect(button(page, 'Return video to tab')).toBeVisible()
-    const visible = (hidden: boolean) => page.evaluate(hidden => {
-      Object.defineProperty(document, 'hidden', { value: hidden, configurable: true })
-      document.dispatchEvent(new Event('visibilitychange'))
-    }, hidden)
-    await visible(true)
-    push('@id=pipmsg;user-id=8 :artist!s PRIVMSG #lake :Here in the window')
-    await expect(messages(pip)).toHaveCount(1)
-    await expect(messages(pip).first()).toContainText('Here in the window')
-    await expect(messages(pip).first()).toBeInViewport()
-    push('@target-msg-id=pipmsg :tmi.twitch.tv CLEARMSG #lake :Gone')
-    await expect(messages(pip)).toHaveCount(0)
-    await expect.poll(() => pip.locator('.main-video').evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(before + .3)
-    await pip.locator('.main-video').hover()
-    await button(pip, 'Pause').click()
-    await expect(pip.locator('.main-video')).toHaveJSProperty('paused', true)
-    await button(pip, 'Play').click()
-    // The window stays while the stream is lost.
-    await pip.locator('.main-video').evaluate((v: HTMLVideoElement) => { v.dispatchEvent(new Event('error')) })
-    await expect(pip.getByRole('status').filter({ hasText: 'Reconnecting' })).toBeVisible()
-    await expect.poll(() => pip.locator('.main-video').evaluate((v: HTMLVideoElement) => v.readyState >= 2 && !v.paused)).toBe(true)
-    await visible(false)
-    await button(page, 'Return video to tab').click()
-    await expect.poll(() => pip.isClosed()).toBe(true)
-    await expect(movie).toHaveJSProperty('paused', false)
-    expect(await movie.evaluate(node => node === Reflect.get(window, 'sameMovie'))).toBe(true)
-    await expect(draft).toHaveValue('Keep in the original tab')
-    push('@id=back;user-id=8 :artist!s PRIVMSG #lake :Back here')
-    await expect(messages(page)).toContainText('Back here')
-    expect(await writes(page)).toEqual([])
-    // The stream came back in the window, which has no full screen. The page still has one.
-    await movie.evaluate(node => node.addEventListener('pause', () => Reflect.set(window, 'paused', true)))
-    await movie.dblclick()
-    await expect(button(page, 'Exit fullscreen')).toHaveCount(1)
-    expect(await page.evaluate(() => Reflect.has(window, 'paused'))).toBe(false)
-  } finally { if (!pip.isClosed()) await pip.close() }
+  await button(page, 'Picture in picture').click()
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.className)).toBe('pip-mirror')
+  expect(page.context().pages()).toHaveLength(1)
+  await expect(button(page, 'Return video to tab')).toBeVisible()
+  const visible = (hidden: boolean) => page.evaluate(hidden => {
+    Object.defineProperty(document, 'hidden', { value: hidden, configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, hidden)
+  await visible(true)
+  push('@id=pipmsg;user-id=8 :artist!s PRIVMSG #lake :Here in the window')
+  await expect(messages(page)).toHaveCount(1)
+  await expect(messages(page).first()).toContainText('Here in the window')
+  push('@target-msg-id=pipmsg :tmi.twitch.tv CLEARMSG #lake :Gone')
+  await expect(messages(page)).toHaveCount(0)
+  await expect.poll(() => movie.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(before + .3)
+  // The PiP window stays while the stream is lost.
+  await movie.evaluate((v: HTMLVideoElement) => { v.dispatchEvent(new Event('error')) })
+  await expect(page.getByRole('status').filter({ hasText: 'Reconnecting' })).toBeVisible()
+  await expect.poll(() => movie.evaluate((v: HTMLVideoElement) => v.readyState >= 2 && !v.paused)).toBe(true)
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.className)).toBe('pip-mirror')
+  await visible(false)
+  await button(page, 'Return video to tab').click()
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement)).toBeNull()
+  await expect(movie).toHaveJSProperty('paused', false)
+  expect(await movie.evaluate(node => node === Reflect.get(window, 'sameMovie'))).toBe(true)
+  await expect(draft).toHaveValue('Keep in the original tab')
+  push('@id=back;user-id=8 :artist!s PRIVMSG #lake :Back here')
+  await expect(messages(page)).toContainText('Back here')
+  expect(await writes(page)).toEqual([])
+  await movie.evaluate(node => node.addEventListener('pause', () => Reflect.set(window, 'paused', true)))
+  await movie.dblclick()
+  await expect(button(page, 'Exit fullscreen')).toHaveCount(1)
+  expect(await page.evaluate(() => Reflect.has(window, 'paused'))).toBe(false)
 })
 
-test('a declined document window still allows ordinary video PiP with chat kept on the page', async ({ page, browserName }) => {
+test('native PiP never invokes documentPictureInPicture and keeps chat overlay attached', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Native PiP requires Chromium in this suite')
   await page.addInitScript(() => {
     Object.defineProperty(window, 'documentPictureInPicture', {
-      value: { requestWindow: async () => { throw new DOMException('Declined', 'NotAllowedError') } },
+      value: { requestWindow: async () => { throw new Error('Should not be called') } },
     })
   })
   await open(page)
   await button(page, 'Over-screen chat messages').click()
   await button(page, 'Picture in picture').click()
-  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.className)).toBe('main-video')
-  await expect(overlay(page)).toBeVisible()
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.className)).toBe('pip-mirror')
+  expect(page.context().pages()).toHaveLength(1)
+  await expect(overlay(page)).toBeAttached()
   await page.evaluate(() => document.exitPictureInPicture())
 })
 
-test('the floating chat window goes on with the next channel and its chat, and returns to that page', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'Document Picture-in-Picture needs desktop Chromium')
+test('native PiP goes on with the next channel and its chat, and returns to that page', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Native video PiP requires Chromium in this suite')
   const { push } = await open(page)
-  const controls = () => page.locator('.player > video').evaluateAll(videos =>
-    videos.map(video => ['play', 'muted', 'volume'].filter(key => Object.hasOwn(video, key))))
-  const before = await controls()
-  expect(before).toHaveLength(2)
   await button(page, 'Over-screen chat messages').click()
-  const [pip] = await Promise.all([
-    page.context().waitForEvent('page', { timeout: 4500 }),
-    button(page, 'Picture in picture').click(),
-  ])
-  try {
-    push('@id=lake;user-id=8 :artist!s PRIVMSG #lake :From the lake')
-    await expect(messages(pip)).toContainText('From the lake')
-    await page.evaluate(() => { location.hash = '#/live/studio' })
-    await expect(messages(pip)).toHaveCount(0)
-    await expect(pip.locator('.main-video')).toHaveJSProperty('paused', false)
-    let id = 0
-    await expect.poll(() => {
-      push('@id=studio' + ++id + ';user-id=8 :artist!s PRIVMSG #studio :From the studio')
-      return messages(pip).count()
-    }).toBeGreaterThan(0)
-    await expect(messages(pip).first()).toContainText('From the studio')
-    await page.locator('.picture-return').click()
-    await expect.poll(() => pip.isClosed()).toBe(true)
-    await expect(page.locator('.main-video')).toHaveCount(1)
-    await expect(page.locator('.picture-return')).toHaveCount(0)
-    await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
-    expect(await controls()).toEqual(before)
-  } finally { if (!pip.isClosed()) await pip.close() }
+  await button(page, 'Picture in picture').click()
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.className)).toBe('pip-mirror')
+  push('@id=lake;user-id=8 :artist!s PRIVMSG #lake :From the lake')
+  await expect(messages(page)).toContainText('From the lake')
+  await page.evaluate(() => { location.hash = '#/live/studio' })
+  await expect(messages(page)).toHaveCount(0)
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+  let id = 0
+  await expect.poll(() => {
+    push('@id=studio' + ++id + ';user-id=8 :artist!s PRIVMSG #studio :From the studio')
+    return messages(page).count()
+  }).toBeGreaterThan(0)
+  await expect(messages(page).first()).toContainText('From the studio')
+  await page.locator('.picture-return').click()
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement)).toBeNull()
+  await expect(page.locator('.main-video')).toHaveCount(1)
+  await expect(page.locator('.picture-return')).toHaveCount(0)
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
 })
 
 test('opening picture in picture from fullscreen leaves the composer on the page', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'Document Picture-in-Picture needs desktop Chromium')
+  test.skip(browserName !== 'chromium', 'Native video PiP requires Chromium in this suite')
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.name))
   const { draft, push } = await open(page)
@@ -317,21 +297,17 @@ test('opening picture in picture from fullscreen leaves the composer on the page
   await button(page, 'Fullscreen').click()
   await button(page, 'Show fullscreen chat').click()
   await expect(page.locator('.player .chat')).toBeVisible()
-  const [pip] = await Promise.all([
-    page.context().waitForEvent('page', { timeout: 4500 }),
-    button(page, 'Picture in picture').click(),
-  ])
-  try {
-    await expect(pip.locator('.main-video')).toBeVisible()
-    await expect(pip.locator('aside.chat, .compose')).toHaveCount(0)
-    await expect(draft).toHaveValue('An unsent draft')
-    push('@id=hello;user-id=8 :artist!s PRIVMSG #lake :From fullscreen')
-    await expect(messages(pip)).toContainText('From fullscreen')
-    await pip.locator('.player').press('k')
-    await expect(pip.locator('.main-video')).toHaveJSProperty('paused', true)
-    await pip.locator('.player').press('k')
-    await expect(pip.locator('.main-video')).toHaveJSProperty('paused', false)
-  } finally { if (!pip.isClosed()) await pip.close() }
+  await button(page, 'Picture in picture').click()
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.className)).toBe('pip-mirror')
+  expect(page.context().pages()).toHaveLength(1)
+  await expect(draft).toHaveValue('An unsent draft')
+  push('@id=hello;user-id=8 :artist!s PRIVMSG #lake :From fullscreen')
+  await expect(messages(page)).toContainText('From fullscreen')
+  await page.locator('.player').press('k')
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', true)
+  await page.locator('.player').press('k')
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+  await page.evaluate(() => document.exitPictureInPicture())
   await expect(page.locator('.player video.main-video')).toHaveJSProperty('paused', false)
   await expect(draft).toHaveValue('An unsent draft')
   expect(errors).toEqual([])

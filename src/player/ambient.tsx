@@ -74,7 +74,7 @@ export const Ambient = ({ video, options }: { video: HTMLVideoElement, options: 
         enabled: inView && !document.hidden && !video.ended && video.readyState > 0,
         reducedMotion: motion.matches,
         fullscreen: !!fullscreenElement(document, video),
-        docked: !!document.pictureInPictureElement && stage.contains(document.pictureInPictureElement),
+        docked: stage.hasAttribute('data-pip') || (!!document.pictureInPictureElement && stage.contains(document.pictureInPictureElement)),
       }
       const opacity = ambientOpacity(state)
       // A seek can leave only metadata for several seconds. Stop reading
@@ -119,11 +119,14 @@ export const Ambient = ({ video, options }: { video: HTMLVideoElement, options: 
     for (const event of ['enterpictureinpicture', 'leavepictureinpicture']) {
       stage.addEventListener(event, sync, { signal, capture: true })
     }
+    const pipObserver = new MutationObserver(sync)
+    pipObserver.observe(stage, { attributes: true, attributeFilter: ['data-pip'] })
     document.addEventListener('visibilitychange', sync, { signal })
     document.addEventListener('fullscreenchange', sync, { signal })
     motion.addEventListener('change', sync, { signal })
     return () => {
       controller.abort()
+      pipObserver.disconnect()
       observer.disconnect()
       resize?.disconnect()
       stop?.()

@@ -309,8 +309,8 @@ test('a remote appearance change cannot unmute video that the browser started mu
   await expect(video).toHaveJSProperty('paused', false)
 })
 
-test('a synced volume change reaches the floating video and stays on return', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'Document Picture-in-Picture needs desktop Chromium')
+test('a synced volume change reaches the video in native PiP and stays on return', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Native video PiP requires Chromium in this suite')
   const overScreen = { enabled: true }
   const store = cloud(file({ overScreen }))
   await page.addInitScript(() => Reflect.set(window, 'channelPage', true))
@@ -318,16 +318,15 @@ test('a synced volume change reaches the floating video and stays on return', as
   await page.evaluate(() => { location.hash = '#/live/twitchdev' })
   await expect(page.locator('.player > .over-screen')).toBeAttached()
   await page.locator('.player').hover()
-  const [pip] = await Promise.all([
-    page.context().waitForEvent('page', { timeout: 4500 }),
-    page.getByRole('button', { name: 'Picture in picture', exact: true }).click(),
-  ])
-  try {
-    await expect(pip.locator('.main-video')).toHaveJSProperty('paused', false)
-    store.set(file({ overScreen, volume: .46 }))
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-    await expect(pip.locator('.main-video')).toHaveJSProperty('volume', .46, { timeout: 2000 })
-  } finally { if (!pip.isClosed()) await pip.close() }
+  await page.getByRole('button', { name: 'Picture in picture', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.className)).toBe('pip-mirror')
+  expect(page.context().pages()).toHaveLength(1)
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+  store.set(file({ overScreen, volume: .46 }))
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(page.locator('.main-video')).toHaveJSProperty('volume', .46, { timeout: 2000 })
+  await page.getByRole('button', { name: 'Return video to tab' }).click()
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement)).toBeNull()
   await expect(page.locator('.main-video')).toHaveJSProperty('volume', .46)
 })
 

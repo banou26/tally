@@ -1,106 +1,121 @@
-import { borrowPress } from '@banou/ponyfill/media-element'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { createCompositePip, detectPipMode, type CompositePipController, type PipMode } from './pip-composite'
 import './picture-window.css'
 
-type DocumentPiP = { requestWindow: (options: { width: number, height: number }) => Promise<Window> }
+/** Manage native browser PiP (`window` on Chromium, `burn-in` on Firefox, `direct` on iOS WebKit). */
+export const usePictureWindow = (
+  element: { current: HTMLVideoElement | null },
+  second: { current: HTMLVideoElement | null },
+  picture?: HTMLVideoElement,
+) => {
+  const [mode] = useState<PipMode | null>(() => detectPipMode())
+  const [activeMode, setActiveMode] = useState<PipMode>()
+  const [hint, setHint] = useState(false)
+  const [mirror, setMirror] = useState<HTMLVideoElement>()
+  const controllerRef = useRef<CompositePipController | undefined>(undefined)
+  const pictureRef = useRef(picture)
+  const busyRef = useRef(false)
+  pictureRef.current = picture
 
-/** A document window can carry the chat overlay with the original MediaSource.
- * Chromium also exposes the API inside frames, where opening it always fails. */
-export const usePictureWindow = (element: { current: HTMLVideoElement | null }, second: { current: HTMLVideoElement | null },
-  picture?: HTMLVideoElement, changed?: (floating?: HTMLVideoElement) => void) => {
-  const [child, setChild] = useState<Window>()
-  const pending = useRef<AbortController | undefined>(undefined)
+  useLayoutEffect(() => {
+    controllerRef.current?.setPicture(picture)
+  }, [picture])
+
   useLayoutEffect(() => {
     const main = element.current!
     const other = second.current!
-    // After a break the small window goes back to the main video. That one has to load first when the stream broke off, or for another channel.
+    // After a break, a direct/browser-initiated PiP window returns to the main video once it has metadata.
     const giveBack = () => {
       if (document.pictureInPictureElement !== other || !main.readyState) return
       void main.requestPictureInPicture().catch(() => document.exitPictureInPicture()).catch(() => {})
     }
+    const syncDirect = () => {
+      if (controllerRef.current?.isActive()) return
+      const current = document.pictureInPictureElement
+      setActiveMode(current && (current === main || current === other) ? 'direct' : undefined)
+    }
     other.addEventListener('emptied', giveBack)
     main.addEventListener('loadedmetadata', giveBack)
+    for (const video of [main, other]) {
+      video.addEventListener('enterpictureinpicture', syncDirect)
+      video.addEventListener('leavepictureinpicture', syncDirect)
+    }
     return () => {
       other.removeEventListener('emptied', giveBack)
       main.removeEventListener('loadedmetadata', giveBack)
-      pending.current?.abort()
-      // A window does not close with the video that it shows. It would stay there, black.
-      if (main.parentElement?.contains(document.pictureInPictureElement)) void document.exitPictureInPicture().catch(() => {})
+      for (const video of [main, other]) {
+        video.removeEventListener('enterpictureinpicture', syncDirect)
+        video.removeEventListener('leavepictureinpicture', syncDirect)
+      }
+      controllerRef.current?.destroy()
+      controllerRef.current = undefined
+      if (main.parentElement?.contains(document.pictureInPictureElement)) {
+        void document.exitPictureInPicture().catch(() => {})
+      }
     }
   }, [])
-  const api: DocumentPiP | undefined = changed && window.top === window ? Reflect.get(window, 'documentPictureInPicture') : undefined
+
   const toggle = () => {
-    const video = element.current
-    const stage = video?.parentElement
-    if (!video || !stage) return
-    if (pending.current) return pending.current.abort()
+    const main = element.current
+    const other = second.current
+    const stage = main?.parentElement
+    if (!main || !other || !stage || busyRef.current) return
+
+    const existing = controllerRef.current
+    if (existing?.isActive()) {
+      existing.exit()
+      controllerRef.current = undefined
+      setMirror(undefined)
+      setActiveMode(undefined)
+      setHint(false)
+      return
+    }
+
     const floating = document.pictureInPictureElement
     if (floating && stage.contains(floating)) {
       void document.exitPictureInPicture().catch(() => {})
       return
     }
-    const native = () => {
-      if (document.pictureInPictureEnabled && video.isConnected) {
-        const large = picture?.isConnected ? picture : video
-        void large.requestPictureInPicture().catch(() => {})
-      }
+
+    const openDirect = () => {
+      if (!document.pictureInPictureEnabled || !main.isConnected) return
+      const current = pictureRef.current
+      const large = current?.isConnected && current.readyState >= 2 ? current : main
+      void large.requestPictureInPicture().catch(() => {})
     }
-    if (!api?.requestWindow || !changed) return native()
-    const request = new AbortController()
-    const { signal } = request
-    pending.current = request
-    signal.addEventListener('abort', () => { pending.current = undefined }, { once: true })
-    window.addEventListener('pagehide', () => request.abort(), { signal })
-    const ratio = video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9
-    const width = ratio < 1 ? 315 : 560
-    void api.requestWindow({ width, height: Math.min(560, Math.round(width / ratio)) }).then(pip => {
-      if (signal.aborted || !stage.isConnected || pip.closed) {
-        request.abort()
-        pip.close()
-        return
-      }
-      const target = pip.document
-      const back = document.createElement('button')
-      back.type = 'button'
-      back.className = 'picture-return'
-      back.textContent = 'Return video to tab'
-      const close = () => request.abort()
-      signal.addEventListener('abort', () => {
-        if (back.parentNode) back.replaceWith(stage)
-        setChild(undefined)
-        changed(undefined)
-        pip.close()
-      }, { once: true })
-      pip.addEventListener('pagehide', close, { once: true })
-      back.addEventListener('click', close, { signal })
-      target.title = 'Tally'
-      target.documentElement.className = 'picture-window'
-      target.documentElement.toggleAttribute('data-reduce', document.documentElement.hasAttribute('data-reduce'))
-      // Reuse the loaded rules. The separate window may not be able to load
-      // a second copy from the package host, even when the tab could.
-      for (const sheet of document.styleSheets) {
-        if (sheet.disabled) continue
-        try {
-          const style = target.createElement('style')
-          style.media = sheet.media.mediaText
-          style.textContent = Array.from(sheet.cssRules, rule => rule.cssText).join('\n')
-          target.head.append(style)
-        } catch {
-          if (sheet.href) target.head.append(Object.assign(target.createElement('link'), { rel: 'stylesheet', href: sheet.href }))
+
+    if (mode !== 'window' && mode !== 'burn-in') return openDirect()
+
+    busyRef.current = true
+    const controller = createCompositePip({
+      main,
+      second: other,
+      stage,
+      mode,
+      getPicture: () => pictureRef.current,
+      onActiveChange: next => {
+        setActiveMode(next ? mode : undefined)
+        if (!next && controllerRef.current === controller) {
+          controllerRef.current = undefined
+          setMirror(undefined)
         }
-      }
-      for (const video of [element.current!, second.current!]) {
-        signal.addEventListener('abort', borrowPress(video), { once: true })
-      }
-      stage.before(back)
-      target.body.append(stage)
-      setChild(pip)
-      changed(video)
+      },
+      onHintChange: setHint,
+    })
+    controllerRef.current = controller
+    void controller.enter().then(() => {
+      if (controllerRef.current === controller) setMirror(controller.getMirror())
     }).catch(() => {
-      if (signal.aborted) return
-      request.abort()
-      native()
+      if (controllerRef.current === controller) {
+        controller.destroy()
+        controllerRef.current = undefined
+        setMirror(undefined)
+      }
+      if (mode === 'window') openDirect()
+    }).finally(() => {
+      busyRef.current = false
     })
   }
-  return { child, toggle, available: !!(document.pictureInPictureEnabled || api?.requestWindow || child) }
+
+  return { mode, active: !!activeMode, activeMode, hint, mirror, toggle, available: !!(mode || activeMode) }
 }

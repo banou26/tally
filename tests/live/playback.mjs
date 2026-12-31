@@ -241,16 +241,18 @@ const checkPicture = async (player, video, measure) => {
   const audio = () => video.evaluate(v => [v.muted, v.volume])
   await player.hover({ position: { x: 12, y: 72 } })
   await player.getByRole('button', { name: 'Picture in picture', exact: true }).click()
-  const floating = locator => locator.evaluate(v => document.pictureInPictureElement === v)
+  const floating = () => player.evaluate(() => {
+    const el = document.pictureInPictureElement
+    return el?.className === 'pip-mirror' ? el.dataset.source : ''
+  })
   if (!await inset.isVisible()) console.log('Waiting up to 90 seconds for the live picture of a break')
-  await expect(inset).toBeVisible({ timeout: 90_000 })
-  await expect(video).toHaveAttribute('data-break-state', 'alternate_playing')
-  await expect.poll(() => floating(preview)).toBe(true)
+  await expect(video).toHaveAttribute('data-break-state', 'alternate_playing', { timeout: 90_000 })
+  await expect.poll(floating).toBe('preview')
   await player.hover({ position: { x: 30, y: 74 } })
   await player.getByLabel('Volume', { exact: true }).fill('0.32')
   await expect(preview).toHaveJSProperty('muted', false)
   await expect(video).toHaveJSProperty('muted', true)
-  const both = () => player.evaluate(surface => Array.from(surface.querySelectorAll('video:not([hidden])'), v => ({
+  const both = () => player.evaluate(surface => Array.from(surface.querySelectorAll('video:not([hidden]):not(.pip-mirror)'), v => ({
     width: v.videoWidth, height: v.videoHeight, full: v.clientWidth === surface.clientWidth,
     frames: v.getVideoPlaybackQuality().totalVideoFrames, playing: !v.paused, muted: v.muted,
     local: v.currentSrc.startsWith('blob:'),
@@ -288,7 +290,7 @@ const checkPicture = async (player, video, measure) => {
   console.log('Return', await readings(), await measure())
   await stats.getByRole('button', { name: 'Close video stats' }).click()
   await expect(video).toHaveAttribute('data-break-state', 'original_restored')
-  await expect.poll(() => floating(video)).toBe(true)
+  await expect.poll(floating).toBe('main')
   await video.evaluate(() => document.exitPictureInPicture())
   expect(await audio()).toEqual([false, 0.32])
   const restored = await soundLevel(video)
@@ -534,25 +536,21 @@ const check = async (page, path) => {
     expect(await log.evaluate(node => node.isConnected)).toBe(true)
     await expect(local).toHaveValue('Keep this draft local')
     console.log('New messages in the mini player, same room on return')
-    if (mode !== '--fkn' && await page.evaluate(() => !!window.documentPictureInPicture)) {
+    if (mode !== '--fkn' && await page.evaluate(() => !!document.pictureInPictureEnabled)) {
       await player.hover()
-      const [pip] = await Promise.all([
-        page.context().waitForEvent('page', { timeout: 6000 }),
-        button('Picture in picture').click(),
-      ])
-      try {
-        const picture = pip.locator('.main-video')
-        await expect(picture).toHaveJSProperty('paused', false)
-        await expect(pip.locator('.over-screen')).toHaveCSS('position', 'absolute')
-        const frames = () => picture.evaluate(v => v.getVideoPlaybackQuality().totalVideoFrames)
-        const first = await frames()
-        await expect.poll(() => pip.locator('.screen-message:visible').count(), { timeout: 25_000 }).toBeGreaterThan(0)
-        await expect.poll(frames, { timeout: 8000 }).toBeGreaterThan(first + 24)
-        await expect(pip.locator('.chat, [contenteditable=true], textarea')).toHaveCount(0)
-        console.log('Live PiP with chat, additional frames', await frames() - first)
-        await picture.hover()
-        await pip.getByRole('button', { name: 'Return video to tab' }).click()
-      } finally { if (!pip.isClosed()) await pip.close() }
+      await button('Picture in picture').click()
+      await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.className)).toBe('pip-mirror')
+      expect(page.context().pages()).toHaveLength(1)
+      await expect(video).toHaveJSProperty('paused', false)
+      await expect(player.locator('.over-screen')).toHaveCSS('position', 'absolute')
+      const mirror = player.locator('video.pip-mirror')
+      const frames = () => mirror.evaluate(v => v.getVideoPlaybackQuality().totalVideoFrames)
+      const first = await frames()
+      await expect.poll(() => player.locator('.screen-message').count(), { timeout: 25_000 }).toBeGreaterThan(0)
+      await expect.poll(frames, { timeout: 8000 }).toBeGreaterThan(first + 24)
+      console.log('Live native PiP with chat, additional frames', await frames() - first)
+      await player.getByRole('button', { name: 'Return video to tab' }).click()
+      await expect.poll(() => page.evaluate(() => document.pictureInPictureElement)).toBeNull()
       await expect(video).toHaveJSProperty('paused', false)
       expect(await original.evaluate(v => v.isConnected && v.ownerDocument === document)).toBe(true)
       await expect(local).toHaveValue('Keep this draft local')

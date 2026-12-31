@@ -1,27 +1,67 @@
-.video-wrap > .picture-return {
-  display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; min-height: 150px;
-  max-height: calc(100dvh - var(--header) - 82px); background: #08080e; color: white; border-radius: 0;
+.player > .pip-mirror[data-mode=window] {
+  position: fixed;
+  inset: auto;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
 }
-.watch:is(.mini, .theater) .picture-return { height: 100%; min-height: 0; max-height: none }
-.picture-window, .picture-window body {
-  margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000;
+.player > .pip-mirror[data-mode=burn-in] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: calc(100% - var(--under-video, var(--transport-height)));
+  object-fit: contain;
+  background: #000;
+  z-index: 1;
 }
-.picture-window body > .player {
-  width: 100%; height: 100%; min-height: 0; max-height: none;
-  --transport-height: 43px;
-  --under-video: 0px;
-  --picture-gap: 0px;
+.player[data-pip=window] > :is(.main-video, .break-preview),
+.player:is([data-pip=window], [data-pip=burn-in]) > .over-screen,
+.player:is([data-pip=window], [data-pip=burn-in]) > .over-screen * {
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
-.picture-window .player > :is(.watch-actions, .stream-overlay, .chat, .swap-pictures, .idle-progress),
-.picture-window .player:has(.break-preview[data-size=large]) > .main-video,
-.picture-window .player > .break-preview:not([data-size=large]) { visibility: hidden; pointer-events: none }
-.picture-window .player > .controls {
-  z-index: 3; background: linear-gradient(transparent, #0009); grid-template-rows: auto 0;
+.player[data-pip=burn-in] > :is(.main-video, .break-preview) {
+  opacity: 0;
+  pointer-events: none;
+  z-index: 0;
 }
-.picture-window .player .controls > :not(.control-row),
-.picture-window .player .control-row > :not(:first-child, .volume-control, .spacer, .pip, .toggle-captions) { display: none }
-.picture-window .player .control-row { gap: 4px; padding-inline: 6px }
-.picture-window .player .control-row :is(.pip, .toggle-captions) { display: flex }
-.picture-window .player:has(.controls:not([data-quiet])) > .over-screen .screen-lanes {
-  --lane-top: 6px; --lane-bottom: max(var(--clear, 0px), 45px);
+.player[data-pip=burn-in] > .swap-pictures {
+  display: none;
+}
+.player[data-pip=burn-in] > :is(.controls, .watch-actions, .center-play, .player-bezel, .buffering, .stream-overlay) {
+  z-index: 2;
+}
+.player[data-pip=window] > .picture-return {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  z-index: 3;
+  padding: 8px 14px;
+  border-radius: 6px;
+  border: 1px solid #ffffff36;
+  background: #18181b;
+  color: #fff;
+  cursor: pointer;
+}
+.player > .pip-hint {
+  position: absolute;
+  top: 52%;
+  right: 48px;
+  transform: translateY(-50%);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(280px, 65%);
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #18181b;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 0 0 1px #ffffff26, 0 4px 12px #0009;
+  pointer-events: none;
 }

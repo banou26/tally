@@ -23,7 +23,8 @@ type Props = {
 const needsPreview = (main: HTMLVideoElement, stream: StreamControls, audio: PlayerAudio) => {
   // An iPhone's full screen shows this one video. The other picture would only be heard.
   if (fullscreenElement(document, main) === main) return false
-  if (!main.ownerDocument.hidden || (document.pictureInPictureElement && main.parentElement?.contains(document.pictureInPictureElement))) return true
+  if (!main.ownerDocument.hidden || main.parentElement?.hasAttribute('data-pip') ||
+    (document.pictureInPictureElement && main.parentElement?.contains(document.pictureInPictureElement))) return true
   // The primary element is temporarily muted during preparation and while the live feed owns the sound.
   const output = audio.output(main)
   if (output.muted || !output.volume) return false

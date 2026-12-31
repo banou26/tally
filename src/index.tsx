@@ -216,8 +216,6 @@ const App = () => {
   const [watchInfo, setWatchInfo] = useState<{ key: string | number, info: WatchDetails }>()
   const [playback, setPlayback] = useState<{ phase: PlayerPhase, key?: string | number, restricted?: boolean, pasted?: boolean }>({ phase: 'resolving' })
   const [playerVideo, setPlayerVideo] = useState<HTMLVideoElement>()
-  const [floatingVideo, setFloatingVideo] = useState<HTMLVideoElement>()
-  const inChatWindow = !!floatingVideo && floatingVideo === playerVideo
   const [playing, setPlaying] = useState<string | number>()
   const [archiveLabel, setArchiveLabel] = useState<Recording>()
   const { session, controls, restoring, prompt, chatSignIn, disconnect, reSignIn, logOut, leaving } = useAccount(() => {
@@ -305,7 +303,7 @@ const App = () => {
   }, [feed.reduce])
   const channel = target?.kind === 'live' ? target.id : chatOnly
   const active = playing === playerKey && !!playerKey
-  useTheaterSpace(videoWrap, prefs.theater && !compact && !full && !inChatWindow ? playerVideo : undefined)
+  useTheaterSpace(videoWrap, prefs.theater && !compact && !full ? playerVideo : undefined)
   useRecordingProgress(hash, active && target?.kind === 'video' && !archive ? playerVideo : undefined)
   // Keep the playing channel's recording and badges while browsing, even on another creator's page.
   const needRail = !chatOnly && !directory.rail.live?.length
@@ -317,8 +315,8 @@ const App = () => {
   const news = useStreamNews(playingChannel, watched?.profile)
   const over = selected?.kind === 'live' && playback.key === playerKey &&
     ['offline', 'ended', 'stalled', 'failed'].includes(playback.phase)
-  // Fullscreen and the floating window belong to the player. There it says itself that the stream is over.
-  const offline = over && !compact && !full && !inChatWindow && (playback.phase === 'offline' || playback.phase === 'ended' ||
+  // Fullscreen belongs to the player. There it says itself that the stream is over.
+  const offline = over && !compact && !full && (playback.phase === 'offline' || playback.phase === 'ended' ||
     current?.offline === true || news.stream?.live === false)
   const offlinePage = useOfflineBroadcasts(offline ? channel : undefined)
   const lookAgain = useRef<((byHand?: boolean) => void) | undefined>(undefined)
@@ -495,7 +493,7 @@ const App = () => {
       setError('')
     }
     const openChannel = (event: MouseEvent) => {
-      if (stored.current.closeMiniOnHome && !document.pictureInPictureElement && !inChatWindow &&
+      if (stored.current.closeMiniOnHome && !document.pictureInPictureElement && !playerVideo?.parentElement?.hasAttribute('data-pip') &&
         !event.defaultPrevented && !event.button && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey &&
         event.target instanceof Element && event.target.closest('.topbar a.brand')) setMini(undefined)
       const next = clickedChannel(event)
@@ -513,7 +511,7 @@ const App = () => {
       window.removeEventListener('popstate', change)
       document.removeEventListener('click', openChannel)
     }
-  }, [keepPlaying, inChatWindow])
+  }, [keepPlaying, playerVideo])
   const recordingTitle = target?.kind === 'video' ? media?.title || details.title : undefined
   useLayoutEffect(() => {
     if (view || section) lastDirectory.current = hash || '#/'
@@ -766,7 +764,7 @@ const App = () => {
                   album: details.game || 'Twitch',
                   artwork: details.avatar,
                 } : undefined}
-                ambient={compact || inChatWindow ? ambientDefaults : ambient} onAmbient={updateAmbient}
+                ambient={compact ? ambientDefaults : ambient} onAmbient={updateAmbient}
                 minimize={minimize} restore={restore}
                 lowLatency={lowLatency} onLowLatency={updateLowLatency}
                 autoMusic={settled && autoMusic}
@@ -778,7 +776,6 @@ const App = () => {
                 handoff={video => { playable.current = video && target ? { video, target } : undefined }}
                 prefs={prefs} change={updateChat}
                 openOverlay={openOverlay}
-                onChatWindow={projection && (overlayChannel || vodChat) ? setFloatingVideo : undefined}
                 fullscreenChat={full && (channel || vodChat) ? { shown: chatVisible, toggle: () => {
                   if (!chatVisible) room.select('chat')
                   showRoom(!chatVisible)

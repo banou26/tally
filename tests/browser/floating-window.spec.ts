@@ -2,88 +2,118 @@ import { expect, test, type Page } from '@playwright/test'
 import { play } from './continuity'
 import { choose, serve } from './fixture'
 
-/** Lets nobody press anything but the test: each message of Playwright's own WebSocket counts as a press in the page. */
-const silentSockets = (page: Page) => page.addInitScript(() => {
-  Reflect.set(window, 'WebSocket', class extends EventTarget { readyState = 0; send() {} close() {} })
+const mirror = (page: Page) => page.locator('video.pip-mirror')
+const pipButton = (page: Page) => page.getByRole('button', { name: 'Picture in picture', exact: true })
+const floating = (page: Page) => page.evaluate(() => document.pictureInPictureElement?.className ?? '')
+const mirrorColor = (page: Page) => mirror(page).evaluate((v: HTMLVideoElement) => {
+  if (!v.videoWidth || !v.videoHeight) return 'empty'
+  const canvas = document.createElement('canvas')
+  canvas.width = 16
+  canvas.height = 16
+  const ctx = canvas.getContext('2d')!
+  ctx.drawImage(v, 0, 0, 16, 16)
+  const [r, , b] = ctx.getImageData(2, 2, 1, 1).data
+  return r! > b! ? 'red' : b! > r! ? 'blue' : 'flat'
 })
-
-/** Opens the floating chat window as a person does. Playwright's own click looks at the page once more, and every look counts as a press in the
- * window too. So the page itself has to go on from here, and to tell what came of it. */
-const openWindow = async (page: Page) => {
-  await page.locator('.player').hover()
-  const box = (await page.getByRole('button', { name: 'Picture in picture', exact: true }).boundingBox())!
-  const told = page.waitForEvent('console', { predicate: message => message.text().startsWith('{'), timeout: 18_000 })
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
-  return JSON.parse((await told).text())
-}
 
 const watch = async (page: Page) => {
   await serve(page, 'dist')
-  await silentSockets(page)
   await choose(page, { overScreen: { enabled: true } })
-  await page.addInitScript(() => Reflect.set(window, 'mediaPage', true))
+  await page.addInitScript(() => {
+    Reflect.set(window, 'mediaPage', true)
+    Object.defineProperty(window, 'documentPictureInPicture', {
+      configurable: true,
+      value: { requestWindow: () => { throw new Error('Document Picture-in-Picture must not be called') } },
+    })
+  })
   await page.goto('/#/live/lake')
   await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
 }
 
-test('the next channel is heard in a floating window that nobody has pressed', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'Document Picture-in-Picture needs desktop Chromium')
+test('native PiP stays in one page, never opens Document PiP, and keeps sound across channel changes', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Native video PiP requires Chromium in this suite')
   await watch(page)
-  await page.evaluate(() => {
-    const video = document.querySelector<HTMLVideoElement>('.main-video')!
-    const pip = Reflect.get(window, 'documentPictureInPicture') as EventTarget
-    pip.addEventListener('enter', () => setTimeout(() => {
-      video.addEventListener('playing', () => console.log(JSON.stringify({
-        inWindow: video.ownerDocument !== document, pressed: video.ownerDocument.defaultView!.navigator.userActivation.hasBeenActive, muted: video.muted,
-      })), { once: true })
-      location.hash = '#/live/studio'
-    }, 1000), { once: true })
-  })
-  expect(await openWindow(page)).toEqual({ inWindow: true, pressed: false, muted: false })
+  await page.locator('.player').hover()
+  await pipButton(page).click()
+  await expect.poll(() => floating(page)).toBe('pip-mirror')
+  expect(page.context().pages()).toHaveLength(1)
+  await expect(mirror(page)).toHaveAttribute('data-mode', 'window')
+  await expect(mirror(page)).toHaveAttribute('data-source', 'main')
+  await expect(page.getByRole('button', { name: 'Return video to tab' })).toBeVisible()
+  await page.evaluate(() => { location.hash = '#/live/studio' })
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'playbackLookups'))).toEqual(['lake', 'studio'])
+  await expect(page.locator('.main-video')).toHaveJSProperty('muted', false)
+  await expect.poll(() => floating(page)).toBe('pip-mirror')
+  expect(page.context().pages()).toHaveLength(1)
+  await page.getByRole('button', { name: 'Return video to tab' }).click()
+  await expect.poll(() => floating(page)).toBe('')
+  await expect(mirror(page)).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => navigator.mediaSession.metadata?.title ?? null)).toBe('studio')
+  await expect.poll(() => page.evaluate(() => navigator.mediaSession.playbackState)).toBe('playing')
 })
 
-test('a wheel turns the sound down in a floating window that nobody has pressed, and the stream goes on', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'Document Picture-in-Picture needs desktop Chromium')
-  await watch(page)
-  await page.evaluate(() => {
-    const video = document.querySelector<HTMLVideoElement>('.main-video')!
-    const speaker = document.querySelector('.volume-control')!
-    const pip = Reflect.get(window, 'documentPictureInPicture') as EventTarget
-    pip.addEventListener('enter', () => setTimeout(() => {
-      speaker.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }))
-      setTimeout(() => console.log(JSON.stringify({
-        inWindow: video.ownerDocument !== document, pressed: video.ownerDocument.defaultView!.navigator.userActivation.hasBeenActive,
-        volume: video.volume, paused: video.paused,
-      })), 300)
-    }, 1000), { once: true })
-  })
-  expect(await openWindow(page)).toEqual({ inWindow: true, pressed: false, volume: 0.95, paused: false })
-})
-
-test('a break does not stop the stream in a floating window that nobody has pressed', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'Document Picture-in-Picture needs desktop Chromium')
+test('a commercial break switches the native PiP mirror to the live preview and back', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Native video PiP requires Chromium in this suite')
   await choose(page, { overScreen: { enabled: true } })
-  await play(page, { start: 16, end: 18 }, async () => {
-    await silentSockets(page)
+  await play(page, { start: 14, end: 20 }, async () => {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'documentPictureInPicture', {
+        configurable: true,
+        value: { requestWindow: () => { throw new Error('Document Picture-in-Picture must not be called') } },
+      })
+    })
     await page.goto('/#/live/twitchdev')
   })
-  await page.evaluate(() => {
-    const [main, live] = [...document.querySelectorAll<HTMLVideoElement>('.player > video')]
-    const states: object[] = []
-    const note = () => states.push({ state: main!.dataset.breakState, main: [main!.paused, main!.muted], live: [live!.paused, live!.muted] })
-    new MutationObserver(() => {
-      const state = main!.dataset.breakState
-      if (state !== 'alternate_playing' && state !== 'original_restored' && state !== 'original_fallback') return
-      setTimeout(() => {
-        note()
-        if (state !== 'alternate_playing') console.log(JSON.stringify({
-          inWindow: main!.ownerDocument !== document, pressed: main!.ownerDocument.defaultView!.navigator.userActivation.hasBeenActive, states,
-        }))
-      }, 300)
-    }).observe(main!, { attributeFilter: ['data-break-state'] })
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+  await page.locator('.player').hover()
+  await pipButton(page).click()
+  await expect.poll(() => floating(page)).toBe('pip-mirror')
+  expect(page.context().pages()).toHaveLength(1)
+  await expect(mirror(page)).toHaveAttribute('data-source', 'preview', { timeout: 8000 })
+  await expect.poll(() => mirrorColor(page), { timeout: 5000 }).toBe('blue')
+  await expect(page.locator('.main-video')).toHaveJSProperty('muted', true)
+  await expect(page.locator('.break-preview')).toHaveJSProperty('muted', false)
+  await expect(mirror(page)).toHaveAttribute('data-source', 'main', { timeout: 12000 })
+  await expect.poll(() => mirrorColor(page), { timeout: 5000 }).toBe('red')
+  await expect(page.locator('.main-video')).toHaveJSProperty('muted', false)
+  await expect.poll(() => floating(page)).toBe('pip-mirror')
+  await page.getByRole('button', { name: 'Return video to tab' }).click()
+  await expect.poll(() => floating(page)).toBe('')
+})
+
+test('burn-in mode on Firefox shows a composited mirror, a pop-out hint, and switches to the live preview on breaks', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit', 'Uses Gecko burn-in mode or simulated Gecko capability')
+  await choose(page, { overScreen: { enabled: true } })
+  if (browserName === 'chromium') {
+    await page.addInitScript(() => {
+      Object.defineProperty(document, 'pictureInPictureEnabled', { configurable: true, value: false })
+      Object.defineProperty(HTMLVideoElement.prototype, 'requestPictureInPicture', { configurable: true, value: undefined })
+      Object.defineProperty(HTMLVideoElement.prototype, 'mozCaptureStream', { configurable: true, value: () => new MediaStream() })
+    })
+  }
+  await play(page, { start: 14, end: 20 }, async () => {
+    await page.goto('/#/live/twitchdev')
   })
-  expect(await openWindow(page)).toEqual({ inWindow: true, pressed: false, states: [
-    { state: 'alternate_playing', main: [false, true], live: [false, false] },
-    { state: 'original_restored', main: [false, false], live: [true, true] },
-  ] })
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+  await page.locator('.player').hover()
+  await pipButton(page).click()
+  await expect(mirror(page)).toHaveAttribute('data-mode', 'burn-in')
+  await expect(page.locator('.player')).toHaveAttribute('data-pip', 'burn-in')
+  await expect(page.locator('.pip-hint')).toContainText('Now click your browser’s pop out button')
+  expect(await page.locator('.main-video').evaluate((v: HTMLVideoElement) => v.disablePictureInPicture)).toBe(true)
+  expect(await page.locator('.break-preview').evaluate((v: HTMLVideoElement) => v.disablePictureInPicture)).toBe(true)
+  await expect(mirror(page)).toHaveAttribute('data-source', 'preview', { timeout: 8000 })
+  await expect.poll(() => mirrorColor(page), { timeout: 5000 }).toBe('blue')
+  await expect(mirror(page)).toHaveAttribute('data-source', 'main', { timeout: 12000 })
+  await expect.poll(() => mirrorColor(page), { timeout: 5000 }).toBe('red')
+  await page.locator('.player').press('k')
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', true)
+  await expect(mirror(page)).toHaveJSProperty('paused', true)
+  await page.locator('.player').press('k')
+  await expect(page.locator('.main-video')).toHaveJSProperty('paused', false)
+  await expect(mirror(page)).toHaveJSProperty('paused', false)
+  await page.locator('.player').hover()
+  await pipButton(page).click()
+  await expect(mirror(page)).toHaveCount(0)
+  expect(await page.locator('.main-video').evaluate((v: HTMLVideoElement) => v.disablePictureInPicture)).toBe(false)
 })

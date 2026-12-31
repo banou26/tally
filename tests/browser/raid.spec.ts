@@ -313,20 +313,24 @@ for (const [name, label] of [['fullscreen', 'Fullscreen'], ['the small window', 
   })
 }
 
-test('the floating window stays through the end of a stream, and Go takes it along', async ({ page }) => {
+test('native PiP stays through the end of a stream, and Go takes it along', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Native video PiP requires Chromium in this suite')
   await choose(page, { overScreen: { enabled: true } })
   const { announce, end, stream } = await watch(page, 'build')
   await video(page).hover()
-  const [pip] = await Promise.all([page.context().waitForEvent('page'), button(page, 'Picture in picture').click()])
-  await end(pip)
+  await button(page, 'Picture in picture').click()
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.className)).toBe('pip-mirror')
+  expect(page.context().pages()).toHaveLength(1)
+  await end(page)
   await twitch(page, 'back')
   stream('stream-up')
-  await expect.poll(() => plays(pip), { timeout: 15_000 }).toBe(true)
+  await expect.poll(() => plays(page), { timeout: 15_000 }).toBe(true)
   announce(raid('one'))
-  await card(pip).getByRole('link', { name: 'Go to Lake' }).click()
+  await card(page).getByRole('link', { name: 'Go to Lake' }).click()
   await expect(page).toHaveURL(/\/lake$/)
   await expect.poll(() => lookups(page)).toEqual(['studio', 'studio', 'lake'])
-  await expect.poll(() => plays(pip), { timeout: 15_000 }).toBe(true)
+  await expect.poll(() => plays(page), { timeout: 15_000 }).toBe(true)
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.className)).toBe('pip-mirror')
 })
 
 test('the card leaves out hidden viewer counts and is read in the light theme', async ({ page }) => {

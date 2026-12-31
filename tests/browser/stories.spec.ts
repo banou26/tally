@@ -63,13 +63,15 @@ test('stories are opt-in, open once inside Tally and close back onto the same li
   expect(page.context().pages()).toHaveLength(1)
 })
 
-test('the stream is silent while a story plays, also in the floating chat window', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'Document Picture-in-Picture needs desktop Chromium')
+test('the stream is silent while a story plays, also in native picture in picture', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Native video PiP requires Chromium in this suite')
   await choose(page, { overScreen: { enabled: true } })
   await setup(page)
   await page.locator('.player').hover()
-  const [pip] = await Promise.all([page.context().waitForEvent('page'), button(page, 'Picture in picture').click()])
-  const main = pip.locator('.main-video')
+  await button(page, 'Picture in picture').click()
+  await expect.poll(() => page.evaluate(() => document.pictureInPictureElement?.className)).toBe('pip-mirror')
+  expect(page.context().pages()).toHaveLength(1)
+  const main = page.locator('.main-video')
   await expect(main).toHaveJSProperty('muted', false)
   await entry(page).click()
   await expect(page.frameLocator('iframe[title="Stories viewer"]').getByText('Painting day')).toBeVisible()

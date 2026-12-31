@@ -50,7 +50,7 @@
   :root[data-theme=light] & > aside.chat { color-scheme: light }
   & .chat-surface { scroll-margin: 0 }
   &:not(:has(.break-preview[data-size=large])) > .main-video,
-  & > .break-preview[data-size=large], & > .handoff-frame, & > .player-message {
+  & > .break-preview[data-size=large], & > .pip-mirror[data-mode=burn-in], & > .handoff-frame, & > .player-message {
     position: absolute; inset: 0 auto auto var(--space-left);
     width: var(--screen-width); height: var(--screen-height);
   }
@@ -125,7 +125,7 @@
 }
 /* Keep the primary video in its MediaSource tree when the smaller picture moves above chat. */
 @media (min-width: 821px) and (min-height: 560px) {
-  .watch:not(.hide-chat, .mini):has(> aside.chat):has(.player:not(:fullscreen) > .break-preview[data-size]) {
+  .watch:not(.hide-chat, .mini):has(> aside.chat):has(.player:not(:fullscreen, [data-pip=window], [data-pip=burn-in]) > .break-preview[data-size]) {
     --column: var(--top) 0 auto auto;
     &.left { --column: var(--top) auto auto var(--rail-width, 0px) }
     & > aside.chat { padding-top: calc(var(--chat-width) * 9 / 16) }

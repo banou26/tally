@@ -86,7 +86,7 @@ export const Player = ({ page, ...props }: Props & { page?: string | number }) =
   const element = useRef<HTMLVideoElement>(null)
   const second = useRef<HTMLVideoElement>(null)
   const [picture, setPicture] = useState<HTMLVideoElement>()
-  const pip = usePictureWindow(element, second, picture, props.onChatWindow)
+  const pip = usePictureWindow(element, second, picture)
   const voice = useVoice(element, second)
   // The viewer may turn the sound on long before a break. In Safari that press counts for this video too from here on.
   useLayoutEffect(() => setMuted(second.current!, true), [])
@@ -105,11 +105,19 @@ export const Player = ({ page, ...props }: Props & { page?: string | number }) =
   }, [asleep])
   const large = picture ?? element.current
   return <section class="player" tabIndex={0} aria-label="Tally player" hidden={props.offline}
-    data-current-recording={props.backToLive ? true : undefined}>
+    data-current-recording={props.backToLive ? true : undefined}
+    data-pip={pip.activeMode}>
     {large && props.ambient.enabled && !props.storiesOpen && <Ambient video={large} options={props.ambient} />}
     <video ref={element} class="main-video" aria-label="Video" playsInline preload="metadata" />
     {/* On an iPhone, Safari counts the press that opened the channel only for the videos that it finds then. The first break can come long after it. */}
     <video ref={second} class="break-preview" aria-label="Live preview" playsInline muted hidden />
+    {pip.activeMode === 'window' && <button type="button" class="picture-return" onClick={pip.toggle}>
+      Return video to tab
+    </button>}
+    {pip.hint && <div class="pip-hint" role="status">
+      <span>Now click your browser’s pop out button</span>
+      <span aria-hidden="true">-&gt;</span>
+    </div>}
     {/* One shared playback store per watch target, including theater and mini player handoffs. */}
     <SharedPlayer.Provider key={page}>
       <WatchPlayer {...props} element={element} second={second} picture={picture} onPicture={setPicture} pip={pip} voice={voice} sleep={sleep} onSleep={setSleep} />
@@ -736,9 +744,12 @@ const WatchPlayer = ({ target, resume, party, audio, subscriber, checkingSubscri
   }
   useLayoutEffect(() => {
     const video = element.current!
-    for (const node of [video, second.current!]) Object.assign(node, gestures)
+    const targets = [video, second.current!]
+    if (pip.activeMode === 'burn-in' && pip.mirror) targets.push(pip.mirror)
+    for (const node of targets) Object.assign(node, gestures)
     video.onloadeddata = clearStill
     video.toggleAttribute('data-clickable', clickable)
+    if (pip.activeMode === 'burn-in' && pip.mirror) pip.mirror.toggleAttribute('data-clickable', clickable)
     if (poster) video.poster = poster
     else video.removeAttribute('poster')
   })
