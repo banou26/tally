@@ -1,5 +1,5 @@
 import type { ExtensionAboutPanel } from './about'
-import { accountClient, ask, asksForHosts, attach, bounded, isDesktop, permitted, type Session } from './auth'
+import { accountClient, ask, attach, bounded, isDesktop, permitted, type Session } from './auth'
 import { desktopTwitch, targetOf } from './routes'
 
 type IsolateArgs = { login: string, extId: string, name: string }
@@ -78,19 +78,18 @@ export const openExtensionPanel = async ({
     const client = await accountClient(session?.backend, active)
     if (!client) throw Error('Extension unavailable.')
     const desktop = isDesktop(client)
-    const guestExtension = !session && asksForHosts(client) && !desktop
+    const guestExtension = !session && !desktop
     // The widget's own pages also allow only Twitch around them. FKN's extension lifts that for the hosts
     // of a navigation, FKN Desktop for those of the attachment, after a yes for each.
     const widget = ['supervisor.ext-twitch.tv', panel.extId + '.ext-twitch.tv']
-    const hosts = desktop ? ['www.twitch.tv', ...widget] : guestExtension ? [] : ['www.twitch.tv']
+    const hosts = desktop ? ['www.twitch.tv', ...widget] : ['www.twitch.tv']
     const reason = 'Display the ' + panel.name.slice(0, 60) + ' Twitch extension widget'
     if (!guestExtension && !await permitted(client, active, hosts, reason)) return 'denied'
     active.throwIfAborted()
-    const frame = await attach(client, iframe, close, hosts, !session)
-    // Tally's code only runs in Twitch's own page. In FKN Desktop the frame would ask for every host of the attachment;
-    // for a guest on extension 0.1.82+, the blank attach names no domains so @fkn/lib does not ask for Twitch sign-in.
+    const frame = await attach(client, iframe, close, hosts, !session, guestExtension)
+    // Tally's code only runs in Twitch's own page. In FKN Desktop the frame would ask for every host of the attachment.
     const code = { category: 'evaluation' as const, reason }
-    const [permission] = await ask(desktop || guestExtension
+    const [permission] = await ask(desktop
       ? client.askPermissions([{ ...code, hosts: ['www.twitch.tv'] }])
       : frame.requestPermissions([code]), active)
     active.throwIfAborted()

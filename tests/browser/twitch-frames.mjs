@@ -130,15 +130,14 @@ const askPermissions = async asks => {
   })
 }
 
-const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
+const attachFrame = async ({ iframe, cookies, domains, signIn }, cloud = false) => {
   if (window.fixtureDenied) throw Object.assign(Error(), { name: 'PermissionDeniedError' })
   if (!iframe || cookies !== (cloud ? 'persistent' : 'native')) throw Error('Wrong attachment backend')
   const desktop = window.desktopBridge && !cloud
   const signedOutExt = window.signedOutExtension && !cloud && !desktop
   const extPanel = iframe.title.startsWith('Twitch extension:')
-  const guestExtPanel = signedOutExt && extPanel && domains.length === 0
-  if (!guestExtPanel && (domains[0] !== 'www.twitch.tv' || !desktop && domains.length > 1)) throw Error('Unexpected host')
-  if ((desktop || (signedOutExt && domains.length > 0)) && !allows('network', domains)) throw Error('This frame would stay signed out')
+  if (domains[0] !== 'www.twitch.tv' || !desktop && domains.length > 1) throw Error('Unexpected host')
+  if ((desktop || (signedOutExt && signIn !== false)) && !allows('network', domains)) throw Error('This frame would stay signed out')
   const doc = iframe.contentDocument
   const accountFrame = iframe.title === 'Channel controls'
   const accountAPI = iframe.title === 'Twitch account'
@@ -147,7 +146,7 @@ const attachFrame = async ({ iframe, cookies, domains }, cloud = false) => {
   let interaction = false
   const viewer = iframe.title === 'Subscriber playback'
   let extGrant = false
-  const mayRun = () => extGrant || (desktop || signedOutExt) && allows('evaluation', ['www.twitch.tv'])
+  const mayRun = () => extGrant || desktop && allows('evaluation', ['www.twitch.tv'])
   // The browser refuses a widget's pages around anything but Twitch, unless FKN was told their hosts:
   // FKN Desktop at the attachment, the extension at the navigation too.
   let lifted = domains

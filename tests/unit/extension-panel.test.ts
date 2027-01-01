@@ -66,6 +66,8 @@ for (const desktop of [false, true]) it('with ' + (desktop ? 'FKN Desktop' : 'th
   await failed
   expect(fkn.askPermissions).toHaveBeenCalledTimes(desktop ? 2 : 0)
   expect(frame.requestPermissions).toHaveBeenCalledTimes(desktop ? 0 : 1)
+  if (!desktop) expect(fkn.attachFrame).toHaveBeenLastCalledWith(expect.objectContaining({ signIn: false }))
+  else expect(fkn.attachFrame.mock.lastCall![0]).not.toHaveProperty('signIn')
 })
 
 it('names the widget’s hosts, and Twitch’s sign-in only for a viewer who signed in to Tally', async () => {
@@ -75,24 +77,26 @@ it('names the widget’s hosts, and Twitch’s sign-in only for a viewer who sig
     const frame = { requestPermissions: async () => [{ allow: true }], goto: vi.fn(async () => {}), evaluate: async () => 'missing' }
     fkn.attachFrame.mockResolvedValueOnce(frame)
     expect(await open(session)).toBe('unavailable')
-    expect(fkn.attachFrame).toHaveBeenLastCalledWith(expect.objectContaining({ domains: ['www.twitch.tv'] }))
+    expect(fkn.attachFrame).toHaveBeenLastCalledWith(expect.objectContaining({
+      domains: ['www.twitch.tv'],
+      ...(session ? {} : { signIn: false }),
+    }))
     expect(frame.goto).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('/lake/about'),
       expect.objectContaining({ domains: session ? [...widget, 'twitch.tv'] : widget }))
   }
 })
 
-it('on extension 0.1.82+, a guest widget skips Network and attaches blank while a signed-in widget asks only for www.twitch.tv', async () => {
+it('on extension 0.1.82+, a guest widget uses signIn: false without Network ask while a signed-in widget asks only for www.twitch.tv', async () => {
   setHost('signedOutExtension')
   const widget = ['supervisor.ext-twitch.tv', 'fixture.ext-twitch.tv']
   const guestFrame = { requestPermissions: vi.fn(async () => [{ allow: true }]), goto: vi.fn(async () => {}), evaluate: async () => 'missing' }
   fkn.attachFrame.mockResolvedValueOnce(guestFrame)
-  fkn.askPermissions.mockResolvedValueOnce([{ allow: true }])
   expect(await open(undefined)).toBe('unavailable')
-  expect(fkn.attachFrame).toHaveBeenLastCalledWith(expect.objectContaining({ domains: [] }))
-  expect(fkn.askPermissions).toHaveBeenCalledExactlyOnceWith([{
-    category: 'evaluation', hosts: ['www.twitch.tv'], reason: 'Display the Sound Alerts Twitch extension widget',
+  expect(fkn.attachFrame).toHaveBeenLastCalledWith(expect.objectContaining({ domains: ['www.twitch.tv'], signIn: false }))
+  expect(fkn.askPermissions).not.toHaveBeenCalled()
+  expect(guestFrame.requestPermissions).toHaveBeenCalledExactlyOnceWith([{
+    category: 'evaluation', reason: 'Display the Sound Alerts Twitch extension widget',
   }])
-  expect(guestFrame.requestPermissions).not.toHaveBeenCalled()
   expect(guestFrame.goto).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('/lake/about'),
     expect.objectContaining({ domains: widget }))
 
@@ -105,7 +109,9 @@ it('on extension 0.1.82+, a guest widget skips Network and attaches blank while 
   expect(fkn.askPermissions).toHaveBeenCalledExactlyOnceWith([{
     category: 'network', hosts: ['www.twitch.tv'], reason: 'Display the Sound Alerts Twitch extension widget',
   }])
-  expect(fkn.attachFrame).toHaveBeenLastCalledWith(expect.objectContaining({ domains: ['www.twitch.tv'] }))
+  const signedAttach = fkn.attachFrame.mock.lastCall![0]
+  expect(signedAttach).toMatchObject({ domains: ['www.twitch.tv'] })
+  expect(signedAttach).not.toHaveProperty('signIn')
   expect(signedFrame.requestPermissions).toHaveBeenCalledExactlyOnceWith([{
     category: 'evaluation', reason: 'Display the Sound Alerts Twitch extension widget',
   }])

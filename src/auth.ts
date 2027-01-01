@@ -213,12 +213,12 @@ export const refusal = (text = 'Twitch access declined.') =>
 /** Twitch sign-in and account requests must stay on the same attached browser session.
  * A `guest` has not signed in to Tally, so the page gets no copy of a sign-in. */
 export const attach = async (
-  client: Client, iframe: HTMLIFrameElement, onClose?: () => void, hosts = mainSite, guest = false,
+  client: Client, iframe: HTMLIFrameElement, onClose?: () => void, hosts = mainSite, guest = false, noSignIn = false,
 ): Promise<AccountFrame> => {
   rememberHost(client)
   const options = { iframe, domains: hosts, onClose }
   if (client.backend === 'cloud') return client.cloudLogin({ ...options, cookies: 'persistent' })
-  const frame = await client.attachFrame({ ...options, cookies: 'native' })
+  const frame = await client.attachFrame({ ...options, cookies: 'native', ...(noSignIn ? { signIn: false as const } : {}) })
   if (guest || isDesktop(client)) return frame
   let loads = 0
   iframe.onload = () => { loads++ }
