@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { RATE } from '../../../src/player/magni-client'
+import { RATE } from '@banou/magni'
 import { musicChanges, musicProfile } from '../../../src/player/music-profile'
 
 const wave = (tone: (t: number) => number) => Float32Array.from({ length: 8 * RATE }, (_, i) => tone(i / RATE))

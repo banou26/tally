@@ -1,10 +1,12 @@
+import { sample as captureElement, type Result } from '@banou/magni'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { watchMusic } from '../../../src/player/automatic-music'
-import { captureElement, identifyPlayback, type MusicChannel, type Result } from '../../../src/player/magni-client'
+import { identifyPlayback, type MusicChannel } from '../../../src/player/magni-client'
 
-vi.mock('../../../src/player/magni-client', () => ({
-  captureElement: vi.fn(), identifyPlayback: vi.fn(), RATE: 16_000, MAX_SECONDS: 12, MIN_SECONDS: 3,
+vi.mock('@banou/magni', async importOriginal => ({
+  ...await importOriginal<typeof import('@banou/magni')>(), sample: vi.fn(),
 }))
+vi.mock('../../../src/player/magni-client', () => ({ identifyPlayback: vi.fn() }))
 
 const chord = Float32Array.from({ length: 64_000 }, (_, i) =>
   [220, 329.63, 440, 554.37, 659.25].reduce((sum, hz) => sum + Math.sin(2 * Math.PI * hz * i / 16000) / 6, 0))
@@ -50,7 +52,7 @@ it('checks locally and reuses one captured sample only after music is detected',
   const capture = vi.mocked(captureElement).mockRejectedValueOnce('no-audio')
     .mockResolvedValueOnce(new Float32Array(64_000)).mockResolvedValue(chord)
   const identify = vi.mocked(identifyPlayback).mockResolvedValue(match)
-  const { video, stop, report } = start()
+  const { stop, report } = start()
   await vi.advanceTimersByTimeAsync(7_999)
   expect(capture).toHaveBeenCalledTimes(2)
   expect(identify).not.toHaveBeenCalled()
@@ -58,7 +60,8 @@ it('checks locally and reuses one captured sample only after music is detected',
   expect(identify).toHaveBeenCalledOnce()
   const options = identify.mock.calls[0]![1]!
   expect(options.provider).toBe('all')
-  expect(await options.capture!(video as HTMLVideoElement, options.signal!, 8)).toBe(chord)
+  expect(options.installedOnly).toBe(true)
+  expect(identify.mock.calls[0]![0]).toBe(chord)
   expect(report).toHaveBeenLastCalledWith(match)
   stop.abort()
   expect(vi.getTimerCount()).toBe(0)

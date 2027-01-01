@@ -1,5 +1,5 @@
 import FFT from 'fft.js'
-import { MAX_SECONDS, MIN_SECONDS, RATE } from './magni-client'
+import { MAX_SECONDS, MIN_SECONDS, RATE } from '@banou/magni'
 
 const size = 2048
 const step = size / 2

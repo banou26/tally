@@ -21,8 +21,14 @@ const prepare = async (page: Page, dir = 'build', muted = false, preinstalled = 
     Reflect.set(window, 'magniDeclineInstall', false)
     Reflect.set(window, 'fixturePackages', {
       list: async () => installed ? [{ uri: 'https:magni.fkn.app' }] : [],
-      install: async (uri: string, options?: { noConfirm?: boolean }) => {
-        calls.push({ kind: 'install', uri, ...options })
+      install: async (uri: string, options?: { noConfirm?: boolean, signal?: AbortSignal }) => {
+        calls.push({ kind: 'install', uri, noConfirm: options?.noConfirm })
+        if (options?.signal && Reflect.get(window, 'holdManualInstall')) {
+          const signal = options.signal
+          await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
+          Reflect.set(window, 'installAborted', true)
+          return null
+        }
         if (Reflect.get(window, 'magniDeclineInstall')) return null
         installed = true
         return { uri }
@@ -141,7 +147,7 @@ test('defaults to All services and waits for Listen before sending one sample', 
   await expect(panel.getByText('AudD · Search limit reached. Try again later.')).toBeVisible()
   const calls = await magniCalls(page)
   expect(calls[0]).toEqual({ kind: 'connect', uri: 'https:magni.fkn.app', protocol: 'magni@1' })
-  expect(calls[1]).toEqual({ kind: 'install', uri: 'https:magni.fkn.app' })
+  expect(calls[1]).toMatchObject({ kind: 'install', uri: 'https:magni.fkn.app', noConfirm: true })
   expect(calls[2]).toEqual({ kind: 'connect', uri: 'https:magni.fkn.app', protocol: 'magni@1' })
   expect(calls).toHaveLength(4)
   expect(calls[3]).toMatchObject({ kind: 'identifyAll', sourceUrl: 'https://tally.fkn.app/twitchdev' })
@@ -480,6 +486,7 @@ test('muted playback, cancellation and a declined install keep audio local and r
   await expect(panel).toBeVisible()
   await page.evaluate(() => {
     Reflect.set(window, 'magniDeclineInstall', true)
+    Reflect.set(window, 'holdManualInstall', true)
     const video = document.querySelector<HTMLVideoElement & { captureStream?: () => MediaStream }>('video.main-video')!
     const orig = video.captureStream!.bind(video)
     video.captureStream = () => {
@@ -490,17 +497,20 @@ test('muted playback, cancellation and a declined install keep audio local and r
   })
   await panel.getByRole('button', { name: 'Listen', exact: true }).click()
   await expect(panel.getByText('Listening…')).toBeVisible()
+  await expect.poll(async () => (await magniCalls(page)).map(call => call.kind)).toEqual(['connect', 'install'])
   await panel.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'installAborted'))).toBe(true)
+  await page.evaluate(() => Reflect.deleteProperty(window, 'holdManualInstall'))
   await expect(panel.getByRole('button', { name: 'Listen', exact: true })).toBeVisible()
   await expect.poll(() => page.evaluate(() =>
     (Reflect.get(window, 'capturedMusicTracks') as MediaStreamTrack[]).every(t => t.readyState === 'ended'))).toBe(true)
 
   await panel.getByRole('button', { name: 'Listen', exact: true }).click()
-  await expect(panel.getByText('Listening…')).toBeVisible()
+  await expect.poll(async () => (await magniCalls(page)).length).toBe(4)
   await expect(panel.getByRole('button', { name: 'Listen', exact: true })).toBeVisible({ timeout: 14_000 })
   await expect(panel.locator('.music-match')).toHaveCount(0)
   expect(await page.evaluate(() => Reflect.get(window, 'magniCalls').map((call: { kind: string }) => call.kind)))
-    .toEqual(['connect', 'install'])
+    .toEqual(['connect', 'install', 'connect', 'install'])
   expect(await page.evaluate(() => (Reflect.get(window, 'capturedMusicTracks') as MediaStreamTrack[])
     .every(track => track.readyState === 'ended'))).toBe(true)
 })

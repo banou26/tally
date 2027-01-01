@@ -1,5 +1,6 @@
+import { failure, sample as capture, type Result, type Selection } from '@banou/magni'
 import { delay } from '../delay'
-import { captureElement, identifyPlayback, type MusicChannel, type Result, type Selection } from './magni-client'
+import { identifyPlayback, type MusicChannel } from './magni-client'
 import { musicChanges, musicProfile } from './music-profile'
 
 /**
@@ -17,14 +18,14 @@ export const watchMusic = (video: HTMLVideoElement, provider: Selection, eligibl
 
   const sample = async (stop: AbortSignal) => {
     const channel = getChannel?.()
-    const clip = await captureElement(video, stop).catch(error => {
+    const clip = await capture(video, stop).catch(error => {
       if (error !== 'no-audio' && error !== 'sparse' && error !== 'too-short') throw error
     })
     if (stop.aborted || !ready()) return
     const decision = decide(clip ? musicProfile(clip) : undefined, performance.now())
     if (decision !== 'keep') report()
     if (decision !== 'search' || !clip) return
-    const result = await identifyPlayback(video, { provider, channel, signal: stop, installedOnly: true, capture: async () => clip })
+    const result = await identifyPlayback(clip, { provider, channel, signal: stop, installedOnly: true })
     // An interrupted lookup has no usable answer. Allow the same music to be
     // recognized after the cooldown when playback resumes.
     if (stop.aborted || !ready()) return reset()
@@ -50,9 +51,7 @@ export const watchMusic = (video: HTMLVideoElement, provider: Selection, eligibl
     void monitor(controller.signal).catch(error => {
       if (controller.signal.aborted) return
       disabled = true
-      const reason = error === 'unsupported' || error?.name === 'NotSupportedError' ? 'unsupported'
-        : error?.name === 'NotAllowedError' || error?.name === 'SecurityError' ? 'permission' : 'unreadable'
-      report({ status: 'error', reason })
+      report(failure(error, 'unreadable'))
     }).finally(() => { if (active === controller) active = undefined })
   }
   for (const event of ['playing', 'pause', 'ended', 'waiting', 'seeking', 'seeked', 'volumechange', 'emptied', 'timeupdate']) {

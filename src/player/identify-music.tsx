@@ -1,13 +1,11 @@
+import { names, report, sources, type Recording, type Result, type Selection } from '@banou/magni'
 import type { RefObject } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { X } from 'lucide-preact'
 import type { PlayerAudio } from './audio'
 import type { StreamControls } from './engine'
 import { onPress, useBack } from '../ui'
-import {
-  identifyPlayback, MAGNI_URI, messages, names, report, sources,
-  type MusicChannel, type Recording, type Result, type Selection,
-} from './magni-client'
+import { identifyPlayback, MAGNI_URI, type MusicChannel } from './magni-client'
 
 type Props = {
   open: boolean
@@ -130,7 +128,7 @@ export const IdentifyMusic = ({ open, close, trigger, output, video, automatic, 
   const active = useRef<AbortController | undefined>(undefined)
   const [provider, setProvider] = useState<Selection>(automatic.service ?? 'all')
   const [phase, setPhase] = useState<'listening' | 'searching'>()
-  const [manual, setResult] = useState<Result>()
+  const [manual, setResult] = useState<Result | 'muted'>()
   const result = automatic.result ?? manual
 
   const stop = () => {
@@ -199,7 +197,7 @@ export const IdentifyMusic = ({ open, close, trigger, output, video, automatic, 
       return
     }
     if (target.muted || target.volume === 0) {
-      setResult({ status: 'error', reason: 'muted' })
+      setResult('muted')
       return
     }
     const controller = active.current = new AbortController()
@@ -221,15 +219,8 @@ export const IdentifyMusic = ({ open, close, trigger, output, video, automatic, 
     setResult(answer)
   }
 
-  const summary = result?.outcomes && result.matches
-    ? report('all', result.outcomes, result.matches)
-    : result?.status === 'match'
-      ? { matches: result.matches ?? [{ track: result.track }], notes: [] }
-      : result?.status === 'error'
-        ? { matches: [], notes: [messages[result.reason]] }
-        : result?.status === 'no-match'
-          ? { matches: [], notes: ['No match found. Try another part of the song.'] }
-          : undefined
+  const summary = result === 'muted' ? { matches: [], notes: ['Unmute playback to identify music.'] }
+    : result && result.status !== 'cancelled' ? report(result) : undefined
 
   return <div class="music-panel" ref={panel} tabIndex={-1} role="group" aria-label="Identify music">
     <div class="music-header">
@@ -262,7 +253,7 @@ export const IdentifyMusic = ({ open, close, trigger, output, video, automatic, 
     {automatic.service && !result && <p class="music-status" role="status">Waiting for music…</p>}
     {automatic.result?.status === 'cancelled' && <p class="music-status" role="status">Automatic recognition stopped.</p>}
     {!automatic.service && <button type="button" disabled={automatic.installing} class={phase ? 'music-action' : 'music-action primary'} onClick={() => void listen()}>
-      {phase ? 'Cancel' : result && result.status !== 'cancelled' ? 'Listen again' : 'Listen'}
+      {phase ? 'Cancel' : summary ? 'Listen again' : 'Listen'}
     </button>}
     {phase && <p class="music-status" role="status" aria-live="polite">
       {phase === 'listening' ? 'Listening…' : 'Searching…'}

@@ -5,7 +5,9 @@
   "description": "Watch Twitch streams, rewind live video, browse clips and follow chat with community emotes.",
   "fkn": {
     "app": "fkn:app:1dd7zbwlwd47hfdoxzjicoor5cd45aol6yypr5mrwdzzt4sht7ewa",
-    "allow": ["payment"]
+    "allow": [
+      "payment"
+    ]
   },
   "license": "MIT",
   "keywords": [
@@ -29,6 +31,7 @@
   },
   "dependencies": {
     "@0no-co/graphql.web": "^1.3.4",
+    "@banou/magni": "^0.1.1",
     "@banou/media-player": "^0.10.86",
     "@banou/ponyfill": "0.0.29",
     "@banou/social": "0.1.5",

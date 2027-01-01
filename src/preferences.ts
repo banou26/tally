@@ -1,7 +1,7 @@
 import { coerceAmbientArea, coerceAmbientFillMode, coerceAmbientSpread } from '@banou/media-player/ambient'
 import { ambientDefaults, type AmbientOptions } from './player/ambient-options'
 import { dockPreference, type DockLayout } from './player/mini-layout'
-import { isProvider, type Selection } from './player/magni-client'
+import { isProvider, type Selection } from '@banou/magni'
 import { defaults as chatDefaults, type Preferences as ChatPreferences } from './chat/preferences'
 import { overlayDefaults, overlayOptions, type OverlayOptions } from './chat/overlay-options'
 import { feedDefaults, interests, languageCodes, recordingViews, type FeedOptions, type RecordingPage } from './collection'
