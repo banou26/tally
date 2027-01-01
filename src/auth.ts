@@ -25,7 +25,11 @@ export const accountClient = async (restore: Backend | undefined, signal: AbortS
   const client = (await import('./platform')).default
   signal.throwIfAborted()
   // Restoring must never silently switch Twitch accounts when extension availability changes.
-  if (restore === 'cloud') return { ...client, backend: 'cloud' }
+  if (restore === 'cloud') {
+    const resolved: Client = { ...client, backend: 'cloud' }
+    rememberHost(resolved)
+    return resolved
+  }
   // The extension announces itself after the page starts. FKN's own wait allows it two seconds.
   const patience = 2000 - performance.now()
   if (!client.isExtensionExposed() && patience > 0) {
@@ -43,8 +47,15 @@ export const accountClient = async (restore: Backend | undefined, signal: AbortS
     })
     signal.throwIfAborted()
   }
-  if (nativeFrames(client)) return { ...client, backend: 'native' }
-  return restore ? undefined : { ...client, backend: 'cloud' }
+  if (nativeFrames(client)) {
+    const resolved: Client = { ...client, backend: 'native' }
+    rememberHost(resolved)
+    return resolved
+  }
+  if (restore) return undefined
+  const resolved: Client = { ...client, backend: 'cloud' }
+  rememberHost(resolved)
+  return resolved
 }
 
 const visible = async (frame: Frame, selector: string) => {
@@ -124,8 +135,15 @@ export const retryAccess = (session: Session | undefined, ...categories: Access[
   for (const category of categories) rememberAccess(session.backend, category, true)
 }
 
-/** FKN Desktop opens a site signed out until the viewer says yes to that exact host. */
+/** This host opens a site signed out until the viewer allows Network for that exact host (FKN Desktop, extension 0.1.82+). */
 export const asksForHosts = (client: Client) => client.backend === 'native' && client.requiresNetworkForFrameSignIn()
+
+/** FKN Desktop announces `signedOutFrames` without the browser extension's shell carrier (`carryRequests`). */
+export const isDesktop = (client: Client) => {
+  if (!asksForHosts(client)) return false
+  const host = client.readExtensionHandshake?.()
+  return host?.status !== 'ok' || !client.supportsOperation(host, 'carryRequests')
+}
 
 const questions = new Set<object>()
 let answered = 0
@@ -144,11 +162,14 @@ export const ask = async <T>(question: Promise<T>, signal: AbortSignal) => {
 /** FKN Desktop hides Tally under a question, and shows it again shortly before it hands over the answer. */
 export const asking = () => questions.size > 0
 
-let desktop = false
+let refusalHost: 'desktop' | 'extension' | undefined
+const rememberHost = (client: Client) => {
+  refusalHost = isDesktop(client) ? 'desktop' : asksForHosts(client) ? 'extension' : undefined
+}
 /** Whether the viewer lets Tally open these hosts as them. After a no, Twitch would look like a guest's. */
 export const permitted = async (client: Client, signal: AbortSignal, hosts = mainSite, reason?: string) => {
-  desktop = asksForHosts(client)
-  if (!desktop) return true
+  rememberHost(client)
+  if (!asksForHosts(client)) return true
   const [grant] = await ask(client.askPermissions([{ category: 'network', hosts, reason }]), signal)
   return !!grant?.allow
 }
@@ -183,18 +204,22 @@ export const allowed = async (frame: Frame, signal: AbortSignal, category: Acces
   return !!grant?.allow
 }
 
-/** FKN Desktop keeps a no until it closes, and asks no more after three questions in a row without a yes. */
-export const refusal = (text = 'Twitch access declined.') => desktop ? text + ' If FKN Desktop no longer asks, restart it.' : text
+/** FKN Desktop keeps a no until it closes. The browser extension keeps refusals in its toolbar popup. */
+export const refusal = (text = 'Twitch access declined.') =>
+  refusalHost === 'desktop' ? text + ' If FKN Desktop no longer asks, restart it.'
+    : refusalHost === 'extension' ? text + ' If FKN Extension no longer asks, clear the refusal in its toolbar popup.'
+      : text
 
 /** Twitch sign-in and account requests must stay on the same attached browser session.
  * A `guest` has not signed in to Tally, so the page gets no copy of a sign-in. */
 export const attach = async (
   client: Client, iframe: HTMLIFrameElement, onClose?: () => void, hosts = mainSite, guest = false,
 ): Promise<AccountFrame> => {
+  rememberHost(client)
   const options = { iframe, domains: hosts, onClose }
   if (client.backend === 'cloud') return client.cloudLogin({ ...options, cookies: 'persistent' })
   const frame = await client.attachFrame({ ...options, cookies: 'native' })
-  if (guest || asksForHosts(client)) return frame
+  if (guest || isDesktop(client)) return frame
   let loads = 0
   iframe.onload = () => { loads++ }
   return {

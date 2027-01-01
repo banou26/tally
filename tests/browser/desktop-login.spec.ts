@@ -197,3 +197,30 @@ test('a cloud sign-in from an older FKN Desktop stays there until Log Out, also 
   await expect(form(page)).toBeVisible()
   expect((await read(page, 'twitchVisits') as string[][]).at(-1)).toEqual(['https://www.twitch.tv/login', 'native'])
 })
+
+test('extension 0.1.82+ handles sign-out and ended-session reload loops without hanging and shows extension refusal text', async ({ page }) => {
+  await serve(page, 'dist')
+  await page.addInitScript(() => {
+    Object.assign(window, { signedOutExtension: true, copyStays: true, fixtureReturning: true })
+  })
+  await page.goto('/#/privacy')
+  await button(page, 'Sign in').click()
+  await expect.poll(() => asked(page)).toEqual(['network www.twitch.tv'])
+  await expect(following(page)).toBeVisible()
+  await button(page, 'User menu').click()
+  await button(page, 'Log Out').click()
+  await expect(button(page, 'Sign in')).toBeVisible({ timeout: 5000 })
+  expect([await read(page, 'twitchLogouts'), await flag(page)]).toEqual([1, null])
+
+  // Signing in again while the browser still holds the ended session resolves as a guest and opens Twitch's form.
+  await button(page, 'Sign in').click()
+  await expect(form(page)).toBeVisible({ timeout: 5000 })
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'Sign in to Twitch' })).toHaveCount(0)
+
+  await page.addInitScript(() => Reflect.set(window, 'networkCase', 'closed'))
+  await page.reload()
+  await button(page, 'Sign in').click()
+  await expect(page.getByRole('alert')).toContainText('Twitch access declined. If FKN Extension no longer asks, clear the refusal in its toolbar popup.')
+})

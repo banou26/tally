@@ -252,6 +252,21 @@ for (const [name, bridge, asks] of [
   expect(await page.evaluate(() => Reflect.get(window, 'questions'))).toEqual(asks)
 })
 
+test('extension 0.1.82+ asks a guest only for evaluation on www.twitch.tv when loading a widget', async ({ page }) => {
+  const { about } = await open(page, login => ({ ...details, login }))
+  await page.evaluate(() => Object.assign(window, { signedOutExtension: true, extCase: 'closed' }))
+  await about.scrollIntoViewIfNeeded()
+  await about.getByRole('button', { name: 'Load widget' }).click()
+  await expect(about.getByRole('status')).toHaveText('Permission declined to load this extension. If FKN Extension no longer asks, clear the refusal in its toolbar popup.')
+  await expect(about.locator('iframe')).toHaveCount(0)
+  expect(await page.evaluate(() => Reflect.get(window, 'extVisits'))).toBeUndefined()
+  await page.evaluate(() => Reflect.deleteProperty(window, 'extCase'))
+  await about.getByRole('button', { name: 'Retry' }).click()
+  await expect(about.locator('.extension-panel-frame')).toHaveAttribute('data-ready', 'true')
+  await expect(about.frameLocator('iframe').frameLocator('iframe').getByText('Sound list')).toBeVisible()
+  expect(await page.evaluate(() => Reflect.get(window, 'questions'))).toEqual(['evaluation www.twitch.tv', 'evaluation www.twitch.tv'])
+})
+
 test('a channel change ignores late panels and a missing profile keeps the original description', async ({ page }) => {
   const old = Promise.withResolvers<unknown>()
   const { about, calls } = await open(page, login => login === 'lake' ? old.promise : null)

@@ -1,10 +1,18 @@
 import type { AttachFrameOptions, Frame } from '@fkn/lib'
 import type platform from '../../src/platform'
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
-import { accountStatus, allowed, ask as question, bounded, connect, signInAccess } from '../../src/auth'
+import { accountStatus, allowed, ask as question, asksForHosts, bounded, connect, isDesktop, refusal, signInAccess } from '../../src/auth'
 
-/** With `desktop`, the host is FKN Desktop, which asks the viewer before it signs its own frames in. */
-const fixture = (backend: 'native' | 'cloud' = 'native', desktop = false) => {
+type HostKind = 'extension' | 'signedOutExtension' | 'desktop'
+
+/** Model cloud, legacy extension, extension 0.1.82+ (`signedOutFrames` + `carryRequests`), and FKN Desktop (`signedOutFrames`, no `carryRequests`). */
+const fixture = (backend: 'native' | 'cloud' = 'native', host: boolean | HostKind = false) => {
+  const hostKind: HostKind = host === true ? 'desktop' : host === false ? 'extension' : host
+  const operations = hostKind === 'desktop'
+    ? ['count', 'isVisible', 'textContent', 'signedOutFrames']
+    : hostKind === 'signedOutExtension'
+      ? ['count', 'isVisible', 'textContent', 'carryRequests', 'signedOutFrames']
+      : ['count', 'isVisible', 'textContent', 'carryRequests']
   let url = 'https://www.twitch.tv/login'
   let state = 'login'
   let menu = false
@@ -34,9 +42,12 @@ const fixture = (backend: 'native' | 'cloud' = 'native', desktop = false) => {
   } as unknown as Frame
   const attach = vi.fn<(_options: AttachFrameOptions) => Promise<Frame>>(async () => frame)
   const ask = vi.fn(async (_asks: unknown) => [{ allow: true }])
+  const handshake = { status: 'ok' as const, abi: 10, operations }
   const lib = {
     backend, attachFrame: attach, cloudLogin: attach, isLocatorInvalid: () => false,
-    requiresNetworkForFrameSignIn: () => desktop, askPermissions: ask,
+    readExtensionHandshake: () => handshake,
+    supportsOperation: (info: typeof handshake, op: string) => info.status === 'ok' && info.operations.includes(op),
+    requiresNetworkForFrameSignIn: () => backend === 'native' && operations.includes('signedOutFrames'), askPermissions: ask,
     isLocatorUnsupported: () => false, isPermissionDenied: (error: unknown) => error instanceof Error && error.name === 'PermissionDeniedError',
   } as unknown as typeof platform & { backend: typeof backend }
   const show = (next: string, path = 'https://www.twitch.tv/') => {
@@ -527,4 +538,56 @@ it('flushes only a new cloud sign-in, never a restore or the browser\u2019s own 
   const native = fixture()
   await native.signedIn()
   expect(native.frame.flushCookies).not.toHaveBeenCalled()
+})
+
+it('distinguishes extension 0.1.82+ from FKN Desktop and keeps reload counting for sign-out and ended sessions', async () => {
+  const cloud = fixture('cloud', 'signedOutExtension')
+  const legacy = fixture('native', 'extension')
+  const ext82 = fixture('native', 'signedOutExtension')
+  const desk = fixture('native', 'desktop')
+  expect([asksForHosts(cloud.lib), isDesktop(cloud.lib)]).toEqual([false, false])
+  expect([asksForHosts(legacy.lib), isDesktop(legacy.lib)]).toEqual([false, false])
+  expect([asksForHosts(ext82.lib), isDesktop(ext82.lib)]).toEqual([true, false])
+  expect([asksForHosts(desk.lib), isDesktop(desk.lib)]).toEqual([true, true])
+
+  const session = await ext82.signedIn()
+  ext82.pressed.mockImplementation(selector => {
+    if (!selector.includes('dropdown-logout')) return
+    ext82.show('loading')
+    for (let i = 0; i < 3; i++) ext82.iframe.onload?.(new Event('load'))
+  })
+  const signingOut = session.signOut(ext82.iframe)
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(await signingOut).toBe(true)
+  expect(ext82.ask).toHaveBeenCalledWith([{ category: 'network', hosts: ['www.twitch.tv'], reason: undefined }])
+  expect(ext82.frame.goto).toHaveBeenLastCalledWith('https://www.twitch.tv/directory?no-mobile-redirect=true',
+    expect.objectContaining({ domains: ['twitch.tv'] }))
+
+  ext82.show('loading')
+  const reconnecting = connect(ext82.lib, ext82.iframe, new AbortController().signal, true)
+  await vi.advanceTimersByTimeAsync(600)
+  for (let i = 0; i < 3; i++) ext82.iframe.onload?.(new Event('load'))
+  await vi.advanceTimersByTimeAsync(300)
+  expect(await reconnecting).toBeUndefined()
+  expect(ext82.frame.goto).toHaveBeenLastCalledWith('https://www.twitch.tv/directory?no-mobile-redirect=true',
+    expect.objectContaining({ domains: ['twitch.tv'] }))
+})
+
+it('shows host-specific refusal guidance for Desktop, extension 0.1.82+, and legacy/cloud', async () => {
+  const desk = fixture('native', 'desktop')
+  const deskSession = await desk.signedIn()
+  desk.ask.mockResolvedValueOnce([{ allow: false }])
+  expect(await deskSession.signOut(desk.iframe)).toBe(false)
+  expect(refusal()).toBe('Twitch access declined. If FKN Desktop no longer asks, restart it.')
+
+  const ext82 = fixture('native', 'signedOutExtension')
+  const extSession = await ext82.signedIn()
+  ext82.ask.mockResolvedValueOnce([{ allow: false }])
+  expect(await extSession.signOut(ext82.iframe)).toBe(false)
+  expect(refusal()).toBe('Twitch access declined. If FKN Extension no longer asks, clear the refusal in its toolbar popup.')
+
+  const legacy = fixture('native', 'extension')
+  const legacySession = await legacy.signedIn()
+  await legacySession.attach(legacy.iframe)
+  expect(refusal()).toBe('Twitch access declined.')
 })

@@ -4,11 +4,27 @@ import type { Session } from '../../src/auth'
 import { openExtensionPanel } from '../../src/extension-panel'
 
 type Answer = { allow: boolean }[]
+type HostKind = 'extension' | 'signedOutExtension' | 'desktop'
 const fkn = vi.hoisted(() => ({
-  attachFrame: vi.fn(), cloudLogin: vi.fn(), askPermissions: vi.fn<() => Promise<Answer>>(), requiresNetworkForFrameSignIn: vi.fn(),
+  attachFrame: vi.fn(), cloudLogin: vi.fn(), askPermissions: vi.fn<() => Promise<Answer>>(),
+  requiresNetworkForFrameSignIn: vi.fn(),
+  host: 'extension' as HostKind,
 }))
+const setHost = (host: HostKind) => {
+  fkn.host = host
+  fkn.requiresNetworkForFrameSignIn.mockReturnValue(host !== 'extension')
+}
 vi.mock('../../src/platform', () => ({ default: {
-  ...fkn, isExtensionExposed: () => true, readExtensionHandshake: () => ({}), supportsOperation: () => true,
+  ...fkn,
+  isExtensionExposed: () => true,
+  readExtensionHandshake: () => ({
+    status: 'ok', abi: 10,
+    operations: fkn.host === 'desktop' ? ['textContent', 'signedOutFrames']
+      : fkn.host === 'signedOutExtension' ? ['textContent', 'carryRequests', 'signedOutFrames']
+        : ['textContent', 'carryRequests'],
+  }),
+  supportsOperation: (info: { status: string, operations: string[] }, op: string) =>
+    info.status === 'ok' && info.operations.includes(op),
 } }))
 
 afterEach(() => {
@@ -27,7 +43,7 @@ for (const desktop of [false, true]) it('with ' + (desktop ? 'FKN Desktop' : 'th
   const network = Promise.withResolvers<Answer>()
   const evaluation = Promise.withResolvers<Answer>()
   const frame = { requestPermissions: vi.fn(() => evaluation.promise), goto: async () => {}, evaluate: vi.fn(() => new Promise(() => {})) }
-  fkn.requiresNetworkForFrameSignIn.mockReturnValue(desktop)
+  setHost(desktop ? 'desktop' : 'extension')
   if (desktop) fkn.askPermissions.mockReturnValueOnce(network.promise).mockReturnValueOnce(evaluation.promise)
   fkn.attachFrame.mockResolvedValueOnce(frame as unknown as Frame)
   const ended = vi.fn()
@@ -53,7 +69,7 @@ for (const desktop of [false, true]) it('with ' + (desktop ? 'FKN Desktop' : 'th
 })
 
 it('names the widget’s hosts, and Twitch’s sign-in only for a viewer who signed in to Tally', async () => {
-  fkn.requiresNetworkForFrameSignIn.mockReturnValue(false)
+  setHost('extension')
   const widget = ['supervisor.ext-twitch.tv', 'fixture.ext-twitch.tv']
   for (const session of [undefined, { signal: new AbortController().signal, backend: 'native' } as Session]) {
     const frame = { requestPermissions: async () => [{ allow: true }], goto: vi.fn(async () => {}), evaluate: async () => 'missing' }
@@ -65,8 +81,40 @@ it('names the widget’s hosts, and Twitch’s sign-in only for a viewer who sig
   }
 })
 
+it('on extension 0.1.82+, a guest widget skips Network and attaches blank while a signed-in widget asks only for www.twitch.tv', async () => {
+  setHost('signedOutExtension')
+  const widget = ['supervisor.ext-twitch.tv', 'fixture.ext-twitch.tv']
+  const guestFrame = { requestPermissions: vi.fn(async () => [{ allow: true }]), goto: vi.fn(async () => {}), evaluate: async () => 'missing' }
+  fkn.attachFrame.mockResolvedValueOnce(guestFrame)
+  fkn.askPermissions.mockResolvedValueOnce([{ allow: true }])
+  expect(await open(undefined)).toBe('unavailable')
+  expect(fkn.attachFrame).toHaveBeenLastCalledWith(expect.objectContaining({ domains: [] }))
+  expect(fkn.askPermissions).toHaveBeenCalledExactlyOnceWith([{
+    category: 'evaluation', hosts: ['www.twitch.tv'], reason: 'Display the Sound Alerts Twitch extension widget',
+  }])
+  expect(guestFrame.requestPermissions).not.toHaveBeenCalled()
+  expect(guestFrame.goto).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('/lake/about'),
+    expect.objectContaining({ domains: widget }))
+
+  fkn.askPermissions.mockClear()
+  const signedFrame = { requestPermissions: vi.fn(async () => [{ allow: true }]), goto: vi.fn(async () => {}), evaluate: async () => 'missing' }
+  fkn.attachFrame.mockResolvedValueOnce(signedFrame)
+  fkn.askPermissions.mockResolvedValueOnce([{ allow: true }])
+  const session = { signal: new AbortController().signal, backend: 'native' } as Session
+  expect(await open(session)).toBe('unavailable')
+  expect(fkn.askPermissions).toHaveBeenCalledExactlyOnceWith([{
+    category: 'network', hosts: ['www.twitch.tv'], reason: 'Display the Sound Alerts Twitch extension widget',
+  }])
+  expect(fkn.attachFrame).toHaveBeenLastCalledWith(expect.objectContaining({ domains: ['www.twitch.tv'] }))
+  expect(signedFrame.requestPermissions).toHaveBeenCalledExactlyOnceWith([{
+    category: 'evaluation', reason: 'Display the Sound Alerts Twitch extension widget',
+  }])
+  expect(signedFrame.goto).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('/lake/about'),
+    expect.objectContaining({ domains: [...widget, 'twitch.tv'] }))
+})
+
 it('a viewer who signed in through FKN’s cloud gets the widget there too, also with FKN Desktop', async () => {
-  fkn.requiresNetworkForFrameSignIn.mockReturnValue(true)
+  setHost('desktop')
   fkn.cloudLogin.mockResolvedValueOnce({ requestPermissions: async () => [{ allow: false }] })
   const session = { signal: new AbortController().signal, backend: 'cloud' } as Session
   expect(await open(session)).toBe('denied')
